@@ -122,7 +122,7 @@ pub(super) fn submit_after_recovery(
         || claim.amount != 100_000_000
         || publication
             .world()
-            .main_token_liquid_balance(&action.target_agent_id)
+            .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
             != claim.amount
         || publication.anchor().head().record().original_epoch != epoch
     {
@@ -149,7 +149,7 @@ pub(super) fn submit_after_recovery(
             .is_some()
         || reopened
             .world
-            .main_token_liquid_balance(&action.target_agent_id)
+            .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
             != claim.amount
         || lookup_original_commit(&original_client, original)? != *original_ref
         || runtime

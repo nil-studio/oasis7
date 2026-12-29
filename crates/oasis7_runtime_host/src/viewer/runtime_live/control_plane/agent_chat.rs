@@ -156,11 +156,18 @@ impl ViewerRuntimeLiveServer {
         // or provider queueing so an unsupported provider has no side effect.
         self.llm_sidecar
             .ensure_provider_agent_chat_capability(agent_id.as_str())?;
+        let chat_funding_key = self
+            .world
+            .state()
+            .resolve_agent_owner_account_id(agent_id.as_str())
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| agent_id.clone());
         if !self.world.state().is_manufactured_agent(agent_id.as_str())
             && self
                 .world
                 .read_world()
-                .main_token_liquid_balance(agent_id.as_str())
+                .main_token_liquid_balance(chat_funding_key.as_str())
                 == 0
             && !self
                 .world

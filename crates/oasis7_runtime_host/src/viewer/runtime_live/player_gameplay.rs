@@ -147,9 +147,14 @@ pub(super) fn extend_available_actions(
         return;
     };
     let agent_exists = state.agents.contains_key(agent_id);
+    let funding_account_key = state
+        .resolve_agent_owner_account_id(agent_id)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| agent_id.to_string());
     let starter_oc_required = state
         .main_token_balances
-        .get(agent_id)
+        .get(funding_account_key.as_str())
         .map(|balance| balance.liquid_balance == 0)
         .unwrap_or(true)
         && !state.starter_oc_claims.contains_key(agent_id);

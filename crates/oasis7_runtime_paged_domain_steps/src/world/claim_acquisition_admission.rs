@@ -21,6 +21,43 @@ fn into_u128<T: Into<u128>>(v: T) -> u128 {
 
 pub const LIVEOPS: &str = MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanonicalOwnerAccountBuf([u8; 70]);
+
+impl CanonicalOwnerAccountBuf {
+    pub fn from_account_id(account_id: &str) -> Result<Self, &'static str> {
+        if account_id.len() != 70 || !account_id.starts_with("oc:pk:") {
+            return Err("invalid_canonical_owner_account_id");
+        }
+        if !account_id[6..]
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err("invalid_canonical_owner_account_id");
+        }
+        let mut buf = [0u8; 70];
+        buf.copy_from_slice(account_id.as_bytes());
+        Ok(Self(buf))
+    }
+
+    pub fn from_public_key(raw_pk: &str) -> Result<Self, &'static str> {
+        let trimmed = raw_pk.trim();
+        if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("invalid_starter_owner_public_key");
+        }
+        let mut buf = [0u8; 70];
+        buf[..6].copy_from_slice(b"oc:pk:");
+        for (dst, src) in buf[6..].iter_mut().zip(trimmed.bytes()) {
+            *dst = src.to_ascii_lowercase();
+        }
+        Ok(Self(buf))
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).expect("ascii canonical oc:pk account_id")
+    }
+}
+
 pub struct ClaimFunding {
     pub liquid: u128,
     pub restricted: u128,
@@ -35,6 +72,10 @@ pub trait AcquisitionRead {
     fn has_claim(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn manufactured(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn bound(&mut self, id: &str) -> Result<bool, Self::Error>;
+    fn bound_owner_account(
+        &mut self,
+        id: &str,
+    ) -> Result<Result<Option<CanonicalOwnerAccountBuf>, &'static str>, Self::Error>;
     fn owned(&mut self, id: &str) -> Result<usize, Self::Error>;
     fn occupancy(
         &mut self,
@@ -57,6 +98,7 @@ pub enum Denial<'a> {
 pub struct ClaimAcquisition<'a> {
     pub claimer: &'a str,
     pub target: &'a str,
+    pub owner_account: Option<CanonicalOwnerAccountBuf>,
     pub quote: AgentClaimCostQuote,
     pub funding: AgentClaimUpfrontFundingBreakdown,
     pub auto_restricted: u128,
@@ -72,6 +114,7 @@ impl ClaimAcquisition<'_> {
 pub fn decide_acquisition<'a, R: AcquisitionRead>(
     claimer: &'a str,
     target: &'a str,
+    explicit_owner_account: Option<CanonicalOwnerAccountBuf>,
     read: &mut R,
 ) -> Result<Result<ClaimAcquisition<'a>, Denial<'a>>, R::Error> {
     if !read.actor_exists(claimer)? {
@@ -121,7 +164,20 @@ pub fn decide_acquisition<'a, R: AcquisitionRead>(
             }));
         }
     };
-    let balances = read.funding(claimer)?;
+    let bound_owner = match read.bound_owner_account(claimer)? {
+        Ok(bound) => bound,
+        Err(reason) => return Ok(Err(Denial::Fixed(reason))),
+    };
+    if let (Some(explicit), Some(bound)) = (explicit_owner_account, bound_owner)
+        && explicit != bound
+    {
+        return Ok(Err(Denial::Fixed("agent_claim_owner_account_mismatch")));
+    }
+    let owner_account = explicit_owner_account.or(bound_owner);
+    let funding_key = owner_account
+        .as_ref()
+        .map_or(claimer, CanonicalOwnerAccountBuf::as_str);
+    let balances = read.funding(funding_key)?;
     let auto_restricted = quote.preview_restricted_starter_grant(
         balances.liquid,
         balances.restricted,
@@ -142,6 +198,7 @@ pub fn decide_acquisition<'a, R: AcquisitionRead>(
     Ok(Ok(ClaimAcquisition {
         claimer,
         target,
+        owner_account,
         quote,
         funding,
         auto_restricted,
@@ -167,6 +224,18 @@ impl AcquisitionRead for HotRead<'_> {
     }
     fn bound(&mut self, id: &str) -> Result<bool, Self::Error> {
         Ok(self.0.starter_oc_claims.contains_key(id))
+    }
+    fn bound_owner_account(
+        &mut self,
+        id: &str,
+    ) -> Result<Result<Option<CanonicalOwnerAccountBuf>, &'static str>, Self::Error> {
+        let Some(starter) = self.0.starter_oc_claims.get(id) else {
+            return Ok(Ok(None));
+        };
+        let Some(pk) = starter.public_key.as_deref() else {
+            return Ok(Ok(None));
+        };
+        Ok(CanonicalOwnerAccountBuf::from_public_key(pk).map(Some))
     }
     fn owned(&mut self, id: &str) -> Result<usize, Self::Error> {
         ClaimAcquisitionRead::new(self.0, ClaimAcquisitionStages::default()).owned_claim_count(
@@ -211,56 +280,59 @@ impl AcquisitionRead for HotRead<'_> {
 
 impl ClaimAcquisition<'_> {
     #[allow(clippy::useless_conversion)]
-    pub fn hot_event(&self, epoch: u64) -> DomainEvent {
+    pub fn hot_event(&self, epoch: u64, owner_auth_nonce: Option<u64>) -> DomainEvent {
         let quote = &self.quote;
-        DomainEvent::new_agent_claimed(oasis7_world_state::events::AgentClaimedEventInput {
-            acquisition_contract_version: 1,
-            claimer_agent_id: self.claimer.into(),
-            target_agent_id: self.target.into(),
-            owner_account_id: None,
-            reputation_tier: quote.reputation_tier,
-            slot_index: quote.slot_index,
-            activation_fee_amount: quote.activation_fee_amount,
-            activation_fee_burn_amount: quote.activation_fee_burn_amount,
-            activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
-            claim_bond_amount: quote.claim_bond_amount,
-            upfront_restricted_spent_amount: self
-                .funding
-                .upfront
-                .restricted_amount
-                .try_into()
-                .unwrap_or_default(),
-            upfront_liquid_spent_amount: self
-                .funding
-                .upfront
-                .liquid_amount
-                .try_into()
-                .unwrap_or_default(),
-            auto_issued_restricted_amount: self.auto_restricted.try_into().unwrap_or_default(),
-            auto_issued_restricted_source_treasury_bucket_id: self
-                .restricted_source()
-                .map(str::to_owned),
-            claim_bond_locked_restricted_amount: self
-                .funding
-                .claim_bond
-                .restricted_amount
-                .try_into()
-                .unwrap_or_default(),
-            claim_bond_locked_liquid_amount: self
-                .funding
-                .claim_bond
-                .liquid_amount
-                .try_into()
-                .unwrap_or_default(),
-            upkeep_per_epoch: quote.upkeep_per_epoch,
-            claimed_at_epoch: epoch,
-            upkeep_paid_through_epoch: epoch,
-            release_cooldown_epochs: quote.release_cooldown_epochs,
-            grace_epochs: quote.grace_epochs,
-            idle_warning_epochs: quote.idle_warning_epochs,
-            forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
-            forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
-        })
+        DomainEvent::new_agent_claimed_with_auth(
+            oasis7_world_state::events::AgentClaimedEventInput {
+                acquisition_contract_version: 1,
+                claimer_agent_id: self.claimer.into(),
+                target_agent_id: self.target.into(),
+                owner_account_id: self.owner_account.as_ref().map(|a| a.as_str().to_owned()),
+                reputation_tier: quote.reputation_tier,
+                slot_index: quote.slot_index,
+                activation_fee_amount: quote.activation_fee_amount,
+                activation_fee_burn_amount: quote.activation_fee_burn_amount,
+                activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
+                claim_bond_amount: quote.claim_bond_amount,
+                upfront_restricted_spent_amount: self
+                    .funding
+                    .upfront
+                    .restricted_amount
+                    .try_into()
+                    .unwrap_or_default(),
+                upfront_liquid_spent_amount: self
+                    .funding
+                    .upfront
+                    .liquid_amount
+                    .try_into()
+                    .unwrap_or_default(),
+                auto_issued_restricted_amount: self.auto_restricted.try_into().unwrap_or_default(),
+                auto_issued_restricted_source_treasury_bucket_id: self
+                    .restricted_source()
+                    .map(str::to_owned),
+                claim_bond_locked_restricted_amount: self
+                    .funding
+                    .claim_bond
+                    .restricted_amount
+                    .try_into()
+                    .unwrap_or_default(),
+                claim_bond_locked_liquid_amount: self
+                    .funding
+                    .claim_bond
+                    .liquid_amount
+                    .try_into()
+                    .unwrap_or_default(),
+                upkeep_per_epoch: quote.upkeep_per_epoch,
+                claimed_at_epoch: epoch,
+                upkeep_paid_through_epoch: epoch,
+                release_cooldown_epochs: quote.release_cooldown_epochs,
+                grace_epochs: quote.grace_epochs,
+                idle_warning_epochs: quote.idle_warning_epochs,
+                forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
+                forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
+            },
+            owner_auth_nonce,
+        )
     }
 }
 

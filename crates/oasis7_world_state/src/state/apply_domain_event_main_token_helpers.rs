@@ -89,7 +89,13 @@ pub fn restricted_starter_claim_grant_can_be_inserted(
     let locked_restricted = state
         .agent_claims
         .values()
-        .filter(|claim| claim.claim_owner_id == beneficiary_account_id)
+        .filter(|claim| {
+            claim
+                .owner_account_id
+                .as_deref()
+                .unwrap_or(claim.claim_owner_id.as_str())
+                == beneficiary_account_id
+        })
         .fold(0_u128, |acc, claim| {
             acc.saturating_add(claim.claim_bond_locked_restricted_amount)
         });

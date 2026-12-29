@@ -303,19 +303,20 @@ pub fn prepare_claim_upkeep_replay<'a, E>(
         }
         .into());
     }
-    let account = read.account.ok_or(Failure::MissingAccount(actor))?;
+    let funding_actor = claim.owner_account_id.as_deref().unwrap_or(actor);
+    let account = read.account.ok_or(Failure::MissingAccount(funding_actor))?;
     let restricted_after =
         restricted
             .checked_sub(restricted_spent_amount)
             .ok_or(Failure::RestrictedShort {
-                actor,
+                actor: funding_actor,
                 balance: restricted,
                 amount: restricted_spent_amount,
             })?;
     let liquid_after = liquid
         .checked_sub(liquid_spent_amount)
         .ok_or(Failure::LiquidShort {
-            actor,
+            actor: funding_actor,
             balance: liquid,
             amount: liquid_spent_amount,
         })?;

@@ -510,6 +510,10 @@ pub(super) fn serialize_governance_and_tokens<T: SerializeStruct>(
     if let Some(overlay) = main_token_monetary_overlay {
         overlay.serialize_claim_nonces(state, output)?;
         overlay.serialize_transfer_nonces(state, output)?;
+    } else if let Some(overlay) = agent_claim_economic_overlay {
+        overlay.serialize_nonces(state, output)?;
+    } else if let Some(overlay) = agent_claim_light_lifecycle_overlay {
+        overlay.serialize_nonces(state, output)?;
     } else {
         TickClaimTokenFields::serialize_nonces(tick_claim_tokens, state, output)?;
     }

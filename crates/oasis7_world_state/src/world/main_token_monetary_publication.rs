@@ -560,6 +560,12 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token transfer account_id cannot use reserved controller nonce prefix",
             ));
         }
+        if read.enforce_public_chain_guards {
+            oasis7_world_state_records::validate_canonical_main_token_account_id(from)
+                .map_err(invalid)?;
+            oasis7_world_state_records::validate_canonical_main_token_account_id(to)
+                .map_err(invalid)?;
+        }
         if amount == 0 {
             return Err(invalid("main token transfer amount must be > 0"));
         }
@@ -650,6 +656,10 @@ impl PreparedMainTokenMonetaryEvent {
             return Err(invalid(format!(
                 "main token treasury funder_account_id cannot be a direct treasury recipient: {funder}"
             )));
+        }
+        if read.enforce_public_chain_guards {
+            oasis7_world_state_records::validate_canonical_main_token_account_id(funder)
+                .map_err(invalid)?;
         }
         if !oasis7_world_state_records::is_main_token_genesis_direct_treasury_bucket(bucket) {
             return Err(invalid(format!(

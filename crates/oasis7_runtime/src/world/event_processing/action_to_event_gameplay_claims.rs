@@ -18,26 +18,12 @@ impl World {
                 player_id,
                 public_key.as_deref(),
             )),
-            Action::ClaimAgent {
-                claimer_agent_id,
-                target_agent_id,
-                ..
-            } => crate::world::claim_acquisition_admission::hot_claim(
-                self,
-                action_id,
-                claimer_agent_id,
-                target_agent_id,
+            Action::ClaimAgent { .. } => {
+                crate::world::claim_acquisition_admission::hot_claim(self, action_id, action)
+            }
+            Action::ReleaseAgentClaim { .. } => Ok(
+                crate::world::claim_release_admission::hot_release(self, action_id, action),
             ),
-            Action::ReleaseAgentClaim {
-                claimer_agent_id,
-                target_agent_id,
-                ..
-            } => Ok(crate::world::claim_release_admission::hot_release(
-                self,
-                action_id,
-                claimer_agent_id,
-                target_agent_id,
-            )),
             _ => unreachable!("unsupported variant reached its specialized dispatcher"),
         }
     }

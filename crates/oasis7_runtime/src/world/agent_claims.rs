@@ -18,11 +18,15 @@ impl ClaimDueRead for HotClaimDueRead<'_> {
         claim: &AgentClaimState,
         amount: u128,
     ) -> Result<Option<AgentClaimFundingSplit>, Self::Error> {
+        let funding_account_id = claim
+            .owner_account_id
+            .as_deref()
+            .unwrap_or(claim.claim_owner_id.as_str());
         Ok(split_agent_claim_spend(
             claim.slot_index,
-            self.0.main_token_liquid_balance(&claim.claim_owner_id),
+            self.0.main_token_liquid_balance(funding_account_id),
             self.0
-                .main_token_restricted_starter_claim_balance(&claim.claim_owner_id),
+                .main_token_restricted_starter_claim_balance(funding_account_id),
             amount,
         )
         .ok())

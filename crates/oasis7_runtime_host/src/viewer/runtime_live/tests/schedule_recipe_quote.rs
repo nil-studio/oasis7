@@ -64,7 +64,7 @@ fn seed_test_smelter_factory(server: &mut ViewerRuntimeLiveServer) -> Result<(),
         .submit_action(RuntimeAction::ClaimStarterOc {
             agent_id: agent_id.clone(),
             player_id: "test-smelter-fixture-player".to_string(),
-            public_key: None,
+            public_key: Some("11".repeat(32)),
         });
     server
         .world

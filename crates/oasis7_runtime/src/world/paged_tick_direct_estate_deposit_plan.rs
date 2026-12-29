@@ -242,15 +242,38 @@ where
                 false
             };
             let token = &self.starter_claims;
-            pay_lookup(base.restricted_starter_claim_grants.len(), actor_id, ctx)?;
+            let funding_owner = order.map_or(actor_id.as_str(), |o| o.owner_id.as_str());
+            let starter_row = match token.accepted_raw(funding_owner, ctx)? {
+                Some((_, row)) => Some(row),
+                None => {
+                    pay_lookup(base.starter_oc_claims.len(), funding_owner, ctx)?;
+                    base.starter_oc_claims.get(funding_owner)
+                }
+            };
+            let mut funding_account_buf = None;
+            if let Some(pk) = starter_row.and_then(|r| r.public_key.as_deref())
+                && let Ok(buf) = crate::world::claim_acquisition_admission::CanonicalOwnerAccountBuf::from_public_key(pk)
+            {
+                funding_account_buf = Some(buf);
+            }
+            if funding_account_buf.is_none()
+                && let Ok(Some(acct)) = base.resolve_agent_owner_account_id(funding_owner)
+                && let Ok(buf) = crate::world::claim_acquisition_admission::CanonicalOwnerAccountBuf::from_account_id(&acct)
+            {
+                funding_account_buf = Some(buf);
+            }
+            let funding_key = funding_account_buf
+                .as_ref()
+                .map_or(funding_owner, |b| b.as_str());
+            pay_lookup(base.restricted_starter_claim_grants.len(), funding_key, ctx)?;
             Some(oasis7_world_state::world_rules::OrderFiles {
                 reputation: self.contracts.reputation_entry(actor_id, ctx)?,
-                account: token.account(actor_id, ctx)?,
+                account: token.account(funding_key, ctx)?,
                 supply: token.supply(ctx)?,
                 ecosystem: token.treasury(crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, ctx)?,
                 grant: token
-                    .accepted_grant(actor_id, ctx)?
-                    .or_else(|| base.restricted_starter_claim_grants.get(actor_id)),
+                    .accepted_grant(funding_key, ctx)?
+                    .or_else(|| base.restricted_starter_claim_grants.get(funding_key)),
                 position: self
                     .agents
                     .read(actor_id, ctx)?

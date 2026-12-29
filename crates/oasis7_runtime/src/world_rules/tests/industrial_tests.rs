@@ -39,12 +39,12 @@ fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
     assert_eq!(q.expires_at, 15);
     state
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .liquid_balance = 488_000_000_000 - 1;
     state
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .restricted_starter_claim_balance = 10_000_000_000_000;
     assert_err_contains(
@@ -54,7 +54,7 @@ fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
     let wide_liquid = u128::from(u64::MAX) + 1_000_000_000_000;
     state
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .liquid_balance = wide_liquid;
     let wide_quote = state
@@ -84,7 +84,7 @@ fn quote_expiry_and_dependency_drift_do_not_reserve_assets() {
     let mut drifted = state.clone();
     drifted
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .liquid_balance -= 1;
     assert_err_contains(
@@ -106,8 +106,8 @@ fn confirmation_reserves_inputs_electricity_liquid_without_identity_or_claim() {
     assert_eq!(order(&state, &id).phase, P::Reserved);
     assert_eq!(order(&state, &id).completed_work_ticks, 0);
     assert_eq!(
-        state.main_token_balances["owner"].liquid_balance,
-        before.main_token_balances["owner"].liquid_balance - 488_000_000_000
+        state.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
+        before.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance - 488_000_000_000
     );
     assert_eq!(
         state.agents["owner"]
@@ -188,7 +188,7 @@ fn twelve_legal_ticks_produce_lot_and_delivery_settles_frozen_claim_once() {
     let mut state = industrial_fixture();
     let id = reserve(&mut state);
     let target = order(&state, &id).target_agent_id.clone();
-    let funds = state.main_token_balances["owner"].liquid_balance;
+    let funds = state.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance;
     produce(&mut state, &id);
     assert_eq!(order(&state, &id).phase, P::AwaitingDelivery);
     assert_eq!(order(&state, &id).completed_work_ticks, 12);
@@ -207,13 +207,19 @@ fn twelve_legal_ticks_produce_lot_and_delivery_settles_frozen_claim_once() {
         state.agent_claims[&target].upfront_restricted_spent_amount,
         0
     );
-    assert_eq!(state.main_token_balances["owner"].liquid_balance, funds);
+    assert_eq!(
+        state.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
+        funds
+    );
     assert_eq!(state.agents[&target].state.resources, Default::default());
     let restored: WorldState =
         serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
     assert_eq!(state, restored);
     apply(&mut state, &e, 25);
-    assert_eq!(state.main_token_balances["owner"].liquid_balance, funds);
+    assert_eq!(
+        state.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
+        funds
+    );
     assert!(matches!(
         PreparedWorldRule::prepare(
             &state,
@@ -758,7 +764,7 @@ fn blocked_original_source_timeout_retains_refund_and_overflow_cannot_partially_
     state.gameplay_policy.blocked_agents.clear();
     state
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .liquid_balance = u128::MAX;
     let before = state.clone();
@@ -779,13 +785,13 @@ fn blocked_original_source_timeout_retains_refund_and_overflow_cannot_partially_
     assert_eq!(state, before);
     state
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .liquid_balance = 0;
     advance(&mut state, &id, 22);
     assert!(!order(&state, &id).refund_pending);
     assert_eq!(
-        state.main_token_balances["owner"].liquid_balance,
+        state.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
         488_000_000_000
     );
 }

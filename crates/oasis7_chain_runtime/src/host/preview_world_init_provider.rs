@@ -204,7 +204,7 @@ pub(super) fn prepare(
             .is_none_or(|identity| {
                 identity.owner_binding != input.owner_binding || identity.generation != 1
             })
-        || world.main_token_liquid_balance(&input.agent_id) == 0
+        || world.main_token_liquid_balance(&format!("oc:pk:{owner_public_key}")) == 0
     {
         return Err("preview canonical owner/Agent/funding differs from request".into());
     }

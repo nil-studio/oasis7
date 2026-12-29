@@ -368,8 +368,9 @@ impl<'a> AgentClaimTerminalEvent<'a> {
         if penalty > 0 {
             plan.add_treasury(SLASH, penalty, &mut treasury_balance)?;
         }
+        let funding_actor = claim.owner_account_id.as_deref().unwrap_or(self.actor);
         if matches!(self.kind, TerminalKind::Release) || self.refund.total > 0 {
-            self.apply_refund(&mut plan, &mut treasury_balance)?;
+            self.apply_refund(&mut plan, funding_actor, &mut treasury_balance)?;
         }
         Ok(plan)
     }
@@ -460,6 +461,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
     fn apply_refund<E>(
         &self,
         plan: &mut AgentClaimTerminalPlan<'a>,
+        funding_actor: &'a str,
         treasury_balance: &mut impl FnMut(&str) -> Result<u128, E>,
     ) -> Result<(), AgentClaimTerminalReplayError<'a, E>> {
         let Refund {
@@ -471,13 +473,13 @@ impl<'a> AgentClaimTerminalEvent<'a> {
         } = self.refund;
         let mut circulating = liquid;
         if sink == Sink::BeneficiaryRestrictedBalance {
-            let account = plan.account_for_credit(self.actor);
+            let account = plan.account_for_credit(funding_actor);
             account.restricted =
                 account
                     .restricted
                     .checked_add(restricted)
                     .ok_or(Failure::RestrictedOverflow {
-                        actor: self.actor,
+                        actor: funding_actor,
                         current: account.restricted,
                         amount: restricted,
                     })?;
@@ -493,12 +495,12 @@ impl<'a> AgentClaimTerminalEvent<'a> {
         } else {
             plan.add_treasury(bucket, restricted, treasury_balance)?;
         }
-        let account = plan.account_for_credit(self.actor);
+        let account = plan.account_for_credit(funding_actor);
         account.liquid = account
             .liquid
             .checked_add(liquid)
             .ok_or(Failure::LiquidOverflow {
-                actor: self.actor,
+                actor: funding_actor,
                 current: account.liquid,
                 amount: liquid,
             })?;

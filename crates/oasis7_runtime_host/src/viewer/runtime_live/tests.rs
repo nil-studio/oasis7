@@ -148,10 +148,17 @@ fn seed_agent_chat_oc(server: &mut ViewerRuntimeLiveServer, agent_id: &str) {
             circulating_supply: 1_000_000,
             ..crate::runtime::MainTokenSupplyState::default()
         });
+    let funding_key = server
+        .world
+        .state()
+        .resolve_agent_owner_account_id(agent_id)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| agent_id.to_string());
     server
         .world
         .test_world_mut()
-        .set_main_token_account_balance(agent_id, 1, 0)
+        .set_main_token_account_balance(funding_key.as_str(), 1, 0)
         .expect("seed agent chat OC");
 }
 

@@ -162,13 +162,21 @@ impl Transition<'_> {
                 }
             }
         }
+        let funding_owner = rules
+            .agent_orders
+            .get(key)
+            .map(|o| o.owner_id.clone())
+            .unwrap_or_else(|| actor.to_string());
+        let funding_account_key = state.resolve_industrial_funding_account_key(&funding_owner)?;
         state
             .reputation_scores
             .extend(files.reputation.map(|v| (actor.into(), v)));
         if let Some(a) = files.account {
             let n = size(a, meter)?;
             scratch.add(meter, n)?;
-            state.main_token_balances.insert(actor.into(), a.clone());
+            state
+                .main_token_balances
+                .insert(funding_account_key.clone(), a.clone());
         }
         state.main_token_supply = files.supply.clone();
         state
@@ -179,7 +187,7 @@ impl Transition<'_> {
             scratch.add(meter, n)?;
             state
                 .restricted_starter_claim_grants
-                .insert(actor.into(), g.clone());
+                .insert(funding_account_key.clone(), g.clone());
         }
         if let Some(f) = &self.latest.factory {
             let n = size(f, meter)?;
@@ -308,7 +316,7 @@ impl Transition<'_> {
             .remove(&change.receipt.0)
             .ok_or_else(missing)?
             .result_id;
-        let mut payment = next.token_accounts.remove(actor);
+        let mut payment = next.token_accounts.remove(&funding_account_key);
         if let Some((id, mut amounts)) = next.ledgers.pop_first() {
             amounts.retain(|k, _| row.inputs.contains_key(k));
             let n = size(&amounts, meter)?;
@@ -339,7 +347,7 @@ impl Transition<'_> {
                 .remove(id)
                 .ok_or_else(missing)?;
             let location = next.locations.remove(id).ok_or_else(missing)?;
-            payment = state.main_token_balances.remove(actor);
+            payment = state.main_token_balances.remove(&funding_account_key);
             let claim_bytes = size(&claim, meter)?;
             let bytes =
                 checked_sum(&[size_of::<Delivery>(), claim_bytes, size(&location, meter)?])?;

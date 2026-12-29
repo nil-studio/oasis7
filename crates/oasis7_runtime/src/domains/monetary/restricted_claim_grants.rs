@@ -15,7 +15,13 @@ impl World {
         self.state
             .agent_claims
             .values()
-            .filter(|claim| claim.claim_owner_id == account_id)
+            .filter(|claim| {
+                claim
+                    .owner_account_id
+                    .as_deref()
+                    .unwrap_or(claim.claim_owner_id.as_str())
+                    == account_id
+            })
             .fold(0_u128, |acc, claim| {
                 acc.saturating_add(claim.claim_bond_locked_restricted_amount)
             })
@@ -45,7 +51,10 @@ impl World {
                 treasury_bucket_id: Some(bucket_id),
             };
         }
-        let account_id = claim.claim_owner_id.as_str();
+        let account_id = claim
+            .owner_account_id
+            .as_deref()
+            .unwrap_or(claim.claim_owner_id.as_str());
         let Some(grant) = self.state.restricted_starter_claim_grants.get(account_id) else {
             return RestrictedStarterClaimRefundDecision {
                 sink: RestrictedStarterClaimRefundSink::BeneficiaryRestrictedBalance,

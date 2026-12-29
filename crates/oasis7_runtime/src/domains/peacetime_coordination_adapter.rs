@@ -237,6 +237,16 @@ impl World {
         self.save_raw_w3(k, tid, state)
     }
 
+    fn resolve_peacetime_account_key(&self, id: &str) -> Result<String, WorldError> {
+        if is_sys_acct(id) {
+            return Ok(id.to_string());
+        }
+        self.state
+            .resolve_agent_owner_account_id(id)
+            .map_err(w3_err)
+            .map(|opt| opt.unwrap_or_else(|| id.to_string()))
+    }
+
     fn funding_for(
         &self,
         principal: &str,
@@ -246,10 +256,11 @@ impl World {
         if is_sys_acct(principal) {
             return Err(w3_err("system_escrow_cannot_be_principal"));
         }
+        let account_key = self.resolve_peacetime_account_key(principal)?;
         let b = self
             .state
             .main_token_balances
-            .get(principal)
+            .get(&account_key)
             .cloned()
             .unwrap_or_default();
         Ok(EscrowFundingCheckInputV1 {
@@ -271,17 +282,19 @@ impl World {
         if amount == 0 {
             return Ok(());
         }
+        let from_key = self.resolve_peacetime_account_key(from)?;
+        let to_key = self.resolve_peacetime_account_key(to)?;
         let nonce = self
             .state
             .main_token_transfer_nonces
-            .get(from)
+            .get(&from_key)
             .copied()
             .unwrap_or(0)
             .checked_add(1)
             .ok_or_else(|| w3_err("nonce_overflow"))?;
         let ev = DomainEvent::MainTokenTransferred {
-            from_account_id: from.into(),
-            to_account_id: to.into(),
+            from_account_id: from_key,
+            to_account_id: to_key,
             amount,
             nonce,
             asset_id: None,

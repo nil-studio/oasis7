@@ -268,11 +268,13 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         upkeep_per_epoch: upkeep,
         claimed_at_epoch: claimed,
         upkeep_paid_through_epoch: paid,
+        owner_account_id,
         ..
     } = event
     else {
         return Err(Failure::WrongEvent.into());
     };
+    let funding_actor = owner_account_id.as_deref().unwrap_or(actor.as_str());
     let activation = into_u128(*activation);
     let burn = into_u128(*burn);
     let treasury_activation = into_u128(*treasury_activation);
@@ -362,11 +364,11 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
                     current: read.liveops,
                     amount: auto,
                 })?;
-            account_id = account_id.or(Some(actor));
+            account_id = account_id.or(Some(funding_actor));
             restricted = restricted
                 .checked_add(auto)
                 .ok_or(Failure::RestrictedOverflow {
-                    actor,
+                    actor: funding_actor,
                     current: restricted,
                     amount: auto,
                 })?;
@@ -387,18 +389,18 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         } else {
             None
         };
-    let account_id = account_id.ok_or(Failure::MissingAccount(actor))?;
+    let account_id = account_id.ok_or(Failure::MissingAccount(funding_actor))?;
     restricted = restricted
         .checked_sub(restricted_spent)
         .ok_or(Failure::RestrictedShort {
-            actor,
+            actor: funding_actor,
             current: restricted,
             amount: restricted_spent,
         })?;
     let liquid = liquid
         .checked_sub(liquid_spent)
         .ok_or(Failure::LiquidShort {
-            actor,
+            actor: funding_actor,
             current: liquid,
             amount: liquid_spent,
         })?;

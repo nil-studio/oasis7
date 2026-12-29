@@ -50,6 +50,7 @@ use oasis7_world_state::state::TickRestrictedRows;
 use oasis7_world_state::world::main_token_monetary_publication::MonetaryEdits;
 #[path = "paged_tick_claim_token_root.rs"]
 mod root;
+pub(super) use monetary::PreparedTransferNonce;
 use terminal_treasury::OtherTreasuries;
 pub(super) use terminal_treasury::PreparedTerminalTokens;
 
@@ -346,12 +347,13 @@ impl<'a> StarterRows<'a> {
             .map(|key| self.treasury(key, ctx).map(|value| (key, value)))
             .transpose()?;
         let supply = self.supply(ctx)?;
-        let account = self.account(input.agent, ctx)?;
+        let account_key = input.account_id();
+        let account = self.account(account_key, ctx)?;
         if let Some(account) = account {
             ctx.charge_work(1, account.account_id.len() as u64)?;
         }
         let token = match prepare_starter_oc_tokens(
-            input.agent,
+            account_key,
             STARTER_OC_CLAIM_AMOUNT,
             source,
             supply,
@@ -377,7 +379,7 @@ impl<'a> StarterRows<'a> {
         for text in [
             Some(input.agent),
             Some(input.player),
-            input.key,
+            Some(input.key()),
             input.source,
         ]
         .into_iter()
@@ -390,8 +392,8 @@ impl<'a> StarterRows<'a> {
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
         let tokens = self.prepare_token_write(
             ClaimTokenWrite {
-                key: input.agent,
-                account_id: input.agent,
+                key: account_key,
+                account_id: account_key,
                 liquid: token.liquid,
                 vested: account.map_or(0, |row| row.vested_balance),
                 restricted: account.map_or(0, |row| row.restricted_starter_claim_balance),
@@ -405,7 +407,7 @@ impl<'a> StarterRows<'a> {
         let row = StarterOcClaimState {
             agent_id: input.agent.into(),
             player_id: input.player.into(),
-            public_key: input.key.map(str::to_owned),
+            public_key: Some(input.key().to_owned()),
             amount: STARTER_OC_CLAIM_AMOUNT,
             claimed_at: now,
             source_treasury_bucket_id: input.source.map(str::to_owned),
@@ -571,8 +573,39 @@ impl<C: FnMut() -> bool> StarterRead for StarterSource<'_, '_, '_, '_, C> {
             .claimed_value(id, |row| Some(row.player_id.as_str()), self.ctx)
     }
     fn claimed_key(&mut self, key: &str) -> Result<bool> {
-        self.rows
-            .claimed_value(key, |row| row.public_key.as_deref(), self.ctx)
+        self.rows.qualify(self.ctx)?;
+        self.ctx.charge_work(
+            (self
+                .rows
+                .rows
+                .len()
+                .saturating_add(self.rows.base.starter_oc_claims.len())
+                .saturating_mul(2)) as u64,
+            0,
+        )?;
+        for row in self.rows.rows.values() {
+            StarterRows::check_row(row, self.ctx)?;
+            self.ctx.charge_work(1, key.len() as u64)?;
+            if row
+                .value
+                .public_key
+                .as_deref()
+                .is_some_and(|pk| pk.eq_ignore_ascii_case(key))
+            {
+                return Ok(true);
+            }
+        }
+        for claim in self.rows.base.starter_oc_claims.values() {
+            self.ctx.charge_work(1, key.len() as u64)?;
+            if claim
+                .public_key
+                .as_deref()
+                .is_some_and(|pk| pk.eq_ignore_ascii_case(key))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn treasury(&mut self) -> Result<u128> {
         self.rows.treasury(ECOSYSTEM, self.ctx)
@@ -686,7 +719,7 @@ where
                             DomainEventParts::StarterOcClaimed {
                                 agent_id: input.agent,
                                 player_id: input.player,
-                                public_key: input.key,
+                                public_key: Some(input.key()),
                                 amount: STARTER_OC_CLAIM_AMOUNT,
                                 claimed_at: now,
                                 source_treasury_bucket_id: input.source,

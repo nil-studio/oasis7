@@ -59,7 +59,10 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
         {
             return Ok(None);
         }
-        let owner = claim.claim_owner_id.as_str();
+        let owner = claim
+            .owner_account_id
+            .as_deref()
+            .unwrap_or(claim.claim_owner_id.as_str());
         if let Some(grant) = self.tokens.accepted_grant(owner, self.ctx)? {
             return Ok(Some(grant));
         }
@@ -172,6 +175,9 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
                     .saturating_add(terminal_bucket(event.value()).len()) as u64,
             )?;
         }
+        let funding_key = raw
+            .and_then(|c| c.owner_account_id.as_deref())
+            .unwrap_or(actor);
         let (account, supply, staged_ecosystem) = if let Some(before) = &prelude {
             let (previous_owner, _) = claim_event_keys(before.first.value());
             self.ctx
@@ -183,7 +189,7 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
             (Some(account), supply, ecosystem)
         } else {
             (
-                self.tokens.account(actor, self.ctx)?,
+                self.tokens.account(funding_key, self.ctx)?,
                 self.tokens.supply(self.ctx)?,
                 None,
             )
@@ -212,7 +218,7 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
             Err(AgentClaimTerminalReplayError::Source(error)) => return Err(error),
         };
         let tokens = self.tokens.prepare_terminal_token_write(
-            actor,
+            funding_key,
             plan,
             staged_ecosystem,
             self.maximum,

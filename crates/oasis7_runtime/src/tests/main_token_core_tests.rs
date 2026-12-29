@@ -483,15 +483,25 @@ fn main_token_transfer_action_moves_liquid_balance_and_updates_nonce() {
         total_burned: 0,
     });
     world
-        .set_main_token_account_balance("player:alice", 900, 0)
+        .set_main_token_account_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
+            900,
+            0,
+        )
         .expect("seed alice");
     world
-        .set_main_token_account_balance("player:bob", 100, 0)
+        .set_main_token_account_balance(
+            "oc:pk:2222222222222222222222222222222222222222222222222222222222222222",
+            100,
+            0,
+        )
         .expect("seed bob");
 
     world.submit_action(Action::TransferMainToken {
-        from_account_id: "player:alice".to_string(),
-        to_account_id: "player:bob".to_string(),
+        from_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+            .to_string(),
+        to_account_id: "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+            .to_string(),
         amount: 250,
         nonce: 1,
         asset_id: Some("main_token".to_string()),
@@ -508,10 +518,22 @@ fn main_token_transfer_action_moves_liquid_balance_and_updates_nonce() {
     });
     world.step().expect("transfer main token");
 
-    assert_eq!(world.main_token_liquid_balance("player:alice"), 650);
-    assert_eq!(world.main_token_liquid_balance("player:bob"), 350);
     assert_eq!(
-        world.main_token_last_transfer_nonce("player:alice"),
+        world.main_token_liquid_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
+        650
+    );
+    assert_eq!(
+        world.main_token_liquid_balance(
+            "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+        ),
+        350
+    );
+    assert_eq!(
+        world.main_token_last_transfer_nonce(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
         Some(1)
     );
     assert_eq!(world.main_token_supply().total_supply, 1_000);
@@ -526,8 +548,14 @@ fn main_token_transfer_action_moves_liquid_balance_and_updates_nonce() {
             asset_id,
             memo,
         }) => {
-            assert_eq!(from_account_id, "player:alice");
-            assert_eq!(to_account_id, "player:bob");
+            assert_eq!(
+                from_account_id,
+                "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+            );
+            assert_eq!(
+                to_account_id,
+                "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+            );
             assert_eq!(*amount, 250);
             assert_eq!(*nonce, 1);
             assert_eq!(asset_id.as_deref(), Some("main_token"));
@@ -551,15 +579,25 @@ fn main_token_transfer_action_rejects_insufficient_balance_without_mutation() {
         total_burned: 0,
     });
     world
-        .set_main_token_account_balance("player:alice", 10, 0)
+        .set_main_token_account_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
+            10,
+            0,
+        )
         .expect("seed alice");
     world
-        .set_main_token_account_balance("player:bob", 0, 0)
+        .set_main_token_account_balance(
+            "oc:pk:2222222222222222222222222222222222222222222222222222222222222222",
+            0,
+            0,
+        )
         .expect("seed bob");
 
     world.submit_action(Action::TransferMainToken {
-        from_account_id: "player:alice".to_string(),
-        to_account_id: "player:bob".to_string(),
+        from_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+            .to_string(),
+        to_account_id: "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+            .to_string(),
         amount: 11,
         nonce: 1,
         asset_id: Some("main_token".to_string()),
@@ -578,9 +616,24 @@ fn main_token_transfer_action_rejects_insufficient_balance_without_mutation() {
         .step()
         .expect("insufficient transfer should be rejected");
 
-    assert_eq!(world.main_token_liquid_balance("player:alice"), 10);
-    assert_eq!(world.main_token_liquid_balance("player:bob"), 0);
-    assert_eq!(world.main_token_last_transfer_nonce("player:alice"), None);
+    assert_eq!(
+        world.main_token_liquid_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
+        10
+    );
+    assert_eq!(
+        world.main_token_liquid_balance(
+            "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+        ),
+        0
+    );
+    assert_eq!(
+        world.main_token_last_transfer_nonce(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
+        None
+    );
 
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
@@ -607,15 +660,25 @@ fn main_token_transfer_action_rejects_nonce_replay() {
         total_burned: 0,
     });
     world
-        .set_main_token_account_balance("player:alice", 100, 0)
+        .set_main_token_account_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
+            100,
+            0,
+        )
         .expect("seed alice");
     world
-        .set_main_token_account_balance("player:bob", 0, 0)
+        .set_main_token_account_balance(
+            "oc:pk:2222222222222222222222222222222222222222222222222222222222222222",
+            0,
+            0,
+        )
         .expect("seed bob");
 
     world.submit_action(Action::TransferMainToken {
-        from_account_id: "player:alice".to_string(),
-        to_account_id: "player:bob".to_string(),
+        from_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+            .to_string(),
+        to_account_id: "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+            .to_string(),
         amount: 30,
         nonce: 1,
         asset_id: None,
@@ -632,13 +695,17 @@ fn main_token_transfer_action_rejects_nonce_replay() {
     });
     world.step().expect("first transfer");
     assert_eq!(
-        world.main_token_last_transfer_nonce("player:alice"),
+        world.main_token_last_transfer_nonce(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
         Some(1)
     );
 
     world.submit_action(Action::TransferMainToken {
-        from_account_id: "player:alice".to_string(),
-        to_account_id: "player:bob".to_string(),
+        from_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+            .to_string(),
+        to_account_id: "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+            .to_string(),
         amount: 10,
         nonce: 1,
         asset_id: None,
@@ -655,10 +722,22 @@ fn main_token_transfer_action_rejects_nonce_replay() {
     });
     world.step().expect("replay transfer should be rejected");
 
-    assert_eq!(world.main_token_liquid_balance("player:alice"), 70);
-    assert_eq!(world.main_token_liquid_balance("player:bob"), 30);
     assert_eq!(
-        world.main_token_last_transfer_nonce("player:alice"),
+        world.main_token_liquid_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
+        70
+    );
+    assert_eq!(
+        world.main_token_liquid_balance(
+            "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+        ),
+        30
+    );
+    assert_eq!(
+        world.main_token_last_transfer_nonce(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
         Some(1)
     );
 

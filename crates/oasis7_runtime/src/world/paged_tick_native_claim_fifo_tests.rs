@@ -20,7 +20,9 @@ fn native_claim_fifo_rechecks_starter_ownership_and_spends_once_before_release()
         let starter = || Action::ClaimStarterOc {
             agent_id: "member".into(),
             player_id: "player".into(),
-            public_key: Some("key-a".into()),
+            public_key: Some(
+                "1111111111111111111111111111111111111111111111111111111111111111".into(),
+            ),
         };
         let acquire = |owner: &str| crate::new_claim_agent_action(owner, "target");
         let release = || crate::new_release_agent_claim_action("owner", "target");

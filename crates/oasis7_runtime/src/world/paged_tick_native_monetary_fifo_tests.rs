@@ -267,7 +267,9 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
         Action::ClaimStarterOc {
             agent_id: "starter".into(),
             player_id: "player-1".into(),
-            public_key: Some("pk-1".into()),
+            public_key: Some(
+                "1111111111111111111111111111111111111111111111111111111111111111".into(),
+            ),
         },
     ] {
         source.submit_action(action);
@@ -276,9 +278,10 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
     compare(source, last, |prefix, events| {
         let state = &prefix.state;
         assert_eq!(
-            state.main_token_balances["starter"].liquid_balance,
+            state.main_token_balances["oc:pk:1111111111111111111111111111111111111111111111111111111111111111"].liquid_balance,
             100_000_000
         );
+        assert!(!state.main_token_balances.contains_key("starter"));
         assert_eq!(
             state.main_token_balances["protocol:team"].vested_balance,
             250_000_000_000_000_000

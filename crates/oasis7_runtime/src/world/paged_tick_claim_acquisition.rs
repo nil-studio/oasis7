@@ -5,11 +5,12 @@ use super::{
     claims::{ClaimRows, PreparedAcquiredClaim},
     materials::{MaterialRows, PreparedBuildMaterials},
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
-    starter_claims::{ClaimTokenWrite, PreparedTokens, StarterRows},
+    starter_claims::{ClaimTokenWrite, PreparedTokens, PreparedTransferNonce, StarterRows},
 };
 use crate::world::{
     claim_acquisition_admission::{
-        AcquisitionRead, ClaimAcquisition, ClaimFunding, Denial, LIVEOPS, decide_acquisition,
+        AcquisitionRead, CanonicalOwnerAccountBuf, ClaimAcquisition, ClaimFunding, Denial, LIVEOPS,
+        decide_acquisition, verify_inline_claim_or_release_auth,
     },
     paged_actions::PagedActionError,
     paid_diagnostic,
@@ -120,6 +121,20 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
     }
     fn bound(&mut self, id: &str) -> Result<bool> {
         self.read(|view, meter| Ok(view.starter(id, meter)?.is_some()))
+    }
+    fn bound_owner_account(
+        &mut self,
+        id: &str,
+    ) -> Result<std::result::Result<Option<CanonicalOwnerAccountBuf>, &'static str>> {
+        self.read(|view, meter| {
+            let Some(starter) = view.starter(id, meter)? else {
+                return Ok(Ok(None));
+            };
+            let Some(pk) = starter.public_key.as_deref() else {
+                return Ok(Ok(None));
+            };
+            Ok(CanonicalOwnerAccountBuf::from_public_key(pk).map(Some))
+        })
     }
     fn owned(&mut self, id: &str) -> Result<usize> {
         self.read(|view, meter| view.owned_claim_count(id, meter))
@@ -279,6 +294,7 @@ fn rejection<C: FnMut() -> bool>(
 
 fn acquire_body<C: FnMut() -> bool>(
     decision: &ClaimAcquisition<'_>,
+    owner_auth_nonce: Option<u64>,
     epoch: u64,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
@@ -309,8 +325,11 @@ fn acquire_body<C: FnMut() -> bool>(
             idle_warning_epochs: quote.idle_warning_epochs,
             forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
             forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
-            owner_account_id: None,
-            owner_auth_nonce: &None,
+            owner_account_id: decision
+                .owner_account
+                .as_ref()
+                .map(CanonicalOwnerAccountBuf::as_str),
+            owner_auth_nonce: &owner_auth_nonce,
         },
         maximum,
     )?)
@@ -502,6 +521,8 @@ where
             };
             let Some(event) = prepare_quote(
                 selected,
+                world.bound_main_token_chain_id(),
+                world.bft_governance_parent.is_some(),
                 world.governance_epoch_for_time(now),
                 maximum,
                 &mut read,
@@ -527,6 +548,9 @@ where
     fn install_acquisition(&mut self, writes: PreparedClaimWrites) {
         writes.claim.apply(&mut self.claims);
         writes.tokens.apply(&mut self.starter_claims);
+        if let Some(nonce) = writes.nonce {
+            nonce.apply(&mut self.starter_claims);
+        }
         writes.actor.apply(&mut self.agents);
         writes.materials.apply(&mut self.materials);
     }
@@ -554,6 +578,8 @@ where
             }
             prepare_quote(
                 &front.original,
+                world.bound_main_token_chain_id(),
+                world.bft_governance_parent.is_some(),
                 world.governance_epoch_for_time(self.clock.time()),
                 maximum,
                 &mut read,
@@ -562,8 +588,34 @@ where
     }
 }
 
+fn auth_rejection<C: FnMut() -> bool>(
+    action_id: u64,
+    reason: &str,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedTickDomainEvent> {
+    let (note, _fee) = paid_diagnostic::prepare(
+        format_args!("claim agent auth rejected: {reason}"),
+        0,
+        maximum,
+        CAPACITY,
+        ctx,
+    )?;
+    Ok(ctx.construct_tick_domain_event_body(
+        DomainEventParts::ActionRejected {
+            action_id,
+            reason: RejectReasonParts::RuleDenied {
+                notes: TickTextList::Texts(&[&note]),
+            },
+        },
+        maximum,
+    )?)
+}
+
 fn prepare_quote<C: FnMut() -> bool>(
     selected: &crate::ActionEnvelope,
+    expected_chain_id: Option<&str>,
+    require_auth: bool,
     epoch: u64,
     maximum: usize,
     read: &mut PaidAcquisition<'_, '_, '_, '_, C>,
@@ -583,8 +635,36 @@ fn prepare_quote<C: FnMut() -> bool>(
         .ctx
         .memory_budget()
         .reserve(1024, MemoryClass::Ordinary)?;
-    let event = match decide_acquisition(claimer_agent_id, target_agent_id, read)? {
-        Ok(decision) => acquire_body(&decision, epoch, maximum, read.ctx)?,
+    let mut nonce_error: Option<PagedActionError> = None;
+    let verified_auth = match verify_inline_claim_or_release_auth(
+        &selected.action,
+        expected_chain_id,
+        require_auth,
+        |nonce_key| match read.tokens.transfer_nonce(nonce_key, read.ctx) {
+            Ok(last) => Ok(last),
+            Err(err) => {
+                nonce_error = Some(err);
+                Err("paged_nonce_read_failed".into())
+            }
+        },
+    ) {
+        Ok(auth) => auth,
+        Err(reason) => {
+            if let Some(err) = nonce_error {
+                return Err(err);
+            }
+            return Ok(Some(auth_rejection(
+                selected.id,
+                &reason,
+                maximum,
+                read.ctx,
+            )?));
+        }
+    };
+    let explicit_owner = verified_auth.as_ref().map(|a| a.owner_account);
+    let auth_nonce = verified_auth.as_ref().map(|a| a.nonce);
+    let event = match decide_acquisition(claimer_agent_id, target_agent_id, explicit_owner, read)? {
+        Ok(decision) => acquire_body(&decision, auth_nonce, epoch, maximum, read.ctx)?,
         Err(denial) => rejection(selected.id, denial, maximum, read.ctx)?,
     };
     Ok(Some(event))
@@ -691,6 +771,7 @@ impl<'row> PriorClaimStages<'row> {
 struct PreparedClaimWrites {
     claim: PreparedAcquiredClaim,
     tokens: PreparedTokens,
+    nonce: Option<PreparedTransferNonce>,
     actor: PreparedBuildActor,
     materials: PreparedBuildMaterials,
 }
@@ -734,11 +815,14 @@ fn prepare_writes<C: FnMut() -> bool>(
         claimer_agent_id: actor,
         target_agent_id: target,
         auto_issued_restricted_source_treasury_bucket_id: bond_source,
+        owner_account_id,
+        owner_auth_nonce,
         ..
     } = event
     else {
         return Ok(Ok(None));
     };
+    let funding_key = owner_account_id.as_deref().unwrap_or(actor.as_str());
     // The just-prepared native body already matched all existence, target,
     // supplier, owner and exact quote gates against this same immutable view.
     // Raw recorded replay separately requires delivered provenance.
@@ -770,7 +854,8 @@ fn prepare_writes<C: FnMut() -> bool>(
             read.ctx,
         )?));
     };
-    let account = latest_token_account(read.tokens, read.state, read.staged, actor, read.ctx)?;
+    let account =
+        latest_token_account(read.tokens, read.state, read.staged, funding_key, read.ctx)?;
     let liveops = latest_treasury(read.tokens, LIVEOPS, read.staged.liveops_balance, read.ctx)?;
     let ecosystem = latest_treasury(
         read.tokens,
@@ -778,12 +863,12 @@ fn prepare_writes<C: FnMut() -> bool>(
         read.staged.ecosystem_balance,
         read.ctx,
     )?;
-    let active_restricted_grant = match read.tokens.accepted_grant(actor, read.ctx)? {
+    let active_restricted_grant = match read.tokens.accepted_grant(funding_key, read.ctx)? {
         Some(grant) => Some(grant),
         None => latest(
             &read.state.restricted_starter_claim_grants,
             read.staged.grants,
-            actor,
+            funding_key,
             read.ctx,
         )?,
     }
@@ -832,6 +917,7 @@ fn prepare_writes<C: FnMut() -> bool>(
     for bytes in [
         Some(actor.len()),
         Some(target.len()),
+        owner_account_id.as_ref().map(String::len),
         bond_source.as_ref().map(String::len),
         root.map(|_| actor.len()),
         root.map(|root| root.player_id.len()),
@@ -883,8 +969,8 @@ fn prepare_writes<C: FnMut() -> bool>(
     )?;
     let tokens = read.tokens.prepare_token_write(
         ClaimTokenWrite {
-            key: actor,
-            account_id: token.account_id,
+            key: funding_key,
+            account_id: funding_key,
             liquid: token.liquid,
             vested: token.vested,
             restricted: token.restricted,
@@ -895,6 +981,23 @@ fn prepare_writes<C: FnMut() -> bool>(
         token_limit,
         read.ctx,
     )?;
+    let nonce =
+        if let (Some(acct), Some(auth_nonce)) = (owner_account_id.as_deref(), *owner_auth_nonce) {
+            let Ok(nonce_key) = crate::main_token::main_token_controller_nonce_key(acct) else {
+                return Ok(Err(replay_rejection(
+                    id,
+                    "invalid_agent_claim_owner_nonce_key",
+                    maximum,
+                    read.ctx,
+                )?));
+            };
+            Some(
+                read.tokens
+                    .prepare_transfer_nonce(&nonce_key, auth_nonce, maximum, read.ctx)?,
+            )
+        } else {
+            None
+        };
     let actor = read
         .actors
         .prepare_build_actor(actor, None, now, read.ctx)?;
@@ -908,6 +1011,7 @@ fn prepare_writes<C: FnMut() -> bool>(
     Ok(Ok(Some(PreparedClaimWrites {
         claim,
         tokens,
+        nonce,
         actor,
         materials,
     })))

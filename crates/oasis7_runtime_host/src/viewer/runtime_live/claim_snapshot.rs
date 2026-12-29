@@ -38,21 +38,26 @@ pub(super) fn build_player_agent_claim_snapshot(
         .get(primary_agent_id)
         .copied()
         .unwrap_or(0);
+    let funding_account_key = state
+        .resolve_agent_owner_account_id(primary_agent_id)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| primary_agent_id.to_string());
     let raw_liquid_main_token_balance = state
         .main_token_balances
-        .get(primary_agent_id)
+        .get(funding_account_key.as_str())
         .map(|balance| balance.liquid_balance)
         .unwrap_or(0);
     let raw_restricted_starter_claim_balance = state
         .main_token_balances
-        .get(primary_agent_id)
+        .get(funding_account_key.as_str())
         .map(|balance| balance.restricted_starter_claim_balance)
         .unwrap_or(0);
     let liquid_main_token_balance = into_u128(raw_liquid_main_token_balance);
     let restricted_starter_claim_balance = into_u128(raw_restricted_starter_claim_balance);
     let has_active_restricted_grant = state
         .restricted_starter_claim_grants
-        .get(primary_agent_id)
+        .get(funding_account_key.as_str())
         .is_some_and(|grant| grant.status == RestrictedStarterClaimGrantStatus::Issued);
     let raw_liveops_pool_balance = state
         .main_token_treasury_balances

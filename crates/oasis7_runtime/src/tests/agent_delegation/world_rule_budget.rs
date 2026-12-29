@@ -55,14 +55,21 @@ fn manufacturing_base() -> WorldState {
     state
 }
 fn industrial_fixture() -> WorldState {
+    const OWNER_PK: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+    const OWNER_ACCT: &str =
+        "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
     let mut state = manufacturing_base();
     state.agent_claims.clear();
+    if let Some(mut bal) = state.main_token_balances.remove(AGENT_ID) {
+        bal.account_id = OWNER_ACCT.into();
+        state.main_token_balances.insert(OWNER_ACCT.into(), bal);
+    }
     state.starter_oc_claims.insert(
         AGENT_ID.into(),
         crate::gameplay_state::StarterOcClaimState {
             agent_id: AGENT_ID.into(),
             player_id: "player".into(),
-            public_key: Some("owner-key".into()),
+            public_key: Some(OWNER_PK.into()),
             ..Default::default()
         },
     );

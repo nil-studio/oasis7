@@ -28,6 +28,25 @@ fn times(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b).ok_or_else(invalid)
 }
 
+// dark: #11199
+pub(in super::super) struct PreparedTransferNonce {
+    key: String,
+    nonce: u64,
+    fee: MemoryReservation,
+}
+
+impl PreparedTransferNonce {
+    pub(in super::super) fn apply(mut self, rows: &mut StarterRows<'_>) {
+        if let Some(held) = &mut rows.monetary_fee {
+            held.merge(&mut self.fee)
+                .expect("same pool transfer nonce reservation");
+        } else {
+            rows.monetary_fee = Some(self.fee);
+        }
+        rows.monetary.transfers.insert(self.key, self.nonce);
+    }
+}
+
 /// Only the two point accounts, one retained bucket, and bounded policy
 /// and treasury lookups can contribute variable data besides the action.
 impl StarterRows<'_> {
@@ -517,6 +536,40 @@ impl StarterRows<'_> {
         }
         pay_lookup(self.base.main_token_transfer_nonces.len(), key, ctx)?;
         Ok(self.base.main_token_transfer_nonces.get(key).copied())
+    }
+
+    // dark: #11199
+    pub(in super::super) fn prepare_transfer_nonce<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        nonce: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedTransferNonce> {
+        self.qualify(ctx)?;
+        if self
+            .monetary_fee
+            .as_ref()
+            .is_some_and(|f| !f.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        pay_lookup(self.monetary.transfers.len(), key, ctx)?;
+        let bytes = if self.monetary.transfers.contains_key(key) {
+            0
+        } else {
+            plus(tree::<String, u64>(1)?, key.len())?
+        };
+        if bytes > maximum {
+            return Err(invalid());
+        }
+        ctx.charge_work(4, bytes as u64)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        Ok(PreparedTransferNonce {
+            key: key.to_owned(),
+            nonce,
+            fee,
+        })
     }
     pub(in super::super) fn apply_recorded_main_token_transfer<C: FnMut() -> bool>(
         &mut self,

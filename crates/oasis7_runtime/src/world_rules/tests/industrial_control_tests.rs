@@ -7,7 +7,7 @@ fn manufactured_actor_cannot_reuse_unbound_first_claim_to_expand_without_an_orde
     let (mut state, child) = delivered();
     state
         .main_token_balances
-        .get_mut("owner")
+        .get_mut(super::industrial_fixture::INDUSTRIAL_OWNER_ACCT)
         .unwrap()
         .liquid_balance -= 2_000_000_000_000;
     for actor in [child.as_str(), "primary"] {
@@ -174,7 +174,7 @@ fn raw_starter_support_cannot_replace_claim_backed_control() {
     let e = DomainEvent::StarterOcClaimed {
         agent_id: target,
         player_id: "new-player".into(),
-        public_key: Some("new-key".into()),
+        public_key: Some("2222222222222222222222222222222222222222222222222222222222222222".into()),
         amount: 100,
         claimed_at: 25,
         source_treasury_bucket_id: None,

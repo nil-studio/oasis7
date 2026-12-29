@@ -104,8 +104,13 @@ pub(super) fn exercise(
         first["claim"]["source_treasury_bucket_id"],
         oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL
     );
+    let claimed_pk = first["claim"]["public_key"].as_str().expect("starter pk");
     assert_eq!(
-        into_u128(claimed.world.main_token_liquid_balance(&agent.agent_id)),
+        into_u128(
+            claimed
+                .world
+                .main_token_liquid_balance(&format!("oc:pk:{claimed_pk}"))
+        ),
         amount
     );
     assert_eq!(

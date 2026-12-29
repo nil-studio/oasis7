@@ -432,12 +432,15 @@ mod tests {
             "funding must preserve baseline tick 2"
         );
         const S325: u128 = 325_000_000_000;
+        let provider_account =
+            oasis7_runtime::World::local_test_provider_main_token_account_id("starter-agent-0");
+        let recipient_account = "protocol:devlocal.local-test-recipient";
         assert_eq!(world.main_token_config().initial_supply, S325);
         assert_eq!(world.main_token_supply().total_supply, S325);
         assert_eq!(world.main_token_supply().circulating_supply, S325);
-        assert_eq!(world.main_token_liquid_balance("starter-agent-0"), S325);
+        assert_eq!(world.main_token_liquid_balance(&provider_account), S325);
         assert_eq!(
-            world.main_token_last_claim_nonce("starter-agent-0"),
+            world.main_token_last_claim_nonce(&provider_account),
             Some(1)
         );
         let funding_events = world
@@ -464,12 +467,12 @@ mod tests {
             if allocations.len() == 1
                 && allocations[0].bucket_id == "dev_local_w3_starter_vesting"
                 && allocations[0].ratio_bps == 10_000
-                && allocations[0].recipient == "starter-agent-0"
+                && allocations[0].recipient == provider_account
                 && allocations[0].cliff_epochs == 0
                 && allocations[0].linear_unlock_epochs == 0
                 && allocations[0].start_epoch == 0
                 && bucket_id == "dev_local_w3_starter_vesting"
-                && beneficiary == "starter-agent-0"
+                && beneficiary == &provider_account
         ));
         assert_eq!(
             world
@@ -483,8 +486,8 @@ mod tests {
             "Builtin cognition allowance is independent from OC"
         );
         world.submit_action(Action::TransferMainToken {
-            from_account_id: "starter-agent-0".to_string(),
-            to_account_id: "local-test-recipient".to_string(),
+            from_account_id: provider_account.clone(),
+            to_account_id: recipient_account.to_string(),
             amount: 325_000_000_000,
             nonce: 1,
             asset_id: Some("main_token".to_string()),
@@ -510,9 +513,9 @@ mod tests {
             .expect("persist post-spend world");
         let restarted = oasis7_runtime_world_host::world::load_from_dir(&world_dir)
             .expect("restart post-spend world");
-        assert_eq!(restarted.main_token_liquid_balance("starter-agent-0"), 0);
+        assert_eq!(restarted.main_token_liquid_balance(&provider_account), 0);
         assert_eq!(
-            restarted.main_token_liquid_balance("local-test-recipient"),
+            restarted.main_token_liquid_balance(recipient_account),
             325_000_000_000
         );
         let journal_len_after_spend = restarted.journal().events.len();
@@ -521,9 +524,9 @@ mod tests {
         let reused = oasis7_runtime_world_host::world::load_from_dir(&world_dir)
             .expect("reload reused world");
         assert_eq!(reused.journal().events.len(), journal_len_after_spend);
-        assert_eq!(reused.main_token_liquid_balance("starter-agent-0"), 0);
+        assert_eq!(reused.main_token_liquid_balance(&provider_account), 0);
         assert_eq!(
-            reused.main_token_liquid_balance("local-test-recipient"),
+            reused.main_token_liquid_balance(recipient_account),
             325_000_000_000
         );
         let mut mismatched_options = options.clone();
