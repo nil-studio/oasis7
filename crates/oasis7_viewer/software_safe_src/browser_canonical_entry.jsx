@@ -18,7 +18,7 @@ export function BrowserCanonicalEntry(props) {
   const read = value => typeof value === "function" ? value() : value;
   const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
   const [binding, setBinding] = createSignal(null), [agentId, setAgentId] = createSignal(null);
-  const [busy, setBusy] = createSignal(false), [error, setError] = createSignal("");
+  const [busy, setBusy] = createSignal(false), [error, setError] = createSignal(""), [errorCode, setErrorCode] = createSignal("");
   const identities = props.identityStore || createBrowserOwnerIdentity();
   const client = props.accountClient || createPasskeyAccountClient();
   const owners = new Map();
@@ -29,7 +29,7 @@ export function BrowserCanonicalEntry(props) {
     const current = () => alive && expected === generation;
     // Unmount before waiting for the account. Abort old operations and discard
     // consent even if verification never completes or returns the same account.
-    setBusy(true); setBinding(null); setAgentId(null); setError("");
+    setBusy(true); setBinding(null); setAgentId(null); setError(""); setErrorCode("");
     async function verifyAccount() {
       let account = null;
       try { account = authenticatedAccount(await client.session()); }
@@ -66,6 +66,7 @@ export function BrowserCanonicalEntry(props) {
       setBinding({ account, config, owner });
     } catch (failure) {
       if (!current()) return;
+      setErrorCode(String(failure?.code || failure?.message || "entry_error"));
       setError(failure?.message === "owner_mismatch" || failure?.code === "identity_missing"
         ? tr("本机玩家身份已改变或缺失。请恢复原身份后重试。", "The browser owner identity changed or is missing. Restore the original identity and retry.")
         : tr("未能核对登录或恢复本账号的本机玩家身份。请检查登录与浏览器存储后重试。", "Account or browser owner identity could not be verified. Check sign-in and browser storage, then retry."));
@@ -75,9 +76,34 @@ export function BrowserCanonicalEntry(props) {
   }
   onMount(() => { void refresh(); });
   onCleanup(() => { alive = false; generation += 1; previousModel = null; });
-  return <section class="stack" aria-label={tr("普通账号首局入口", "Ordinary account first session")}>
-    <h2>{tr("开始第一座工厂", "Start your first factory")}</h2>
-    <p>{tr("先登录账号，再核对本世界的玩家身份。首局会带你读资源、确认授权、亲手提交首批生产，然后自己选择下一步。", "Sign in, then verify your player identity in this world. Read resources, confirm authority, submit your first production batch, then choose your next step.")}</p>
+  const participantState = () => {
+    if (busy()) return "pending";
+    if (agentId()) return "bound";
+    if (error()) {
+      return ["owner_mismatch", "identity_missing"].includes(errorCode()) ? "recovery_required" : "rejected";
+    }
+    return "recovery_required";
+  };
+  const participantStateLabel = () => ({
+    pending: tr("待确认", "Pending"),
+    bound: tr("已绑定", "Bound"),
+    recovery_required: tr("待入场 / 归属恢复", "Entry / Recovery Required"),
+    rejected: tr("已拒绝", "Rejected"),
+  })[participantState()];
+  return <section
+    id="viewer-canonical-participant-entry"
+    class="stack"
+    data-testid="viewer-canonical-participant-entry"
+    data-participant-entry-state={participantState()}
+    aria-label={tr("普通账号首局入口", "Ordinary account first session")}
+  >
+    <div class="badge-row">
+      <h2>{tr("开始第一座工厂", "Start your first factory")}</h2>
+      <span class={`badge ${participantState() === "bound" ? "badge--good" : participantState() === "rejected" ? "badge--warn" : "badge--accent"}`}>
+        {participantStateLabel()}
+      </span>
+    </div>
+    <p>{tr("先登录账号，再核对本世界的玩家身份。新账号通过正式参与者入口获取独立 participant:<id>，已有账号恢复原归属绑定。", "Sign in, then verify your player identity in this world. New accounts obtain an independent participant:<id> through canonical participant entry, and returning accounts recover their existing binding.")}</p>
     <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
     <Show when={!binding() && !busy() && !error()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>

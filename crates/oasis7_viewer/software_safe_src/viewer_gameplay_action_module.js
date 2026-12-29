@@ -209,6 +209,9 @@ export function createViewerGameplayActionModule({
     const authExpired = isHostedAuthExpired(error);
     feedback.stage = (error?.code === "world_service_outcome_unknown" || authExpired) ? "unknown" : "error";
     feedback.ok = false; feedback.accepted = false;
+    feedback.code = error?.reason_code || error?.code || null;
+    if (error?.request_id || error?.correlation) feedback.requestId = error.request_id || error.correlation;
+    if (error?.correlation) feedback.correlation = error.correlation;
     feedback.reason = error?.message || error?.code || pick("玩法动作失败", "gameplay action failed");
     feedback.effect = authExpired
       ? pick("托管授权已过期；正在核对权威执行结果", "hosted authorization expired; reconciling authoritative result")
@@ -238,7 +241,13 @@ export function createViewerGameplayActionModule({
       }).catch(() => {});
       return;
     }
-    if (String(error?.code || "").trim() === "session_not_found") void retryGameplayActionAfterMissingSession(feedback, error, settlement);
+    if (String(error?.code || "").trim() === "session_not_found") {
+      void retryGameplayActionAfterMissingSession(feedback, error, settlement);
+      return;
+    }
+    if (feedback.stage !== "unknown") {
+      requestSnapshotSafe();
+    }
   }
 
   return { sendGameplayAction, handleGameplayActionAck, handleGameplayActionError };

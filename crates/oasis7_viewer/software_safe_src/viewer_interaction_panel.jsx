@@ -493,13 +493,33 @@ export function InteractionPanel(props) {
                 </Show>
               }
             >
-              <EmptyState>
-                {tr(
-                  locale(),
-                  "当前账号还没有可操作的 Agent。请先认领你的第一个 Agent，或等待绑定同步完成。",
-                  "This account has no controllable Agent yet. Claim your first Agent, or wait for binding sync to complete.",
-                )}
-              </EmptyState>
+              <div class="stack" data-testid="interaction-unbound-guidance">
+                <EmptyState>
+                  {gameplaySummary()?.participantEntry?.active
+                    ? gameplaySummary().participantEntry.summary
+                    : tr(
+                      locale(),
+                      "当前账号还没有可操作的 Agent。请先认领你的第一个 Agent，或等待绑定同步完成。",
+                      "This account has no controllable Agent yet. Claim your first Agent, or wait for binding sync to complete.",
+                    )}
+                </EmptyState>
+                <Show when={(() => {
+                  const fb = gameplaySummary()?.recentFeedback;
+                  const stage = String(fb?.stage || "").trim().toLowerCase();
+                  const action = String(fb?.action || "").replace(/^gameplay_action:/, "").trim();
+                  return fb && action && action !== "request_snapshot" && ["rejected", "expired", "error", "pending", "received", "unknown"].includes(stage) ? fb : null;
+                })()}>
+                  {(fb) => (
+                    <div class="feedback-detail" data-testid="interaction-gameplay-receipt-feedback" data-receipt-code={fb().code || ""}>
+                      {[
+                        fb().action ? `${tr(locale(), "动作", "action")}: ${fb().action}` : null,
+                        fb().code ? `code=${fb().code}` : null,
+                        fb().reason || fb().effect || null,
+                      ].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                </Show>
+              </div>
             </Show>
           )
       }

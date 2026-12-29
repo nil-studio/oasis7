@@ -243,16 +243,47 @@ export function DetailsPanel(props) {
         <BrowserCanonicalEntry mapPlayer={props.mapPlayer} locale={locale} config={() => viewerRuntimeConfig().browserGameClient}
           delegationPins={viewerRuntimeConfig().orthogonalContinue} />
       </Show>
+      <Show when={(() => {
+        const fb = gameplaySummary()?.recentFeedback;
+        const stage = String(fb?.stage || "").trim().toLowerCase();
+        const action = String(fb?.action || "").replace(/^gameplay_action:/, "").trim();
+        return fb && action && action !== "request_snapshot" && ["rejected", "expired", "error", "pending", "received", "unknown"].includes(stage) ? fb : null;
+      })()}>
+        {(fb) => (
+          <div class="event-card" data-testid="details-gameplay-receipt-feedback" data-receipt-stage={fb().stage} data-receipt-code={fb().code || ""}>
+            <div class="event-card__title">
+              <span>{tr(locale(), "最近玩法回执", "Recent Gameplay Receipt")}</span>
+              <Badge class={["rejected", "expired", "error"].includes(String(fb().stage || "").toLowerCase()) ? "badge badge--warn" : "badge badge--accent"}>
+                {fb().codeLabel || fb().stage}
+              </Badge>
+            </div>
+            <div class="event-card__meta">
+              {[
+                fb().action ? tr(locale(), `动作：${fb().action}`, `action=${fb().action}`) : null,
+                fb().targetAgentId ? tr(locale(), `目标：${fb().targetAgentId}`, `target=${fb().targetAgentId}`) : null,
+                fb().requestId ? tr(locale(), `请求：${fb().requestId}`, `request=${fb().requestId}`) : null,
+                fb().code ? `code=${fb().code}` : null,
+              ].filter(Boolean).join(" · ")}
+            </div>
+            <div class="feedback-summary">{fb().reason || fb().effect}</div>
+            <Show when={fb().hint || gameplaySummary()?.narrativeNextStep}>
+              <div class="feedback-detail">{fb().hint || gameplaySummary()?.narrativeNextStep}</div>
+            </Show>
+          </div>
+        )}
+      </Show>
       <Show
         when={!hiddenSelectedAgent() && !isOverlayInspectKind()}
         fallback={
           <Show when={!isOverlayInspectKind()}>
             <EmptyState>
-              {tr(
-                locale(),
-                "当前账号还没有可控 Agent。请先完成认领或等待自己的 Agent 绑定同步。",
-                "The current account has no controllable Agent yet. Claim one or wait for your own Agent binding to sync.",
-              )}
+              {gameplaySummary()?.participantEntry?.active
+                ? `${tr(locale(), "当前账号还没有可控 Agent。", "The current account has no controllable Agent yet. ")}${gameplaySummary().participantEntry.summary}`
+                : tr(
+                  locale(),
+                  "当前账号还没有可控 Agent。请先完成认领或等待自己的 Agent 绑定同步。",
+                  "The current account has no controllable Agent yet. Claim one or wait for your own Agent binding to sync.",
+                )}
             </EmptyState>
           </Show>
         }

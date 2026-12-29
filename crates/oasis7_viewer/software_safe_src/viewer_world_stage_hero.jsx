@@ -14,7 +14,7 @@ import {
   gameplayStageLabel,
   gameplayStageToneClass,
 } from "./viewer_gameplay_action_helpers.js";
-import { focusViewerAnchor } from "./viewer_navigation.jsx";
+import { focusViewerAnchor, focusViewerPanel } from "./viewer_navigation.jsx";
 import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
 
 function uiLocale() {
@@ -183,7 +183,20 @@ export function WorldStageHero(props) {
         `The current intent is centered on ${gameplaySummary().acceptedIntentTarget}.`,
       )
       : selectionHint();
-  const recommendedAction = () => gameplaySummary()?.recommendedAction || null;
+  const participantEntry = () => gameplaySummary()?.participantEntry || null;
+  const recommendedAction = () => {
+    const action = gameplaySummary()?.recommendedAction || null;
+    if (participantEntry()?.active && action?.actionId === "claim_first_agent") {
+      return null;
+    }
+    return action;
+  };
+  const openCanonicalParticipantEntry = () => {
+    focusViewerPanel("viewer-details-panel");
+    if (typeof document !== "undefined") {
+      document.getElementById("viewer-canonical-participant-entry")?.scrollIntoView?.({ block: "nearest" });
+    }
+  };
 
   return (
     <div class="stage-hero stage-hero--compact" data-stage-state={gameplaySummary()?.blockerKind || "ready"}>
@@ -244,6 +257,11 @@ export function WorldStageHero(props) {
             {stageLabel()}
           </div>
           <div class="hero-focus-card__detail">{gameplayProgressLabel(gameplaySummary()?.progressPercent, locale())}</div>
+          <Show when={gameplaySummary()?.blockerLabel}>
+            <div class="hero-focus-card__detail" data-testid="stage-hero-blocker-status" data-blocker-kind={gameplaySummary()?.blockerKind || ""}>
+              {`${tr(locale(), "阻塞：", "Blocker: ")}${gameplaySummary().blockerLabel}${gameplaySummary()?.blockerDetail ? ` · ${gameplaySummary().blockerDetail}` : ""}`}
+            </div>
+          </Show>
           <Show when={progressPercent() !== null}>
             <div
               class="gameplay-progress-meter"
@@ -265,9 +283,27 @@ export function WorldStageHero(props) {
         <div
           class="hero-focus-card hero-focus-card--next-step"
           data-testid="viewer-next-step-card"
+          data-participant-entry-state={participantEntry()?.state || undefined}
         >
           <div class="hero-focus-card__label">{tr(locale(), "下一步", "Next Step")}</div>
           <div class="hero-focus-card__value hero-focus-card__value--body">{nextStepCopy()}</div>
+          <Show when={participantEntry()?.active}>
+            <div class="hero-focus-card__detail">
+              <Badge class={participantEntry().state === "rejected" ? "badge badge--warn" : "badge badge--accent"}>
+                {participantEntry().label}
+              </Badge>
+            </div>
+            <div class="toolbar">
+              <button
+                type="button"
+                class="route-handoff-btn route-handoff-btn--primary"
+                data-testid="stage-hero-canonical-entry-cta"
+                onClick={openCanonicalParticipantEntry}
+              >
+                {participantEntry().ctaLabel}
+              </button>
+            </div>
+          </Show>
         </div>
         <div class="hero-focus-card" data-testid="viewer-identity-card">
           <div class="hero-focus-card__label">{tr(locale(), "当前身份", "Current Identity")}</div>

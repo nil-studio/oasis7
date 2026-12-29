@@ -472,38 +472,57 @@ function WorldSummaryPanel(props = {}) {
                 <ExpansionTradeoffCards gameplay={gameplay()} locale={locale()} />
               </Show>
               <Show when={gameplay().recentFeedback}>
-                {(feedback) => (
-                  <EventCard
-                    title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
-                    badge={tr(
-                      locale(),
-                      ({
-                        accepted: "已接受",
-                        submitted: "已提交",
-                        queued: "已入队",
-                        ack: "已受理",
-                        completed: "已完成",
-                        committed: "已生效",
-                        blocked: "受阻",
-                        rejected: "已拒绝",
-                        pending: "待确认",
-                        received: "已接收",
-                        sent: "已发送",
-                        error: "异常",
-                        unknown: "待确认",
-                      })[String(feedback().stage || "").trim().toLowerCase()] || feedback().stage || "-",
-                      feedback().stage || "-",
-                    )}
-                    badgeClass={feedback().stage === "blocked" ? "badge badge--warn" : "badge badge--good"}
-                    meta={feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback")}
-                  >
-                    <div class="feedback-summary">
-                      {feedback().effect || feedback().reason || tr(locale(), "最新回执已更新，但还没有新的世界级后果。", "The latest feedback is in, but there is no new world-level consequence yet.")}
-                    </div>
-                    <Show when={feedback().reason}><div class="feedback-detail">{feedback().reason}</div></Show>
-                    <Show when={feedback().hint}><div class="feedback-detail">{feedback().hint}</div></Show>
-                  </EventCard>
-                )}
+                {(feedback) => {
+                  const stageNorm = () => String(feedback().stage || "").trim().toLowerCase();
+                  const badgeTone = () => (
+                    ["blocked", "rejected", "expired", "error"].includes(stageNorm())
+                      ? "badge badge--warn"
+                      : ["pending", "received", "unknown", "sent", "queued", "submitted"].includes(stageNorm())
+                        ? "badge badge--accent"
+                        : "badge badge--good"
+                  );
+                  const metaParts = () => [
+                    feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback"),
+                    feedback().targetAgentId ? tr(locale(), `目标 ${feedback().targetAgentId}`, `target=${feedback().targetAgentId}`) : null,
+                    feedback().requestId ? tr(locale(), `请求 ${feedback().requestId}`, `request=${feedback().requestId}`) : null,
+                    feedback().code ? `code=${feedback().code}` : null,
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <EventCard
+                      title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
+                      badge={feedback().codeLabel || tr(
+                        locale(),
+                        ({
+                          accepted: "已接受",
+                          submitted: "已提交",
+                          queued: "已入队",
+                          ack: "已受理",
+                          completed: "已完成",
+                          committed: "已生效",
+                          blocked: "受阻",
+                          rejected: "已拒绝",
+                          expired: "已过期",
+                          pending: "待确认",
+                          received: "已接收",
+                          sent: "已发送",
+                          error: "异常",
+                          unknown: "待确认",
+                        })[stageNorm()] || feedback().stage || "-",
+                        feedback().stage || "-",
+                      )}
+                      badgeClass={badgeTone()}
+                      meta={metaParts()}
+                    >
+                      <div class="feedback-summary">
+                        {feedback().reason || feedback().effect || tr(locale(), "最新回执已更新，但还没有新的世界级后果。", "The latest feedback is in, but there is no new world-level consequence yet.")}
+                      </div>
+                      <Show when={feedback().reason && feedback().effect && feedback().reason !== feedback().effect}>
+                        <div class="feedback-detail">{feedback().effect}</div>
+                      </Show>
+                      <Show when={feedback().hint}><div class="feedback-detail">{feedback().hint}</div></Show>
+                    </EventCard>
+                  );
+                }}
               </Show>
               <Show when={!starterOcGateOpen() && gameplayActionFeedback()}>
                 {(feedback) => <FeedbackCard locale={locale()} feedback={feedback()} feedbackStage={feedback().stage} display={gameplayActionFeedbackDisplay()} liveRegion />}
