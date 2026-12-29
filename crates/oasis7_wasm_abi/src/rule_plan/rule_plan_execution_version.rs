@@ -8,6 +8,10 @@ pub const EXECUTION_VERSION_RULE_PLAN_V1: &str = "oasis7.execution.rule_plan.v1"
 pub const MANIFEST_FIELD_RULE_PLAN_V1: &str = "rule_plan_v1";
 pub const RULE_PLAN_PHASE_PRE_FIFO_V1: &str = "pre_fifo";
 
+pub const EXECUTION_VERSION_RULE_PLAN_V2: &str = "oasis7.execution.rule_plan.v2";
+pub const MANIFEST_FIELD_RULE_PLAN_V2: &str = "rule_plan_v2";
+pub const RULE_PLAN_PHASE_MULTI_STAGE_V2: &str = "multi_stage_v2";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RulePlanCarrierKindV1 {
     /// Two-field top-level JSON object `{ "digest": "<64-hex sha256>", "byte_length": "<decimal U64>" }`.
@@ -29,8 +33,15 @@ pub const RULE_PLAN_V1_EXECUTION_SPEC: ExecutionVersionSpecV1 = ExecutionVersion
     carrier: RulePlanCarrierKindV1::ContentAddressedRefV1,
 };
 
+pub const RULE_PLAN_V2_EXECUTION_SPEC: ExecutionVersionSpecV1 = ExecutionVersionSpecV1 {
+    version_id: EXECUTION_VERSION_RULE_PLAN_V2,
+    manifest_field: MANIFEST_FIELD_RULE_PLAN_V2,
+    phase: RULE_PLAN_PHASE_MULTI_STAGE_V2,
+    carrier: RulePlanCarrierKindV1::ContentAddressedRefV1,
+};
+
 pub const GOVERNED_EXECUTION_VERSION_SPECS_V1: &[ExecutionVersionSpecV1] =
-    &[RULE_PLAN_V1_EXECUTION_SPEC];
+    &[RULE_PLAN_V1_EXECUTION_SPEC, RULE_PLAN_V2_EXECUTION_SPEC];
 
 /// Look up the immutable carrier specification for a governed execution version.
 /// Returns `None` for `"v0"`, test-only `"fixture-v1"`, or any unknown version.
@@ -56,6 +67,14 @@ mod tests {
     #[test]
     fn registry_entries_are_unique_bounded_and_disjoint_from_module_changes() {
         assert!(!GOVERNED_EXECUTION_VERSION_SPECS_V1.is_empty());
+        assert_eq!(
+            resolve_execution_version_spec_v1(EXECUTION_VERSION_RULE_PLAN_V1),
+            Some(&RULE_PLAN_V1_EXECUTION_SPEC)
+        );
+        assert_eq!(
+            resolve_execution_version_spec_v1(EXECUTION_VERSION_RULE_PLAN_V2),
+            Some(&RULE_PLAN_V2_EXECUTION_SPEC)
+        );
         for (i, spec) in GOVERNED_EXECUTION_VERSION_SPECS_V1.iter().enumerate() {
             assert!(valid_wire_id(spec.version_id));
             assert!(valid_wire_id(spec.manifest_field));
@@ -79,9 +98,11 @@ mod tests {
             "v0",
             "fixture-v1",
             "rule_plan_v1",
+            "rule_plan_v2",
             "oasis7.execution.rule_plan.v0",
-            "oasis7.execution.rule_plan.v2",
+            "oasis7.execution.rule_plan.v3",
             "OASIS7.EXECUTION.RULE_PLAN.V1",
+            "OASIS7.EXECUTION.RULE_PLAN.V2",
         ] {
             assert_eq!(resolve_execution_version_spec_v1(rejected), None);
         }
