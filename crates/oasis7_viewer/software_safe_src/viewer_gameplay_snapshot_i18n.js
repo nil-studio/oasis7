@@ -177,10 +177,96 @@ function readFiniteNumber(value) {
   return Number.isFinite(numeric) ? numeric : null;
 }
 
+const STRUCTURED_GAMEPLAY_REASON_CODES = {
+  agent_already_exists: {
+    label: ["目标 Agent 已存在", "Agent Already Exists"],
+    message: [
+      "目标 Agent ID 已存在，无法重复注册；请改用正式参与者入场获取独立 Agent 或恢复已有绑定。",
+      "Target Agent ID already exists and cannot be registered again; use canonical participant entry to obtain an independent Agent or recover your existing binding.",
+    ],
+    hint: [
+      "请前往正式参与者入口核对账号身份：新账号将获取独立 participant:<id>，已有账号将恢复原绑定。",
+      "Open the canonical participant entry to verify your account identity: new accounts obtain an independent participant:<id> and returning accounts recover their existing binding.",
+    ],
+  },
+  participant_entry_required: {
+    label: ["需要参与者入场", "Participant Entry Required"],
+    message: [
+      "当前世界要求先完成正式参与者入场或权威归属恢复，才能控制个人 Agent。",
+      "This world requires canonical participant entry or authoritative ownership recovery before controlling a personal Agent.",
+    ],
+    hint: [
+      "请在正式参与者入口完成入场登记或归属恢复，不要提交旧的 starter-agent-0 首次认领。",
+      "Complete participant admission or ownership recovery in the canonical participant entry instead of submitting a legacy starter-agent-0 claim.",
+    ],
+  },
+  world_service_intent_expired: {
+    label: ["意图已过期", "Intent Expired"],
+    message: [
+      "WorldService 意图已过期，未在有效期内提交生效。",
+      "WorldService intent expired before commit.",
+    ],
+    hint: [
+      "请先刷新世界快照核对当前状态与可用动作，切勿把未知结果的请求当作新请求直接重发。",
+      "Refresh the world snapshot to verify current state and available actions; never resend an unknown request as a fresh action.",
+    ],
+  },
+  action_rejected: {
+    label: ["动作被拒绝", "Action Rejected"],
+    message: [
+      "该玩法动作在执行前被权威运行时拒绝。",
+      "This gameplay action was rejected by the authoritative runtime before execution.",
+    ],
+    hint: [
+      "请核对原请求关联信息、目标归属与刷新后的可用动作，再决定下一步。",
+      "Review the correlated request details, target ownership, and refreshed available actions before taking the next step.",
+    ],
+  },
+};
+
+export function normalizeStructuredGameplayCode(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (STRUCTURED_GAMEPLAY_REASON_CODES[lower]) return lower;
+  const compact = lower.replace(/[\s_.-]+/g, "");
+  if (compact.includes("agentalreadyexists") || lower.includes("agent_already_exists") || lower.includes("agent already exists")) {
+    return "agent_already_exists";
+  }
+  if (compact.includes("participantentryrequired") || lower.includes("participant_entry_required")) {
+    return "participant_entry_required";
+  }
+  if (compact.includes("worldserviceintentexpired") || lower.includes("world_service_intent_expired") || lower.includes("intent_expired") || lower.includes("intent expired")) {
+    return "world_service_intent_expired";
+  }
+  if (lower === "action_rejected" || compact === "actionrejected") {
+    return "action_rejected";
+  }
+  return null;
+}
+
+export function localizeStructuredGameplayReason(codeOrText, locale, fallbackText = null) {
+  const code = normalizeStructuredGameplayCode(codeOrText) || normalizeStructuredGameplayCode(fallbackText);
+  if (!code) return null;
+  const entry = STRUCTURED_GAMEPLAY_REASON_CODES[code];
+  if (!entry) return null;
+  return {
+    code,
+    label: tr(locale, entry.label[0], entry.label[1]),
+    message: tr(locale, entry.message[0], entry.message[1]),
+    hint: tr(locale, entry.hint[0], entry.hint[1]),
+  };
+}
+
 export function formatStructuredGameplayMessage(locale, payload, fallbackText = null) {
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
     const code = String(payload.code || payload.messageCode || payload.message_code || "").trim();
     const params = (payload.params && typeof payload.params === "object") ? payload.params : payload;
+
+    const structuredReason = localizeStructuredGameplayReason(code, locale, fallbackText ?? payload.reason ?? payload.message ?? null);
+    if (structuredReason) {
+      return structuredReason.message;
+    }
 
     switch (code) {
       case "electricity_shortage": {
@@ -313,6 +399,8 @@ export function localizeGameplayProseText(value, locale) {
   }
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return value ?? null;
+  const structuredReason = localizeStructuredGameplayReason(raw, locale);
+  if (structuredReason) return structuredReason.message;
   if (matchesViewerLocaleScript(locale, raw)) return raw;
   if (!isLocaleZh(locale)) return raw;
 
@@ -486,24 +574,38 @@ export function localizeGameplaySnapshotProjection(summary, locale) {
           && action.executeKind === summary.recommendedAction.executeKind,
       )) || localizeGameplayActionCopy(summary.recommendedAction, locale)
     : null;
-  const recentFeedback = summary.recentFeedback
-    ? {
-      ...summary.recentFeedback,
-      effect: formatStructuredGameplayMessage(locale, summary.recentFeedback.effect),
-      reason: formatStructuredGameplayMessage(locale, summary.recentFeedback.reason),
-      hint: formatStructuredGameplayMessage(locale, summary.recentFeedback.hint),
-    }
-    : null;
+  const localizeReceiptPayload = (entry) => {
+    if (!entry || typeof entry !== "object") return entry;
+    const structured = localizeStructuredGameplayReason(entry.code, locale, entry.reason);
+    return {
+      ...entry,
+      code: entry.code || structured?.code || null,
+      codeLabel: structured?.label || null,
+      effect: formatStructuredGameplayMessage(locale, entry.effect),
+      reason: structured?.message || formatStructuredGameplayMessage(locale, entry.reason),
+      hint: entry.hint ? formatStructuredGameplayMessage(locale, entry.hint) : (structured?.hint || null),
+    };
+  };
+  const recentFeedback = summary.recentFeedback ? localizeReceiptPayload(summary.recentFeedback) : null;
 
-  const controlProof = summary.controlProof && isLocaleZh(locale)
-    ? {
-      ...summary.controlProof,
-      consequence: summary.executionCauseLabel && executionCauseDetail
-        ? `${summary.executionCauseLabel}：${executionCauseDetail}`
-        : formatStructuredGameplayMessage(locale, summary.controlProof.consequence),
-      recovery: recommendedAction?.label || formatStructuredGameplayMessage(locale, summary.controlProof.recovery),
-      nextMove: narrativeNextStep || formatStructuredGameplayMessage(locale, summary.controlProof.nextMove),
-    }
+  const localizedRecentReceipt = summary.controlProof?.recentReceipt
+    ? localizeReceiptPayload(summary.controlProof.recentReceipt)
+    : null;
+  const controlProof = summary.controlProof
+    ? (isLocaleZh(locale)
+      ? {
+        ...summary.controlProof,
+        recentReceipt: localizedRecentReceipt,
+        consequence: summary.executionCauseLabel && executionCauseDetail
+          ? `${summary.executionCauseLabel}：${executionCauseDetail}`
+          : formatStructuredGameplayMessage(locale, summary.controlProof.consequence),
+        recovery: recommendedAction?.label || formatStructuredGameplayMessage(locale, summary.controlProof.recovery),
+        nextMove: narrativeNextStep || formatStructuredGameplayMessage(locale, summary.controlProof.nextMove),
+      }
+      : {
+        ...summary.controlProof,
+        recentReceipt: localizedRecentReceipt,
+      })
     : summary.controlProof;
 
   const branchRecommendations = Array.isArray(summary.branchRecommendations)

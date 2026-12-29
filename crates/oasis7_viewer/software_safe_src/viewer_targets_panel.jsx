@@ -132,8 +132,11 @@ export function TargetsPanel(props) {
   const { lists, filterKey, scopeKey } = createTargetListProjection(core, props.observeViewerStateRevision);
   const locale = () => uiLocale();
   const gameplaySummary = () => core.buildGameplaySummary(locale());
+  const participantEntry = () => gameplaySummary()?.participantEntry || null;
   const firstAgentClaimAction = () =>
-    (gameplaySummary()?.availableActions || []).find((action) => action.actionId === "claim_first_agent");
+    participantEntry()?.active
+      ? null
+      : (gameplaySummary()?.availableActions || []).find((action) => action.actionId === "claim_first_agent");
   const firstAgentClaimWaiting = () => Boolean(gameplayActionDisabledReason(firstAgentClaimAction(), gameplaySummary(), locale()));
   const hasSnapshot = () => Boolean(core.state.snapshot);
   const hasActiveFilter = () => String(filterKey() || "").trim().length > 0;
@@ -369,6 +372,34 @@ export function TargetsPanel(props) {
             </Show>
           </div>
         )}
+      </Show>
+      <Show when={participantEntry()?.active}>
+        <div data-testid="targets-canonical-participant-entry-card" data-participant-entry-state={participantEntry().state}>
+          <CalloutCard
+            title={tr(locale(), "正式参与者入场与归属恢复", "Canonical Participant Entry & Recovery")}
+            badge={participantEntry().label}
+            badgeClass={participantEntry().state === "rejected" ? "badge badge--warn" : "badge badge--accent"}
+            variant={participantEntry().state === "rejected" ? "warn" : null}
+          >
+            <div class="feedback-summary">{participantEntry().summary}</div>
+            <div class="feedback-detail">{participantEntry().nextStep}</div>
+            <div class="toolbar">
+              <button
+                type="button"
+                class="route-handoff-btn route-handoff-btn--primary"
+                data-testid="targets-open-canonical-entry"
+                onClick={() => {
+                  focusViewerPanel("viewer-details-panel");
+                  if (typeof document !== "undefined") {
+                    document.getElementById("viewer-canonical-participant-entry")?.scrollIntoView?.({ block: "nearest" });
+                  }
+                }}
+              >
+                {participantEntry().ctaLabel}
+              </button>
+            </div>
+          </CalloutCard>
+        </div>
       </Show>
       <Show when={firstAgentClaimAction()}>
         {(action) => (
