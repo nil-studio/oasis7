@@ -773,10 +773,10 @@ class WorkflowCorePart4(unittest.TestCase):
 
 
 class RulePlanShortTests(unittest.TestCase):
+    job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+
     def test_short_probe_is_opt_in_and_keeps_measurement_isolated(self):
-        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
-        job = workflow_jobs(raw)['rule-plan-short']
-        guard, steps = job.split('    steps:', 1)
+        guard, steps = self.job.split('    steps:', 1)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.rule_plan_short", guard)
         self.assertIn("github.event.action == 'ready_for_review'", guard)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", guard)
@@ -799,15 +799,14 @@ class RulePlanShortTests(unittest.TestCase):
         return scope
 
     def test_serial_worker_profile_requires_nested_times_and_complete_coverage(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[profile-rule-plan-worker]')", job)
-        self.assertIn('if [[ "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ]]', job)
-        self.assertIn('--features wasmtime --example rule_plan_profile_worker', job)
-        self.assertIn('--features wasmtime --bin oasis7-wasm-worker', job)
-        self.assertIn('sha256sum "$worker" target/release/', job)
-        self.assertIn('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER', job)
-        self.assertEqual(job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 3)
-        check = self.load_probe(job, 'Check serial worker intervals', 'worker = Path(')["check_tick"]
+        self.assertIn("contains(github.event.pull_request.body, '[profile-rule-plan-worker]')", self.job)
+        self.assertIn('if [[ "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ]]', self.job)
+        self.assertIn('--features wasmtime --example rule_plan_profile_worker', self.job)
+        self.assertIn('--features wasmtime --bin oasis7-wasm-worker', self.job)
+        self.assertIn('sha256sum "$worker" target/release/', self.job)
+        self.assertIn('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER', self.job)
+        self.assertEqual(self.job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 3)
+        check = self.load_probe(self.job, 'Check serial worker intervals', 'worker = Path(')["check_tick"]
         child = dict(read_ns=1, decode_ns=1, engine_ns=1, vm_ns=6, compile_ns=4,
                      instantiate_ns=1, entry_ns=1, output_ns=1, request_ns=1, spawn_ns=2,
                      exit_wait_ns=8, verify_ns=1)
@@ -823,14 +822,13 @@ class RulePlanShortTests(unittest.TestCase):
                 check(bad, True)
 
     def test_aot_requires_a_build_pin_and_exactly_one_path_per_call(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-aot]')", job)
-        self.assertIn('if [[ "$AOT_WORKER" == true && "$PROFILE_WORKER" == true ]]', job)
-        self.assertLess(job.index('--prepare-wear'), job.index('OASIS7_BENCH_BUILD_PIN="$pin"'))
-        self.assertLess(job.index('build pin mismatch'), job.index('sudo systemd-run'))
-        self.assertNotIn('--setenv=OASIS7_BENCH_BUILD_', job)
-        self.assertIn('if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm")', job)
-        check = self.load_probe(job)["check_calls"]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-aot]')", self.job)
+        self.assertIn('if [[ "$AOT_WORKER" == true && "$PROFILE_WORKER" == true ]]', self.job)
+        self.assertLess(self.job.index('--prepare-wear'), self.job.index('OASIS7_BENCH_BUILD_PIN="$pin"'))
+        self.assertLess(self.job.index('build pin mismatch'), self.job.index('sudo systemd-run'))
+        self.assertNotIn('--setenv=OASIS7_BENCH_BUILD_', self.job)
+        self.assertIn('if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm")', self.job)
+        check = self.load_probe(self.job)["check_calls"]
         def tick(load, compile_time):
             return dict(calls=1, spawns=1, serial_stages=[dict(
                 compile_ns=compile_time, load_ns=load, engine_ns=5, vm_ns=6, instantiate_ns=1, entry_ns=1)])
@@ -843,8 +841,7 @@ class RulePlanShortTests(unittest.TestCase):
             check(tick(1, 0), False)
 
     def test_advancing_rounds_pair_untraced_totals_and_reject_mixed_intervals(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        compare = self.load_probe(job)["paired_rounds"]
+        compare = self.load_probe(self.job)["paired_rounds"]
         def sample(tick, end):
             progress = dict(route="route", first_height=1, last_height=2, first_tick=1, last_tick=2,
                             active_rows=2, submit_ns=[1,1], gc_ns=[0,2], end_to_end_ns=[end,end])
@@ -880,10 +877,9 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(compare(group,"k")["candidate"]["p95_ns"], 9)
 
     def test_advancing_boundary_checks_batches_debits_and_whole_rounds(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("[compare-advancing-boundary]", job)
-        self.assertIn('--setenv=OASIS7_BENCH_ADVANCING_BOUNDARY=1', job)
-        check = self.load_probe(job)["check_boundary"]
+        self.assertIn("[compare-advancing-boundary]", self.job)
+        self.assertIn('--setenv=OASIS7_BENCH_ADVANCING_BOUNDARY=1', self.job)
+        check = self.load_probe(self.job)["check_boundary"]
         progress = dict(route="paged_governed", requested_ticks=64, first_height=7, last_height=135,
                         first_tick=2, last_tick=66, active_rows=[8]*64, submit_ns=[1]*64,
                         gc_ns=([0]*31+[2])*2, end_to_end_ns=[13]*64)
@@ -916,8 +912,7 @@ class RulePlanShortTests(unittest.TestCase):
                 check(dict(row,**bad),257,1,True,True)
 
     def test_frame_samples_require_paired_releases_and_actual_reservation_route(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        check = self.load_probe(job)["check_frames"]
+        check = self.load_probe(self.job)["check_frames"]
         h = dict(frame_calls=258, preparation_reserves=264, artifact_reserves=250, batches=1,
                  indexed_reservations=267, sampled_frames=2, sampled_frame_releases=2,
                  preparation_work_calls=3000, sampled_work_calls=2, direct_charge=True,
@@ -933,8 +928,7 @@ class RulePlanShortTests(unittest.TestCase):
                 check(dict(h,**bad),True,"bad")
 
     def test_direct_sizing_keeps_debits_fixed_and_checks_the_measured_arm(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        scope = self.load_probe(job)
+        scope = self.load_probe(self.job)
         check = scope["check_sizing_arm"]
         scope["direct_sizing"] = True
         for candidate in (False, True):
@@ -947,7 +941,7 @@ class RulePlanShortTests(unittest.TestCase):
         scope["direct_sizing"] = False
         with self.assertRaises(ValueError):
             check(h,True,"unexpected")
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
         for sizing,charge in (("true","true"),("true","false"),("false","true")):
             for name in ("base","base1","candidate1","candidate2","base2","candidate"):
                 flags = subprocess.check_output(["bash","-c",
@@ -963,9 +957,8 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertEqual(flags,expected)
 
     def test_debit_runs_pin_widths_and_check_actual_dispatch_and_per_tick_reuse(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("[compare-debit-runs]", job)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        self.assertIn("[compare-debit-runs]", self.job)
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
         for name in ("base","base1","candidate1","candidate2","base2","candidate"):
             flags = subprocess.check_output(["bash","-ec",
                 'measure() { local name=$1; shift\n' + block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],
@@ -974,7 +967,7 @@ class RulePlanShortTests(unittest.TestCase):
             arm = "grouped" if name.startswith("candidate") else "scalar"
             self.assertEqual(flags, ["--setenv=OASIS7_BENCH_DEBIT_RUN="+arm,
                 "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
-        scope = self.load_probe(job)
+        scope = self.load_probe(self.job)
         scope.update(debit_run=True, direct_sizing=True)
         check = scope["check_debit_run"]
         row = dict(scenario_id="two batches",node_count=4,row_count=256,batch_rows=128)
@@ -997,11 +990,10 @@ class RulePlanShortTests(unittest.TestCase):
             check(h,True,row)
 
     def test_debit_floors_keep_grouped_dispatch_and_verify_both_routes(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("[compare-debit-floors]", job)
-        self.assertIn("protected_charge_run_matches_individual_admissions ... ok", job)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        scope = self.load_probe(job)
+        self.assertIn("[compare-debit-floors]", self.job)
+        self.assertIn("protected_charge_run_matches_individual_admissions ... ok", self.job)
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        scope = self.load_probe(self.job)
         scope.update(debit_run=True, debit_floors=True, direct_sizing=True)
         check = scope["check_debit_run"]
         row = dict(scenario_id="cross batch",node_count=1,row_count=257,batch_rows=256)
@@ -1027,9 +1019,8 @@ class RulePlanShortTests(unittest.TestCase):
             check(dict(h,reused_floor=True),True,row)
 
     def test_grouped_frame_admission_pins_floor_and_reports_short_runs(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        scope = self.load_probe(job)
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        scope = self.load_probe(self.job)
         scope.update(reserve=True, debit_run=True, debit_floors=True, direct_sizing=True)
         row = dict(scenario_id="second batch",node_count=1,row_count=257,batch_rows=256)
         for name in ("base","base1","candidate1","candidate2","base2","candidate"):
@@ -1060,18 +1051,17 @@ class RulePlanShortTests(unittest.TestCase):
                     scope["frame_profile"]([dict(h,**bad)])
 
     def test_callback_crossover_checks_order_width_and_replay(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-callback-crossover]')",job)
-        self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-meter]')",job)
-        probe = self.load_probe(job)
+        self.assertIn("contains(github.event.pull_request.body, '[compare-callback-crossover]')",self.job)
+        self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-meter]')",self.job)
+        probe = self.load_probe(self.job)
         env = dict(os.environ,FRAME_OWNERSHIP="false",ARTIFACT_METER="false",CALLBACK_CROSSOVER="true",REQUEST_DIGEST="false",PREPARATION_STACK="false",
                    ARTIFACT_REPLAY="true",REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",
                    TIERED="false",FIXED_RUN="false",RESERVE="true",ADAPTER="false",CHARGE="true",
                    SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true",BOUND_SOURCE="false")
-        guard = job[job.index('          if [[ "${ARTIFACT_METER:-false}"'):job.index('          if [[ "$TIERED"')]
+        guard = self.job[self.job.index('          if [[ "${ARTIFACT_METER:-false}"'):self.job.index('          if [[ "$TIERED"')]
         for bad in (dict(FRAME_OWNERSHIP="true"),dict(ARTIFACT_METER="true",CALLBACK_CROSSOVER="false"),dict(ARTIFACT_REPLAY="false"),dict(PREPARATION_STACK="true"),dict(REQUEST_DIGEST="true")):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,**bad},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index("            local position=last")]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index("            local position=last")]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n}\nmeasure "$1"'
         slots = ("local","captured","shared","edge_local","edge_captured","edge_shared")
         orders = []
@@ -1093,34 +1083,27 @@ class RulePlanShortTests(unittest.TestCase):
             self.assertEqual([x for x in args.stdout.splitlines() if x.startswith("--setenv")],
                              ["--setenv=OASIS7_BENCH_"+x for x in ("DEBIT_RUN=artifact-replay","REQUEST_SIZING=fast",
                               "PROTECTED_RESERVE=paired","PROTECTED_CHARGE=direct","CALLBACK_CROSSOVER="+arm)])
-            mode = "groups" if arm.startswith("base") else "sequence"
-            enabled = subprocess.run(["bash","-euc",cmd,"_",arm],env=dict(env,ARTIFACT_METER="true"),
-                                     capture_output=True,text=True,check=True)
-            self.assertEqual(enabled.stdout,args.stdout+"--setenv=OASIS7_BENCH_ARTIFACT_METER="+mode+"\n")
-            control = subprocess.run(["bash","-euc",cmd,"_",arm],
-                                     env=dict(env,ARTIFACT_METER="true",FRAME_OWNERSHIP="true"),
-                                     capture_output=True,text=True,check=True)
-            frame = "owned-sequence" if arm.startswith("base") else "sequence"
-            self.assertEqual(control.stdout,args.stdout+"--setenv=OASIS7_BENCH_ARTIFACT_METER="+frame+"\n")
-            probe["frame_control"] = True
-            self.assertEqual(probe["check_sequence"](name,[f"artifact-meter={frame} calls=2 bytes=7"]),(2,7))
-            with self.assertRaises(ValueError):
-                probe["check_sequence"](name,["artifact-meter=groups calls=2 bytes=7"])
-            probe["frame_control"] = False
-            line = f"artifact-meter={mode} calls=2 bytes=7"
-            self.assertEqual(probe["check_sequence"](name,[line]),(2,7))
-            other = "groups" if mode=="sequence" else "sequence"
-            for bad in ([],[line,line],[line.replace(mode,other)],[line.replace("=7","=0")],[line+"x"]):
-                with self.assertRaises(ValueError):
-                    probe["check_sequence"](name,bad)
+            for control, base in ((False,"groups"), (True,"owned-sequence")):
+                mode = base if arm.startswith("base") else "sequence"
+                flags = dict(env,ARTIFACT_METER="true",FRAME_OWNERSHIP=str(control).lower())
+                enabled = subprocess.run(["bash","-euc",cmd,"_",arm],env=flags,
+                                         capture_output=True,text=True,check=True)
+                self.assertEqual(enabled.stdout,args.stdout+"--setenv=OASIS7_BENCH_ARTIFACT_METER="+mode+"\n")
+                probe["frame_control"] = control
+                line = f"artifact-meter={mode} calls=2 bytes=7"
+                self.assertEqual(probe["check_sequence"](name,[line]),(2,7))
+                others = {"groups","owned-sequence","sequence"} - {mode}
+                wrong = [[line.replace(mode,other)] for other in others]
+                for bad in ([],[line,line],*wrong,[line.replace("=7","=0")],[line+"x"]):
+                    with self.assertRaises(ValueError):
+                        probe["check_sequence"](name,bad)
         self.assertEqual(len({pair for order in orders for pair in zip(order,order[1:])}),30)
         for left,right in zip(orders[:3],orders[3:],strict=True):
             self.assertEqual(left,right[::-1])
 
     def test_frame_comparison_separates_subscriptions_from_rule_batches(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-frame-ownership]')",job)
-        count = self.load_probe(job)["call_inventory"]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-frame-ownership]')",self.job)
+        count = self.load_probe(self.job)["call_inventory"]
         row = dict(scenario_id="edge",row_count=257,batch_rows=256,node_count=4,subscriber_fanout=2,
                    steady_state_ticks=1,host_ticks=[dict(batches=8)],worker_ticks=[dict(calls=10,spawns=10)],
                    worker_calls=10)
@@ -1131,18 +1114,17 @@ class RulePlanShortTests(unittest.TestCase):
                 count([dict(row,**bad)])
 
     def test_worker_digest_changes_only_the_write_schedule(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-worker-request-digest]')",job)
-        self.assertEqual(job.count("OASIS7_BENCH_REQUEST_DIGEST_BUILD=1"),1)
-        guard = job[job.index('          if [[ "${REQUEST_DIGEST:-false}"'):job.index('          if [[ "$TIERED"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-worker-request-digest]')",self.job)
+        self.assertEqual(self.job.count("OASIS7_BENCH_REQUEST_DIGEST_BUILD=1"),1)
+        guard = self.job[self.job.index('          if [[ "${REQUEST_DIGEST:-false}"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,REQUEST_DIGEST="true",PREPARATION_STACK="false",ARTIFACT_REPLAY="true",
                    REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",TIERED="false",FIXED_RUN="false",
                    RESERVE="true",ADAPTER="false",CHARGE="true",SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true",
                    BOUND_SOURCE="false")
         for bad in (dict(ARTIFACT_REPLAY="false"),dict(PREPARATION_STACK="true"),dict(POOL_HINT="true")):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,**bad},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index("            local position=last")]
-        verify = job[job.index('            if [[ "${PREPARATION_STACK:-false}" == true ||'):].split('          }')[0]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index("            local position=last")]
+        verify = self.job[self.job.index('            if [[ "${PREPARATION_STACK:-false}" == true ||'):].split('          }')[0]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
         with tempfile.TemporaryDirectory() as d:
             log = Path(d)/"arm.txt"
@@ -1162,7 +1144,7 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertEqual([x for x in result.stdout.splitlines() if x.startswith("--setenv")],
                                  ["--setenv=OASIS7_BENCH_"+x for x in flags])
                 self.assertNotEqual(run(proof.replace("artifact-replay calls=","missing calls=")).returncode,0)
-        check = self.load_probe(job)["check_digest"]
+        check = self.load_probe(self.job)["check_digest"]
         h = dict(batches=2,canonical_request_bytes=19)
         t = dict(calls=2,logical_bytes=19,file_bytes=19,source_bytes=0)
         for mode in (True,False):
@@ -1174,16 +1156,15 @@ class RulePlanShortTests(unittest.TestCase):
                     check(dict(transport={**t,"digest":d,**bad}),h,mode)
 
     def test_preparation_stack_keeps_only_the_candidate_grouped(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-preparation-stack]')", job)
-        guard = job[job.index('          if [[ "${PREPARATION_STACK:-false}"'):job.index('          if [[ "$TIERED"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-preparation-stack]')", self.job)
+        guard = self.job[self.job.index('          if [[ "${PREPARATION_STACK:-false}"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,PREPARATION_STACK="true",ARTIFACT_REPLAY="true",FIXED_RUN="false",
                    REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",TIERED="false",
                    RESERVE="true",ADAPTER="false",CHARGE="true",SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true")
         for flag in ("ARTIFACT_REPLAY","REQUEST_SAMPLING","DEBIT_FLOORS","RESERVE"):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:"false"},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        verify = job[job.index('            if [[ "${PREPARATION_STACK:-false}" == true ||'):].split('          }')[0]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = self.job[self.job.index('            if [[ "${PREPARATION_STACK:-false}" == true ||'):].split('          }')[0]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
         with tempfile.TemporaryDirectory() as d:
             log = Path(d)/"arm.txt"
@@ -1209,7 +1190,7 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertNotEqual(check("" if replay else "debit-run=scalar").returncode,0)
                 for stray in ("debit-run=scalar","request-sizing=stream","protected-charge=view","protected-reserve=split"):
                     self.assertNotEqual(check(proof+stray).returncode,0)
-        scope = self.load_probe(job)
+        scope = self.load_probe(self.job)
         scope.update(stack=True,debit_run=True,debit_floors=True,reserve=True,run_sampling=True,direct_sizing=True)
         base = dict(batches=2,artifact_bytes=7,frame_calls=9,sampled_frames=1,sampled_frame_releases=1,
                     preparation_work_calls=65,sampled_work_calls=0,artifact_reserves=9,preparation_reserves=12,
@@ -1232,8 +1213,7 @@ class RulePlanShortTests(unittest.TestCase):
             validate(dict(base,grouped_debits=False),after)
 
     def test_stack_worker_profile_rejects_overlapping_or_incomplete_stages(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        profile = self.load_probe(job)["worker_preparation"]
+        profile = self.load_probe(self.job)["worker_preparation"]
         def compute(**changes):
             tick = dict(prepare_ns=11,wait_and_verify_ns=3,calls=2,serial_stages=[dict(request_ns=2,spawn_ns=3)]*2)
             tick.update(changes)
@@ -1247,27 +1227,25 @@ class RulePlanShortTests(unittest.TestCase):
                 compute(**bad)
 
     def test_fixed_run_requires_request_sampling_and_matching_executed_groups(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-fixed-run]')", job)
-        guard = job[job.index('          if [[ "${FIXED_RUN:-false}"'):job.index('          if [[ "$TIERED"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-fixed-run]')", self.job)
+        guard = self.job[self.job.index('          if [[ "${FIXED_RUN:-false}"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,FIXED_RUN="true",REQUEST_SAMPLING="true",POOL_HINT="false",RUN_SAMPLING="true",
                    TIERED="false",SIZING="true",CHARGE="true",RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
         for flag in ("REQUEST_SAMPLING","RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT"):
             other = "false" if env[flag] == "true" else "true"
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
-        self.check_replay_processes(job,guard,env,"fixed-run","groups=17","groups=0")
+        self.check_replay_processes(self.job,guard,env,"fixed-run","groups=17","groups=0")
 
     def test_artifact_replay_requires_request_sampling_and_exact_coverage(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-replay]')", job)
-        guard = job[job.index('          if [[ "${ARTIFACT_REPLAY:-false}"'):job.index('          if [[ "$TIERED"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-replay]')", self.job)
+        guard = self.job[self.job.index('          if [[ "${ARTIFACT_REPLAY:-false}"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,ARTIFACT_REPLAY="true",FIXED_RUN="false",REQUEST_SAMPLING="true",POOL_HINT="false",RUN_SAMPLING="true",
                    TIERED="false",SIZING="true",CHARGE="true",RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
         for flag in ("REQUEST_SAMPLING","RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT","FIXED_RUN"):
             other = "false" if env[flag] == "true" else "true"
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
-        self.check_replay_processes(job,guard,env,"artifact-replay","calls=3 elements=7","calls=0 elements=0")
-        check = self.load_probe(job)["check_artifact_replay"]
+        self.check_replay_processes(self.job,guard,env,"artifact-replay","calls=3 elements=7","calls=0 elements=0")
+        check = self.load_probe(self.job)["check_artifact_replay"]
         ticks = [dict(batches=1,artifact_bytes=3),dict(batches=2,artifact_bytes=4)]
         proof = "artifact-replay calls=3 elements=7 plain=true"
         check([proof],iter(ticks))
@@ -1310,16 +1288,15 @@ class RulePlanShortTests(unittest.TestCase):
                             self.assertNotEqual(check(stamp,bad).returncode,0)
 
     def test_request_sampling_requires_distinct_observers_and_identical_debit_modes(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-request-sampling]')", job)
-        guard = job[job.index('          if [[ "${REQUEST_SAMPLING:-false}"'):job.index('          if [[ "$TIERED"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-request-sampling]')", self.job)
+        guard = self.job[self.job.index('          if [[ "${REQUEST_SAMPLING:-false}"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,REQUEST_SAMPLING="true",POOL_HINT="false",RUN_SAMPLING="true",TIERED="false",
                    SIZING="true",CHARGE="true",RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
         for flag in ("RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT"):
             other = "false" if env[flag] == "true" else "true"
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = self.job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
         with tempfile.TemporaryDirectory() as d:
             log = Path(d)/"arm.txt"
@@ -1340,15 +1317,14 @@ class RulePlanShortTests(unittest.TestCase):
                     self.assertNotEqual(check(bad).returncode,0,(name,bad))
 
     def test_pool_hint_requires_matching_groups_and_capture_on_both_sides(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-pool-hint]')", job)
-        guard = job[job.index('          if [[ "$POOL_HINT"'):job.index('          if [[ "$TIERED"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-pool-hint]')", self.job)
+        guard = self.job[self.job.index('          if [[ "$POOL_HINT"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,POOL_HINT="true",RUN_SAMPLING="true",TIERED="false",SIZING="true",CHARGE="true",
                    RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
         for flag in ("RUN_SAMPLING","RESERVE","DEBIT_FLOORS"):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:"false"},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = self.job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
         with tempfile.TemporaryDirectory() as d:
             log = Path(d)/"arm.txt"
@@ -1372,20 +1348,19 @@ class RulePlanShortTests(unittest.TestCase):
                     self.assertNotEqual(check(stamp,proof.replace("groups=","groups=9")).returncode,0)
 
     def test_run_sampling_pins_debits_and_checks_actual_capture_state(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-run-sampling]')", job)
-        check = self.load_probe(job)["check_host_counters"]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-run-sampling]')", self.job)
+        check = self.load_probe(self.job)["check_host_counters"]
         idle = dict(batches=0, plan_ns=1)
         check(dict(idle,plan_ns=2),idle,"idle")
         with self.assertRaises(ValueError):
             check(dict(idle,direct_charge=True),idle,"idle")
-        guard = job[job.index('          if [[ "$RUN_SAMPLING"'):job.index('          if [[ "$TIERED"')]
+        guard = self.job[self.job.index('          if [[ "$RUN_SAMPLING"'):self.job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,RUN_SAMPLING="true",TIERED="false",SIZING="true",CHARGE="true",RESERVE="true",
                    ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
         for flag,value in (("RESERVE","false"),("DEBIT_FLOORS","false"),("TIERED","true")):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:value},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = self.job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
         for name in ("base","base1","candidate1","candidate2","base2","candidate"):
             flags = subprocess.check_output(["bash","-ec",guard+'measure() { local name=$1; shift\n' +
                 block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],text=True,env=env).splitlines()
@@ -1402,15 +1377,14 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertEqual(ret.returncode==0,valid,(name,log))
 
     def test_tiered_floors_pin_paired_admission_and_count_short_runs(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-tiered-floors]')", job)
-        guard = job[job.index('          if [[ "$TIERED"'):job.index('          if [[ "$DEBIT_FLOORS"')]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-tiered-floors]')", self.job)
+        guard = self.job[self.job.index('          if [[ "$TIERED"'):self.job.index('          if [[ "$DEBIT_FLOORS"')]
         env = dict(os.environ,TIERED="true",SIZING="true",CHARGE="true",RESERVE="true",
                    ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
         for flag in ("RESERVE","DEBIT_FLOORS"):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:"false"},capture_output=True).returncode,0)
-        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        scope = self.load_probe(job)
+        block = self.job[self.job.index("            local arm=stream"):self.job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        scope = self.load_probe(self.job)
         scope.update(reserve=True, debit_run=True, debit_floors=True, tiered=True)
         row = dict(scenario_id="tiered",node_count=1,row_count=257,batch_rows=256)
         for name in ("base","base1","candidate1","candidate2","base2","candidate"):
@@ -1438,8 +1412,7 @@ class RulePlanShortTests(unittest.TestCase):
                 scope["check_frames"](dict(h,paired_reserve=False),candidate,"tiered")
 
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        scope = self.load_probe(job)
+        scope = self.load_probe(self.job)
         check = scope["check_adapter"]
         scope["adapter"] = True
         base = dict(batches=1, direct_charge=True, preparation_work_calls=9, inline_adapter=False)
@@ -1455,8 +1428,7 @@ class RulePlanShortTests(unittest.TestCase):
             check(base, "base", "unexpected arm")
 
     def test_artifact_counts_and_nested_intervals_fail_closed(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        check = self.load_probe(job)["check_artifact"]
+        check = self.load_probe(self.job)["check_artifact"]
         tick = dict(batches=2, artifact_fields=2, artifact_bytes=8, artifact_work_calls=88,
                     artifact_reserves=10, preparation_work_calls=100, preparation_reserves=15,
                     envelope_ns=6, template_artifact_ns=5, request_sizing_ns=10, request_artifact_ns=9)
@@ -1473,12 +1445,11 @@ class RulePlanShortTests(unittest.TestCase):
                 check(dict(tick, **bad), "bad artifact sample", 1)
 
     def test_catalog_counts_only_usage_workers_and_fails_closed(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')", job)
-        self.assertLess(job.index('--prepare-catalog'), job.index('OASIS7_BENCH_CATALOG_PINS='))
-        self.assertNotIn('--setenv=OASIS7_BENCH_CATALOG_PINS', job)
-        self.assertIn('--verify-catalog', job)
-        scope = self.load_probe(job)
+        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')", self.job)
+        self.assertLess(self.job.index('--prepare-catalog'), self.job.index('OASIS7_BENCH_CATALOG_PINS='))
+        self.assertNotIn('--setenv=OASIS7_BENCH_CATALOG_PINS', self.job)
+        self.assertIn('--verify-catalog', self.job)
+        scope = self.load_probe(self.job)
         check = scope['check_graph']
         from collections import Counter
         host = Counter(runner_ns=10, prepare_call_ns=6, request_sizing_ns=4, block_ns=7, backoff_ns=5, schedule_ns=18)
@@ -1506,15 +1477,14 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(scope['metrics']([dict(samples_ns=list(range(1,33)), total_wall_ns=528)])['p95_ns'], 31)
 
     def test_zero_floor_only_changes_the_disposable_host_in_a_balanced_matrix(self):
-        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
-        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-host]')", job)
-        self.assertIn('if [[ "$HOST_FLOOR" == true && "$AOT_WORKER" != true ]]', job)
-        self.assertIn("if: env.HOST_FLOOR == 'true'", job)
-        self.assertIn('git checkout-index --all --prefix="$probe/"', job)
-        self.assertIn('if [[ "$name" == floor-* ]]; then binary="$floor"; fi', job)
-        self.assertIn('sha256sum -c "$out/floor-sources.sha256"', job)
-        self.assertIn('sha256sum -c "$out/floor.sha256"', job)
-        step = job.split('Build the disposable read-only floor probe')[1]
+        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-host]')", self.job)
+        self.assertIn('if [[ "$HOST_FLOOR" == true && "$AOT_WORKER" != true ]]', self.job)
+        self.assertIn("if: env.HOST_FLOOR == 'true'", self.job)
+        self.assertIn('git checkout-index --all --prefix="$probe/"', self.job)
+        self.assertIn('if [[ "$name" == floor-* ]]; then binary="$floor"; fi', self.job)
+        self.assertIn('sha256sum -c "$out/floor-sources.sha256"', self.job)
+        self.assertIn('sha256sum -c "$out/floor.sha256"', self.job)
+        step = self.job.split('Build the disposable read-only floor probe')[1]
         code = textwrap.dedent(step.split("""python3 - "$probe/$src" <<'PY'""")[1].split('          PY')[0])
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / 'memory_budget.rs'
@@ -1528,7 +1498,7 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertIn(b'if used > admission_limit', copy.read_bytes())
                 self.assertNotIn(b'fetch_sub(0, Ordering::AcqRel)', copy.read_bytes())
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
-        block = job[job.index('            warm='):].split('            sha256sum -c "$out/binaries.sha256"')[0]
+        block = self.job[self.job.index('            warm='):].split('            sha256sum -c "$out/binaries.sha256"')[0]
         mock = """
             set -eu
             candidate=original
