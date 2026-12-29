@@ -302,10 +302,7 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
         .is_err()
     );
     assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_ok());
-    w.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "prov-a".into(),
-        target_agent_id: "target-2".into(),
-    });
+    w.submit_action(crate::new_claim_agent_action("prov-a", "target-2"));
     w.step().unwrap();
     let c = &w.state.agent_claims["target-2"];
     assert_eq!(
