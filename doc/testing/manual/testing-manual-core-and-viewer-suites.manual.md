@@ -54,11 +54,11 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 - 覆盖重点：
   - runtime/simulator 大量单元与集成测试
   - Launcher 会话参数解析与模式测试（`cargo test -p oasis7_runtime_host --lib session_worker::`）
-  - viewer offline integration
+  - viewer offline integration（`oasis7_runtime_host` `viewer_offline_integration`）
   - 分布式基础子系统（轻量）：`oasis7_consensus`、`oasis7_distfs`
   - release 关键脚本执行位前置校验，避免只在 `release-gate-web` / `package-native` runner 上才暴露 `Permission denied`
   - full support-crate shard 覆盖 `pixel_world_bridge` lib tests；受影响时，`workspace_support` 还运行 agent API wire-contract 集成测试、agent harness 单元测试及两 crate 的 strict Clippy。目标特定 wasm/build 检查仍按 S5 scoped required 触发。
-  - 适用场景：PR/CI required gate，以及本地 landing 前需要显式补跑 `oasis7 --tests` required shard 的改动
+  - 适用场景：PR/CI required gate，以及本地 landing 前需要显式补跑 `oasis7_required_packages` `--tests` required shard 的改动
 
 <a id="core-viewer-suite-4"></a>
 ## S2：核心 full 套件（L1 + L2）
@@ -68,7 +68,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 - 相对 S1 增量：
   - `test_tier_full`
   - `wasmtime` 路径
-  - `viewer_live_integration`
+  - `viewer_live_integration`（归属 `oasis7_runtime_host`，含迁入的全部 19 个 `ViewerRuntimeLiveServer` 会话与恢复套件）
   - `oasis7_node --lib`、`oasis7_net --lib`
   - `oasis7_net` 的 `libp2p` 路径
   - `llm-baseline-fixture-smoke`（基线加载与离线治理续跑断言）

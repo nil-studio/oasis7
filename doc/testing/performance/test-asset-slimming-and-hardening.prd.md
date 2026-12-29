@@ -6,7 +6,7 @@
 - 上游：[testing 主 PRD](../prd.md#testing-sc-2)
 - 配对系统设计：[测试资产瘦身、分片成本均衡与语义硬化系统设计](test-asset-slimming-and-hardening.design.md)
 - 相邻契约：[CI 分级执行 PRD](../ci/ci-tiered-execution.prd.md)、[CI 测试覆盖边界 PRD](../ci/ci-test-coverage.prd.md)、[CI 瘦身、同源熔断与安全退场需求](../ci/ci-slimming-and-retirement.prd.md)
-- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
+- 审读基线：`nil-studio/oasis7@14510170c815465b446b77de605deff4a3f622e2`
 
 ## 1. 定位、目标与非目标
 
@@ -50,7 +50,7 @@ CI 测试分片规划与执行校验层（`scripts/ci-ordinary-harness-costs.jso
 - 系统设计依据：[静态成本画像驱动的 LPT 分片器与最小用例防缩水校验设计](test-asset-slimming-and-hardening.design.md#lpt-sharding-and-min-case-inventory-guard)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-ordinary-harness-costs.json`](../../../scripts/ci-ordinary-harness-costs.json)、[`scripts/ci-formal-process-suites.json`](../../../scripts/ci-formal-process-suites.json)、[`scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py`](../../../scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py)、[`tools/oasis7-ci/tests/test_bundle_contracts.rs`](../../../tools/oasis7-ci/tests/test_bundle_contracts.rs)
-- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@49a6295aa882b34617f578e95c3f78032136e5b1`。增量复核：`#11260` 对完整与快速套件的独占用例去重，`#11309` 拆分测试包分区与规划模块。原验收基线 `2026-12-24` / `a7a7dc4ed4`（含 `#10322` 成本配置外置、`#10460` 普通 v2 未拆分 Harness 独占投递、`#10692` 二期测试治理全 18 子项收官、`#10777` 只读审计工具执行/跳过头演进及 `#10897`/`#10923`/`#10929`/`#10930`/`#10937` 不可变产物预算校准与套件成本表同步复核）；环境：Hosted Linux CI（`workflow-governance` 分片契约测试）及本地 `oasis7-ci` `test_bundle_contracts` 契约套件；验收范围：静态成本表驱动的确定性 LPT 无交集全覆盖分片、`min_cases` 最小用例防缩水基线及 `0` 用例空跑 fail-closed 阻断（见 `AC-TST-SLIM-001`）
+- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@14510170c815465b446b77de605deff4a3f622e2`。增量复核：`#11382`（`#11151` PR 9/10）随 `viewer_live_integration` 迁回 `oasis7_runtime_host` 同步清理 `oasis7_chain_runtime` 旧 Harness 成本条目，`#11385` 登记 `oasis7_game_client_formal_verifier` lib 成本条目，`#11260` 对完整与快速套件的独占用例去重，`#11309` 拆分测试包分区与规划模块。原验收基线 `2026-12-24` / `a7a7dc4ed4`（含 `#10322` 成本配置外置、`#10460` 普通 v2 未拆分 Harness 独占投递、`#10692` 二期测试治理全 18 子项收官、`#10777` 只读审计工具执行/跳过头演进及 `#10897`/`#10923`/`#10929`/`#10930`/`#10937` 不可变产物预算校准与套件成本表同步复核）；环境：Hosted Linux CI（`workflow-governance` 分片契约测试）及本地 `oasis7-ci` `test_bundle_contracts` 契约套件；验收范围：静态成本表驱动的确定性 LPT 无交集全覆盖分片、`min_cases` 最小用例防缩水基线及 `0` 用例空跑 fail-closed 阻断（见 `AC-TST-SLIM-001`）
 - 剩余范围：无（新增/拆分测试套件按维护触发同步更新清单与成本表）
 
 <a id="ac-tst-slim-001"></a>
@@ -75,7 +75,7 @@ Trace ID: O7-REQ-276baddd-c365-44df-afa4-823165df3475
 - 系统设计依据：[只读测试线索扫描器、受保护协议回归红线与可选变异消融工作流设计](test-asset-slimming-and-hardening.design.md#readonly-test-audit-and-protected-regressions)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-governance-hygiene-test-audit.py`](../../../scripts/check-governance-hygiene-test-audit.py)、[`scripts/tests/check-governance-hygiene-test-audit.test.py`](../../../scripts/tests/check-governance-hygiene-test-audit.test.py)
-- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@49a6295aa882b34617f578e95c3f78032136e5b1`。增量复核：低信号，仅成本表和共享分片测试变动，测试资产只读审计器未改动。原验收基线 `2026-12-24` / `a7a7dc4ed4`（已在 `#10437`、`#10546`、`#10547`、`#10692` 及 `#10896`/`#10897`/`#10898` 测试资产合并瘦身与裸断言硬化中持续实战复核，并对齐 PR `#10777` `check-governance-hygiene-test-audit.py` 可选工具 `executed`/`skipped` 诊断头与 `#10923`/`#10929` 拆包退役扫描对齐）；环境：Hosted Linux CI `baseline` 治理单测与离线全仓只读测试资产扫描；验收范围：纯离线只读线索诊断（零 PR 词法门禁挂载）、`Result`/`#[should_panic]`/`proptest!`/`insta`/`.unwrap_err()` 合法验证形态识别及线协议往返回归保护豁免（见 `AC-TST-SLIM-002`）
+- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@14510170c815465b446b77de605deff4a3f622e2`。增量复核：低信号，仅 `ci-ordinary-harness-costs.json` 随 `#11382`/`#11385` 测试归属迁移同步更新，测试资产只读审计器未改动。原验收基线 `2026-12-24` / `a7a7dc4ed4`（已在 `#10437`、`#10546`、`#10547`、`#10692` 及 `#10896`/`#10897`/`#10898` 测试资产合并瘦身与裸断言硬化中持续实战复核，并对齐 PR `#10777` `check-governance-hygiene-test-audit.py` 可选工具 `executed`/`skipped` 诊断头与 `#10923`/`#10929` 拆包退役扫描对齐）；环境：Hosted Linux CI `baseline` 治理单测与离线全仓只读测试资产扫描；验收范围：纯离线只读线索诊断（零 PR 词法门禁挂载）、`Result`/`#[should_panic]`/`proptest!`/`insta`/`.unwrap_err()` 合法验证形态识别及线协议往返回归保护豁免（见 `AC-TST-SLIM-002`）
 - 剩余范围：无
 
 <a id="ac-tst-slim-002"></a>

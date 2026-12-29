@@ -6,7 +6,7 @@
 - 上游：[engineering 主 PRD](../prd.md#PRD-ENGINEERING-037)
 - 配对系统设计：[交付治理、代码卫生与三层度量系统设计](delivery-governance-and-hygiene.design.md)
 - 关联流程权威：[开发流程规范](source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](pr-slicing-and-circuit-breaker.md)、[Issue 五类与交接](issue-and-handoff.md)、[项目拆解与并行开发](parallel-decomposition.md)
-- 审读基线：`nil-studio/oasis7@ac8bf999e448ee742b36ebec45dea956f8f0d420`
+- 审读基线：`nil-studio/oasis7@14510170c815465b446b77de605deff4a3f622e2`
 
 ## 1. 定位、目标与非目标
 
@@ -48,7 +48,7 @@ Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 - 系统设计依据：[PR 切片、环跨度与控制面锁门禁设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`scripts/governance/ci_baseline/phase4_readiness.py`](../../../scripts/governance/ci_baseline/phase4_readiness.py)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)、[`scripts/security/test_check_pr_boundaries_title_slice.py`](../../../scripts/security/test_check_pr_boundaries_title_slice.py)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)
-- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@49a6295aa882b34617f578e95c3f78032136e5b1`。增量复核：`#11363` 的脚本与标题切片测试覆盖非中间 Dark、Adapter 和 Cutover 自动关单回写检查。`#11346` 登记原生任务 SDK 隔离的待处理项。原验收基线 `2026-12-28` / `345c8348ae`（含 `#10923`–`#11265` 94 个活跃包拆包环登记，`#10929` `oasis7_protected_bft_legacy` 与 `#11089` `oasis7_legacy_viewer_host` 物理退役，PR `#10949`/`#11132` 整体治理加固，以及 `#10996`/`#11361` 将携带自动关单指令的上层权威状态卡同步回写或非自指 `Docs-Followup-Issue` 门禁扩展覆盖全部非中间业务切片 `Dark / Adapter / Cutover`）；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地 37 项边界安全测试套件回归；验收范围：全仓 94 个 workspace crate `L0–L3` 环映射闭合（`L0=34, L1=21, L2=20, L3=19; unmapped=0`）、非机器人 PR 标题/正文切片一致性（含 override 场景）、`Bugfix` `feat` 标题语义拦截、非中间关单业务切片（`Dark / Adapter / Cutover`）上层文档回填/防自指挂单校验、拆包/单调架构收紧双写免豁免、`Allowed-Crates`/行数阈值/五级控制面锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
+- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@14510170c815465b446b77de605deff4a3f622e2`。增量复核：`#11382`（`#11151` PR 9/10）实战验证 `[Slice: Chore]` 单调追加 `chain-runtime-umbrella-retirement` `forbidden` 禁止边免 `pr-boundary-override` 放行，`#11385` 登记第 95 个活跃包 `oasis7_game_client_formal_verifier`，`#11363` 覆盖非中间 Dark、Adapter 和 Cutover 自动关单回写检查。原验收基线 `2026-12-28` / `345c8348ae`（含 `#10923`–`#11385` 95 个活跃包拆包环登记，`#10929` `oasis7_protected_bft_legacy` 与 `#11089` `oasis7_legacy_viewer_host` 物理退役，PR `#10949`/`#11132`/`#11382` 整体治理加固，以及 `#10996`/`#11361` 将携带自动关单指令的上层权威状态卡同步回写或非自指 `Docs-Followup-Issue` 门禁扩展覆盖全部非中间业务切片 `Dark / Adapter / Cutover`）；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地 37 项边界安全测试套件回归；验收范围：全仓 95 个 workspace crate `L0–L3` 环映射闭合（`L0=34, L1=21, L2=20, L3=20; unmapped=0`）、非机器人 PR 标题/正文切片一致性（含 override 场景）、`Bugfix` `feat` 标题语义拦截、非中间关单业务切片（`Dark / Adapter / Cutover`）上层文档回填/防自指挂单校验、拆包/单调架构收紧双写免豁免、`Allowed-Crates`/行数阈值/五级控制面锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
 - 剩余范围：无（新增拆包按常规维护触发同 PR 登记环号映射）
 
 <a id="ac-gov-slice-001"></a>
@@ -71,7 +71,7 @@ Trace ID: O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2
 - 系统设计依据：[代码卫生扫描与关单策略分层设计](delivery-governance-and-hygiene.design.md#rust-hygiene-and-closed-issue-policy)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-rust-hygiene.py`](../../../scripts/check-rust-hygiene.py)、[`scripts/check-governance-hygiene-impact.py`](../../../scripts/check-governance-hygiene-impact.py)、[`scripts/tests/check-governance-hygiene.test.py`](../../../scripts/tests/check-governance-hygiene.test.py)、[`scripts/tests/check-governance-hygiene-push-range.test.py`](../../../scripts/tests/check-governance-hygiene-push-range.test.py)、[`scripts/tests/check-governance-hygiene-impact.test.py`](../../../scripts/tests/check-governance-hygiene-impact.test.py)
-- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@49a6295aa882b34617f578e95c3f78032136e5b1`。增量复核：`#11000` 增加重型测试模块数量上限，`#11092` 补齐 `test_tier_full` 分层。原验收基线 `2026-12-24` / `68d2f503e0`（含 PR `#10266` 分层关单策略、PR `#10267`/`#10286`/`#10289`/`#10290` 全仓存量关单标记清零、PR `#10471` 纯代码删档反向 Markdown 链接阻断、PR `#10856` 全语料门禁接线单测及 PR `#10911` `check-rust-hygiene.py` P0/P1-B 退役标识分层防回流守卫复核）；环境：Hosted Linux CI（`baseline` / `rust_baseline`）与本地契约单测套件；验收范围：零孤儿 `src/*.rs`、零无单号死码、`pull_request` `error` 与 `push` `warn` 分层策略、P0/P1-B 退役旧标识防回流及纯代码删除活跃文档链接目标拦截（见 `AC-GOV-HYGIENE-001`）
+- 核对日期与基线：`2026-12-28`；基线 `nil-studio/oasis7@14510170c815465b446b77de605deff4a3f622e2`。增量复核：`#11151`（`#11164`/`#11184`/`#11338`/`#11382`）清零 L0–L3 已关单残留 `// dark:` 标记与无消费者 CLI/环境变量拒绝墓碑，并在迁入 19 个会话测试套件后保持 `TEST_TIER_FULL_HEAVY_MODULE_RATCHET["oasis7_runtime_host"] == 0`；`#11000` 增加重型测试模块数量上限，`#11092` 补齐 `test_tier_full` 分层。原验收基线 `2026-12-24` / `68d2f503e0`（含 PR `#10266` 分层关单策略、PR `#10267`/`#10286`/`#10289`/`#10290` 全仓存量关单标记清零、PR `#10471` 纯代码删档反向 Markdown 链接阻断、PR `#10856` 全语料门禁接线单测及 PR `#10911` `check-rust-hygiene.py` P0/P1-B 退役标识分层防回流守卫复核）；环境：Hosted Linux CI（`baseline` / `rust_baseline`）与本地契约单测套件；验收范围：零孤儿 `src/*.rs`、零无单号死码、`pull_request` `error` 与 `push` `warn` 分层策略、P0/P1-B 退役旧标识防回流及纯代码删除活跃文档链接目标拦截（见 `AC-GOV-HYGIENE-001`）
 - 剩余范围：无（周期性关单后的存量过渡标记按常规巡检清退）
 
 <a id="ac-gov-hygiene-001"></a>
