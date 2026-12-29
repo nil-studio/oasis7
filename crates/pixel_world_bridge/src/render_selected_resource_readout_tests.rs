@@ -260,8 +260,8 @@ fn selected_chinese_resource_readout_clamps_within_narrow_canvas_edges_and_prior
     let mut app_318 = render_resource_readout_test_app_at_viewport(priority_zh, 318.0, 844.0);
     {
         let world = app_318.world_mut();
-        let mut query = world.query::<(&Text2d, &Transform)>();
-        let (text, transform) = query
+        let mut query = world.query::<(&PixelWorldSelectedResourceReadout, &Text2d, &Transform)>();
+        let (_readout, text, transform) = query
             .iter(world)
             .next()
             .expect("zh priority lane readout at 318px");
