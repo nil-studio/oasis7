@@ -323,10 +323,9 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
                 "formal resume requires configured external pin".into(),
             )
         })?;
-        let expected_authority = crate::remote_world_service::ReadAuthorityId(
-            self.read_authority_identity()
-                .map_err(WorldServiceClientError::Assurance)?,
-        );
+        let expected_authority = self
+            .read_authority()
+            .map_err(WorldServiceClientError::Assurance)?;
         if !view.belongs_to(&expected_authority) {
             return Err(WorldServiceClientError::Assurance(
                 "formal resume view belongs to another configured read authority".into(),
@@ -426,8 +425,9 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
                 .map_err(|error| WorldServiceClientError::Configuration(error.to_string()))?
         };
         let identity =
-            authority::request_digest("formal-read-local-trust-v1", &(&trust, configured_pin))
+            authority::request_digest("formal-read-local-trust-v1", &(&trust, &configured_pin))
                 .map_err(WorldServiceClientError::Configuration)?;
+        let pin_anchor = anchor.clone();
         let verifier = FormalReadVerifier::<P>::new(&trust, anchor)
             .map_err(WorldServiceClientError::Configuration)?;
         let mut client = Self::new_base_with_evidence_policy(config, ReadEvidencePolicy::Ordinary)?;
@@ -437,6 +437,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
             .map_err(|error| WorldServiceClientError::Configuration(error.to_string()))?;
         client.formal_read = Some(std::sync::Arc::new(std::sync::Mutex::new(verifier)));
         client.formal_trust_identity = Some(identity);
+        client.formal_pin = Some((trust, pin_anchor, configured_pin));
         Ok(client)
     }
     pub fn formal_checkpoint(&self) -> Result<FormalReadCheckpointV1, WorldServiceClientError> {
@@ -509,43 +510,87 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         }
         Ok(request)
     }
+    fn verify_formal_observation(
+        &self,
+        verifier: &std::sync::Arc<std::sync::Mutex<FormalReadVerifier<P>>>,
+        response: &ReadWorldViewResponse<P>,
+        request: &ReadWorldViewRequest,
+        reader: &str,
+    ) -> Result<crate::formal_read::VerifiedFormalProjectionV1<P>, WorldServiceClientError> {
+        let mut verifier = verifier.lock().map_err(|_| {
+            WorldServiceClientError::Assurance("formal verifier cache is poisoned".into())
+        })?;
+        if let Some(exchange) = &self.transport.full_sync_exchange {
+            let proof = response
+                .formal_proof
+                .as_ref()
+                .ok_or_else(|| WorldServiceClientError::Assurance("formal proof missing".into()))?;
+            proof
+                .validate()
+                .map_err(|e| WorldServiceClientError::Assurance(e.to_string()))?;
+            crate::formal_read::FormalReadHistoryV1::decode_hex(&proof.history_cbor_hex)
+                .map_err(WorldServiceClientError::Assurance)?;
+            exchange.charge_proof((proof.history_cbor_hex.len() / 2) as u64)?;
+        }
+        if let Some(exchange) = &self.transport.full_sync_exchange {
+            let mut next = verifier.clone();
+            let observation = P::verify_response(&mut next, response, request, reader)
+                .map_err(WorldServiceClientError::Assurance)?;
+            exchange.check_active()?;
+            *verifier = next;
+            Ok(observation)
+        } else {
+            P::verify_response(&mut verifier, response, request, reader)
+                .map_err(WorldServiceClientError::Assurance)
+        }
+    }
+
+    pub(crate) fn finish_bound_view(
+        &self,
+        signed_response: SignedServiceResponse<ReadWorldViewResponse<P>>,
+        signed_request: &SignedReadRequest<ReadWorldViewRequest>,
+    ) -> Result<VerifiedWorldView<P>, WorldServiceClientError> {
+        let configured = self.configured_read_authority();
+        let verified = if let Some(verifier) = &self.formal_read {
+            let observation = self.verify_formal_observation(
+                verifier,
+                &signed_response.payload,
+                &signed_request.request,
+                &signed_request.subject_public_key,
+            )?;
+            VerifiedWorldView::verify_bound_formal_projection(
+                signed_response,
+                signed_request,
+                observation,
+                &configured,
+            )
+        } else {
+            VerifiedWorldView::verify_bound_service_assertion(
+                signed_response,
+                signed_request,
+                &configured,
+            )
+        };
+        verified.map_err(WorldServiceClientError::Assurance)
+    }
+
     pub fn finish_view(
         &self,
         signed_response: SignedServiceResponse<ReadWorldViewResponse<P>>,
         signed_request: &SignedReadRequest<ReadWorldViewRequest>,
     ) -> Result<VerifiedWorldView<P>, WorldServiceClientError> {
         let verified = if let Some(verifier) = &self.formal_read {
-            let response = signed_response.payload;
-            let request = &signed_request.request;
-            let reader = &signed_request.subject_public_key;
-            let observation = {
-                let mut verifier = verifier.lock().map_err(|_| {
-                    WorldServiceClientError::Assurance("formal verifier cache is poisoned".into())
-                })?;
-                if let Some(exchange) = &self.transport.full_sync_exchange {
-                    let proof = response.formal_proof.as_ref().ok_or_else(|| {
-                        WorldServiceClientError::Assurance("formal proof missing".into())
-                    })?;
-                    proof
-                        .validate()
-                        .map_err(|e| WorldServiceClientError::Assurance(e.to_string()))?;
-                    crate::formal_read::FormalReadHistoryV1::decode_hex(&proof.history_cbor_hex)
-                        .map_err(WorldServiceClientError::Assurance)?;
-                    exchange.charge_proof((proof.history_cbor_hex.len() / 2) as u64)?;
-                }
-                if let Some(exchange) = &self.transport.full_sync_exchange {
-                    let mut next = verifier.clone();
-                    let observation = P::verify_response(&mut next, &response, request, reader)
-                        .map_err(WorldServiceClientError::Assurance)?;
-                    exchange.check_active()?;
-                    *verifier = next;
-                    observation
-                } else {
-                    P::verify_response(&mut verifier, &response, request, reader)
-                        .map_err(WorldServiceClientError::Assurance)?
-                }
-            };
-            VerifiedWorldView::from_verified_projection(response, request, observation)
+            let observation = self.verify_formal_observation(
+                verifier,
+                &signed_response.payload,
+                &signed_request.request,
+                &signed_request.subject_public_key,
+            )?;
+            VerifiedWorldView::from_verified_projection(
+                signed_response.payload,
+                &signed_request.request,
+                observation,
+            )
         } else {
             let trusted_key = {
                 #[cfg(unix)]

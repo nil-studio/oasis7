@@ -110,18 +110,21 @@ impl WorldServiceClientConfig {
     }
 
     pub fn read_authority(&self) -> Result<ReadAuthorityId, String> {
-        self.read_authority_identity().map(ReadAuthorityId)
+        oasis7_game_client_formal_verifier::ConfiguredReadAuthority::base_authority(
+            &self.endpoint,
+            &self.trusted_service_public_key,
+            &self.expected_world,
+            &self.scope_id,
+            &self.read_private_key_hex,
+        )
     }
     pub fn read_authority_identity(&self) -> Result<String, String> {
-        authority::request_digest(
-            "local-read-authority",
-            &(
-                &self.endpoint,
-                &self.trusted_service_public_key,
-                &self.expected_world,
-                &self.scope_id,
-                &self.read_private_key_hex,
-            ),
+        oasis7_game_client_formal_verifier::ConfiguredReadAuthority::base_identity(
+            &self.endpoint,
+            &self.trusted_service_public_key,
+            &self.expected_world,
+            &self.scope_id,
+            &self.read_private_key_hex,
         )
     }
 
@@ -174,6 +177,11 @@ pub type GameReadClient = RemoteWorldServiceReader<crate::read_projection::World
 pub struct RemoteWorldServiceReader<P: FormalReadProjection> {
     pub formal_read: Option<std::sync::Arc<std::sync::Mutex<FormalReadVerifier<P>>>>,
     pub formal_trust_identity: Option<String>,
+    pub(crate) formal_pin: Option<(
+        oasis7_formal_protocol::controlled_authority::formal::InitialActivationTrustV1,
+        oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1,
+        String,
+    )>,
     pub evidence_policy: ReadEvidencePolicy,
     pub config: WorldServiceClientConfig,
     pub transport: crate::WorldServiceTransport,
@@ -213,6 +221,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         Ok(Self {
             formal_read,
             formal_trust_identity: self.formal_trust_identity.clone(),
+            formal_pin: self.formal_pin.clone(),
             evidence_policy: self.evidence_policy,
             config: self.config.clone(),
             transport: self.transport.clone(),
@@ -260,6 +269,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         Ok(Self {
             formal_read: None,
             formal_trust_identity: None,
+            formal_pin: None,
             evidence_policy,
             config,
             transport,
@@ -278,8 +288,24 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
             ))
         }
     }
+    pub(crate) fn configured_read_authority(
+        &self,
+    ) -> oasis7_game_client_formal_verifier::ConfiguredReadAuthority<'_> {
+        oasis7_game_client_formal_verifier::ConfiguredReadAuthority {
+            endpoint: &self.config.endpoint,
+            trusted_service_public_key: &self.config.trusted_service_public_key,
+            expected_world: &self.config.expected_world,
+            scope_id: &self.config.scope_id,
+            read_private_key_hex: &self.config.read_private_key_hex,
+            evidence_policy: self.evidence_policy,
+            formal_trust: self
+                .formal_pin
+                .as_ref()
+                .map(|(trust, anchor, pin)| (trust, anchor, pin.as_str())),
+        }
+    }
     pub fn read_authority(&self) -> Result<ReadAuthorityId, String> {
-        self.read_authority_identity().map(ReadAuthorityId)
+        self.configured_read_authority().read_authority()
     }
     /// Accept an out-of-band reply only after checking the configured reader,
     /// exact request, service pin, schema and independently anchored proof. This
@@ -328,25 +354,10 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
             &self.config.trusted_service_public_key,
         )
         .map_err(WorldServiceClientError::Assurance)?;
-        let identity = self
-            .read_authority_identity()
-            .map_err(WorldServiceClientError::Assurance)?;
-        self.finish_view(response, &signed)
-            .map(|view| view.bind_read_authority(ReadAuthorityId(identity)))
+        self.finish_bound_view(response, &signed)
     }
     pub fn read_authority_identity(&self) -> Result<String, String> {
-        let identity = self.config.read_authority_identity()?;
-        if let Some(formal) = &self.formal_trust_identity {
-            return authority::request_digest("local-formal-read-authority", &(identity, formal));
-        }
-        if self.evidence_policy == ReadEvidencePolicy::Ordinary {
-            Ok(identity)
-        } else {
-            authority::request_digest(
-                "local-read-evidence-policy",
-                &(identity, self.evidence_policy),
-            )
-        }
+        self.configured_read_authority().read_authority_identity()
     }
 
     pub fn config(&self) -> &WorldServiceClientConfig {
@@ -481,11 +492,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         )
         .map_err(WorldServiceClientError::Assurance)?;
         let response = self.call_view(&signed)?;
-        let identity = self
-            .read_authority_identity()
-            .map_err(WorldServiceClientError::Assurance)?;
-        self.finish_view(response, &signed)
-            .map(|view| view.bind_read_authority(ReadAuthorityId(identity)))
+        self.finish_bound_view(response, &signed)
     }
     pub fn read_changes(
         &self,
