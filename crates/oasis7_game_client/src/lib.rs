@@ -92,7 +92,7 @@ pub(crate) use oasis7_game_client_identity::request_deadline;
 #[cfg(unix)]
 pub mod dev_test_local_adapter;
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub(crate) use oasis7_game_client_identity::fresh_submit_timing;
 
 #[cfg(not(target_arch = "wasm32"))]

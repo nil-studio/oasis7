@@ -1,6 +1,6 @@
 //! Scoped request deadlines, native CAS blob HTTP transport, and hosted identity/participant clients.
 
-#[cfg(test)]
+#[cfg(all(test, any(unix, windows)))]
 use oasis7_client_api::world_service::WorldIdentity;
 pub use oasis7_game_client_formal::formal_read_http_client;
 
