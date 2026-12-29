@@ -11,8 +11,8 @@
   "files": {
     "domain-event-all-variants-v1.cbor": "1007fff2c115be82fa002c12d088432e89bdcde2c5bd13c3f6b8669cf330e28b",
     "domain-event-all-variants-v1.debug.json": "4ec0d123cb742e02f646c8adc914f884b8ec6ad3ac86f000a58b0f4ade1e20f4",
-    "domain-event-all-variants-v1.manifest.json": "8eef6d141cb09cf56062fc96fbaaa1cd188dabe8396502c6cdc7a703e7f4fc5c",
-    "domain-event-all-variants-v1.trace.json": "32372be6b4f8362b7c37eeada400e5666ac06ef6989b5fee48d5ef5288ee8534",
+    "domain-event-all-variants-v1.manifest.json": "d94f79f31865c55dfefc0ef449c56cc704330f7ed29dd1291ff504e1f8375c1e",
+    "domain-event-all-variants-v1.trace.json": "aeff9ae84609530028cab134d58f1166c15a3b7ee64ce4873720764a8595b4f8",
     "domain-event-all-variants-v1.packed.cbor": "48f89efb5c3a01f452cefeb5e7d2ae5306d3fd8ca467ed49c537e51a6625f4a7",
     "domain-event-all-variants-v1.json": "5174b86faf860cba4d8cb2996d5b34066d6b825991c2a3c82933a3bbf7884f95"
   }
