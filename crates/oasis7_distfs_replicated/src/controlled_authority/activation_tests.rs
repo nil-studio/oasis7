@@ -109,9 +109,22 @@ fn sign(body: InitialActivationBody) -> SignedInitialActivation {
 fn qualified_initial_activation_and_fail_closed_boundaries() {
     let (policy, signed, record) = fixture();
     let genesis = policy.trust.genesis_anchor().unwrap();
-    let root =
-        std::env::temp_dir().join(format!("oasis7-initial-activation-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let temp = TempDir::new("oasis7-initial-activation");
+    let root = &temp.0;
+    std::fs::create_dir(root).unwrap();
     let p = FileEndpoint::open(
         root.join("p"),
         policy.trust.clone(),
@@ -266,7 +279,6 @@ fn qualified_initial_activation_and_fail_closed_boundaries() {
         "verify_initial_activation( &vec![0; MAX_ENVELOPE_BYTES + 1], &evidence, ",
     );
     drop(coordinator);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn assert_initial_activation_err<T, E: std::fmt::Debug>(

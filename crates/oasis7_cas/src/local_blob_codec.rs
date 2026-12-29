@@ -684,8 +684,21 @@ mod budget_tests {
     }
     #[test]
     fn actual_put_decoder_fits_complete_online_stream_budget() {
-        let root = std::env::temp_dir().join(format!("o7-decoder-budget-{}", std::process::id()));
-        let store = crate::LocalCasStore::new(&root);
+        struct TempDir(std::path::PathBuf);
+        impl TempDir {
+            fn new(prefix: &str) -> Self {
+                static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
+            }
+        }
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = TempDir::new("o7-decoder-budget");
+        let store = crate::LocalCasStore::new(&root.0);
         let bytes: Vec<u8> = (0..1048576)
             .map(|i| ((i * 37 + i / 32768) % 251) as u8)
             .collect();
@@ -717,6 +730,5 @@ mod budget_tests {
             total <= 512 * 1024,
             "decoder stream peak {total} exceeds 512KiB"
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

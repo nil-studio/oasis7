@@ -247,7 +247,10 @@ mod schedule_ruleset_tests {
         )
         .unwrap();
         assert!(old.verify_signature().is_ok());
-        assert!(set.validate_proposer(&old).is_err());
+        assert_eq!(
+            set.validate_proposer(&old).unwrap_err(),
+            "BFT proposal scope or validator set mismatch"
+        );
         let current = BftProposalHeaderV1::sign(
             scope,
             1,

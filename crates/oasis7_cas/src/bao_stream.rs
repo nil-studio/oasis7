@@ -620,12 +620,29 @@ fn sync_ancestors(
 
 #[cfg(all(test, unix))]
 mod durability_tests {
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
+        }
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn retry_existing_blob_requires_successful_directory_sync() {
-        let root = std::env::temp_dir().join(format!("o7-publication-sync-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let store = crate::LocalCasStore::new(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = TempDir::new("o7-publication-sync");
+        let root = temp.path();
+        let store = crate::LocalCasStore::new(root);
+        std::fs::create_dir_all(root).unwrap();
         let data = b"durable retry";
         let cid = *blake3::hash(data).as_bytes();
         let mut writer = super::BaoVerifiedStreamWriter::new(
@@ -667,17 +684,16 @@ mod durability_tests {
             .unwrap();
         assert!(synced);
         drop(writer);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn paid_publication_checks_existing_bytes_and_stops_before_pin() {
         use super::*;
         use std::{fs, os::unix::fs::MetadataExt};
-        let root = std::env::temp_dir().join(format!("o7-paid-publication-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let store = crate::LocalCasStore::new(&root);
-        fs::create_dir(&root).unwrap();
+        let temp = TempDir::new("o7-paid-publication");
+        let root = temp.path();
+        let store = crate::LocalCasStore::new(root);
+        fs::create_dir(root).unwrap();
         let bytes = vec![b'A'; 96 << 10];
         let cid = *blake3::hash(&bytes).as_bytes();
         let hash = hex::encode(cid);
@@ -878,7 +894,6 @@ mod durability_tests {
             assert_eq!(fs::read(&dest).unwrap(), wrong);
         }
         drop(writer);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -340,10 +340,14 @@ mod tests {
                 .expect("conflict");
         let err = apply_replication_record(&store, &mut guard, &conflict, b"v2")
             .expect_err("writer switch without epoch bump must fail");
-        assert!(matches!(
-            err,
-            WorldError::DistributedValidationFailed { .. }
-        ));
+        assert!(
+            matches!(
+                err,
+                WorldError::DistributedValidationFailed { ref reason }
+                    if reason.contains("replication writer conflict requires writer_epoch advance")
+            ),
+            "unexpected writer conflict error: {err:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -388,10 +392,14 @@ mod tests {
                 .expect("invalid");
         let err = apply_replication_record(&store, &mut guard, &invalid, b"v2")
             .expect_err("epoch advance without sequence reset must fail");
-        assert!(matches!(
-            err,
-            WorldError::DistributedValidationFailed { .. }
-        ));
+        assert!(
+            matches!(
+                err,
+                WorldError::DistributedValidationFailed { ref reason }
+                    if reason.contains("replication sequence must reset to 1 when writer_epoch advances")
+            ),
+            "unexpected sequence reset error: {err:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -409,10 +417,14 @@ mod tests {
         let stale =
             build_replication_record("w1", "writer-a", 2, "a/file2.txt", b"v2", 20).expect("stale");
         let result = apply_replication_record(&store, &mut guard, &stale, b"v2");
-        assert!(matches!(
-            result,
-            Err(WorldError::DistributedValidationFailed { .. })
-        ));
+        assert!(
+            matches!(
+                result,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason.contains("replication sequence not monotonic")
+            ),
+            "unexpected sequence monotonicity error: {result:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -517,10 +529,14 @@ mod tests {
 
         let err = apply_replication_record(&store, &mut guard, &record, b"tampered")
             .expect_err("hash mismatch must fail");
-        assert!(matches!(
-            err,
-            WorldError::DistributedValidationFailed { .. }
-        ));
+        assert!(
+            matches!(
+                err,
+                WorldError::DistributedValidationFailed { ref reason }
+                    if reason.contains("replication content hash mismatch")
+            ),
+            "unexpected content hash mismatch error: {err:?}"
+        );
         assert_eq!(guard, original_guard);
 
         let _ = fs::remove_dir_all(&dir);

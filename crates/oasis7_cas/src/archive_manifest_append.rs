@@ -241,16 +241,45 @@ mod tests {
                 ..source
             },
         ] {
-            assert!(prepare(wrong, next, 2, &memory, &mut |_, _| Ok(())).is_err());
+            let res = prepare(wrong, next, 2, &memory, &mut |_, _| Ok(()));
+            assert!(
+                matches!(
+                    res,
+                    Err(WorldError::DistributedValidationFailed { ref reason })
+                        if reason == "invalid Stage S1 archive manifest"
+                ),
+                "unexpected wrong-selection error: {res:?}"
+            );
         }
+        let wrong_store =
+            observed.prepare_successor(&opening, source, next, 2, &memory, &mut |_, _| Ok(()));
         assert!(
-            observed
-                .prepare_successor(&opening, source, next, 2, &memory, &mut |_, _| Ok(()))
-                .is_err()
+            matches!(
+                wrong_store,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "invalid Stage S1 archive manifest"
+            ),
+            "unexpected wrong-store error: {wrong_store:?}"
         );
-        assert!(prepare(source, next, 1, &memory, &mut |_, _| Ok(())).is_err());
+        let max_seg_res = prepare(source, next, 1, &memory, &mut |_, _| Ok(()));
+        assert!(
+            matches!(
+                max_seg_res,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "invalid Stage S1 archive manifest"
+            ),
+            "unexpected max_segments error: {max_seg_res:?}"
+        );
         let foreign_memory = MemoryBudget::new(limit, 0).unwrap();
-        assert!(prepare(source, next, 2, &foreign_memory, &mut |_, _| Ok(())).is_err());
+        let foreign_res = prepare(source, next, 2, &foreign_memory, &mut |_, _| Ok(()));
+        assert!(
+            matches!(
+                foreign_res,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "invalid Stage S1 archive manifest"
+            ),
+            "unexpected foreign_memory error: {foreign_res:?}"
+        );
         for wrong in [
             ArchiveSegmentV1 {
                 wal_segment_index: 3,
@@ -265,7 +294,15 @@ mod tests {
                 ..next
             },
         ] {
-            assert!(prepare(source, wrong, 2, &memory, &mut |_, _| Ok(())).is_err());
+            let res = prepare(source, wrong, 2, &memory, &mut |_, _| Ok(()));
+            assert!(
+                matches!(
+                    res,
+                    Err(WorldError::DistributedValidationFailed { ref reason })
+                        if reason == "invalid Stage S1 archive manifest"
+                ),
+                "unexpected discontinuity error: {res:?}"
+            );
         }
 
         let mut exact_work = (0, 0);
@@ -287,7 +324,15 @@ mod tests {
                 MemoryClass::Ordinary,
             )
             .unwrap();
-        assert!(prepare(source, next, 2, &memory, &mut |_, _| Ok(())).is_err());
+        let mem_res = prepare(source, next, 2, &memory, &mut |_, _| Ok(()));
+        assert!(
+            matches!(
+                mem_res,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "invalid Stage S1 archive manifest"
+            ),
+            "unexpected memory budget exhaustion error: {mem_res:?}"
+        );
         drop(padding);
         let mut work_short = (exact_work.0, exact_work.1 - 1);
         assert!(matches!(

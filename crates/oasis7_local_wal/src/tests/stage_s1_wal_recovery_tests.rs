@@ -1,6 +1,31 @@
 use crate::stage_s1::command_wal::*;
 use crate::stage_s1::crc32c::crc32c;
 
+struct TempDir(std::path::PathBuf);
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
+    }
+}
+impl std::ops::Deref for TempDir {
+    type Target = std::path::Path;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl AsRef<std::path::Path> for TempDir {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[track_caller]
 fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
     let Some(err) = result.err() else {
@@ -15,7 +40,7 @@ fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expe
 #[test]
 fn wal_standard_crc_and_corruption_policy() {
     assert_eq!(crc32c(&[b"123456789"]), 0xe3069283);
-    let dir = std::env::temp_dir().join(format!("o7-wal-{}", std::process::id()));
+    let dir = TempDir::new("o7-wal");
     std::fs::create_dir_all(&dir).unwrap();
     let frame = WalFrame {
         epoch: 1,
@@ -83,13 +108,12 @@ fn wal_standard_crc_and_corruption_policy() {
         ],
     );
     assert_eq!(std::fs::read(&path).unwrap(), bad);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn wal_append_lock_and_epoch_fence() {
     use crate::stage_s1::sequencer::*;
-    let dir = std::env::temp_dir().join(format!("o7-fence-{}", std::process::id()));
+    let dir = TempDir::new("o7-fence");
     let guard = LocalFlockSequencer::acquire(&dir).unwrap();
     assert_err_any(
         LocalFlockSequencer::acquire(&dir),
@@ -147,15 +171,12 @@ fn wal_append_lock_and_epoch_fence() {
     new.commit(&mut wal, &frame, 12).unwrap();
     drop(wal);
     drop(_guard);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn wal_directory_ancestors_are_durable_before_segment_publication() {
-    let path = std::env::temp_dir()
-        .join(format!("o7-wal-dir-{}", std::process::id()))
-        .join("new")
-        .join("wal");
+    let root = TempDir::new("o7-wal-dir");
+    let path = root.join("new").join("wal");
     let mut seen = Vec::new();
     assert_err_any(
         CommandWal::create_with_sync_for_test(&path, 1, 0, |directory| {
@@ -208,13 +229,12 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
     expected.push(canonical);
     assert_eq!(seen, expected);
     drop(wal);
-    std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
 }
 
 #[test]
 fn wal_recovery_never_follows_a_segment_symlink() {
     use std::os::unix::fs::symlink;
-    let path = std::env::temp_dir().join(format!("o7-wal-symlink-{}", std::process::id()));
+    let path = TempDir::new("o7-wal-symlink");
     std::fs::create_dir_all(&path).unwrap();
     let target = path.join("target");
     std::fs::write(&target, b"untouched").unwrap();
@@ -225,12 +245,11 @@ fn wal_recovery_never_follows_a_segment_symlink() {
         &["FilesystemLoop", "Too many levels of symbolic links"],
     );
     assert_eq!(std::fs::read(target).unwrap(), b"untouched");
-    std::fs::remove_dir_all(path).unwrap();
 }
 
 #[test]
 fn newest_segment_cannot_finish_below_the_confirmed_tick() {
-    let dir = std::env::temp_dir().join(format!("o7-missing-ack-{}", std::process::id()));
+    let dir = TempDir::new("o7-missing-ack");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("segment");
     for bytes in [
@@ -268,13 +287,12 @@ fn newest_segment_cannot_finish_below_the_confirmed_tick() {
         .unwrap(),
         2
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn wal_epoch_fence_rejects_unrelated_directory() {
     use crate::stage_s1::sequencer::EpochFencedSequencer;
-    let root = std::env::temp_dir().join(format!("o7-fence-directory-{}", std::process::id()));
+    let root = TempDir::new("o7-fence-directory");
     std::fs::create_dir_all(root.join("owner")).unwrap();
     std::fs::create_dir_all(root.join("foreign")).unwrap();
     let lease = EpochFencedSequencer::acquire(&root.join("owner/LEASE"), [1; 16], 0, 10).unwrap();
@@ -302,14 +320,13 @@ fn wal_epoch_fence_rejects_unrelated_directory() {
         ],
     );
     assert_eq!(std::fs::read(path).unwrap(), before);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn wal_epoch_fence_rejects_symlink_lease_name() {
     use crate::stage_s1::sequencer::EpochFencedSequencer;
     use std::os::unix::fs::symlink;
-    let root = std::env::temp_dir().join(format!("o7-fence-symlink-{}", std::process::id()));
+    let root = TempDir::new("o7-fence-symlink");
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("LEASE");
     let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
@@ -331,13 +348,12 @@ fn wal_epoch_fence_rejects_symlink_lease_name() {
         &["FilesystemLoop", "Too many levels of symbolic links"],
     );
     assert_eq!(std::fs::read(segment).unwrap(), before);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
     use crate::stage_s1::sequencer::*;
-    let root = std::env::temp_dir().join(format!("o7-fence-sync-{}", std::process::id()));
+    let root = TempDir::new("o7-fence-sync");
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("LEASE");
     let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
@@ -419,12 +435,11 @@ fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
             "InvalidInput",
         ],
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
     use crate::stage_s1::sequencer::LocalFlockSequencer;
-    let root = std::env::temp_dir().join(format!("o7-local-fence-{}", std::process::id()));
+    let root = TempDir::new("o7-local-fence");
     let local = LocalFlockSequencer::acquire(&root.join("owner")).unwrap();
     let mut foreign = CommandWal::create(&root.join("foreign"), 1, 0).unwrap();
     let frame = WalFrame {
@@ -463,13 +478,12 @@ fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
         std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap(),
         before
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn wal_epoch_fence_rejects_identical_lease_in_a_replaced_inode() {
     use crate::stage_s1::sequencer::EpochFencedSequencer;
-    let root = std::env::temp_dir().join(format!("o7-fence-copy-{}", std::process::id()));
+    let root = TempDir::new("o7-fence-copy");
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("LEASE");
     let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
@@ -500,13 +514,12 @@ fn wal_epoch_fence_rejects_identical_lease_in_a_replaced_inode() {
             .unwrap()
             .is_empty()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn wal_parent_and_child_locks_cannot_both_own_the_child_wal() {
     use crate::stage_s1::sequencer::LocalFlockSequencer;
-    let root = std::env::temp_dir().join(format!("o7-nested-fence-{}", std::process::id()));
+    let root = TempDir::new("o7-nested-fence");
     let parent = LocalFlockSequencer::acquire(&root).unwrap();
     let child = LocalFlockSequencer::acquire(&root.join("child")).unwrap();
     let mut wal = CommandWal::create(&root.join("child"), 1, 0).unwrap();
@@ -529,5 +542,4 @@ fn wal_parent_and_child_locks_cannot_both_own_the_child_wal() {
         !parent_wrote && child_wrote,
         "both independent directory locks were accepted for one WAL"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
