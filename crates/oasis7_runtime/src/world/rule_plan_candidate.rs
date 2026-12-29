@@ -618,5 +618,5 @@ pub(in crate::world) fn prepare_effective_rule_node_call_templates(
 }
 
 #[cfg(all(test, feature = "test_tier_full"))]
-#[path = "rule_plan_candidate_tests.rs"]
+#[path = "../../tests/unit/rule_plan_candidate_tests.rs"]
 mod tests;

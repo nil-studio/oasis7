@@ -980,5 +980,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "rule_plan_stage_dispatch_tests.rs"]
+#[path = "../../tests/unit/rule_plan_stage_dispatch_tests.rs"]
 mod tests;
