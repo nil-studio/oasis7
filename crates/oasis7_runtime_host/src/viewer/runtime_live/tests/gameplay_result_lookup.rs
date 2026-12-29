@@ -515,10 +515,17 @@ fn original_lookup_preserves_sanitized_rejection_code_and_expired_code() {
             .unwrap();
     let base_world = host.world.clone();
     for (response_kind, expected_status, expected_code) in [
-        ("rejected_allowlisted", "rejected", "agent_already_exists"),
-        ("rejected_unlisted", "rejected", "unauthorized"),
-        ("rejected_none", "rejected", "conflict"),
-        ("expired", "expired", "world_service_intent_expired"),
+        (
+            "rejected_allowlisted",
+            "rejected",
+            Some("agent_already_exists"),
+        ),
+        // RemoteWorldServiceClient::lookup_ordinary_at validates IntentResponse
+        // fail-closed before sanitization, rejecting unlisted rejection codes at
+        // the transport boundary.
+        ("rejected_unlisted", "unavailable", None),
+        ("rejected_none", "rejected", Some("conflict")),
+        ("expired", "expired", Some("world_service_intent_expired")),
     ] {
         let (mut session, original, listener) = reset_fixture(&mut host, &base_world);
         let server = host;
@@ -547,7 +554,10 @@ fn original_lookup_preserves_sanitized_rejection_code_and_expired_code() {
             serde_json::from_slice(output.strip_suffix(b"\n").unwrap_or(&output)).unwrap();
         assert_eq!(result["type"], "gameplay_action_result");
         assert_eq!(result["status"], expected_status);
-        assert_eq!(result["rejection_code"], expected_code);
+        assert_eq!(
+            result.get("rejection_code").and_then(|v| v.as_str()),
+            expected_code
+        );
         assert!(result.get("receipt").is_none());
         drop(server);
         host = Arc::try_unwrap(shared)

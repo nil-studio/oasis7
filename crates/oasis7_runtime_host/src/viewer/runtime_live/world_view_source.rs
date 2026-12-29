@@ -510,6 +510,7 @@ pub(super) mod tests {
     pub(in crate::viewer::runtime_live) fn fixture() -> ViewerRuntimeLiveServer {
         fixture_bound(1, 1, false)
     }
+    #[cfg(feature = "test_tier_full")]
     pub(in crate::viewer::runtime_live) fn owned_fixture() -> (ViewerRuntimeLiveServer, String) {
         (fixture_owned(1, 1, false, true), owner_test_key())
     }
