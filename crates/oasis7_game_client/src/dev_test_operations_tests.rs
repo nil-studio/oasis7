@@ -394,16 +394,17 @@ fn restored_history_is_lookup_only_and_each_request_uses_new_grant_budget() {
 
 mod poll_recovery_tests {
     use crate::device_client::Client;
-    use crate::operation_store::{ClientStateKind, ClientStateV1};
+    use crate::operation_store::ClientStateKind;
     use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, TaskContextIdentityV1};
     use oasis7_client_api::world_service as authority;
     use oasis7_client_api::world_service::task_context::{
         TASK_CONTEXT_PREPARE_PATH, TASK_CONTEXT_READ_PATH, TaskContextPrepareV1,
     };
     use oasis7_client_api::world_service::*;
+    use oasis7_client_api::world_service_correlation::derive_correlation;
     use oasis7_client_api::world_service_wire::{
-        AuthenticatedLookup, LOOKUP_PATH, SUBMIT_PATH, SchedulerIntentV1, SchedulerOperationV1,
-        WorldServicePayloadV1, derive_correlation,
+        AuthenticatedLookup, CognitionIntentV1, LOOKUP_PATH, SUBMIT_PATH, SchedulerIntentV1,
+        SchedulerOperationV1, WorldServicePayloadV1,
     };
     use serde_json::{Value, json};
     use std::{
@@ -516,48 +517,53 @@ mod poll_recovery_tests {
 
     fn action_payload(
         context: &TaskContextIdentityV1,
-        binding: oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
+        base: oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
     ) -> WorldServicePayloadV1 {
         use oasis7_agent_api::world_action::{Action, GeoPos};
-        use oasis7_agent_api::world_cognition::*;
-        let action = Action::MoveAgent {
-            agent_id: "a".into(),
-            to: GeoPos::new(0, 0, 0),
+        use oasis7_agent_api::world_cognition::{
+            RuntimeCognitionCommitRequestV1, RuntimeCognitionResponseArtifactV1,
         };
-        let decision = ProviderDecisionV1::EmitDirectAction {
-            action: Box::new(action),
-            rationale_digest: None,
-        };
-        let request = RuntimeProviderOutputSubmitV1 {
-            schema_version: RUNTIME_COGNITION_WIRE_SCHEMA_V1,
+        let request = RuntimeCognitionCommitRequestV1 {
             agent_id: "a".into(),
             agent_session_id: context.agent_session_id.clone(),
             agent_turn_id: context.agent_turn_id.clone(),
             decision_request_id: context.decision_request_id.clone(),
-            idempotency_key: format!("idem:{}", context.decision_request_id),
-            provider_profile_id: "native_task_client_v1".into(),
-            model_id: "native_cli".into(),
-            transport_attempt: context.transport_attempt,
-            retry_seq: context.retry_seq,
-            request_commitment: context.request_commitment.clone(),
-            context_commitment: context.context_commitment.clone(),
-            provider_invocation_commitment: context.provider_invocation_commitment.clone(),
-            output_commitment: compute_provider_output_commitment_v1(&decision).unwrap(),
-            captured_base_binding: binding,
-            decision,
-            usage: ProviderTokenUsageV1::default(),
-            latency_ms: 0,
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_digest: context.request_commitment.clone(),
+            observation_digest: format!("blake3:{}", "44".repeat(32)),
+            context_digest: context.context_commitment.clone(),
+            capability_snapshot_hash: format!("blake3:{}", "55".repeat(32)),
+            authority_context_hash: format!("blake3:{}", "66".repeat(32)),
+            captured_base_binding: base,
+        };
+        let mut artifact = RuntimeCognitionResponseArtifactV1 {
+            schema_version: 1,
+            context_discriminator: RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR.into(),
+            context_version: 1,
+            agent_session_id: request.agent_session_id.clone(),
+            agent_turn_id: request.agent_turn_id.clone(),
+            decision_request_id: request.decision_request_id.clone(),
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_digest: request.request_digest.clone(),
+            response_digest: format!("blake3:{}", "77".repeat(32)),
+            artifact_digest: String::new(),
+        };
+        artifact.refresh_artifact_digest();
+        let intent = CognitionIntentV1 {
+            request,
+            action: Action::MoveAgent {
+                agent_id: "a".into(),
+                to: GeoPos::new(0, 0, 0),
+            },
+            response_artifact: artifact,
+            delegation_generation: 1,
+            causal_proposal: None,
+            task_fence: Some(context.fence.clone()),
         };
         WorldServicePayloadV1::Cognition(
-            authority::sign_read_request(
-                "cognition",
-                oasis7_client_api::world_service_wire::CognitionIntentV1 {
-                    delegation_generation: 1,
-                    request,
-                },
-                &hex::encode([7; 32]),
-            )
-            .unwrap(),
+            authority::sign_read_request("cognition", intent, &hex::encode([7; 32])).unwrap(),
         )
     }
 
