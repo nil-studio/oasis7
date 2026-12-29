@@ -603,8 +603,20 @@ def main(argv=None):
             else:
                 run_queries(args, terminal, run)
         except Exception as error:
-            terminal.update(status='FAILED', execution_status='failure', primary_failure=dict(
-                stage=terminal['stage'], error=type(error).__name__ + ': ' + str(error)[:4096]))
+            failure = dict(stage=terminal['stage'], error=type(error).__name__ + ': ' + str(error)[:4096])
+            stderr_log = args.output / (str(terminal['stage']) + '.log.stderr')
+            if isinstance(error, runtime.PhaseError) and stderr_log.is_file() and not stderr_log.is_symlink():
+                try:
+                    with stderr_log.open('rb') as stream:
+                        size = stderr_log.stat().st_size
+                        if size > 2048:
+                            stream.seek(size - 2048)
+                        tail = stream.read(2048).decode('utf-8', errors='replace')
+                    if tail:
+                        failure['stderr_tail'] = tail
+                except OSError:
+                    pass
+            terminal.update(status='FAILED', execution_status='failure', primary_failure=failure)
             if terminal['queries_status'] == 'RUNNING':
                 terminal['queries_status'] = 'INCOMPLETE'
         finally:
