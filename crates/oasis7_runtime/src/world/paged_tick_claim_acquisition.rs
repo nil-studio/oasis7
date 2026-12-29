@@ -171,7 +171,7 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
                     .ctx
                     .memory_budget()
                     .reserve(eval_bytes, MemoryClass::Ordinary)?;
-                let g = oasis7_world_state::merit_reputation_tracks::authoritative_principal_tenure_generation(self.state, &ledger, id);
+                let g = oasis7_world_state::merit_reputation_tracks::authoritative_principal_tenure_generation_with(self.state, &ledger, id, &mut |v, b| self.ctx.charge_work(v, b))?;
                 ledger.principal_tenure_generations.insert(id.into(), g);
                 if let Ok(rep) = ledger.evaluate_agent_acquisition_qualification_metered_v1(
                     id,

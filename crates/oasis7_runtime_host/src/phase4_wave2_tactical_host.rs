@@ -121,11 +121,16 @@ pub(crate) fn attach_tactical_digest_to_game_read_observation(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        attach_tactical_digest_to_game_read_observation as attach_td,
+        resolve_tactical_digest_from_state_or_rule_status as resolve_td, *,
+    };
     use crate::game_read_api::parse_observation_since_tick_query as pq;
     use ed25519_dalek::SigningKey;
-    use oasis7_agent_api::phase4_duo_rd_and_frontier::{ChunkCoord3iV1, PioneerAllowedStepV1};
-    use oasis7_agent_api::phase4_veteran_corridor_reputation::OperationalDoctrineKindV1;
+    use oasis7_agent_api::phase4_duo_rd_and_frontier::{
+        ChunkCoord3iV1, PioneerAllowedStepV1::FirstExtractionBatch as FirstExt,
+    };
+    use oasis7_agent_api::phase4_veteran_corridor_reputation::OperationalDoctrineKindV1::CorridorRelayAnchor as Relay;
     use oasis7_agent_api::spatial_beacon::{
         CrisisInstanceV2, CrisisRuleModifier, M4_SPATIAL_BEACON_STATE_KEY as KEY_SB,
         SpatialBeaconRegistryV1, SpatialCrisisAnchor,
@@ -134,6 +139,7 @@ mod tests {
     use oasis7_agent_api::world_geometry::ChunkCoord;
     use oasis7_client_api::world_service_wire::AgentSignerDelegationChangeV1;
     use oasis7_world_gameplay_projection::tactical_digest_projection::validate_tactical_digest_wire_value_v1 as check_td;
+    use oasis7_world_service::projection::from_committed_world as proj_w;
     use oasis7_world_state::frontier_survey_ledger::{
         FrontierSurveyLedgerV1, M4_PHASE4_FRONTIER_SURVEY_STATE_KEY as KEY_FR,
         SettleDeepSurveyInputV1,
@@ -175,9 +181,11 @@ mod tests {
             pos: GeoPos::new(0, 0, 0),
         });
         w.step().unwrap();
-        let mut dis_ag = json!({"id": "7", "module_states": {KEY_DC: [1, 2, 3]}});
-        let dis_st = serde_json::to_value(w.state()).unwrap();
-        attach_tactical_digest_to_game_read_observation(
+        let (mut dis_ag, dis_st) = (
+            json!({"id": "7", "module_states": {KEY_DC: [1]}}),
+            serde_json::to_value(w.state()).unwrap(),
+        );
+        attach_td(
             &mut dis_ag,
             Some(&dis_st),
             None,
@@ -194,20 +202,18 @@ mod tests {
             .unwrap()
             .state
             .resources
-            .set(ResourceKind::Electricity, 40)
+            .set(ResourceKind::Electricity, 10)
             .unwrap();
         let mut dc = VeteranDoctrineAndCorridorLedgerV1::new_active();
         for id in ["r1", "r2", "r3", "r4"] {
-            dc.record_agent_milestone_receipt_v1(
-                "7",
-                1,
-                OperationalDoctrineKindV1::CorridorRelayAnchor,
-                id,
-            )
-            .unwrap();
+            dc.record_agent_milestone_receipt_v1("7", 1, Relay, id)
+                .unwrap();
         }
-        let mut fr = FrontierSurveyLedgerV1::new_active(77, 1);
-        let (c0, c1) = (ChunkCoord3iV1::new(0, 0, 0), ChunkCoord3iV1::new(1, 0, 0));
+        let (mut fr, c0, c1) = (
+            FrontierSurveyLedgerV1::new_active(77, 1),
+            ChunkCoord3iV1::new(0, 0, 0),
+            ChunkCoord3iV1::new(1, 0, 0),
+        );
         fr.active_core_chunks.insert(c0);
         fr.admit_adjacent_frontier_chunk_v1(c1, c0, true).unwrap();
         fr.settle_deep_survey_and_issue_pioneer_window_v1(SettleDeepSurveyInputV1 {
@@ -215,7 +221,7 @@ mod tests {
             chunk_coord: c1,
             explorer_owner_id: "owner".into(),
             has_valid_sensor_pack: true,
-            allowed_step: PioneerAllowedStepV1::FirstExtractionBatch,
+            allowed_step: FirstExt,
             settled_at_tick: 1,
             window_duration_ticks: 30,
         })
@@ -223,21 +229,11 @@ mod tests {
         let mut m = CrisisRuleModifier::identity();
         m.power_attenuation_bps = 3_000;
         let mut reg = SpatialBeaconRegistryV1::default();
+        let anc = SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 });
         reg.spatial_crises_v2.insert(
             "storm-p1".into(),
-            CrisisInstanceV2::new_checked(
-                "storm-p1",
-                "solar_storm",
-                3,
-                SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
-                0,
-                1,
-                1,
-                50,
-                m,
-                1,
-            )
-            .unwrap(),
+            CrisisInstanceV2::new_checked("storm-p1", "solar_storm", 3, anc, 0, 1, 1, 50, m, 1)
+                .unwrap(),
         );
         let mut st_j = serde_json::to_value(&st).unwrap();
         st_j["starter_oc_claims"]["7"] = json!({"agent_id": "7", "player_id": "owner", "public_key": pk7, "amount": 1, "claimed_at": 0});
@@ -260,21 +256,17 @@ mod tests {
             &oasis7_world_service::authority::sign_read_request("delegation", del, &sk7).unwrap(),
         )
         .unwrap();
-        let op =
-            oasis7_world_service::projection::from_committed_world(&w, Some("7"), &pk7).unwrap();
+        let op = proj_w(&w, Some("7"), &pk7).unwrap();
         assert!(
             !op.state.module_states.contains_key(KEY_DC)
                 && !op.state.module_states.contains_key(KEY_MR)
         );
         let oj = serde_json::to_value(&op).unwrap();
-        let mut oag = oj["state"]["agents"]["7"].clone();
-        let oq = mk_q("runtime-world", Some("7"), Some(Some("owner")), true);
-        attach_tactical_digest_to_game_read_observation(
-            &mut oag,
-            oj.get("state"),
-            oj.get("world_rule_status"),
-            &oq,
+        let (mut oag, oq) = (
+            oj["state"]["agents"]["7"].clone(),
+            mk_q("runtime-world", Some("7"), Some(Some("owner")), true),
         );
+        attach_td(&mut oag, oj.get("state"), oj.get("world_rule_status"), &oq);
         let otd = check_td(&oag["tactical_digest"]).unwrap();
         assert_eq!(
             (
@@ -283,7 +275,10 @@ mod tests {
             ),
             (1, "dilemma:policy:pol-smelt:prior_outcome_unknown")
         );
-        assert_eq!(otd.fleet_status[0].power_runway_band.as_str(), "deficit");
+        assert_eq!(
+            otd.fleet_status[0].power_runway_band.as_str(),
+            "stall_imminent"
+        );
         assert!(
             otd.next_milestone_preview
                 .as_deref()
@@ -295,12 +290,7 @@ mod tests {
                 .iter()
                 .any(|c| c.kind == "pioneer_window" && c.remaining_ticks == 30)
         );
-        let vtd = resolve_tactical_digest_from_state_or_rule_status(
-            &op.state,
-            op.world_rule_status.as_ref(),
-            &oq,
-        )
-        .unwrap();
+        let vtd = resolve_td(&op.state, op.world_rule_status.as_ref(), &oq).unwrap();
         assert_eq!(
             (
                 vtd.prior_outcome_unknown_count,
@@ -309,11 +299,10 @@ mod tests {
             ),
             (1, 2, "runtime-world")
         );
-        let dp =
-            oasis7_world_service::projection::from_committed_world(&w, Some("7"), &pk8).unwrap();
+        let dp = proj_w(&w, Some("7"), &pk8).unwrap();
         let dj = serde_json::to_value(&dp).unwrap();
         let mut dag = dj["state"]["agents"]["7"].clone();
-        attach_tactical_digest_to_game_read_observation(
+        attach_td(
             &mut dag,
             dj.get("state"),
             dj.get("world_rule_status"),
@@ -327,8 +316,8 @@ mod tests {
                 && dtd.next_milestone_preview.is_none()
                 && dtd.active_countdowns.len() == 1
         );
-        let pp = oasis7_world_service::projection::from_committed_world(&w, None, "").unwrap();
-        let ptd = resolve_tactical_digest_from_state_or_rule_status(
+        let pp = proj_w(&w, None, "").unwrap();
+        let ptd = resolve_td(
             &pp.state,
             pp.world_rule_status.as_ref(),
             &mk_q("runtime-world", None, None, false),

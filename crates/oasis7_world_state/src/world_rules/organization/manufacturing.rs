@@ -227,7 +227,7 @@ impl Transition<'_> {
         if !base.module_states.is_empty() {
             use crate::merit_reputation_tracks::{
                 M4_PHASE4_MERIT_REPUTATION_STATE_KEY as K, MeritReputationLedgerV1 as L,
-                authoritative_principal_tenure_generation as auth_g,
+                authoritative_principal_tenure_generation_with as auth_g,
             };
             meter.lookup(base.module_states.len(), K.len())?;
             if let Some(raw) = base.module_states.get(K)
@@ -248,16 +248,15 @@ impl Transition<'_> {
                     ])?;
                     let _eh =
                         meter.reserve(checked_sum(&[4096, emergency::product(cnt, 384)?])?)?;
-                    led.principal_tenure_generations.insert(
-                        actor.into(),
-                        auth_g(&state, &led, actor).max(auth_g(base, &led, actor)),
-                    );
                     let mut pay = |v: u64, b: u64| {
                         meter.charge(
                             usize::try_from(v).unwrap_or(usize::MAX),
                             usize::try_from(b).unwrap_or(usize::MAX),
                         )
                     };
+                    let g = auth_g(&state, &led, actor, &mut pay)?
+                        .max(auth_g(base, &led, actor, &mut pay)?);
+                    led.principal_tenure_generations.insert(actor.into(), g);
                     if let Ok(r) = led.evaluate_agent_acquisition_qualification_metered_v1(
                         actor,
                         now.saturating_add(1),

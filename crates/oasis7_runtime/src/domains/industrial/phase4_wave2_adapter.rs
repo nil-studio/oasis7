@@ -61,12 +61,35 @@ impl PersistedCorridorLogisticsEvidenceV1 {
     }
 }
 
+#[derive(Deserialize)]
+struct DcModeProbe {
+    #[serde(default)]
+    mode: oasis7_agent_api::phase4_veteran_corridor_reputation::Phase4Wave2RuleModeV1,
+}
+
 pub(crate) fn is_phase4_wave2_corridor_mode_active(state: &WorldState) -> bool {
     state
         .module_states
         .get(KEY_DC)
-        .and_then(|b| serde_json::from_slice::<DcLed>(b).ok())
+        .and_then(|b| serde_json::from_slice::<DcModeProbe>(b).ok())
         .is_some_and(|dc| dc.mode.is_active())
+}
+
+pub(crate) fn is_phase4_wave2_corridor_mode_active_metered<E>(
+    state: &WorldState,
+    mut charge: impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    charge(
+        (state.module_states.len() as u64).min(64) + 1,
+        KEY_DC.len() as u64,
+    )?;
+    let Some(raw) = state.module_states.get(KEY_DC) else {
+        return Ok(false);
+    };
+    for ch in raw.chunks(256) {
+        charge(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
+    }
+    Ok(serde_json::from_slice::<DcModeProbe>(raw).is_ok_and(|dc| dc.mode.is_active()))
 }
 
 pub(crate) fn extract_corridor_logistics_evidence(
@@ -285,7 +308,6 @@ impl World {
         *self = staged;
         Ok(out)
     }
-
     fn load_w2<T: DeserializeOwned + Default>(&self, k: &str) -> Result<T, WorldError> {
         self.state
             .module_states
@@ -295,7 +317,6 @@ impl World {
             .map_err(w2_err)
             .map(Option::unwrap_or_default)
     }
-
     fn save_w2<T: Serialize>(&mut self, k: &str, tid: String, v: &T) -> Result<(), WorldError> {
         let state = serde_json::to_vec(v).map_err(w2_err)?;
         let u = ModuleStateUpdate {
@@ -306,7 +327,6 @@ impl World {
         self.append_event(WorldEventBody::ModuleStateUpdated(u), None)
             .map(|_| ())
     }
-
     pub(crate) fn persist_phase4_corridor_logistics_events(
         &mut self,
         items: &[(WorldEventId, u64, WorldEventBody)],
@@ -339,7 +359,6 @@ impl World {
         )?;
         Ok(self.journal.events.last().cloned())
     }
-
     fn ensure_corridor_escrow_registered(&mut self) -> Result<(), WorldError> {
         if !self
             .state
@@ -355,7 +374,6 @@ impl World {
         }
         Ok(())
     }
-
     fn transfer_resource_journaled(
         &mut self,
         from: &str,
@@ -374,7 +392,6 @@ impl World {
         }
         Ok(())
     }
-
     pub fn enable_phase4_wave2_doctrine_corridor_and_merit(&mut self) -> Result<(), WorldError> {
         self.with_atomic_world_tx(|tx| {
             let mut dc: DcLed = tx.load_w2(KEY_DC)?;
@@ -385,7 +402,6 @@ impl World {
             tx.save_w2(KEY_MR, "p4-w2-mr-enable".into(), &mr)
         })
     }
-
     pub fn activate_fast_corridor_journaled(
         &mut self,
         request_id: &str,
@@ -434,7 +450,6 @@ impl World {
                     });
                 }
             }
-
             if recv_debit > 0 || prov_debit > 0 {
                 let esc = FAST_CORRIDOR_ESCROW_AGENT_ID;
                 tx.ensure_corridor_escrow_registered()?;
@@ -445,7 +460,6 @@ impl World {
             Ok(rec)
         })
     }
-
     pub fn deliver_fast_corridor_range_journaled(
         &mut self,
         req: DeliverFastCorridorRangeRequestV1,
@@ -471,7 +485,6 @@ impl World {
                 .ok_or_else(|| w2_err("invalid_delivery_unit_range"))?;
             let units_i64 =
                 i64::try_from(units_u64).map_err(|_| w2_err("delivery_units_exceed_i64"))?;
-
             let rec = match subject {
                 CorridorSubjectKindV1::ColocatedElectricityDelivery { location_id } => {
                     if req.settled_logistics_event_id.is_some() {
@@ -509,7 +522,6 @@ impl World {
                     let to_l = MaterialLedgerId::agent(&recv);
                     let mut consumed: BTreeMap<u64, u64> =
                         tx.load_w2(M4_PHASE4_CORRIDOR_CONSUMED_LOGISTICS_KEY)?;
-
                     if let Some(ev_id) = req.settled_logistics_event_id {
                         let persisted: BTreeMap<u64, PersistedCorridorLogisticsEvidenceV1> =
                             tx.load_w2(M4_PHASE4_CORRIDOR_SETTLED_LOGISTICS_KEY)?;
@@ -592,7 +604,6 @@ impl World {
                     }
                 }
             };
-
             let payout_i64 = i64::try_from(
                 u128::from(rec.paid_to_provider_data)
                     + u128::from(rec.released_to_provider_collateral_data),
@@ -616,7 +627,6 @@ impl World {
             Ok(rec)
         })
     }
-
     pub fn settle_fast_corridor_tail_journaled(
         &mut self,
         req: SettleFastCorridorTailRequestV1,
@@ -720,7 +730,6 @@ impl World {
                 format!("p4-corridor-tail-in-{}", req.request_id),
                 &tail_inputs,
             )?;
-
             let mut mr: MrLed = tx.load_w2(KEY_MR)?;
             if mr.mode.is_active() {
                 let po = resolve_principal_source_owner_id(&tx.state, &prov);
@@ -744,7 +753,6 @@ impl World {
             Ok(rec)
         })
     }
-
     pub fn record_verified_exchange_leg_for_merit_journaled(
         &mut self,
         input: RecordVerifiedExchangeLegInputV1,

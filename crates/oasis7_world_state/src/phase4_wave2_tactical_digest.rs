@@ -103,7 +103,10 @@ fn runway_band(power: i64, idle: i64) -> String {
     } else {
         (None, 0)
     };
-    format!("{:?}", classify_power_runway_band(s, d)).to_ascii_lowercase()
+    serde_json::to_string(&classify_power_runway_band(s, d))
+        .unwrap_or_default()
+        .trim_matches('"')
+        .into()
 }
 
 fn storage_power_level(state: &WorldState, agent_id: &str) -> Option<i64> {
@@ -295,7 +298,6 @@ pub fn project_tactical_digest_from_world_state_v1(
     let (mut fleet, mut triplets, mut dilemmas, mut milestones) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut unknown_count: u32 = 0;
-
     if query.is_authorized_owner_or_executor
         && let Some(subj) = query.subject_agent_id
     {
@@ -473,7 +475,6 @@ pub fn project_tactical_digest_from_world_state_v1(
             }
         }
     }
-
     triplets.sort_by(|a, b| {
         b.settled_at_tick
             .cmp(&a.settled_at_tick)
@@ -490,7 +491,6 @@ pub fn project_tactical_digest_from_world_state_v1(
         .into_iter()
         .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
         .map(|(bps, l)| format!("{}%: {l}", bps / 100));
-
     let mut digest = TacticalDigestV1 {
         world_id: query.world_id.to_string(),
         source_cut_tick: now,

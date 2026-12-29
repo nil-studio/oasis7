@@ -51,21 +51,14 @@ fn del_req(id: &str, cor: &str, ev: Option<u64>) -> DeliverFastCorridorRangeRequ
     }
 }
 
-fn mk_leg(
-    id: String,
-    f: &str,
-    t: &str,
-    k: &str,
-    q: u64,
-    wt: u64,
-) -> RecordVerifiedExchangeLegInputV1 {
+fn mk_leg(id: &str, f: &str, t: &str, k: &str, q: u64) -> RecordVerifiedExchangeLegInputV1 {
     RecordVerifiedExchangeLegInputV1 {
-        receipt_id: id,
+        receipt_id: id.into(),
         from_agent_id: f.into(),
         to_agent_id: t.into(),
         asset_kind: k.into(),
         quantity: q,
-        unit_work_weight: wt,
+        unit_work_weight: if k == "data" { 1 } else { 10 },
         settled_at_tick: None,
     }
 }
@@ -199,7 +192,10 @@ fn material_corridor_transit_credit_cursor_and_ownership_generation_merit() {
         .unwrap()
         .id;
     w.runtime_memory_limits.max_journal_events = 1;
-    w.step().unwrap();
+    w.submit_action(Action::RegisterAgent {
+        agent_id: "ev".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
     w.step().unwrap();
     assert!(w.journal.events.iter().all(|e| e.id != ev_id));
     let cred_t = w.state.time;
@@ -251,7 +247,7 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
         },
     );
     let cc = serde_json::to_string(&agent_claim_quote(10, 1).unwrap()).unwrap();
-    let ord: AgentIndustrialOrderV1 = serde_json::from_str(&format!(r#"{{"order_id":"ord-target-2","owner_id":"prov-a","factory_id":"f1","target_agent_id":"target-2","policy_version":1,"inputs":{{}},"confirmed_at":0,"ready_at":1,"delivered_at":1,"phase":"delivered","quote":{{"policy_version":1,"world_binding":null,"recipe_id":"recipe.assembler.agent_mk1","owner_id":"prov-a","owner_player_id":"player-a","owner_source_id":"prov-a","factory_id":"f1","quoted_at":0,"expires_at":5,"quote_digest":"q","dependency_digest":"d","delivery_location_id":"site","inputs":{{}},"input_ledger":"World","electricity":48,"claim_cost":{cc},"upfront_liquid":0,"liquid_after_reservation":0,"electricity_after_reservation":0,"maintenance_per_tick":0}},"started_at":null,"produced_at":null,"blocked_at":null,"completed_work_ticks":0,"last_progress_tick":null,"terminal_reason":null}}"#)).unwrap();
+    let ord: AgentIndustrialOrderV1 = serde_json::from_str(&format!(r#"{{"order_id":"ord-target-2","owner_id":"prov-a","factory_id":"f1","target_agent_id":"target-2","policy_version":1,"inputs":{{}},"confirmed_at":0,"ready_at":1,"delivered_at":1,"phase":"delivered","quote":{{"policy_version":1,"world_binding":null,"recipe_id":"recipe.assembler.agent_mk1","owner_id":"prov-a","owner_player_id":"player-a","owner_source_id":"prov-a","factory_id":"f1","quoted_at":0,"expires_at":5,"quote_digest":"q","dependency_digest":"d","delivery_location_id":"site","inputs":{{}},"input_ledger":"world","electricity":48,"claim_cost":{cc},"upfront_liquid":0,"liquid_after_reservation":0,"electricity_after_reservation":0,"maintenance_per_tick":0}},"started_at":null,"produced_at":null,"blocked_at":null,"completed_work_ticks":0,"last_progress_tick":null,"terminal_reason":null}}"#)).unwrap();
     w.state
         .world_rules
         .get_or_insert_with(Default::default)
@@ -261,32 +257,29 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
     w.state.time = 10;
     for (i, cp) in ["recv-b", "peer-c"].into_iter().enumerate() {
         w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
-            format!("leg-out-{i}"),
+            &format!("leg-out-{i}"),
             "prov-a",
             cp,
             "iron_ingot",
             20,
-            10,
         ))
         .unwrap();
         w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
-            format!("leg-in-{i}"),
+            &format!("leg-in-{i}"),
             cp,
             "prov-a",
             "data",
             200,
-            1,
         ))
         .unwrap();
     }
     w.state.time = 25;
     w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
-        "leg-out-0".into(),
+        "leg-out-0",
         "prov-a",
         "recv-b",
         "iron_ingot",
         20,
-        10,
     ))
     .unwrap();
     let mr: MrLed = w.load_w2(KEY_MR).unwrap();
@@ -300,12 +293,11 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
     );
     assert!(
         w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
-            "leg-out-0".into(),
+            "leg-out-0",
             "prov-a",
             "recv-b",
             "iron_ingot",
-            99,
-            10
+            99
         ))
         .is_err()
     );

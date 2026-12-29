@@ -26,28 +26,42 @@ pub fn world_phase4_wave2_merit_reputation_mode(state: &WorldState) -> Phase4Wav
         .unwrap_or_default()
 }
 
+pub fn authoritative_principal_tenure_generation_with<E>(
+    state: &WorldState,
+    ledger: &MeritReputationLedgerV1,
+    id: &str,
+    charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<u64, E> {
+    charge(
+        (state.agent_claims.len() as u64).min(64) + 1,
+        id.len() as u64,
+    )?;
+    let sg = match state.resolved_agent_owner_view_with(id, charge)? {
+        Some(o) => o.generation,
+        None => state
+            .resolve_live_agent_ownership(id)
+            .map(|o| o.owner_generation)
+            .or_else(|| {
+                state
+                    .agent_claim_acquisition_sequences
+                    .get(id)
+                    .map(|s| s.saturating_add(1))
+            })
+            .unwrap_or(1),
+    }
+    .max(1);
+    Ok(sg.max(ledger.current_tenure_generation(id)))
+}
+
 pub fn authoritative_principal_tenure_generation(
     state: &WorldState,
     ledger: &MeritReputationLedgerV1,
     id: &str,
 ) -> u64 {
-    let sg = state
-        .resolved_agent_owner(id)
-        .map(|o| o.generation)
-        .or_else(|| {
-            state
-                .resolve_live_agent_ownership(id)
-                .map(|o| o.owner_generation)
-        })
-        .or_else(|| {
-            state
-                .agent_claim_acquisition_sequences
-                .get(id)
-                .map(|s| s.saturating_add(1))
-        })
-        .unwrap_or(1)
-        .max(1);
-    sg.max(ledger.current_tenure_generation(id))
+    authoritative_principal_tenure_generation_with(state, ledger, id, &mut |_, _| {
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .unwrap_or(1)
 }
 
 pub fn resolve_wave2_acquisition_reputation_at(
