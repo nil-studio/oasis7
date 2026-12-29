@@ -20,8 +20,9 @@ pub struct ChunkBounds {
 }
 
 pub fn chunk_grid_dims(dimensions: (i64, i64, i64)) -> (i32, i32, i32) {
-    let axis =
-        |dim: i64, chunk: i64| i32::try_from(ceil_div_i64(dim.max(0), chunk)).unwrap_or(i32::MAX);
+    // Reject unrepresentable axes (> i32::MAX chunks) fail-closed as 0 rather
+    // than wrapping modulo 2^32 or aliasing out-of-range coordinates into i32::MAX - 1.
+    let axis = |dim: i64, chunk: i64| i32::try_from(ceil_div_i64(dim.max(0), chunk)).unwrap_or(0);
     (
         axis(dimensions.0, CHUNK_SIZE_X_CM),
         axis(dimensions.1, CHUNK_SIZE_Y_CM),
@@ -31,6 +32,9 @@ pub fn chunk_grid_dims(dimensions: (i64, i64, i64)) -> (i32, i32, i32) {
 
 pub fn chunk_coords(dimensions: (i64, i64, i64)) -> Vec<ChunkCoord> {
     let (gx, gy, gz) = chunk_grid_dims(dimensions);
+    if gx <= 0 || gy <= 0 || gz <= 0 {
+        return Vec::new();
+    }
     let mut coords = Vec::new();
     for x in 0..gx {
         for y in 0..gy {
@@ -214,25 +218,31 @@ mod coordinate_tests {
     }
 
     #[test]
-    fn chunk_grid_dims_and_coord_of_saturate_instead_of_wrapping_i32() {
-        let huge_x = (i64::from(i32::MAX) + 1) * CHUNK_SIZE_X_CM;
-        let dims = (huge_x, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM);
-        assert_eq!(chunk_grid_dims(dims), (i32::MAX, 1, 1));
+    fn chunk_grid_dims_and_coord_of_reject_unrepresentable_grids_without_wrapping() {
+        // Exactly i32::MAX chunks is representable, including its upper boundary edge.
+        let max_repr_x = i64::from(i32::MAX) * CHUNK_SIZE_X_CM;
+        let max_dims = (max_repr_x, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM);
+        assert_eq!(chunk_grid_dims(max_dims), (i32::MAX, 1, 1));
         assert_eq!(
-            chunk_coord_of(GeoPos::new(0, 0, 0), dims),
-            Some(ChunkCoord { x: 0, y: 0, z: 0 })
-        );
-        assert_eq!(
-            chunk_coord_of(GeoPos::new(huge_x, 0, 0), dims),
+            chunk_coord_of(GeoPos::new(max_repr_x, 0, 0), max_dims),
             Some(ChunkCoord {
                 x: i32::MAX - 1,
                 y: 0,
                 z: 0,
             })
         );
-        assert_eq!(
-            chunk_grid_dims((i64::MAX, i64::MAX, i64::MAX)),
-            (i32::MAX, i32::MAX, i32::MAX)
-        );
+
+        // Axes requiring > i32::MAX chunks (including 2^32 + 5 which previously wrapped
+        // to +5 under `as i32`) fail closed to 0 / None / empty without aliasing.
+        for unrepr_chunks in [i64::from(i32::MAX) + 1, (1_i64 << 32) + 5] {
+            let unrepr_x = unrepr_chunks * CHUNK_SIZE_X_CM;
+            let dims = (unrepr_x, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM);
+            assert_eq!(chunk_grid_dims(dims), (0, 1, 1));
+            assert_eq!(chunk_coord_of(GeoPos::new(0, 0, 0), dims), None);
+            assert_eq!(chunk_coord_of(GeoPos::new(unrepr_x - 1, 0, 0), dims), None);
+            assert_eq!(chunk_bounds(ChunkCoord { x: 0, y: 0, z: 0 }, dims), None);
+            assert!(chunk_coords(dims).is_empty());
+        }
+        assert_eq!(chunk_grid_dims((i64::MAX, i64::MAX, i64::MAX)), (0, 0, 0));
     }
 }
