@@ -127,6 +127,32 @@ impl<'s, B: PaidControlBacking> TerminalBudget<'_, 's, '_, B> {
         result.map_err(|error| self.latch(error))
     }
 
+    /// For a verified one-original-event-per-row terminal only. The host
+    /// supplies the exact frozen count once, after all batches are verified
+    /// and before handing the rows to the private sink. A failed sink or
+    /// late stop discards this debit with the entire terminal segment.
+    // dark: #10362, paid cross-stage shadow until production activation.
+    #[allow(dead_code)]
+    pub(in crate::world) fn charge_row_events(
+        &mut self,
+        rows: usize,
+        group_limit: u64,
+    ) -> Result<(), PortError> {
+        let stop = self.stop;
+        self.with_call(|scope| {
+            let count = u64::try_from(rows).map_err(|_| PortError::Limit)?;
+            if count > group_limit {
+                return Err(PortError::Limit.into());
+            }
+            let usage = LogicalUsage {
+                original_events: count,
+                ..Default::default()
+            };
+            scope.with_reserved_until(usage, |_| Ok(usage), Some(stop))?;
+            Ok(())
+        })
+    }
+
     /// Reborrows the paid scope for topological settlement without pre-polling
     /// `self.stop` on entry, so `PaidParallelRuleRunner::settle` can inspect an
     /// already captured deterministic VM trap or worker failure before checking
