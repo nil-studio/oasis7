@@ -589,7 +589,8 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
     w.state.retired_factory_ids.insert("recycled-fac".into());
     w.state.factory_recycle_receipts.insert(
         "recycled-fac".into(),
-        serde_json::from_str(r#"{"operator_agent_id":"hauler","factory_id":"recycled-fac","recycle_ledger":"World","recovered":[],"durability_ppm":100000}"#).unwrap(),
+        serde_json::from_str(r#"{"operator_agent_id":"hauler","factory_id":"recycled-fac"}"#)
+            .unwrap(),
     );
     w.state.direct_material_transfer_receipts.insert(
         1002,
