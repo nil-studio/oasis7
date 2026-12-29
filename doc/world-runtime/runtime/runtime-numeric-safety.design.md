@@ -27,7 +27,7 @@
 | Governance archive/audit | `membership_recovery/replay_archive.rs`、`replay_archive_tiered.rs`、`replay_audit.rs` | drill、retention、offload、rollback 与 alert window 的时间/计数异常在状态更新前显式失败。 |
 | Reconciliation/sync/mempool | `crates/oasis7_consensus_membership/src/membership_reconciliation.rs`、`crates/oasis7_consensus_membership/src/membership_reconciliation/stores.rs`、`crates/oasis7_consensus_membership/src/membership_recovery_support.rs`、`crates/oasis7_consensus/src/mempool.rs` | 时间差、report counter 与 payload aggregation 使用 checked helper；溢出返回 `WorldError::DistributedValidationFailed`，不得污染 schedule、dedup、report 或 batch。 |
 | Federated archive | `membership_recovery/replay_archive_federated.rs` | 聚合与 composite cursor 后继值先受检；失败保留 cursor/aggregate state。 |
-| Rolling IDs | `crates/oasis7_world_state/src/snapshot.rs`、`crates/oasis7_runtime/src/world/mod.rs`、`crates/oasis7_runtime/src/world/persistence.rs` | event/action/intent/proposal 的 `era + sequence` 一起持久化；`u64::MAX` 后分配 `(era + 1, 1)`，缺失 era 的旧 snapshot 按 `serde(default)` 读取为 0。 |
+| Rolling IDs | `crates/oasis7_world_state/src/snapshot.rs`、`crates/oasis7_runtime/src/world/mod.rs`、`crates/oasis7_runtime/src/world/persistence.rs`、`crates/oasis7_runtime/src/world/persistence_snapshot_recovery.rs` | event/action/intent/proposal 的 `era + sequence` 一起持久化；`u64::MAX` 后分配 `(era + 1, 1)`，缺失 era 的旧 snapshot 按 `serde(default)` 读取为 0。 |
 
 ### 2.1 需求承接与分配表
 
@@ -78,7 +78,7 @@ read current state
 
 ### Action allocator 的来源记录与恢复
 
-**现状与目标。** 当前 [`snapshot.rs`](../../../crates/oasis7_world_state/src/snapshot.rs) 保存 `next_action_id`、`action_id_era` 与 `pending_actions`；[`persistence.rs`](../../../crates/oasis7_runtime/src/world/persistence.rs) 在加载 checkpoint 时赋值。分配入口在 [`actions.rs`][r3] 与 [`world/mod.rs`](../../../crates/oasis7_runtime/src/world/mod.rs)，[`event_processing.rs`][r4] 的既有 suffix replay 尚未闭合 action allocator 的推进。下文是待实现的专业合同，已有 snapshot 字段、event/intent replay 或边界测试不证明本合同已完成。
+**现状与目标。** 当前 [`snapshot.rs`](../../../crates/oasis7_world_state/src/snapshot.rs) 保存 `next_action_id`、`action_id_era` 与 `pending_actions`；[`persistence_snapshot_recovery.rs`](../../../crates/oasis7_runtime/src/world/persistence_snapshot_recovery.rs) 在加载 checkpoint 时赋值（[`persistence.rs`](../../../crates/oasis7_runtime/src/world/persistence.rs) 负责序列化写出）。分配入口在 [`actions.rs`][r3] 与 [`world/mod.rs`](../../../crates/oasis7_runtime/src/world/mod.rs)，[`event_processing.rs`][r4] 的既有 suffix replay 尚未闭合 action allocator 的推进。下文是待实现的专业合同，已有 snapshot 字段、event/intent replay 或边界测试不证明本合同已完成。
 
 #### 分配记录的最小语义
 
