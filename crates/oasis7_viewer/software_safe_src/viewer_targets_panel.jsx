@@ -650,6 +650,7 @@ export function TargetsPanel(props) {
                       aria-pressed={isSelectedTarget("agent", agent().id) ? "true" : "false"}
                       onClick={() => core.applySelection({ kind: "agent", id: agent().id })}
                       onDblClick={() => { core.applySelection({ kind: "agent", id: agent().id }); focusViewerPanel("viewer-details-panel"); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" && isSelectedTarget("agent", agent().id)) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
                     >
                       <div class="list-item__header">
                         <div class="list-item__title">{displayName()}</div>
@@ -659,7 +660,7 @@ export function TargetsPanel(props) {
                           </Show>
                           <Show when={isSelectedTarget("agent", agent().id)}>
                             <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                            <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "指令 →", "Command →")}</span>
+                            <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "指令 →", "Command →")}</span>
                           </Show>
                         </div>
                       </div>
@@ -755,6 +756,7 @@ export function TargetsPanel(props) {
                       aria-pressed={isSelectedTarget("location", location().id) ? "true" : "false"}
                       onClick={() => core.applySelection({ kind: "location", id: location().id })}
                       onDblClick={() => { core.applySelection({ kind: "location", id: location().id }); focusViewerPanel("viewer-details-panel"); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" && isSelectedTarget("location", location().id)) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
                     >
                       <div class="list-item__header">
                         <div class="list-item__title">{location().name || location().id}</div>
@@ -764,7 +766,7 @@ export function TargetsPanel(props) {
                           </Show>
                           <Show when={isSelectedTarget("location", location().id)}>
                             <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                            <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
+                            <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                           </Show>
                         </div>
                       </div>
@@ -875,6 +877,7 @@ export function TargetsPanel(props) {
                       aria-pressed={isSelectedTarget("module_visual", mod.id) ? "true" : "false"}
                       onClick={() => core.applySelection({ kind: "module_visual", id: mod.id })}
                       onDblClick={() => { core.applySelection({ kind: "module_visual", id: mod.id }); focusViewerPanel("viewer-details-panel"); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" && isSelectedTarget("module_visual", mod.id)) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
                     >
                       <div class="list-item__header">
                         <div class="list-item__title">{readableName()}</div>
@@ -884,7 +887,7 @@ export function TargetsPanel(props) {
                           </Show>
                           <Show when={isSelectedTarget("module_visual", mod.id)}>
                             <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                            <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
+                            <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                           </Show>
                         </div>
                       </div>

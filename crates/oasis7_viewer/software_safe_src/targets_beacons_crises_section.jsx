@@ -69,6 +69,7 @@ export function TargetsBeaconsCrisesSection(props) {
                         aria-pressed={selected() ? "true" : "false"}
                         onClick={() => core.applySelection({ kind: "spatial_crisis", id: crisis.id })}
                         onDblClick={() => { core.applySelection({ kind: "spatial_crisis", id: crisis.id }); focusViewerPanel("viewer-details-panel"); }}
+                        onKeyDown={(e) => { if (e.key === "Enter" && selected()) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
                       >
                         <div class="list-item__header">
                           <div class="list-item__title">{meta().name}</div>
@@ -78,7 +79,7 @@ export function TargetsBeaconsCrisesSection(props) {
                             </Show>
                             <Show when={selected()}>
                               <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                              <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
+                              <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                             </Show>
                           </div>
                         </div>
@@ -148,6 +149,7 @@ export function TargetsBeaconsCrisesSection(props) {
                         aria-pressed={selected() ? "true" : "false"}
                         onClick={() => core.applySelection({ kind: "site_beacon", id: bcn.id })}
                         onDblClick={() => { core.applySelection({ kind: "site_beacon", id: bcn.id }); focusViewerPanel("viewer-details-panel"); }}
+                        onKeyDown={(e) => { if (e.key === "Enter" && selected()) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
                       >
                         <div class="list-item__header">
                           <div class="list-item__title">{title()}</div>
@@ -157,7 +159,7 @@ export function TargetsBeaconsCrisesSection(props) {
                             </Show>
                             <Show when={selected()}>
                               <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                              <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
+                              <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                             </Show>
                           </div>
                         </div>

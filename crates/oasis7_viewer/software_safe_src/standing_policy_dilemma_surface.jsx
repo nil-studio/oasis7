@@ -116,13 +116,23 @@ export function StandingPolicyDilemmaSurface(props) {
   const stageText = (stage) => (zh() ? STAGE_ZH[stage] || stage : (STAGE_EN[stage] || stage));
   const resourceText = (kind) => (zh() ? RESOURCE_ZH[kind] || kind : formatEnglishMaterialLabel(kind));
   const blockerText = (code) => (zh() ? BLOCKER_ZH[code] || code : (BLOCKER_EN[code] || String(code || "").replace(/_/g, " ")));
-  const runSafe = async (fn) => {
+  const [busyKeys, setBusyKeys] = createSignal(new Set());
+  const isBusyKey = (key) => busyKeys().has(key);
+  const runSafe = async (key, fn) => {
+    if (isBusyKey(key)) return;
+    setBusyKeys((prev) => new Set([...prev, key]));
     try {
       setErr("");
       if (props.core?.state) props.core.state.lastAgencyControlResponse = null;
       await fn();
     } catch (e) {
       setErr(String(e?.message || e));
+    } finally {
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
   const resumePaused = async (pol) => {
@@ -171,10 +181,10 @@ export function StandingPolicyDilemmaSurface(props) {
                   <button
                     type="button"
                     class={idx() === 0 ? "button button--primary" : "button button--secondary"}
-                    disabled={!opt.allowed}
+                    disabled={!opt.allowed || isBusyKey(`card:${card.card_id}:${opt.kind}`)}
                     data-dilemma-option={opt.kind}
                     data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined}
-                    onClick={() => void runSafe(() => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp(), props.candidateGuardrails || null))}
+                    onClick={() => void runSafe(`card:${card.card_id}:${opt.kind}`, () => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp(), props.candidateGuardrails || null))}
                   >
                     {opt.label}
                   </button>
@@ -216,8 +226,8 @@ export function StandingPolicyDilemmaSurface(props) {
                 type="button"
                 class="button button--primary"
                 data-resume-standing-policy={pol.policy_id}
-                disabled={["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)}
-                onClick={() => void runSafe(() => resumePaused(pol))}
+                disabled={isBusyKey(`policy:${pol.policy_id}`) || ["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)}
+                onClick={() => void runSafe(`policy:${pol.policy_id}`, () => resumePaused(pol))}
               >
                 {zh() ? "恢复策略" : "Resume policy"}
               </button>
@@ -225,7 +235,8 @@ export function StandingPolicyDilemmaSurface(props) {
                 type="button"
                 class="button button--secondary"
                 data-revoke-standing-policy={pol.policy_id}
-                onClick={() => void runSafe(async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })))}
+                disabled={isBusyKey(`policy:${pol.policy_id}`) || ["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)}
+                onClick={() => void runSafe(`policy:${pol.policy_id}`, async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })))}
               >
                 {zh() ? "撤销" : "Revoke"}
               </button>
@@ -276,7 +287,7 @@ export function StandingPolicyDilemmaSurface(props) {
                           <span class="badge dilemma-stage-list__meta">{zh() ? `回执 ${e.receipt_id}` : `[${e.receipt_id}]`}</span>
                         </Show>
                         <Show when={e.blocker_code}>
-                          <span class="badge badge--warn dilemma-stage-list__meta">{zh() ? `阻塞：${blockerText(e.blocker_code)}` : `(${e.blocker_code})`}</span>
+                          <span class="badge badge--warn dilemma-stage-list__meta">{zh() ? `阻塞：${blockerText(e.blocker_code)}` : `Blocked: ${blockerText(e.blocker_code)}`}</span>
                         </Show>
                       </li>
                     )}

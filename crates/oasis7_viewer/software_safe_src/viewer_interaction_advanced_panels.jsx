@@ -257,9 +257,11 @@ export function InteractionAdvancedPanels(props) {
             </Show>
             <Show when={core.state.strongAuth.lastGrantActionId}>
               <EmptyState>
-                {`lastGrant=${core.state.strongAuth.lastGrantActionId} expiresAt=${
-                  core.state.strongAuth.lastGrantExpiresAtUnixMs || "-"
-                }`}
+                {tr(
+                  locale(),
+                  `最近授权动作：${core.state.strongAuth.lastGrantActionId} · 过期时间戳：${core.state.strongAuth.lastGrantExpiresAtUnixMs || "-"}`,
+                  `Last grant: ${core.state.strongAuth.lastGrantActionId} · Expires at: ${core.state.strongAuth.lastGrantExpiresAtUnixMs || "-"}`,
+                )}
               </EmptyState>
             </Show>
             <Show when={core.state.strongAuth.lastGrantError}>

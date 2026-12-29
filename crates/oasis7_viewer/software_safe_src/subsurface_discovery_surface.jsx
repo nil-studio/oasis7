@@ -98,30 +98,36 @@ export function SubsurfaceDiscoverySurface(props) {
     }
   };
 
+  const resolveActiveAgentId = () => String(
+    props.agentId
+    || props.core?.state?.selectedId
+    || Object.keys(snapshot()?.model?.agents || {})[0]
+    || "agent-0",
+  ).trim();
+  const surveyKey = (agentId, siteId) => `${agentId}::${siteId}`;
+
   const handleDispatchSurvey = async (siteId) => {
     if (!siteId) return;
-    const activeAgentId = String(
-      props.agentId
-      || props.core?.state?.selectedId
-      || Object.keys(snapshot()?.model?.agents || {})[0]
-      || "agent-0",
-    ).trim();
+    const activeAgentId = resolveActiveAgentId();
+    const key = surveyKey(activeAgentId, siteId);
+    const currentStatus = surveyState()?.[key]?.status;
+    if (currentStatus === "pending" || currentStatus === "dispatched") return;
     const targetFactoryId = resolveDefaultTargetFactoryId(snapshot()?.model, siteId);
-    setSurveyState((prev) => ({ ...prev, [siteId]: { status: "pending", factoryId: targetFactoryId } }));
+    setSurveyState((prev) => ({ ...prev, [key]: { status: "pending", factoryId: targetFactoryId } }));
     try {
       const res = await dispatchSubsurfaceSurvey(props.core, activeAgentId, siteId, targetFactoryId, { awaitAck: true });
       if (res && res.ok === false) {
         setSurveyState((prev) => ({
           ...prev,
-          [siteId]: { status: "error", message: String(res.reason || "survey_rejected") },
+          [key]: { status: "error", message: String(res.reason || "survey_rejected") },
         }));
         return;
       }
-      setSurveyState((prev) => ({ ...prev, [siteId]: { status: "dispatched", factoryId: targetFactoryId } }));
+      setSurveyState((prev) => ({ ...prev, [key]: { status: "dispatched", factoryId: targetFactoryId } }));
     } catch (err) {
       setSurveyState((prev) => ({
         ...prev,
-        [siteId]: { status: "error", message: String(err?.message || err || "survey_failed") },
+        [key]: { status: "error", message: String(err?.message || err || "survey_failed") },
       }));
     }
   };
@@ -217,7 +223,7 @@ export function SubsurfaceDiscoverySurface(props) {
 
           <For each={summary().maskedSiteIds}>
             {(siteId) => {
-              const receipt = () => surveyState()?.[siteId] || null;
+              const receipt = () => surveyState()?.[surveyKey(resolveActiveAgentId(), siteId)] || null;
               const siteName = () => resolveSiteLabel(locationsMap(), siteId, zh());
               return (
                 <div
@@ -244,7 +250,7 @@ export function SubsurfaceDiscoverySurface(props) {
                         type="button"
                         class="subsurface-action-btn subsurface-action-btn--survey"
                         data-subsurface-survey-btn={siteId}
-                        disabled={receipt()?.status === "pending"}
+                        disabled={receipt()?.status === "pending" || receipt()?.status === "dispatched"}
                         onClick={() => void handleDispatchSurvey(siteId)}
                       >
                         {receipt()?.status === "dispatched"

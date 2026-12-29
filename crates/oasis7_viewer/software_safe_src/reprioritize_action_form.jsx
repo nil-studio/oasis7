@@ -47,6 +47,14 @@ export function ReprioritizeActionForm(props) {
     setSubmission(null);
     setOpen(false);
   };
+  let lastTargetAgentId;
+  createEffect(() => {
+    const nextAgentId = props.action?.targetAgentId;
+    if (lastTargetAgentId !== undefined && nextAgentId !== lastTargetAgentId) {
+      cancel();
+    }
+    lastTargetAgentId = nextAgentId;
+  });
   createEffect(() => {
     const current = matchingFeedback();
     if (!current) return;
@@ -65,6 +73,7 @@ export function ReprioritizeActionForm(props) {
   });
   const submit = (event) => {
     event.preventDefault();
+    if (inFlight()) return;
     const shortTermGoal = draft().trim();
     if (!shortTermGoal) {
       setLocalError(props.tr(props.locale, "请输入替代短期目标。", "Enter a replacement short-term goal."));

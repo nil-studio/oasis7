@@ -27,6 +27,9 @@ export function createViewerHostedSessionReconnectModule({
 
     if (needsHostedKeyRecovery()) {
       const payload = await refreshHostedPlayerLease();
+      if (payload === null) {
+        return { ok: false, skipped: true, reason: "session_refresh_superseded" };
+      }
       if (!payload?.ok) {
         onRefreshFailure?.();
         return { ok: false, reason: "session_refresh_failed" };

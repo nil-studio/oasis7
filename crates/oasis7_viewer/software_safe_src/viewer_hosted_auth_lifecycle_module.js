@@ -131,17 +131,39 @@ export function createViewerHostedAuthLifecycleModule({
 
   async function sendReconnectSync() {
     if (!state.auth.available || state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE) return;
+    const expectedPlayerId = state.auth.playerId;
     const auth = await ensureHostedAuthSigningKey(state.auth);
+    if (
+      !state.auth?.available
+      || state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE
+      || state.auth !== auth
+      || (expectedPlayerId && state.auth.playerId !== expectedPlayerId)
+      || state.connectionStatus === "disconnected"
+    ) return;
+    const prevSyncInFlight = state.auth.syncInFlight;
+    const prevRegistrationStatus = state.auth.registrationStatus;
+    const prevRuntimeStatus = state.auth.runtimeStatus;
+    const prevRecoveryErrorCode = state.auth.recoveryErrorCode;
+    const prevRecoveryErrorMessage = state.auth.recoveryErrorMessage;
     state.auth.syncInFlight = true;
     state.auth.registrationStatus = "registering";
     state.auth.runtimeStatus = "probing";
     state.auth.recoveryErrorCode = null;
     state.auth.recoveryErrorMessage = null;
-    scheduleHostedRuntimeSyncTimeout();
-    sendJson({
-      type: "authoritative_recovery",
-      command: { mode: "reconnect_sync", request: { player_id: auth.playerId, session_pubkey: auth.publicKey } },
-    });
+    try {
+      sendJson({
+        type: "authoritative_recovery",
+        command: { mode: "reconnect_sync", request: { player_id: auth.playerId, session_pubkey: auth.publicKey } },
+      });
+    } catch (error) {
+      state.auth.syncInFlight = prevSyncInFlight;
+      state.auth.registrationStatus = prevRegistrationStatus;
+      state.auth.runtimeStatus = prevRuntimeStatus;
+      state.auth.recoveryErrorCode = prevRecoveryErrorCode;
+      state.auth.recoveryErrorMessage = prevRecoveryErrorMessage;
+      throw error;
+    }
+    if (state.auth.syncInFlight) scheduleHostedRuntimeSyncTimeout();
   }
 
   function probeHostedRuntimeSession() {
@@ -150,14 +172,22 @@ export function createViewerHostedAuthLifecycleModule({
       || state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE
       || state.connectionStatus !== "connected"
       || state.auth.registrationStatus !== "registered"
+      || state.auth.syncInFlight
     ) return;
+    const prevRuntimeStatus = state.auth.runtimeStatus;
     state.auth.syncInFlight = true;
     state.auth.runtimeStatus = "probing";
-    scheduleHostedRuntimeSyncTimeout();
-    sendJson({
-      type: "authoritative_recovery",
-      command: { mode: "reconnect_sync", request: { player_id: state.auth.playerId, session_pubkey: state.auth.publicKey } },
-    });
+    try {
+      sendJson({
+        type: "authoritative_recovery",
+        command: { mode: "reconnect_sync", request: { player_id: state.auth.playerId, session_pubkey: state.auth.publicKey } },
+      });
+    } catch (error) {
+      state.auth.syncInFlight = false;
+      state.auth.runtimeStatus = prevRuntimeStatus;
+      throw error;
+    }
+    if (state.auth.syncInFlight) scheduleHostedRuntimeSyncTimeout();
   }
 
   async function releaseHostedPlayerSlot() {
