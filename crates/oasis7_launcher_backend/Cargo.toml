@@ -30,7 +30,7 @@ webauthn-rs-core = "=0.5.5"
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 base64 = "0.22"
-oasis7_game_client = { path = "../oasis7_game_client", default-features = false }
+oasis7_client_storage = { path = "../oasis7_client_storage" }
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 zeroize = "1"
 libc = "0.2"
@@ -52,7 +52,6 @@ default = ["hosted-custody"]
 hosted-custody = [
     "dep:oasis7_custody_core",
     "dep:oasis7_hosted_access",
-    "oasis7_game_client/hosted-custody",
 ]
 
 [dev-dependencies]

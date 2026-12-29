@@ -1,5 +1,6 @@
 use super::*;
 use crate::identity_client::EntryOwnerError;
+pub(crate) use crate::identity_client::{owner_result, participant_result};
 use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, GameTaskStatusV1};
 use oasis7_client_storage::identity_store::IdentityStore;
 
@@ -395,44 +396,6 @@ pub(super) fn publish_executor_config(
     }
     Err("action_required: original exported executor fence or authority mode changed; no automatic replacement".into())
 }
-// Participant settlement deliberately remains pending until a fresh canonical
-// owner observation succeeds. Other pending/unknown results must retain the
-// exact original and must never advance by consulting an unrelated owner view.
-pub(crate) fn participant_result(
-    progress: &crate::identity_client::ParticipantProgress,
-    operation: &str,
-    canonical_owner: impl FnOnce() -> Result<(), String>,
-) -> Result<Option<Value>, String> {
-    if progress.state != "confirmed"
-        && !(progress.state == "pending" && progress.next_action == "verify_canonical_owner_view")
-    {
-        return Ok(Some(stopped(
-            STAGES[2],
-            operation,
-            &progress.state,
-            &progress.next_action,
-        )));
-    }
-    canonical_owner()?;
-    Ok(None)
-}
-pub(crate) fn owner_result(
-    result: Result<crate::identity_client::EntryOwnerProgress, EntryOwnerError>,
-    stage: &str,
-    operation: &str,
-) -> Option<Value> {
-    match result {
-        Ok(p) if p.state == "confirmed" => None,
-        Ok(p) => Some(stopped(stage, operation, &p.state, &p.next_action)),
-        Err(error) => Some(owner_error_stop(
-            error,
-            stage,
-            operation,
-            "query_original_owner_operation",
-        )),
-    }
-}
-
 pub(crate) fn classify_stage_blocker(error: &str, fallback: &'static str) -> &'static str {
     if error.starts_with("registration_closed;") {
         "identity_registration_closed"
@@ -455,19 +418,6 @@ pub(crate) fn classify_stage_blocker(error: &str, fallback: &'static str) -> &'s
     }
 }
 
-fn owner_error_stop(error: EntryOwnerError, stage: &str, operation: &str, retry: &str) -> Value {
-    let (state, reason) = error.recovery_state();
-    let next = if state == "action_required" {
-        "explicit_fresh_login"
-    } else {
-        // A blocked result is not a rejection receipt. Preserve the original;
-        // after operator repair only the original operation may be queried.
-        retry
-    };
-    let mut stop = stopped(stage, operation, state, next);
-    stop["blocker"] = json!(reason);
-    stop
-}
 fn validate_goal(
     client: &ParticipantClient,
     p: &ColdEntryPlan,

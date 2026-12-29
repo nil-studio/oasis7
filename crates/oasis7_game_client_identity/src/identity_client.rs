@@ -10,16 +10,18 @@ use std::{io::Read, path::PathBuf, time::Duration};
 
 #[path = "identity_http.rs"]
 mod http;
-pub(crate) use http::{DEFAULT_COOLDOWN_SECS, IdentityHttpError, discovery_status_error};
+#[doc(hidden)]
+pub use http::{DEFAULT_COOLDOWN_SECS, IdentityHttpError, discovery_status_error};
 #[path = "participant_client.rs"]
 mod participant;
-pub(crate) use participant::EntryOwnerError;
 pub use participant::{
     DEFAULT_SELF_GRANT_VALID_TICKS, EntryOwnerProgress, MAX_SELF_GRANT_VALID_TICKS,
     ParticipantClient, ParticipantClientConfig, ParticipantOwnerIndustryObservation,
     ParticipantOwnerObservation, ParticipantProgress, SELF_GRANT_ALLOWED_ACTIONS,
     validate_self_grant_params,
 };
+#[doc(hidden)]
+pub use participant::{EntryOwnerError, owner_error_stop, owner_result, participant_result};
 #[cfg(test)]
 #[path = "identity_client_tests.rs"]
 mod tests;
@@ -37,9 +39,10 @@ pub struct IdentityClientConfig {
     pub state_directory: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_proxy: Option<String>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[serde(skip)]
-    pub(crate) test_loopback: bool,
+    #[doc(hidden)]
+    pub test_loopback: bool,
 }
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct OriginalRequest {
@@ -75,7 +78,8 @@ pub struct IdentityClient {
     signing_key: SigningKey,
     entry_auth_cache: std::sync::Mutex<Option<CachedEntryAuth>>,
 }
-pub(crate) fn hosted_http_client(
+#[doc(hidden)]
+pub fn hosted_http_client(
     endpoint: &str,
     connect_proxy: Option<&str>,
 ) -> Result<reqwest::blocking::Client, String> {
@@ -94,7 +98,8 @@ pub(crate) fn hosted_http_client(
         .map_err(|_| "hosted HTTP client unavailable".into())
 }
 
-pub(crate) fn validate_connect_proxy(endpoint: &str, proxy: &str) -> Result<(), String> {
+#[doc(hidden)]
+pub fn validate_connect_proxy(endpoint: &str, proxy: &str) -> Result<(), String> {
     let authority = proxy
         .strip_prefix("http://")
         .ok_or("expected an HTTP CONNECT proxy URL")?;
@@ -135,7 +140,8 @@ impl IdentityClient {
     }
     /// Only the trusted local entry adapters use current account authentication.
     /// This does not expose cookies, signing keys, or an arbitrary HTTP client.
-    pub(crate) fn authenticated_entry_call(
+    #[doc(hidden)]
+    pub fn authenticated_entry_call(
         &self,
         login_operation: &str,
         path: &str,
@@ -288,8 +294,9 @@ impl IdentityClient {
     pub fn environment_id(&self) -> &str {
         &self.config.environment_id
     }
-    #[cfg(test)]
-    pub(crate) fn seed_test_login_session(
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn seed_test_login_session(
         &self,
         operation: &str,
         account_id: &str,

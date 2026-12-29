@@ -1237,6 +1237,7 @@
     "oasis7_client_gateway",
     "oasis7_game_client_formal_verifier",
     "oasis7_game_client_formal",
+    "oasis7_game_client_identity",
     "oasis7_game_client",
     "oasis7_browser_game_client",
     "oasis7_cas",
@@ -3064,6 +3065,9 @@
     "oasis7_game_client_formal": {
       "ordinary_package": true
     },
+    "oasis7_game_client_identity": {
+      "ordinary_package": true
+    },
     "oasis7_game_client": {
       "ordinary_package": true,
       "no_default_features_production_check": true,
@@ -3616,6 +3620,9 @@
       "oasis7_required",
       "formal_process"
     ],
+    "oasis7_game_client_identity": [
+      "oasis7_required"
+    ],
     "oasis7_game_client": [
       "workspace_support"
     ],
@@ -3801,8 +3808,10 @@
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
       "fixtures/action_serde_v2/**"
     ],
+    "oasis7_game_client_identity": [
+      "fixtures/orthogonal-blob-download/**"
+    ],
     "oasis7_game_client": [
-      "fixtures/orthogonal-blob-download/**",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
     ],
     "oasis7_dev_test_worker": [
