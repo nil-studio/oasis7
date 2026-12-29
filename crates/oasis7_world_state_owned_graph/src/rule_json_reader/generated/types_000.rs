@@ -287,6 +287,11 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 "ClaimAgent"=>ClaimAgent{
     claimer_agent_id:("claimer_agent_id",String,required,required),
     target_agent_id:("target_agent_id",String,required,required),
+    owner_account_id:("owner_account_id",Option<String>,default,default),
+    chain_id:("chain_id",Option<String>,default,default),
+    nonce:("nonce",Option<u64>,default,default),
+    public_key:("public_key",Option<String>,default,default),
+    signature:("signature",Option<String>,default,default),
 },
 "ClaimStarterOc"=>ClaimStarterOc{
     agent_id:("agent_id",String,required,required),
@@ -296,6 +301,11 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 "ReleaseAgentClaim"=>ReleaseAgentClaim{
     claimer_agent_id:("claimer_agent_id",String,required,required),
     target_agent_id:("target_agent_id",String,required,required),
+    owner_account_id:("owner_account_id",Option<String>,default,default),
+    chain_id:("chain_id",Option<String>,default,default),
+    nonce:("nonce",Option<u64>,default,default),
+    public_key:("public_key",Option<String>,default,default),
+    signature:("signature",Option<String>,default,default),
 },
 "TransferMaterial"=>TransferMaterial{
     requester_agent_id:("requester_agent_id",String,required,required),
@@ -869,32 +879,4 @@ json_struct!(oasis7_agent_api::world_action::IndustrialRefV1, "IndustrialRefV1",
     id:("id",String,required,required),
     revision:("revision",u64,required,required),
     digest:("digest",String,required,required),
-});
-
-// Source: crates/oasis7_agent_api/src/world_action/industrial_work_command.rs :: IndustrialWorkCommandV1
-json_enum!(oasis7_agent_api::world_action::IndustrialWorkCommandV1,"IndustrialWorkCommandV1",true,internal,"operation","",{
-"import_qualified_lot"=>ImportQualifiedLot{
-    facts:("facts",Box<oasis7_agent_api::world_action::QualifiedIndustrialLotFactsV1>,required,required),
-    certificate:("certificate",oasis7_agent_api::world_action::GovernanceFinalityCertificate,required,required),
-},
-"accept_root"=>AcceptRoot{
-    factory_id:("factory_id",String,required,required),
-    recipe_id:("recipe_id",String,required,required),
-    batches:("batches",u32,required,required),
-    input_baselines:("input_baselines",std::collections::BTreeMap<String, oasis7_agent_api::world_action::IndustrialInputBaselineV1>,required,required),
-    authority:("authority",Box<oasis7_agent_api::world_action::IndustrialBaselineAuthorityV1>,required,required),
-    certificate:("certificate",oasis7_agent_api::world_action::GovernanceFinalityCertificate,required,required),
-},
-"start_root"=>StartRoot{
-    root_ref:("root_ref",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
-    expected_profile_digest:("expected_profile_digest",String,required,required),
-    logistics_route_ids:("logistics_route_ids",Vec<String>,required,required),
-    logistics_path_ids:("logistics_path_ids",Vec<String>,required,required),
-},
-"terminate_root"=>TerminateRoot{
-    root_ref:("root_ref",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
-},
-"release_lot"=>ReleaseLot{
-    lot_ref:("lot_ref",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
-},
 });

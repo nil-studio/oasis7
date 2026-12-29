@@ -459,6 +459,16 @@ pub(super) struct RevokeRestrictedStarterClaimGrantPayload<'a> {
 pub(super) struct ClaimAgentPayload<'a> {
     pub(super) claimer_agent_id: &'a String,
     pub(super) target_agent_id: &'a String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) owner_account_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) chain_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) nonce: &'a Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) public_key: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) signature: &'a Option<String>,
 }
 
 #[derive(Serialize)]
@@ -475,6 +485,16 @@ pub(super) struct ClaimStarterOcPayload<'a> {
 pub(super) struct ReleaseAgentClaimPayload<'a> {
     pub(super) claimer_agent_id: &'a String,
     pub(super) target_agent_id: &'a String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) owner_account_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) chain_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) nonce: &'a Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) public_key: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) signature: &'a Option<String>,
 }
 
 #[derive(Serialize)]

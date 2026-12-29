@@ -100,6 +100,12 @@ fn binding_text(action: &runtime::Action) -> &str {
             controller_account_id,
             ..
         } => controller_account_id,
+        runtime::Action::ClaimAgent {
+            owner_account_id, ..
+        }
+        | runtime::Action::ReleaseAgentClaim {
+            owner_account_id, ..
+        } => owner_account_id.as_deref().unwrap_or(""),
         _ => "",
     }
 }
@@ -172,6 +178,21 @@ fn verify_main_token_runtime_action_auth_inner_with_work_v1<A: CapabilityCanonic
     } = action
     {
         scan(source, transfer_chain_id)?;
+    }
+    if let Some((claimer, target, _, act_cid, _, act_pk, act_sig)) =
+        agent_claim_inline_fields(action)
+    {
+        scan(source, claimer)?;
+        scan(source, target)?;
+        if let Some(cid) = act_cid {
+            scan(source, cid)?;
+        }
+        if let Some(pk) = act_pk {
+            scan(source, pk)?;
+        }
+        if let Some(sig) = act_sig {
+            scan(source, sig)?;
+        }
     }
     let threshold = proof.scheme == MainTokenActionAuthScheme::ThresholdEd25519;
     let n = if threshold {

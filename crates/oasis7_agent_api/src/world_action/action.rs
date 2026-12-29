@@ -331,6 +331,16 @@ pub enum Action {
     ClaimAgent {
         claimer_agent_id: String,
         target_agent_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_account_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chain_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nonce: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        public_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
     },
     ClaimStarterOc {
         agent_id: String,
@@ -341,6 +351,16 @@ pub enum Action {
     ReleaseAgentClaim {
         claimer_agent_id: String,
         target_agent_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_account_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chain_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nonce: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        public_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
     },
     TransferMaterial {
         requester_agent_id: String,

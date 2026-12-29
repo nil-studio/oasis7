@@ -287,6 +287,11 @@ revoke_reason:String,
 ClaimAgent{
 claimer_agent_id:String,
 target_agent_id:String,
+owner_account_id:Option<String>,
+chain_id:Option<String>,
+nonce:Option<u64>,
+public_key:Option<String>,
+signature:Option<String>,
 },
 ClaimStarterOc{
 agent_id:String,
@@ -296,6 +301,11 @@ public_key:Option<String>,
 ReleaseAgentClaim{
 claimer_agent_id:String,
 target_agent_id:String,
+owner_account_id:Option<String>,
+chain_id:Option<String>,
+nonce:Option<u64>,
+public_key:Option<String>,
+signature:Option<String>,
 },
 TransferMaterial{
 requester_agent_id:String,
@@ -820,24 +830,4 @@ proof_version:u16,
 certificate:oasis7_agent_api::world_action::GovernanceFinalityCertificate,
 binding:crate::capability_authorization::CapabilityAuthorityFinalityBinding,
 signatures:std::collections::BTreeMap<String, String>,
-});
-
-// Source: crates/oasis7_world_state_records/src/capability_authorization.rs :: CapabilityAuthorityRecord
-owned_struct!(crate::capability_authorization::CapabilityAuthorityRecord,{
-issuer_id:String,
-issuer_kind:String,
-key_id:String,
-public_key_hex:String,
-issuer_key_epoch:u64,
-governance_epoch:u64,
-finalized_receipt_id:String,
-authority_rotation_receipt_id:Option<String>,
-world_id:String,
-branch_id:String,
-finality_epoch:u64,
-finality_block_hash:String,
-finality_status:String,
-revocation_epoch:u64,
-revoked_grant_ids:std::collections::BTreeSet<String>,
-superseded_by:std::collections::BTreeMap<String, String>,
 });

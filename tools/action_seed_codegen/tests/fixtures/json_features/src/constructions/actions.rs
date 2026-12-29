@@ -310,6 +310,11 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
         f(Self::ClaimAgent {
             claimer_agent_id: <String as Fixture>::fixture(),
             target_agent_id: <String as Fixture>::fixture(),
+            owner_account_id: <Option<String> as Fixture>::fixture(),
+            chain_id: <Option<String> as Fixture>::fixture(),
+            nonce: <Option<u64> as Fixture>::fixture(),
+            public_key: <Option<String> as Fixture>::fixture(),
+            signature: <Option<String> as Fixture>::fixture(),
         });
         f(Self::ClaimStarterOc {
             agent_id: <String as Fixture>::fixture(),
@@ -319,6 +324,11 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
         f(Self::ReleaseAgentClaim {
             claimer_agent_id: <String as Fixture>::fixture(),
             target_agent_id: <String as Fixture>::fixture(),
+            owner_account_id: <Option<String> as Fixture>::fixture(),
+            chain_id: <Option<String> as Fixture>::fixture(),
+            nonce: <Option<u64> as Fixture>::fixture(),
+            public_key: <Option<String> as Fixture>::fixture(),
+            signature: <Option<String> as Fixture>::fixture(),
         });
         f(Self::TransferMaterial { requester_agent_id: <String as Fixture>::fixture(),
 from_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
