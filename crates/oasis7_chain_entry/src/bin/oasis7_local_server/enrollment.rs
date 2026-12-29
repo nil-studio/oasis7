@@ -3,7 +3,7 @@
 use super::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::{net::TcpStream, sync::Arc, time::Instant};
-const INDEX:&[u8]=br#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Oasis7</title><link rel="icon" href="data:,"><main id="status"></main><script type="module" src="/enroll.js"></script></html>"#;
+const INDEX: &[u8] = br#"<!doctype html><html lang="en"><meta charset="utf-8"><title>Oasis7</title><link rel="icon" href="data:,"><main id="status"></main><script type="module" src="/enroll.js"></script></html>"#;
 
 pub(super) fn bind(
     listener: &TcpListener,

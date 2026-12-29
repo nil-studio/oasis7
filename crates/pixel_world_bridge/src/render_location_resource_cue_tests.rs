@@ -241,3 +241,55 @@ fn location_resource_report_cue_exports_deterministic_raster_delta() {
     );
     write_pixel_probe_if_requested(&visible_image, &visible_summary);
 }
+
+#[test]
+fn selected_resource_readout_updates_on_live_locale_switch() {
+    let mut state = sample_render_state_with_location_resource_summary(
+        r#"energy:{"amount":72,"unit":"%"} · iron_ore:{"amount":5,"unit":"kg"}"#,
+    );
+    state.selection = Some(Selection {
+        kind: "location".to_string(),
+        id: "loc-0".to_string(),
+    });
+    let mut app = render_test_app(state);
+    assert_eq!(
+        selected_resource_readout(&mut app),
+        Some((
+            "location".to_string(),
+            "loc-0".to_string(),
+            "Energy 72% · Iron Ore 5 kg".to_string(),
+        )),
+    );
+
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        let render_state = runtime.render_state.as_mut().expect("render state");
+        render_state.locale = "zh-CN".to_string();
+        runtime.render_version += 1;
+    }
+    app.update();
+    assert_eq!(
+        selected_resource_readout(&mut app),
+        Some((
+            "location".to_string(),
+            "loc-0".to_string(),
+            "能量 72% · 铁矿石 5 kg".to_string(),
+        )),
+    );
+
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        let render_state = runtime.render_state.as_mut().expect("render state");
+        render_state.locations[0].resource_summary = "-".to_string();
+        runtime.render_version += 1;
+    }
+    app.update();
+    assert_eq!(
+        selected_resource_readout(&mut app),
+        Some((
+            "location".to_string(),
+            "loc-0".to_string(),
+            "暂无资源上报".to_string(),
+        )),
+    );
+}
