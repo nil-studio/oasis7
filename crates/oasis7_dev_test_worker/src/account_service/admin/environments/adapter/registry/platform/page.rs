@@ -9,6 +9,7 @@ impl Labels {
     }
     fn status(self, s: &Scope<'_>, at: u64) -> &'static str {
         match s.phase {
+            None if s.available && s.opening.is_some() => self.t("待初始化", "Ready to initialize"),
             None if s.expires <= at => self.t("来源已过期", "Source expired"),
             None if !s.available => self.t("暂无空闲资源", "No available capacity"),
             None => self.t("可新增", "Available to create"),
@@ -23,6 +24,7 @@ impl Labels {
     }
     fn action(self, k: IntentKind) -> &'static str {
         match k {
+            IntentKind::Initialize => self.t("初始化空目录", "Initialize empty directory"),
             IntentKind::Create => self.t("新增环境", "Create environment"),
             IntentKind::Stop => self.t("停用环境", "Stop environment"),
             IntentKind::Restore => self.t("恢复管理", "Restore administration"),
@@ -82,7 +84,9 @@ impl Session<'_> {
                 "<p>Ask the operator to check capacity, expiry and budget. This page cannot extend them.</p>"));
             return Ok(());
         };
-        let op = if kind == IntentKind::Reconcile {
+        let op = if kind == IntentKind::Initialize {
+            s.opening.as_ref().ok_or(INVALID)?.operation_id.clone()
+        } else if kind == IntentKind::Reconcile {
             s.history
                 .last()
                 .ok_or(UNAVAILABLE)?
@@ -111,6 +115,23 @@ impl Session<'_> {
             token
         );
         match kind {
+            IntentKind::Initialize => {
+                let Action::Create {
+                    max_calls,
+                    expires_at_unix,
+                    ..
+                } = &s.opening.as_ref().ok_or(INVALID)?.action
+                else {
+                    return Err(INVALID);
+                };
+                let _ = write!(html, r#"<p><strong>{}</strong></p><p>{} {} · {} {}</p>
+<label>{} <bdi>{}</bdi><input required name="confirm_environment" pattern="{}"></label>"#,
+                    l.t("旧站必须已退役。新站从空目录开始，不继承账号、令牌、授权或会话。",
+                        "The old site must already be retired. No accounts, tokens, grants or sessions carry over."),
+                    l.t("每个调用者的调用上限", "Call limit per caller"), max_calls,
+                    l.t("到期时间（Unix 秒）", "Expires (Unix seconds)"), expires_at_unix,
+                    l.t("请输入环境 ID 确认", "Type the environment ID to confirm"), s.id, s.id);
+            }
             IntentKind::Create => {
                 let _=write!(html,r#"<p>{}</p>
 <label>{}<input name="name" maxlength="128" required></label>
@@ -234,6 +255,9 @@ fn audit(html: &mut String, s: &Scope<'_>, l: Labels) {
         let i = &record.intent;
         let c = &i.command;
         let kind = match c.action {
+            Action::Create { .. } if super::super::model::replacement::reserved(&c.environment) => {
+                IntentKind::Initialize
+            }
             Action::Create { .. } => IntentKind::Create,
             Action::Restore {} => IntentKind::Restore,
             Action::Stop {} => IntentKind::Stop,

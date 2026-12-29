@@ -49,7 +49,7 @@ export class AccountControl extends WorkerEntrypoint {
     if(MODE==='lookup-only' && request.kind!=='lookup')return null;
     if(MODE==='offline')return null;
     const result=await TARGET.control(wire);
-    if(!result||MODE==='lookup-only')return result;
+    if(!result||MODE==='lookup-only'||request.kind==='preflight')return result;
     if(MODE==='timeout')await new Promise(resolve=>setTimeout(resolve,5500));
     if(MODE==='lost' || (MODE==='browser' && request.kind==='apply' &&
         request.record.intent.command.action.kind==='stop'))return null;
@@ -73,7 +73,7 @@ function submit(environment='lab',version=0){
 function lookup({command:{environment,operation_id}},revision=1){
   return {kind:'lookup',revision,environment,operation_id};
 }
-async function setup(t,consumers={}){
+async function setup(t,consumers={},replacements=[]){
   const dir=mkdtempSync(resolve(tmpdir(),'oasis7-registry-'));
   const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
   const jwk=await crypto.subtle.exportKey('jwk',pair.publicKey);
@@ -91,20 +91,27 @@ async function setup(t,consumers={}){
   tokens.legacy=await identity('operator','legacy');
   const source={id:'pool',service_id:'service',operators:['operator'],environments:['lab','lab2','lab3'],
     max_calls:64,expires_at_unix:now()+600};
-  const sources=[source];
+  const sources=replacements.length?replacements.map((environment,i)=>({
+    ...source,id:'source'+(i+1),service_id:'fresh-'+environment,environments:[environment],
+    operators:['operator','other'],replacement:{environment,operator:'operator',retired_worker:'old-'+environment,
+      retired_namespace:'legacy-'+environment,retired_origin:'https://old-'+environment+'.example.test',
+      retired_service_id:'retired-'+environment},
+  })):[source];
   const slots=[],directories={},targets=[],services={},keys={},proofs=[];
-  for(const i of [1,2]){
+  for(const i of replacements.length?sources.map((_,i)=>i+1):[1,2]){
+    const current=replacements.length?sources[i-1]:source;
+    const {service_id}=current;
     const name='slot'+i, binding='ACCOUNT_ENV_SLOT'+i;
     const key=('1'+i).repeat(32),control=('2'+i).repeat(32);
     const template=site(name,key,jwk);
-    const slot={source:'pool',binding,worker:name,namespace:'ns-'+i,origin:template.origin,
+    const slot={source:current.id,binding,worker:name,namespace:'ns-'+i,origin:template.origin,
       service_key_sha256:fingerprint(control)};
     slots.push(slot);
-    const reader={...template.reader,service_id:'service',environment:''};
-    const policy={...template.policy,environment:undefined,service_id:'service',credentials:[],grants:[],
+    const reader={...template.reader,service_id,environment:''};
+    const policy={...template.policy,environment:undefined,service_id,credentials:[],grants:[],
       accounts:{},max_calls:64,expires_at_unix:source.expires_at_unix};
-    const settings={minimum_version:1,versions:{},authority:{slot,service_id:'service',issuer,revision:1,
-      operators:source.operators,environments:source.environments,max_calls:64,
+    const settings={minimum_version:1,versions:{},authority:{slot,service_id,issuer,revision:1,
+      replacement:current.replacement,operators:current.operators,environments:current.environments,max_calls:64,
       expires_at_unix:source.expires_at_unix,keys_ready:true}};
     const proof={gateway,release:'test-release',slot,actor_id:'',revision:1,drained_at:now()-10,unused_until:now()+200};
     proofs.push(proof);
@@ -156,7 +163,7 @@ async function setup(t,consumers={}){
         {type:'ESModule',path:resolve(root,'platform','environment_rpc.mjs')}],
       bindings:{KEY:keys.ACCOUNT_ENV_SLOT1_CONTROL_KEY,MODE:mode},
       serviceBindings:{TARGET:{name:'slot1',entrypoint:'AccountControl'}}};
-    const operators=Object.keys(consumers).map(id=>({
+    const operators=Object.keys(consumers).filter(id=>consumers[id].ACCOUNT_ISSUANCE_KEY).map(id=>({
       name:'operator'+id,modulesRoot:root,compatibilityDate:'2026-10-25',
       serviceBindings:{TARGET:{name:'slot'+id,entrypoint:'AccountIssuance'}},
       modules:[{...moduleFile('operator.mjs'),contents:`
@@ -607,3 +614,128 @@ test('independent issuance and replacement keep both sites on one live gateway r
   assert.equal((await call({method:'describe',session_ref})).usage.used,3);
   assert.equal((await action(submit('lab',1))).confirmed_version,2);
 });
+
+const reserved=['test','technical-preview-b1','production'];
+function approval(id,changes={}){
+  return {ACCOUNT_REPLACEMENT_APPROVAL:JSON.stringify({
+    environment:id,service_id:'fresh-'+id,receipt:randomBytes(32).toString('hex'),
+    retired_at:now()-10,approved_at:now()-5,until:now()+120,
+    max_calls:19,expires_at_unix:now()+240,...changes,
+  })};
+}
+
+test('only a confirmed operator initializes each reserved ID on its own empty site',async t=>{
+  const releases={};
+  const {deploy,page,platform,action,request}=await setup(t,releases,reserved);
+  await deploy();
+  const path=id=>collection+'/'+id;
+  for(const [i,id] of reserved.entries()){
+    const route=path(id)+'/lifecycle';
+    await platform(route,404);
+    const permit=approval(id);
+    releases[i+1]=permit;
+    await deploy('',1,permit);
+    const html=await platform(route);
+    assert.match(html,/初始化空目录/);
+    assert.doesNotMatch(html,/name="name"|name="max_calls"|name="expires_at_unix"|legacy-|retired-|old-/);
+    const form={...fields(html,collection,'initialize'),confirm_environment:id};
+    await platform(route,404,null,'other');
+    await platform(collection,404,form,'other');
+    await platform(collection,400,{...form,action:'create'});
+    await platform(collection,400,{...form,confirm_environment:'lab'});
+    await platform(collection,400,{...form,max_calls:'20'});
+    const forged=submit(id);
+    forged.command.source='source'+(i+1);
+    forged.command.operation_id=form.operation_id;
+    forged.command.action={kind:'create',name:id,max_calls:19,
+      expires_at_unix:JSON.parse(permit.ACCOUNT_REPLACEMENT_APPROVAL).expires_at_unix};
+    await action(forged,400);
+    await action({...forged,kind:'initialize'},400);
+    assert.equal((await request({},'operator','/_private/gateway/registry')).status,404);
+    const result=await platform(collection,200,form);
+    assert.match(result,/操作已确认/);
+    assert.match(result,/0 → 1/);
+    assert.match(result,/初始化空目录/);
+    await platform(collection,400,form);
+    delete releases[i+1];
+    await deploy();
+    assert.match(await platform(route),/已启用/);
+    assert.match(await page(i?'reader':'writer',path(id)),new RegExp(id));
+    await page('writer',path('test'));
+  }
+  for(const id of reserved){
+    const url=path(id),html=await platform(url+'/lifecycle');
+    const stop={...fields(html,url+'/stop','stop'),confirm_environment:id};
+    const stopped=await platform(url+'/stop',200,stop);
+    assert.match(stopped,/已停用/);
+    const restore={...fields(stopped,url+'/restore','restore'),confirm_environment:id};
+    assert.match(await platform(url+'/restore',200,restore),/2 → 3/);
+  }
+});
+
+test('approval mismatch fails before reservation and a lost reply stays recoverable after withdrawal',async t=>{
+  const releases={};
+  const {deploy,platform,page,proofs}=await setup(t,releases,reserved);
+  const url=collection+'/test';
+  const detail=url+'/lifecycle';
+  for(const bad of [{until:now()},{until:now()+20},{approved_at:now()+5},{retired_at:now()+3},
+    {receipt:'00'.repeat(32)},{service_id:'retired-test'},{max_calls:65}]){
+    await deploy('',1,approval('test',bad));
+    await platform(detail,404);
+  }
+  const permit=approval('test');
+  await deploy('',1,permit);
+  const form={...fields(await platform(detail),collection,'initialize'),confirm_environment:'test'};
+  await platform(collection,503,form);
+  releases[1]=approval('test');
+  await deploy('',1,permit);
+  await platform(collection,503,form);
+  releases[1]=permit;
+  const unused=proofs[0].unused_until;
+  proofs[0].unused_until=now()+5;
+  await deploy('',1,permit);
+  await platform(collection,503,form);
+  proofs[0].unused_until=unused;
+  await deploy('lost',1,permit);
+  const pending=await platform(collection,202,form);
+  const check=fields(pending,url+'/reconcile','reconcile');
+  assert.equal(check.operation_id,form.operation_id);
+  delete releases[1];
+  await deploy('lookup-only');
+  assert.match(await platform(url+'/reconcile',200,check),/操作已确认/);
+  await page('writer',url);
+});
+
+if(process.env.OASIS7_ACCOUNT_BROWSER_TEST==='1'){
+  test('Chrome confirms the exact production ID and cannot edit initial limits',async t=>{
+    const permit=approval('production');
+    const {deploy,browser}=await setup(t,{3:permit},reserved);
+    await deploy('browser',1,permit);
+    await browser(async(context,login,posts)=>{
+      const tab=await context.newPage();
+      const route=collection+'/production/lifecycle';
+      await tab.goto(gateway+collection);
+      await tab.locator('a[href="'+route+'"]').click();
+      const form=tab.locator('form');
+      const confirm=form.locator('input[name="confirm_environment"]');
+      await confirm.fill('test');
+      await form.locator('button').click();
+      assert.equal(posts(),0);
+      assert.equal(await form.locator('input[name=max_calls]').count(),0);
+      await confirm.fill('production');
+      let dialog='';
+      tab.once('dialog',async d=>{dialog=d.message();await d.accept();});
+      const [res]=await Promise.all([
+        tab.waitForResponse(r=>r.request().method()==='POST'),form.locator('button').click(),
+      ]);
+      await tab.waitForLoadState();
+      assert.equal(res.status(),200);
+      assert.match(dialog,/production/);
+      assert.equal(posts(),1);
+      assert.match(await tab.locator('body').innerText(),/操作已确认/);
+      login('reader');
+      assert.equal((await tab.goto(gateway+collection+'/production')).status(),200);
+      assert.match(await tab.locator('body').innerText(),/production/);
+    });
+  });
+}
