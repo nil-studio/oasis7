@@ -3,6 +3,7 @@ import { durableGameplayRecoveryScopeFingerprint, getGameplayRecoveryScope, game
 import { normalizeGameplayActionRequest } from "./viewer_feedback_actions.js";
 import { matchesGameplayReply, settleGameplayOriginal } from "./viewer_gameplay_receipt_feedback.js";
 import { authConnectionGeneration, captureSessionContext } from "./viewer_auth_session_module.js";
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 export function createViewerGameplayActionModule({
   state, getSocket, hostedWorldAccount, quoteProtocolFacade, clone, nextRequestId, render, sendJson,
@@ -134,8 +135,9 @@ export function createViewerGameplayActionModule({
         }
         feedback.stage = "sent"; feedback.effect = pick("玩法动作已发送；正在等待受理回执", "gameplay action sent; waiting for ack");
         state.lastGameplayActionFeedback = feedback;
-        sendJson({ type: "gameplay_action", request });
-        scheduleGameplayActionAckTimeout(feedback); render();
+        sendGuardedJson(sendJson, { type: "gameplay_action", request }, {
+          onAfterSend: () => { scheduleGameplayActionAckTimeout(feedback); render(); },
+        });
       } catch (error) {
         if (!sameSemanticFeedback(state.lastGameplayActionFeedback, feedback)) return;
         markCurrentGameplayActionFeedbackError(error); render();
