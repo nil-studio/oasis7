@@ -13,7 +13,7 @@
 //!   CBOR wire-envelope metering, per-instance call rate caps, cumulative
 //!   [`LogicalBudgetArithmetic`], and `original_events` accounting across rule domains.
 
-#![allow(dead_code)] // dark: #10362 Wave 1 multi-stage RulePlan primitives wired in Wave 2/3
+#![allow(dead_code)] // keep(dead_code): retains multi-stage inspection helpers alongside live ordinary-World dispatch
 
 use std::cell::RefCell;
 

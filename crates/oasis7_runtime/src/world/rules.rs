@@ -15,7 +15,7 @@ use super::module_routing_runtime::MovementRulePhase;
 #[path = "factory_wear_rule_adapter.rs"]
 pub(in crate::world) mod factory_wear_rule_adapter;
 
-// dark: #10362 Wave 2 transit-loss adapter wired in Wave 3
+// keep(dead_code): retains canonical transit-loss plan builders and shadow helpers alongside live adapter
 #[allow(dead_code)]
 #[path = "transit_loss_rule_adapter.rs"]
 pub(in crate::world) mod transit_loss_rule_adapter;
