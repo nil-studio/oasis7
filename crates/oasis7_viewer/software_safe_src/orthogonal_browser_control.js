@@ -1,3 +1,4 @@
+import { readBoundedByteStream } from "./browser_game_protocol.js";
 const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 export function browserControlOrigin(value) {
   if (typeof value !== "string" || value.length > 2048) throw new Error("invalid endpoint");
@@ -39,7 +40,6 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw new Error("deadline elapsed; originals retained");
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), remaining);
-    let reader;
     try {
       const response = await fetch(origin + path, { method: post ? "POST" : "GET", headers,
         body: post ? raw : undefined, signal: controller.signal, redirect: "error", credentials: "omit", cache: "no-store" });
@@ -47,19 +47,13 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
         throw Object.assign(new Error("read transport unavailable"), { code: "read_unavailable" });
       }
       if (!response.ok || !response.body) throw new Error("HTTP rejected; originals retained");
-      reader = response.body.getReader();
-      const chunks = []; let size = 0;
-      while (true) {
-        const { value, done } = await reader.read();
-        check();
-        if (done) break;
-        size += value.length;
-        if (size > 65536) throw new Error("response bound; originals retained");
-        chunks.push(value);
-      }
+      const bytes = await readBoundedByteStream(response.body, {
+        maxBytes: 65536,
+        afterRead: check,
+        createInvalidStreamError: () => new Error("HTTP rejected; originals retained"),
+        createLimitError: () => new Error("response bound; originals retained"),
+      });
       if (performance.now() >= deadline) throw new Error("response deadline; originals retained");
-      const bytes = new Uint8Array(size); let offset = 0;
-      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
       return bytes;
     } catch (error) {
       if (!post && (error instanceof TypeError || controller.signal.aborted)) {
@@ -68,10 +62,6 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
       throw error;
     } finally {
       clearTimeout(timer);
-      if (reader) {
-        void reader.cancel().catch(() => {});
-        try { reader.releaseLock(); } catch {}
-      }
     }
   };
   return { bounded, call, deadline, check, remaining: () => {

@@ -1,5 +1,6 @@
 // One account control record is published atomically under a short Web Lock.
 // Never pass this record to rendering, logging, or cross-tab notifications.
+import { resolveSafeStorage } from "./runtime_primitives/safe_storage_primitive.js";
 export class BrowserModelStoreError extends Error {
   constructor(code) { super(code); this.name = "BrowserModelStoreError"; this.code = code; }
 }
@@ -12,7 +13,8 @@ export function createBrowserModelStore({ accountId, storage,
   locks = globalThis.navigator?.locks } = {}) {
   if (typeof accountId !== "string" || !accountId.trim()) fail("account_required");
   if (storage === undefined) {
-    try { storage = globalThis.localStorage; } catch { fail("storage_unavailable"); }
+    storage = resolveSafeStorage(globalThis, "localStorage");
+    if (!storage) fail("storage_unavailable");
   }
   const storageKey = `oasis7.browser-model.v1:${encodeURIComponent(accountId)}:deepseek`;
   const lockName = `${storageKey}:management`;

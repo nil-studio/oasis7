@@ -1,5 +1,6 @@
 import { createMemo, For } from 'solid-js';
 import { toCanvasPoint } from './pixel_world_hotspot_projection.js';
+import { hasPositiveViewportBox } from './runtime_primitives/viewport_geometry_primitive.js';
 import { pixelWorldVisualState } from './pixel_world_visual_clarity.jsx';
 import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectionMatches } from './pixel_world_identity.js';
 import { isLocaleZh } from './legacy_core.js';
@@ -36,7 +37,7 @@ function moduleCoAnchorOffset(index, unit) {
 export function moduleTargetOffsets(visualState, size = { width: 960, height: 540 }, rendererSize = size) {
   const width = Number(size?.width), height = Number(size?.height);
   const rWidth = Number(rendererSize?.width), rHeight = Number(rendererSize?.height);
-  if (!(width > 0 && height > 0 && rWidth > 0 && rHeight > 0)) {
+  if (!hasPositiveViewportBox(size, Number.EPSILON) || !hasPositiveViewportBox(rendererSize, Number.EPSILON)) {
     return new Map((visualState?.moduleVisualEntities || []).filter(entity => entity?.pos).map(entity => [entity.id, { x: 0, y: 0 }]));
   }
   const scale = Math.max(1, Math.floor(Math.min(rWidth / 640, rHeight / 360)));

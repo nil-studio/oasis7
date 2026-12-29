@@ -1,6 +1,7 @@
 import { browserGameDiagnostic, gatewayFailureDiagnostic } from "./browser_game_diagnostics.js";
 import { createBrowserGameDatabase, browserIdentityScope } from "./browser_game_identity.js";
 import { deliveryPhases, operationObservation, terminalDisposition } from "./browser_operation_lifecycle.js";
+import { readBoundedUtf8Stream } from "./runtime_primitives/bounded_stream_primitive.js";
 
 export class BrowserParticipantError extends Error {
   constructor(code, diagnostic) { const safe = browserGameDiagnostic({ code, diagnostic }, "participant"); super(code); this.name = "BrowserParticipantError"; this.code = code; this.diagnostic = safe; }
@@ -16,16 +17,12 @@ const VIEW = "/v1/world/view-json";
 const routes = new Set(["/participant/device-control", "/participant/binding", "/participant/reservation", "/participant/authorize", "/participant/submit", "/participant/lookup",
   "/participant/owner-view", "/entry-owner/control", "/entry-executor/control"]);
 
-async function boundedText(response, maximum) {
-  if (!response.body?.getReader) fail("participant_response_invalid");
-  const reader = response.body.getReader(); const decoder = new TextDecoder("utf-8", { fatal: true });
-  let text = "", size = 0;
-  try {
-    for (;;) { const { done, value } = await reader.read(); if (done) break;
-      size += value.byteLength; if (size > maximum) fail("participant_response_limit");
-      text += decoder.decode(value, { stream: true }); }
-    return text + decoder.decode();
-  } finally { try { await reader.cancel(); } catch { /* no raw errors */ } }
+function boundedText(response, maximum) {
+  return readBoundedUtf8Stream(response?.body, {
+    maxBytes: maximum,
+    createInvalidStreamError: () => new BrowserParticipantError("participant_response_invalid"),
+    createLimitError: () => new BrowserParticipantError("participant_response_limit"),
+  });
 }
 
 // Responses remain raw JSON until Rust has verified their signed numeric values.

@@ -1,4 +1,4 @@
-import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
+import { loadBrowserGameProtocol, readBoundedByteStream, readBoundedByobStream } from "./browser_game_protocol.js";
 const CHUNK = 262144, MAX_BLOB = 0xffffffff;
 const verified = new WeakSet();
 const hex = bytes => Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
@@ -64,14 +64,12 @@ function headers(config, raw, uploadToken) {
 }
 async function jsonReply(response, op) {
   if (response.status !== 200 || response.headers.get("content-type") !== "application/json" || !response.body) throw new Error("blob HTTP rejected");
-  const reader = response.body.getReader(), chunks = []; let size = 0;
-  try {
-    while (true) {
-      const { value, done } = await op.wait(() => reader.read()); if (done) break;
-      size += value.length; if (size > 8192) throw new Error("storage reply bound"); chunks.push(value);
-    }
-    const bytes = new Uint8Array(size); let at = 0; for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; } return bytes;
-  } finally { void reader.cancel().catch(() => {}); try { reader.releaseLock(); } catch {} }
+  return readBoundedByteStream(response.body, {
+    maxBytes: 8192,
+    wait: (step) => op.wait(step),
+    createInvalidStreamError: () => new Error("blob HTTP rejected"),
+    createLimitError: () => new Error("storage reply bound"),
+  });
 }
 function freeze(value) { if (value && typeof value === "object") { for (const child of Object.values(value)) freeze(child); Object.freeze(value); } return value; }
 function success(metadata, op) { const result = freeze({ metadata, storageOnly: true }); op.check(); verified.add(result); return result; }
@@ -140,7 +138,7 @@ function nonce() { for (let i = 0; i < 8; i++) { const n = new DataView(crypto.g
 /** Deliver receives provisional borrowed <=64KiB bytes; publish a sink only after verified completion. */
 export async function downloadBrowserBlob(config, session, cid, byteLength, deliver) {
   config = configuration(config);
-  const op = operation(config); let protocol, state, reader;
+  const op = operation(config); let protocol, state;
   try {
     if (typeof cid !== "string" || cid.length !== 64 || !Number.isInteger(byteLength) || byteLength < 1 || byteLength > MAX_BLOB || typeof deliver !== "function") throw new Error("read bound");
     protocol = await signer(config, op); sessionKey(session, protocol); state = protocol.begin_blob_read(cid, byteLength, config.nonce ?? nonce());
@@ -149,15 +147,17 @@ export async function downloadBrowserBlob(config, session, cid, byteLength, deli
     if (response.status !== 200 || response.headers.get("content-type") !== "application/octet-stream" || !response.body) throw new Error("read HTTP rejected");
     state.verify_metadata(unhex(response.headers.get("x-oasis7-blob-metadata"), 4096)); op.check();
     // Fetch byte streams are required; no whole-body or unbounded default-reader fallback.
-    reader = response.body.getReader({ mode: "byob" }); let buffer = new Uint8Array(65536);
-    while (true) {
-      const { value, done } = await op.wait(() => reader.read(buffer));
-      if (value?.length) {
-        if (value.length > 65536) throw new Error("read chunk bound");
-        state.push_read(value); await op.wait(() => deliver(value)); buffer = new Uint8Array(value.buffer);
-      } else if (!done) throw new Error("read made no progress");
-      if (done) break;
-    }
+    await readBoundedByobStream(response.body, {
+      chunkBytes: 65536,
+      wait: (step) => op.wait(step),
+      createInvalidStreamError: () => new Error("read HTTP rejected"),
+      createChunkLimitError: () => new Error("read chunk bound"),
+      createNoProgressError: () => new Error("read made no progress"),
+      onChunk: async (value) => {
+        state.push_read(value);
+        await op.wait(() => deliver(value));
+      },
+    });
     op.check(); const result = JSON.parse(state.finish_read()); op.check(); return success(result, op);
-  } finally { op.close(); if (reader) { void reader.cancel().catch(() => {}); try { reader.releaseLock(); } catch {} } state?.free(); protocol?.free(); }
+  } finally { op.close(); state?.free(); protocol?.free(); }
 }

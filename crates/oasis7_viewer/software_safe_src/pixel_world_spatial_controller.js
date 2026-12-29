@@ -2,6 +2,7 @@ import { createSignal, onCleanup, untrack } from 'solid-js';
 import { createWorldViewClient, worldViewPosition } from './pixel_world_world_view.js';
 import { pixelWorldScope } from './pixel_world_scope.js';
 import { worldViewAuthorityKey } from './pixel_world_world_view_delta.js';
+import { createScopedTimerRegistry } from './runtime_primitives/scoped_timers_primitive.js';
 
 // Page-local only: a remounted controller must not reuse an earlier intent ID.
 let selectionIntentGeneration = 0;
@@ -26,10 +27,11 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   const [selectionFeedback,setSelectionFeedback] = createSignal(null);
   const [overviewStatus,setOverviewStatus] = createSignal(null);
   const [queryStatus,setQueryStatus] = createSignal(null);
+  const timers = createScopedTimerRegistry();
   let explicitQuery = null;
   function finishQuery(intent, value = null, status = null) {
     if (!intent) return;
-    clearTimeout(intent.timer);intent.resolve(value);
+    timers.clearTimeout(intent.timer);intent.resolve(value);
     if (explicitQuery === intent) {explicitQuery=null;setQueryStatus(status);}
   }
   function cancelQuery() {
@@ -46,7 +48,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   let pendingOverview = null, overviewTimer = null, queryToken = 0, readingQueryToken = -1, readStartViews = new WeakSet();
   function cancelOverview(status = null, stop = false) {
     const retire = stop && (pendingOverview || navigation()?.overview_query);
-    clearTimeout(overviewTimer);overviewTimer = null;pendingOverview = null;setOverviewStatus(status);
+    timers.clearNamed('overview');overviewTimer = null;pendingOverview = null;setOverviewStatus(status);
     if (retire) {command += 1;setNavigation({request_id:nextNavigationId(),mode:'stop',target:null});}
     queueMicrotask(()=>{if(dirty&&!inFlight&&!pendingOverview?.applying&&!disposed&&timer===null){dirty=false;void read();}});
   }
@@ -116,7 +118,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   const deleted = (next, ref) => next.changes?.some(change=>change.world_deleted
     && change.id === ref.id && change.kind === ref.kind);
   function cancelPending(status = null) {
-    clearTimeout(pendingTimer);pendingTimer = null;pending = null;setSelectionStatus(status);
+    timers.clearNamed('pendingSelection');pendingTimer = null;pending = null;setSelectionStatus(status);
     setSelectionFeedback(previous => status && previous ? Object.freeze({...previous,phase:status}) : null);
   }
   function beginFeedback(ref, phase) {
@@ -174,7 +176,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     }
     return result.slice(0,3);
   }
-  function cancelScheduled() { if (timer != null) clearTimeout(timer); timer = null; }
+  function cancelScheduled() { timers.clearNamed('debounce'); timer = null; }
   function navigate(mode,target = null,preserveQuery = false) {
     if (!preserveQuery) cancelQuery();
     cancelPending();
@@ -209,7 +211,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     if (explicitQuery) {dirty=true;return;}
     cancelPending();
     cancelScheduled(); client.invalidate();
-    timer = setTimeout(() => {timer = null; void read();},debounceMs);
+    timer = timers.setNamedTimeout('debounce', () => {timer = null; void read();}, debounceMs);
   }
   function query(query = {}) {
     if (disposed) return Promise.resolve(null);
@@ -220,7 +222,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     command += 1; cancelScheduled();client.clearChanges();deferredCamera=false;
     let resolve;const result=new Promise(done=>resolve=done);
     const intent={query:{...query},resolve,timer:null};explicitQuery=intent;setQueryStatus('pending');
-    intent.timer=setTimeout(()=>{if(explicitQuery===intent){client.cancel();finishQuery(intent,null,'unavailable');}},30000);
+    intent.timer=timers.scheduleTimeout(()=>{if(explicitQuery===intent){client.cancel();finishQuery(intent,null,'unavailable');}},30000);
     if (inFlight) {client.invalidate();dirty=false;} else void read();
     return result;
   }
@@ -335,7 +337,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
         || presented.authority !== worldViewAuthorityKey(view) || presented.cut !== view.source_cut || !presented.refs.has(refKey(ref))) return null;
       pending = {ref:{kind:ref.kind,id:ref.id},scope,command,coreKey:coreKey(),binding:requestBinding(view)};
       setSelectionStatus('pending');beginFeedback(ref,'pending');
-      pendingTimer = setTimeout(()=>cancelPending('unavailable'),30000);
+      pendingTimer = timers.setNamedTimeout('pendingSelection', ()=>cancelPending('unavailable'), 30000);
       return null;
     },
     drilldown(aggregate) {
@@ -396,7 +398,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       client.clearChanges();
       navigate('stop',null,true);
       pendingOverview = {scope,command,queryToken,coreKey:coreKey(),requestId:nextNavigationId(),binding:null};
-      setOverviewStatus('pending');overviewTimer = setTimeout(()=>cancelOverview('unavailable',true),30000);
+      setOverviewStatus('pending');overviewTimer = timers.setNamedTimeout('overview', ()=>cancelOverview('unavailable',true), 30000);
       checkOverview(state());
     },
     navigationResult(result) {
@@ -456,11 +458,11 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       if (!target || !worldViewPosition(target,view,false,true)) {setState(previous=>({...previous,notice:'target_unavailable'}));return;}
       select({kind:'agent',id});currentQuery = {};cameraKey = '';navigate('locate',{kind:'agent',id});
     },
-    dispose() {disposed = true;if (poll !== null) {clearInterval(poll);poll = null;}cancelQuery();cancelPending();cancelOverview();presented = null;cancelScheduled();client.reset(null);},
+    dispose() {disposed = true;timers.dispose();cancelQuery();cancelPending();cancelOverview();presented = null;cancelScheduled();client.reset(null);},
   };
-  let poll = setInterval(() => {
+  timers.setNamedInterval('poll', () => {
     if (!disposed && enabled() && core.state.viewerProtocol?.capabilities?.includes('world_view_delta_v1') && typeof document !== 'undefined' && document.visibilityState === 'visible' && state().view) void read();
-  },2000);
+  }, 2000);
   onCleanup(()=>{controller.dispose();});
   return controller;
 }

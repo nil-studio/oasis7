@@ -2,6 +2,7 @@ import { BrowserParticipantError } from "./browser_participant_entry.js";
 import { browserGameDiagnostic } from "./browser_game_diagnostics.js";
 import { assertBrowserPermitAction } from "./browser_game_permit.js";
 import { openBrowserContexts, expiredBrowserPreviewContexts } from "./browser_context_recovery.js";
+import { readBoundedUtf8Stream } from "./runtime_primitives/bounded_stream_primitive.js";
 // WorldService task lane only. The WASM codec owns canonical bytes and typed proofs.
 export class BrowserGameError extends Error {
  constructor(code, diagnostic) { const safe = browserGameDiagnostic({ code, diagnostic }, "game_session"); super(code); this.name = "BrowserGameError"; this.code = code; this.diagnostic = safe; }
@@ -148,12 +149,11 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    if (signal?.aborted) fail("stopped");
    response = await fetchImpl(`${config.endpoint}${gateway.path}`, { method: "POST", credentials: "same-origin", mode: "same-origin", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store", headers: { "Content-Type": "application/json", "X-Oasis7-CSRF": csrf }, body: json(gateway.body), signal });
    if (!response.ok) fail("game_request_failed");
-   if (!response.body?.getReader) fail("game_response_invalid");
-   const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
-   let text = "", size = 0;
-   try { for (;;) { const { value, done } = await reader.read(); if (done) break; size += value.byteLength; if (size > 2 * 1024 * 1024) fail("game_response_limit"); text += decoder.decode(value, { stream: true }); } text += decoder.decode(); }
-   finally { try { void reader.cancel().catch(() => {}); } catch { /* no raw errors */ } }
-   signed = text;
+   signed = await readBoundedUtf8Stream(response?.body, {
+    maxBytes: 2 * 1024 * 1024,
+    createInvalidStreamError: () => new BrowserGameError("game_response_invalid"),
+    createLimitError: () => new BrowserGameError("game_response_limit"),
+   });
    }
    const formalLookup = gateway.formal && path === WORLD_PATHS.lookup;
    const raw = formalLookup

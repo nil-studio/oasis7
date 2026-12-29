@@ -1,30 +1,35 @@
+import { runTransientIndexedDBOperation } from "./runtime_primitives/indexed_db_primitive.js";
+
 // Short-lived world key custody only; account authentication remains HttpOnly.
 const storageKey = "oasis7.hosted-world-recovery.v1";
 const bytes = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
 const base64 = value => btoa(String.fromCharCode(...new Uint8Array(value)));
-function database() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("oasis7-world-recovery-v1", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("keys");
-    request.onsuccess = () => {
-      const db = request.result;
-      if (db && typeof db === "object") db.onversionchange = () => db.close?.();
-      resolve(db);
-    };
-    request.onerror = request.onblocked = () => reject(new Error("world_recovery_unavailable"));
-  });
-}
-async function keyOperation(id, operation, value) {
-  const db = await database();
-  try {
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction("keys", operation === "get" ? "readonly" : "readwrite");
+function keyOperation(id, operation, value) {
+  return runTransientIndexedDBOperation(
+    {
+      dbName: "oasis7-world-recovery-v1",
+      version: 1,
+      unavailableCode: "world_recovery_unavailable",
+      blockedCode: "world_recovery_unavailable",
+      createError: (code) => new Error(code),
+      onUpgrade: (db) => {
+        if (!db.objectStoreNames.contains("keys")) db.createObjectStore("keys");
+      },
+    },
+    (db) => new Promise((resolve, reject) => {
+      let transaction;
+      try {
+        transaction = db.transaction("keys", operation === "get" ? "readonly" : "readwrite");
+      } catch {
+        reject(new Error("world_recovery_unavailable"));
+        return;
+      }
       const store = transaction.objectStore("keys");
       const request = operation === "get" ? store.get(id) : operation === "put" ? store.put(value, id) : store.delete(id);
       transaction.oncomplete = () => resolve(request.result);
       transaction.onerror = transaction.onabort = () => reject(new Error("world_recovery_unavailable"));
-    });
-  } finally { db.close(); }
+    }),
+  );
 }
 export function createHostedWorldRecovery({ keyStore = keyOperation } = {}) {
   let heldId = null, unlock = null, generation = 0;

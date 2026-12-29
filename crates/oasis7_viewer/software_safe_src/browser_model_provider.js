@@ -5,6 +5,7 @@ export const PROVIDER_PRESETS = Object.freeze([
 ]);
 const PRESET = PROVIDER_PRESETS[0];
 const INPUT_LIMIT = 65536, OUTPUT_LIMIT = 262144, TIMEOUT_MS = 30000;
+import { readBoundedUtf8Stream } from "./runtime_primitives/bounded_stream_primitive.js";
 export class BrowserModelError extends Error {
  constructor(code) { super(code); this.name = "BrowserModelError"; this.code = code; }
 }
@@ -68,19 +69,11 @@ export function normalizeBrowserModelResponse(raw, tools, expectedModel = PRESET
 async function readBounded(response) {
  const declared = Number(response.headers?.get("content-length"));
  if (declared > OUTPUT_LIMIT) fail("output_limit");
- if (!response.body?.getReader) fail("protocol_incompatible");
- const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
- let length = 0, result = "";
- try {
-  for (;;) {
-   const { done, value } = await reader.read();
-   if (done) break;
-   length += value.byteLength;
-   if (length > OUTPUT_LIMIT) fail("output_limit");
-   result += decoder.decode(value, { stream: true });
-  }
-  result += decoder.decode();
- } finally { try { void reader.cancel().catch(() => {}); } catch { /* no upstream diagnostics */ } }
+ const result = await readBoundedUtf8Stream(response?.body, {
+  maxBytes: OUTPUT_LIMIT,
+  createInvalidStreamError: () => new BrowserModelError("protocol_incompatible"),
+  createLimitError: () => new BrowserModelError("output_limit"),
+ });
  try { return JSON.parse(result); } catch { fail("protocol_incompatible"); }
 }
 export function validateBrowserModelInputs({ messages, tools, maxOutputTokens }) {
