@@ -34,8 +34,13 @@ function moduleCoAnchorOffset(index, unit) {
 }
 
 export function moduleTargetOffsets(visualState, size = { width: 960, height: 540 }, rendererSize = size) {
-  const scale = Math.max(1, Math.floor(Math.min(rendererSize.width / 640, rendererSize.height / 360)));
-  const unit = { x: scale * size.width / rendererSize.width, y: scale * size.height / rendererSize.height };
+  const width = Number(size?.width), height = Number(size?.height);
+  const rWidth = Number(rendererSize?.width), rHeight = Number(rendererSize?.height);
+  if (!(width > 0 && height > 0 && rWidth > 0 && rHeight > 0)) {
+    return new Map((visualState?.moduleVisualEntities || []).filter(entity => entity?.pos).map(entity => [entity.id, { x: 0, y: 0 }]));
+  }
+  const scale = Math.max(1, Math.floor(Math.min(rWidth / 640, rHeight / 360)));
+  const unit = { x: scale * width / rWidth, y: scale * height / rHeight };
   const modules = visualState.moduleVisualEntities
     .filter(entity => entity?.pos)
     .slice()
@@ -76,9 +81,12 @@ export function moduleTargetOffsets(visualState, size = { width: 960, height: 54
 // presentation. The backing point is converted to the CSS stage after camera
 // pan/zoom and co-anchor offsets are applied in renderer coordinates.
 export function rendererEntityTargetStyle(entity, worldBounds, size, camera, screenOffset, rendererSize = size) {
-  const { width, height } = size;
-  const rendererWidth = Number(rendererSize?.width) || width;
-  const rendererHeight = Number(rendererSize?.height) || height;
+  const width = Number(size?.width), height = Number(size?.height);
+  if (!(width > 0 && height > 0)) {
+    return { left: '0%', top: '0%', width: `${RENDERER_TARGET_SIZE_PX}px`, height: `${RENDERER_TARGET_SIZE_PX}px`, transform: 'translate(-50%, -50%)', display: 'none' };
+  }
+  const rendererWidth = Number(rendererSize?.width) > 0 ? Number(rendererSize.width) : width;
+  const rendererHeight = Number(rendererSize?.height) > 0 ? Number(rendererSize.height) : height;
   const idLength = new TextEncoder().encode(entity.id || '').length;
   const point = toCanvasPoint(entity.pos, worldBounds, width, height, camera)
     || toCanvasPoint({ x_cm: 36 + (idLength * 29) % Math.max(40, width - 72), y_cm: 44 + (idLength * 17) % Math.max(48, height - 88) }, { width_cm: width, depth_cm: height }, width, height, camera);

@@ -179,8 +179,8 @@ export function PixelWorldHostDiagnostics(props) {
             <Show when={rendererBackend()}>
               {(backend) => <span class="badge" data-testid="pixel-world-diagnostics-backend">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `backend=${backend()}`}</span>}
             </Show>
-            <Show when={cameraState()}><span class="badge">{isZh() ? `缩放 ${Math.round(cameraState().zoom * 100)}%` : `zoom=${cameraState().zoom.toFixed(2)}`}</span></Show>
-            <Show when={cameraState()}><span class="badge">{isZh() ? `平移 ${cameraState().pan_x_px}, ${cameraState().pan_y_px}` : `pan=${cameraState().pan_x_px},${cameraState().pan_y_px}`}</span></Show>
+            <Show when={Number.isFinite(Number(cameraState()?.zoom))}><span class="badge">{isZh() ? `缩放 ${Math.round(Number(cameraState().zoom) * 100)}%` : `zoom=${Number(cameraState().zoom).toFixed(2)}`}</span></Show>
+            <Show when={Number.isFinite(Number(cameraState()?.pan_x_px)) && Number.isFinite(Number(cameraState()?.pan_y_px))}><span class="badge">{isZh() ? `平移 ${Number(cameraState().pan_x_px)}, ${Number(cameraState().pan_y_px)}` : `pan=${Number(cameraState().pan_x_px)},${Number(cameraState().pan_y_px)}`}</span></Show>
             <Show when={hoverSelection()}><span class="badge">{isZh() ? `悬停 ${hoverSelection().kind}/${hoverSelection().id}` : `hover=${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
             <button type="button" onClick={props.requestReadyMode}>
               {rendererNeedsReload() ? props.rendererReloadLabel() : tr(locale(), "重新挂载嵌入式 Renderer", "Reattach Embedded Renderer")}
