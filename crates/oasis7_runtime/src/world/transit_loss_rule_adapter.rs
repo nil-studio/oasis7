@@ -378,5 +378,5 @@ impl SinkPort for TransitLossDomainAdapter<'_> {
 }
 
 #[cfg(test)]
-#[path = "transit_loss_rule_adapter_tests.rs"]
+#[path = "../../tests/unit/transit_loss_rule_adapter_tests.rs"]
 mod tests;

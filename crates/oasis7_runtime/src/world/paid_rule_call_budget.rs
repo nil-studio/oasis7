@@ -550,5 +550,5 @@ impl Source<'_> {
 }
 
 #[cfg(all(test, feature = "test_tier_full"))]
-#[path = "paid_rule_call_budget_tests.rs"]
+#[path = "../../tests/unit/paid_rule_call_budget_tests.rs"]
 mod tests;
