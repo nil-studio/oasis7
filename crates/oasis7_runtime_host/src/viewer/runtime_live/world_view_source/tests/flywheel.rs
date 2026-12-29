@@ -383,6 +383,7 @@ fn service_record_derives_badges_and_isolates_owner_private_callsign() {
             ),
             target_agent_id: "a".into(),
             claim_owner_id: "owner".into(),
+            owner_account_id: None,
             reputation_tier: 0,
             slot_index: 1,
             activation_fee_amount: 0,

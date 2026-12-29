@@ -32,6 +32,7 @@ fn claim_state(target_agent_id: &str, claim_owner_id: &str) -> AgentClaimState {
         control_source: None,
         target_agent_id: target_agent_id.to_string(),
         claim_owner_id: claim_owner_id.to_string(),
+        owner_account_id: None,
         reputation_tier: 0,
         slot_index: 1,
         activation_fee_amount: 100,

@@ -5,6 +5,8 @@ pub mod agent_state;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent_cell;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod agent_claim_event_builder;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod agent_claims;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod audit;
@@ -45,6 +47,8 @@ pub mod industry_records;
 pub mod institution_escrow;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod main_token;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod main_token_account;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod manifest;
 #[cfg(not(target_arch = "wasm32"))]
@@ -103,6 +107,8 @@ pub mod world_event;
 #[cfg(not(target_arch = "wasm32"))]
 pub use agent_cell::*;
 #[cfg(not(target_arch = "wasm32"))]
+pub use agent_claim_event_builder::*;
+#[cfg(not(target_arch = "wasm32"))]
 pub use agent_claims::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use agent_state::*;
@@ -132,6 +138,8 @@ pub use industry_records::*;
 pub use institution_escrow::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use main_token::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use main_token_account::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use manifest::*;
 #[cfg(not(target_arch = "wasm32"))]

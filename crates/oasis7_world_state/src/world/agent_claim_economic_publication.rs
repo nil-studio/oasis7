@@ -518,6 +518,7 @@ pub fn materialize_acquired_agent_claim(
         control_source,
         target_agent_id: target_agent_id.clone(),
         claim_owner_id: claimer_agent_id.clone(),
+        owner_account_id: None,
         reputation_tier: *reputation_tier,
         slot_index: *slot_index,
         activation_fee_amount: into_u128(*activation_fee_amount),

@@ -353,6 +353,8 @@ pub struct AgentClaimState {
     pub control_source: Option<AgentClaimControlSourceV1>,
     pub target_agent_id: String,
     pub claim_owner_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_account_id: Option<String>,
     #[serde(default)]
     pub reputation_tier: u8,
     #[serde(default)]
@@ -445,3 +447,25 @@ impl Default for GameplayPolicyState {
 #[cfg(test)]
 #[path = "starter_oc_wire_contract_tests.rs"]
 mod starter_oc_wire_contract_tests;
+
+impl StarterOcClaimState {
+    // dark: #11199
+    pub fn canonical_owner_account_id(&self) -> Result<Option<String>, String> {
+        let Some(raw_pk) = self.public_key.as_deref() else {
+            return Ok(None);
+        };
+        super::main_token_account::canonical_main_token_user_account_id_from_public_key(raw_pk)
+            .map(Some)
+    }
+}
+
+impl AgentClaimState {
+    // dark: #11199
+    pub fn canonical_owner_account_id(&self) -> Result<Option<&str>, String> {
+        let Some(raw_account_id) = self.owner_account_id.as_deref() else {
+            return Ok(None);
+        };
+        super::main_token_account::parse_canonical_main_token_user_account_pubkey(raw_account_id)?;
+        Ok(Some(raw_account_id))
+    }
+}
