@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const SELF_STARTER_GRANT_HELP: &str = "\
 oasis7_game_client --self-dir <0700-dir> starter-status\n\
-oasis7_game_client --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial|SiteBeacon> --limit <units> [--valid-ticks <N>]\n\
+oasis7_game_client --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|MoveAgent|BuildFactory|ScheduleRecipe|TransferMaterial|SiteBeacon> --limit <units> [--valid-ticks <N>]\n\
 oasis7_game_client --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>";
 
 /// Explicit request parameters for `self-grant`.

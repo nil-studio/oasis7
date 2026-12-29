@@ -38,7 +38,7 @@ goals without human password prompts or hand-authored `plan.json`:
    <client> --self-dir <0700-dir> starter-status
 
    # Explicitly sign & install a bounded native delegation grant via your own Owner vault (idempotent by --operation)
-   <client> --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial|SiteBeacon> --limit <units> [--valid-ticks <N>]
+   <client> --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|MoveAgent|BuildFactory|ScheduleRecipe|TransferMaterial|SiteBeacon> --limit <units> [--valid-ticks <N>]
 
    # Claim an eligible ordinary starter slot through the signed task-context world-rule path
    <client> --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>
@@ -48,6 +48,7 @@ goals without human password prompts or hand-authored `plan.json`:
      - `BuildFactory` -> `--object <claim.factory_id>` (or target `<factory-id>` from `parcel_facilities`) before `quote-build` / `build`
      - `ScheduleRecipe` -> `--object <factory-id>` before `quote-schedule` / `schedule`
      - `TransferMaterial` -> `--object <from-ledger>-><to-ledger>:<material-kind>` (e.g. `agent:<id>->site:<claim.site_id>:iron_ore`) before `transfer`
+     - `MoveAgent` -> `--object <agent-id>` (your `participant:<id>`) before `move`
      - `SiteBeacon` -> `--object <site-id>` (e.g. `civic-micro-depot-0`) before `site-beacon`
      - `WorldRule` -> `--object <offer-id|target-id>` if calling `starter-claim` or `world-rule` after any grant is already active
    - **Pioneer Development Lease, Parcel Progression & Micro-Depot Trade**: claiming a starter slot opens a bounded development lease (`pioneer_lease_ticks`, typically `300` ticks; deadline in `lease_until_tick`). Build `claim.factory_id` immediately to confirm permanent tenure (unbuilt claims reject outgoing transfers/beacons with `pioneer_lease_escrow_requires_starter_factory_built` and are reclaimed on expiry). After building, transfer starter inputs `agent:<id> -> site:<claim.site_id>` before scheduling first production; after first production settles, collect `iron_ingot` from `site:<claim.site_id> -> agent:<id>` to build parcel progression facilities (`parcel_facilities.rad_power` / `miner` / `thermal_power`), and use Ring-0 `civic-micro-depot-0` electricity-settled `SiteBeacon` escrow orders for trade.

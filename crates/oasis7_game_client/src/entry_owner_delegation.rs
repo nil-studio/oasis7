@@ -9,6 +9,7 @@ use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 /// Action kinds explicitly permitted for self-owned `self-grant` installation.
 pub const SELF_GRANT_ALLOWED_ACTIONS: &[&str] = &[
     "WorldRule",
+    "MoveAgent",
     "BuildFactory",
     "ScheduleRecipe",
     "TransferMaterial",
@@ -39,7 +40,7 @@ pub fn validate_self_grant_params(
     }
     if !SELF_GRANT_ALLOWED_ACTIONS.contains(&action_kind) {
         return Err(
-            "self-grant --action must be WorldRule, BuildFactory, ScheduleRecipe, TransferMaterial, or SiteBeacon"
+            "self-grant --action must be WorldRule, MoveAgent, BuildFactory, ScheduleRecipe, TransferMaterial, or SiteBeacon"
                 .into(),
         );
     }
