@@ -1,8 +1,9 @@
 import { readFile, readdir } from "node:fs/promises";
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 
 const CJK_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
 const PSEUDO_PLURAL_RE = /\b[A-Za-z]{2,}\(s\)(?!\w)/;
+const NATURAL_LANG_CHAR_RE = /[A-Za-z\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
 
 const BANNED_ZH_JARGON_PATTERNS = [
   { id: "committed-jargon", pattern: /\bcommitted\s*(?:快照|状态|结果|世界|step|world)/i },
@@ -24,7 +25,8 @@ const BANNED_ZH_JARGON_PATTERNS = [
   { id: "agent-claim-data-jargon", pattern: /\bAgent\s+claim\s*数据/i },
 ];
 
-const BILINGUAL_HELPERS = new Set(["tr", "localeText", "pickCopy", "text"]);
+const BILINGUAL_HELPERS = new Set(["tr", "localeText", "pickCopy", "text", "t"]);
+const BARE_TO_LOCALE_METHODS = new Set(["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]);
 
 function buildLineStarts(content) {
   const starts = [0];
@@ -287,6 +289,29 @@ function unescapeSimpleString(raw) {
   });
 }
 
+function memberReceiverWord(source, dotIdx) {
+  let end = dotIdx;
+  while (end > 0 && /\s/.test(source[end - 1])) {
+    end -= 1;
+  }
+  let start = end;
+  while (start > 0 && isIdentChar(source[start - 1])) {
+    start -= 1;
+  }
+  return source.slice(start, end);
+}
+
+function isSupportedTCall(source, identStartIdx, parsedArgs) {
+  if (parsedArgs.length !== 2) {
+    return false;
+  }
+  const prevChar = identStartIdx > 0 ? source[identStartIdx - 1] : "";
+  if (prevChar !== ".") {
+    return true;
+  }
+  return memberReceiverWord(source, identStartIdx - 1) === "props";
+}
+
 function extractLiteralChunks(exprSource, { includeTemplateExpressions = false } = {}) {
   const chunks = [];
   let idx = 0;
@@ -358,7 +383,7 @@ function extractLiteralChunks(exprSource, { includeTemplateExpressions = false }
         }
         if (exprSource[parenIdx] === "(") {
           const parsed = parseCallArguments(exprSource, parenIdx);
-          if (parsed) {
+          if (parsed && (ident !== "t" || isSupportedTCall(exprSource, idx, parsed.args))) {
             idx = parsed.endIdx;
             continue;
           }
@@ -379,7 +404,7 @@ function extractLiteralChunks(exprSource, { includeTemplateExpressions = false }
   return chunks;
 }
 
-function extractBilingualCallsFromTemplate(content, startIdx, baseOffset, calls) {
+function scanSourceTemplate(content, startIdx, baseOffset, calls, bareToLocaleCalls) {
   let idx = startIdx + 1;
   while (idx < content.length) {
     const ch = content[idx];
@@ -393,7 +418,9 @@ function extractBilingualCallsFromTemplate(content, startIdx, baseOffset, calls)
     if (ch === "$" && content[idx + 1] === "{") {
       const exprEnd = skipTemplateExpression(content, idx + 1);
       const innerSource = content.slice(idx + 2, exprEnd - 1);
-      calls.push(...extractBilingualCalls(innerSource, baseOffset + idx + 2));
+      const innerResult = scanSourceCalls(innerSource, baseOffset + idx + 2);
+      calls.push(...innerResult.calls);
+      bareToLocaleCalls.push(...innerResult.bareToLocaleCalls);
       idx = exprEnd;
       continue;
     }
@@ -402,8 +429,9 @@ function extractBilingualCallsFromTemplate(content, startIdx, baseOffset, calls)
   return content.length;
 }
 
-function extractBilingualCalls(content, baseOffset = 0) {
+function scanSourceCalls(content, baseOffset = 0) {
   const calls = [];
+  const bareToLocaleCalls = [];
   let idx = 0;
   let lastWord = "";
 
@@ -431,7 +459,7 @@ function extractBilingualCalls(content, baseOffset = 0) {
       continue;
     }
     if (ch === "`") {
-      idx = extractBilingualCallsFromTemplate(content, idx, baseOffset, calls);
+      idx = scanSourceTemplate(content, idx, baseOffset, calls, bareToLocaleCalls);
       lastWord = "";
       continue;
     }
@@ -451,6 +479,21 @@ function extractBilingualCalls(content, baseOffset = 0) {
       }
       const ident = content.slice(idx, endIdx);
       const isDeclaration = prevChar !== "." && lastWord === "function";
+      if (prevChar === "." && BARE_TO_LOCALE_METHODS.has(ident)) {
+        let parenIdx = endIdx;
+        while (parenIdx < content.length && /\s/.test(content[parenIdx])) {
+          parenIdx += 1;
+        }
+        if (content[parenIdx] === "(") {
+          const parsed = parseCallArguments(content, parenIdx);
+          if (parsed && parsed.args.length === 0) {
+            bareToLocaleCalls.push({
+              methodName: ident,
+              callOffset: baseOffset + idx,
+            });
+          }
+        }
+      }
       if (BILINGUAL_HELPERS.has(ident) && !isDeclaration) {
         let parenIdx = endIdx;
         while (parenIdx < content.length && /\s/.test(content[parenIdx])) {
@@ -475,6 +518,9 @@ function extractBilingualCalls(content, baseOffset = 0) {
                 zhArg = parsed.args[1];
                 enArg = parsed.args[2];
               }
+            } else if (ident === "t" && isSupportedTCall(content, idx, parsed.args)) {
+              zhArg = parsed.args[0];
+              enArg = parsed.args[1];
             }
             if (zhArg && enArg) {
               calls.push({
@@ -496,7 +542,7 @@ function extractBilingualCalls(content, baseOffset = 0) {
     }
     idx += 1;
   }
-  return calls;
+  return { calls, bareToLocaleCalls };
 }
 
 function summarizeSnippet(value) {
@@ -558,11 +604,42 @@ function auditJsxBadges(relPath, content, lines, lineStarts, violations) {
   }
 }
 
+export function auditViewerCssText(relPath, content) {
+  const violations = [];
+  const lines = content.split("\n");
+  const lineStarts = buildLineStarts(content);
+  const commentMasked = content.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " "));
+  const contentRuleRe = /(?<![A-Za-z0-9_-])content\s*:\s*(["'])((?:\\.|(?!\1)[^\\\r\n])*)\1/g;
+  for (const match of commentMasked.matchAll(contentRuleRe)) {
+    const literalValue = unescapeSimpleString(match[2] || "");
+    if (!NATURAL_LANG_CHAR_RE.test(literalValue)) {
+      continue;
+    }
+    const line = lineNumberAt(lineStarts, match.index ?? 0);
+    if (isAllowedAtLine(lines, line)) {
+      continue;
+    }
+    violations.push(
+      `${relPath}:${line} [css-hardcoded-text] CSS content: "${summarizeSnippet(literalValue)}" embeds natural-language text; bind localized copy via JSX or attr(data-*)`,
+    );
+  }
+  return violations;
+}
+
 export function auditViewerI18nSourceText(relPath, content) {
   const violations = [];
   const lines = content.split("\n");
   const lineStarts = buildLineStarts(content);
-  const calls = extractBilingualCalls(content);
+  const { calls, bareToLocaleCalls } = scanSourceCalls(content);
+
+  for (const bareCall of bareToLocaleCalls) {
+    const line = lineNumberAt(lineStarts, bareCall.callOffset);
+    if (!isAllowedAtLine(lines, line)) {
+      violations.push(
+        `${relPath}:${line} [unlocalized-tolocalestring] .${bareCall.methodName}() called without an explicit locale argument; pass an active locale tag or use formatLocaleNumber()`,
+      );
+    }
+  }
 
   for (const call of calls) {
     const zhLine = lineNumberAt(lineStarts, call.zhArg.startOffset);
@@ -764,6 +841,19 @@ export async function auditViewerI18nDirectory(sourceDir, repoRoot = sourceDir) 
     violations.push(
       `${relative(repoRoot, join(sourceDir, SHARED_CATALOG_FILE_NAME)).replaceAll("\\", "/")} [shared-catalog-missing] shared cross-layer gameplay i18n catalog must exist`,
     );
+  }
+  if (basename(sourceDir) === "software_safe_src") {
+    const viewerCrateDir = dirname(sourceDir);
+    const entries = await readdir(viewerCrateDir, { withFileTypes: true });
+    const cssFiles = entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".css"))
+      .map((entry) => join(viewerCrateDir, entry.name))
+      .sort();
+    for (const cssPath of cssFiles) {
+      const relPath = relative(repoRoot, cssPath).replaceAll("\\", "/");
+      const content = await readFile(cssPath, "utf8");
+      violations.push(...auditViewerCssText(relPath, content));
+    }
   }
   return violations;
 }

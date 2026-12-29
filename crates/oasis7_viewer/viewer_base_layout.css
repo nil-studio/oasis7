@@ -1034,9 +1034,6 @@
   color: #f4c15d;
   font-size: 11px;
 }
-[data-testid="micro-depot-facilities-panel"][data-locale="zh"] .micro-depot-facilities__availability-badge::before {
-  content: "已发布 · ";
-}
 .micro-depot-throughput-bar {
   height: 7px;
   margin: 6px 0;

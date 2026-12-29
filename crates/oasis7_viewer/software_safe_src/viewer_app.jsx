@@ -1,4 +1,5 @@
 import { formatLocaleNumber, localeCode, tr, trPlural } from "./viewer_i18n.js";
+import { localizeAuthNoticeText, localizeAuthSurfaceReason } from "./viewer_auth_notice_i18n.js";
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import { AttractionAndProgressionProofSections, CapabilityEconomicsDisclosureSection, RuntimeTransportAndExecutionLanes } from "./viewer_summary_diagnostics_sections.jsx";
@@ -753,7 +754,9 @@ function WorldSummaryPanel(props = {}) {
             <Badge>{tr(locale(), `绑定行动体：${state.auth.boundAgentId || "未绑定"}`, `boundAgent=${state.auth.boundAgentId || "-"}`)}</Badge>
           </div>
           <EmptyState>
-            {hostedRecoveryHint()?.detail || state.auth.rebindNotice || authSurface().currentTierReason}
+            {hostedRecoveryHint()?.detail
+              || localizeAuthNoticeText(state.auth.rebindNotice, locale())
+              || localizeAuthSurfaceReason(authSurface().currentTierReason, locale())}
           </EmptyState>
           <Show when={hostedRecoveryHint()}>
             {(hint) => <EmptyState>{hint().detail}</EmptyState>}

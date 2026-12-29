@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import {
   auditSharedGameplayI18nCatalogText,
+  auditViewerCssText,
   auditViewerI18nDirectory,
   auditViewerI18nSourceText,
 } from "./viewer-i18n-audit.mjs";
@@ -78,6 +79,35 @@ test("audits member-access translation helpers (props.tr, props.localeText) and 
   assert.match(violations[1], /^sample\.jsx:4 \[zh-banned-jargon:server-hello-jargon\]/);
   assert.match(violations[2], /^sample\.jsx:5 \[en-cjk-leak\]/);
   assert.match(violations[3], /^sample\.jsx:5 \[pseudo-plural-s\]/);
+});
+
+test("audits t(zh, en) and props.t(zh, en), bare .toLocaleString(), and CSS content natural-language literals", () => {
+  const jsSample = [
+    'const ok = otherMap.t("标题", "Title 标题");',
+    'const okDate = new Date(ts).toLocaleString(dateLocale);',
+    '// new Date(ts).toLocaleString()',
+    'const badT = t("标题", "Title 标题");',
+    'const badPropsT = props.t("等待服务器 hello", "Waiting for 1 item(s)");',
+    'const badDate = `time: ${new Date(ts).toLocaleString()}`;',
+  ].join("\n");
+  const jsViolations = auditViewerI18nSourceText("recovery.jsx", jsSample);
+  assert.equal(jsViolations.length, 4);
+  assert.match(jsViolations[0], /^recovery\.jsx:6 \[unlocalized-tolocalestring\]/);
+  assert.match(jsViolations[1], /^recovery\.jsx:4 \[en-cjk-leak\]/);
+  assert.match(jsViolations[2], /^recovery\.jsx:5 \[pseudo-plural-s\]/);
+  assert.match(jsViolations[3], /^recovery\.jsx:5 \[zh-banned-jargon:server-hello-jargon\]/);
+
+  const cssSample = [
+    '.icon::before { content: "▸ "; }',
+    '.attr::before { content: attr(data-availability-prefix); }',
+    '/* .commented::before { content: "published · "; } */',
+    '.leaked-en::before { content: "published · "; }',
+    '.leaked-zh::before { content: "★ 代号"; }',
+  ].join("\n");
+  const cssViolations = auditViewerCssText("viewer_base.css", cssSample);
+  assert.equal(cssViolations.length, 2);
+  assert.match(cssViolations[0], /^viewer_base\.css:4 \[css-hardcoded-text\]/);
+  assert.match(cssViolations[1], /^viewer_base\.css:5 \[css-hardcoded-text\]/);
 });
 
 test("validates shared_gameplay_i18n_catalog.js strict JSON format, alias references, and bilingual purity", () => {

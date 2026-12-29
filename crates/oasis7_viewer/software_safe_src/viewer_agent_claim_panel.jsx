@@ -77,7 +77,7 @@ export function AgentClaimPanel(props) {
     }
     return targets()[0]?.id || "";
   };
-  const claimAction = () => buildAgentClaimAction(agentClaim(), selectedTarget());
+  const claimAction = () => buildAgentClaimAction(agentClaim(), selectedTarget(), locale());
   const disabledReason = () => {
     if (!agentClaim()) {
       return tr(locale(), "当前快照没有发布 Agent 认领数据。", "The current snapshot has no Agent claim data.");

@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { localizeGameplayProseText } from "./viewer_gameplay_snapshot_i18n.js";
 import * as core from "./legacy_core.js";
 
 
@@ -167,7 +168,7 @@ export function gameplayActionControlBoundaryReason(action, locale) {
 
 export function gameplayActionDisabledReason(action, gameplay, locale) {
   if (action?.disabledReason) {
-    return action.disabledReason;
+    return localizeGameplayProseText(action.disabledReason, locale);
   }
   if (isPendingFirstAgentClaimSync(action, gameplay)) {
     return tr(

@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { localizeAuthSurfaceReason } from "./viewer_auth_notice_i18n.js";
 import { For, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
@@ -334,14 +335,14 @@ export function InteractionPanel(props) {
       "当前 Agent 已绑定到你的本地玩家会话。可以直接发送第一条聊天指令；提示词和资产治理能力先收在后置区域。",
       "This Agent is bound to your local player session. Send the first chat command here; prompt and asset/governance controls stay in the deferred area.",
     );
-  const commandBoundaryCopy = () => canControlSelectedAgent() ? chatCapability().reason : selectedAgentControlReason();
+  const commandBoundaryCopy = () =>
+    canControlSelectedAgent()
+      ? localizeAuthSurfaceReason(chatCapability().reason, locale(), chatCapability().code)
+      : selectedAgentControlReason();
   const promptControlDisabledReason = () => {
     if (!canControlSelectedAgent()) return selectedAgentControlReason();
     const { code, reason } = promptCapability();
-    if (code === "prompt_protocol_negotiating") return tr(locale(), "正在确认当前连接是否支持提示词操作。", reason);
-    if (code === "prompt_protocol_unsupported") return tr(locale(), "当前连接未协商提示词结果，暂时无法预览、应用或回滚。", reason);
-    if (code === "prompt_authority_epoch_unavailable") return tr(locale(), "正在等待运行时确认当前授权版本。", reason);
-    return reason;
+    return localizeAuthSurfaceReason(reason, locale(), code);
   };
   const promptRecoveryRequired = () => {
     const feedback = promptFeedback();

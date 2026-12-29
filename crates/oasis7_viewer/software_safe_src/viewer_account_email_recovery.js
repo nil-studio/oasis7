@@ -96,13 +96,14 @@ export function renderAccountEmailRecovery(root, { state, account, credentials, 
       `状态：${stateLabel[recovery.state] || "状态待核对"}`,
       `Status: ${stateLabel[recovery.state] || "Pending verification"}`,
     )));
+    const dateLocale = en ? "en-US" : "zh-CN";
     if (recovery.not_before) root.append(element("p", t(
-      `最早可完成时间：${new Date(recovery.not_before).toLocaleString()}`,
-      `Earliest completion time: ${new Date(recovery.not_before).toLocaleString()}`,
+      `最早可完成时间：${new Date(recovery.not_before).toLocaleString(dateLocale)}`,
+      `Earliest completion time: ${new Date(recovery.not_before).toLocaleString(dateLocale)}`,
     )));
     if (recovery.expires_at) root.append(element("p", t(
-      `申请到期时间：${new Date(recovery.expires_at).toLocaleString()}`,
-      `Expires at: ${new Date(recovery.expires_at).toLocaleString()}`,
+      `申请到期时间：${new Date(recovery.expires_at).toLocaleString(dateLocale)}`,
+      `Expires at: ${new Date(recovery.expires_at).toLocaleString(dateLocale)}`,
     )));
     if (recovery.candidate_digest) root.append(element("p", t(
       `固定候选：${recovery.candidate_digest}`,

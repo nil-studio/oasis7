@@ -1,3 +1,4 @@
+import { normalizeFirstDeliveryPreview } from "./first_delivery_preview_display_model.js";
 import { SHARED_GAMEPLAY_I18N_CATALOG } from "./shared_gameplay_i18n_catalog.js";
 import { formatLocaleNumber, isZhLocale as isLocaleZh, tr, trPlural } from "./viewer_i18n.js";
 
@@ -98,6 +99,76 @@ const KNOWN_PROSE_ZH = new Map([
   ["latest command did not create forward progress", "最近一条指令尚未产生正向推进结果"],
   ["claim starter oc before using llm/agent chat for this agent", "为该 Agent 发送对话前，请先领取初始 OC"],
   ["reprioritize requires an llm-capable agent with prompt-control support", "重设短期目标需要支持提示词控制的模型驱动 Agent"],
+  ["candidate_rationale_missing", "候选 Agent 评估依据暂缺，请先等待数据或补足预算"],
+  ["original request outcome unknown; waiting for its authoritative result", "原请求执行结果待确认；正在等待权威结果"],
+  ["compare the first delivery before committing.", "选定路线前，请先比较首单交付内容。"],
+  ["compare the published consequences before committing.", "选定路线前，请先比较已发布的后续影响。"],
+  ["deepen the smelter line", "深化冶炼产线"],
+  ["convert the stable line into higher-tier alloy output.", "将稳定产线升级为高阶合金产出。"],
+  ["convert the stable line into alloy output", "将稳定产线转化为合金产出"],
+  ["the next beat shifts from basic throughput to advanced inputs.", "下一阶段重心将从基础吞吐转向高阶原料供给。"],
+  ["invest the stable smelter time and inputs in alloy production.", "将稳定的冶炼工时与原料投入合金生产。"],
+  ["manage the new advanced-input supply pressure as alloy throughput grows.", "随着合金产能提升，统筹管理新增的高阶原料补给压力。"],
+  ["consumes line time that could have supplied basic materials.", "会占用原本可用于供应基础材料的产线工时。"],
+  ["consumes the current smelter slot", "会占用当前冶炼槽位"],
+  ["return to turn the alloy output into the next production upgrade.", "下次回访将合金产出投入下一阶段产线升级。"],
+  ["return to choose the next advanced recipe", "下次回访选择下一项高阶配方"],
+  ["open a second production line", "开辟第二条生产线"],
+  ["add the assembler capability and widen the real recipe surface.", "新增装配机能力，拓宽可用工业配方范围。"],
+  ["the next beat becomes coordinating two complementary factories.", "下一阶段将转向协同调度两座互补工厂。"],
+  ["commit materials to install the assembler for the established production line.", "投入建材为现有产线加装一型装配机。"],
+  ["coordinate the smelter and assembler queues to sustain complementary recipes.", "协同冶炼炉与装配机队列，维持互补配方持续运转。"],
+  ["commits construction materials before the new line produces value.", "在新产线产生收益前需先行锁定建造材料。"],
+  ["return to choose and run the assembler's first recipe.", "下次回访选择并启动装配机的首个配方。"],
+  ["produce a module rack", "制造模块机架"],
+  ["create a durable component for the local specialist production route.", "为本地专精生产路线制造耐用模块组件。"],
+  ["the next beat shifts toward assembling durable industrial modules.", "下一阶段将转向组装耐用工业模块。"],
+  ["allocate advanced assembler inputs to complete a durable module rack.", "调配高阶装配原料，完成一件耐用模块机架。"],
+  ["use the finished rack to prepare the next factory-core production run.", "使用完工的机架筹备下一轮工厂核心排产。"],
+  ["uses advanced assembler inputs and occupies the current recipe slot.", "消耗高阶装配原料并占用当前配方执行槽位。"],
+  ["return to connect the module rack to a factory-core production run.", "下次回访将模块机架接入工厂核心生产批次。"],
+  ["produce a factory core", "制造工厂核心"],
+  ["create infrastructure output from the mature assembler line.", "利用成熟装配产线制造基础设施核心组件。"],
+  ["the next beat shifts toward deploying another industrial capability.", "下一阶段将转向部署新的工业生产能力。"],
+  ["consume the module rack and alloy plate to finish the factory core.", "消耗模块机架与合金板完成工厂核心组装。"],
+  ["inspect the completed core and choose whether to sustain this advanced production route or pursue another available route.", "验收完工的工厂核心，并决定继续维持高阶生产路线或转向其他可用分支。"],
+  ["consumes a module rack and alloy plate before yielding the core.", "在产出核心前需先行消耗模块机架与合金板。"],
+  ["return to decide where the new factory core creates the most leverage.", "下次回访决定将新工厂核心投向最具增益的环节。"],
+  ["sustain alloy throughput", "维持合金稳定产出"],
+  ["produce another alloy plate through the mature smelter line.", "通过成熟冶炼产线继续产出一批合金板。"],
+  ["the next beat keeps advanced assembler inputs supplied while other routes unlock.", "下一阶段在解锁其他路线的同时保持高阶装配原料不断供。"],
+  ["reserve the smelter queue and iron inputs for another alloy plate.", "预留冶炼队列与铁材输入以继续生产合金板。"],
+  ["use the renewed alloy supply to choose among the next advanced recipes.", "利用补充的合金库存选择下一项高阶配方。"],
+  ["uses the smelter queue and iron inputs before the next advanced recipe can run.", "在下一项高阶配方启动前会占用冶炼队列与铁材输入。"],
+  ["return to inspect the alloy output and choose the next advanced recipe.", "下次回访验收合金产出并选择下一项高阶配方。"],
+  ["regional fabricators need a dependable alloy input for advanced components.", "区域制造设施需要稳定的合金原料以生产高阶构件。"],
+  ["regional fabricators need dependable alloy plates", "区域制造设施需要稳定的合金板供给"],
+  ["two alloy plates from the first smelter batch.", "首批冶炼产出 2 块合金板。"],
+  ["two alloy plates from the first smelter batch", "首批冶炼产出 2 块合金板"],
+  ["after one smelter run completes.", "一轮冶炼批次完成后生效。"],
+  ["after one smelter run completes", "一轮冶炼批次完成后生效"],
+  ["return with the alloy plates to choose an assembler route or sustain local throughput.", "带着合金板回访，选择装配路线或继续巩固本地吞吐。"],
+  ["return with the alloy plates to choose the next advanced recipe.", "带着合金板回访并选择下一项高阶配方。"],
+  ["return to fulfill the next regional alloy order", "下次回访履约下一笔区域合金订单"],
+  ["nearby operators need a second production capability for finished components.", "周边作业急需第二条成品构件生产能力。"],
+  ["a functioning assembler line ready for its first component recipe.", "一条可随时投入首个构件配方的装配机产线。"],
+  ["after the assembler construction completes.", "装配机建造完工后生效。"],
+  ["return to choose and run the assembler's first component recipe.", "下次回访选择并启动装配机的首个构件配方。"],
+  ["regional operators need durable module hardware for the next industrial capability.", "区域作业需要耐用的模块硬件来支撑下一项工业能力。"],
+  ["one module rack from the first assembler batch.", "首批装配产出 1 件模块机架。"],
+  ["after one assembler run completes.", "一轮装配批次完成后生效。"],
+  ["return with the module rack to prepare a factory-core production run.", "带着模块机架回访，筹备工厂核心排产。"],
+  ["regional operators need a factory core to add another industrial capability.", "区域作业需要一枚工厂核心来扩建新的工业能力。"],
+  ["one factory core from the first assembler batch.", "首批装配产出 1 枚工厂核心。"],
+  ["return with the factory core to decide where the added capacity creates leverage.", "带着工厂核心回访，决定新增产能的最佳投放方向。"],
+  ["scale alloy throughput", "扩充合金产能吞吐"],
+  ["adds a second alloy production lane", "新增第二条合金生产通道"],
+  ["the next expansion starts with spare capacity", "下一轮扩张从富余产能起步"],
+  ["new throughput requires a steadier structural-frame supply", "更高吞吐需要更稳定的结构框架供给"],
+  ["consumes the current structural-frame reserve", "消耗当前结构框架储备"],
+  ["return to route the first bulk alloy order", "下次回访调度首笔批量合金订单"],
+  ["serve a regional alloy need", "满足区域合金需求"],
+  ["open a resilient specialist route", "开辟高韧性专精路线"],
 ]);
 
 function readFiniteNumber(value) {
@@ -435,6 +506,27 @@ export function localizeGameplaySnapshotProjection(summary, locale) {
     }
     : summary.controlProof;
 
+  const branchRecommendations = Array.isArray(summary.branchRecommendations)
+    ? summary.branchRecommendations.map((recommendation) => {
+      if (!recommendation || typeof recommendation !== "object") return recommendation;
+      const rawPreview = recommendation.firstDeliveryPreview || recommendation.first_delivery_preview || null;
+      return {
+        ...recommendation,
+        routeLabel: formatStructuredGameplayMessage(locale, recommendation.routeLabel),
+        immediateGain: formatStructuredGameplayMessage(locale, recommendation.immediateGain),
+        futureBeatChanged: formatStructuredGameplayMessage(locale, recommendation.futureBeatChanged),
+        futureBeats: Array.isArray(recommendation.futureBeats)
+          ? recommendation.futureBeats.map((beat) => formatStructuredGameplayMessage(locale, beat))
+          : recommendation.futureBeats,
+        riskOrLockin: formatStructuredGameplayMessage(locale, recommendation.riskOrLockin),
+        nextSessionHook: formatStructuredGameplayMessage(locale, recommendation.nextSessionHook),
+        firstDeliveryPreview: rawPreview
+          ? normalizeFirstDeliveryPreview(rawPreview, locale, localizeGameplayProseText)
+          : null,
+      };
+    })
+    : summary.branchRecommendations;
+
   return {
     ...summary,
     goalTitle,
@@ -453,5 +545,6 @@ export function localizeGameplaySnapshotProjection(summary, locale) {
     availableActions,
     recommendedAction,
     recentFeedback,
+    branchRecommendations,
   };
 }
