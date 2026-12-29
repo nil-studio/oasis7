@@ -463,7 +463,8 @@ export function PixelWorldRadarSvg(props) {
     props.onPanToRatio(clamp(Number(pos.x_cm) / bw, 0, 1), clamp(Number(pos.y_cm) / bd, 0, 1));
   };
 
-  let radarDragging = false;
+  let radarDragging = false, suppressBackdropClick = false;
+  const endRadarDrag = (e) => { radarDragging = false; if (e?.pointerId != null) { try { e.currentTarget?.releasePointerCapture?.(e.pointerId); } catch {} } };
   const panFromSvgPointer = (event, svg) => {
     if (typeof props.onPanToRatio !== "function" || !svg) return;
     const rect = svg.getBoundingClientRect?.();
@@ -473,7 +474,7 @@ export function PixelWorldRadarSvg(props) {
     const svgY = ((event.clientY - (rect?.top || 0)) / height) * 106;
     props.onPanToRatio(clamp((svgX - 12) / (200 - 24), 0, 1), clamp((svgY - 12) / (106 - 24), 0, 1));
   };
-  const handleBackdropClick = (event) => panFromSvgPointer(event, event.currentTarget);
+  const handleBackdropClick = (event) => { if (suppressBackdropClick) { suppressBackdropClick = false; return; } if (!event.target?.closest?.('.pixel-world-radar-svg__node')) panFromSvgPointer(event, event.currentTarget); };
   const handleRadarWheel = (event) => {
     if (typeof props.onSetZoom !== "function") return;
     event.preventDefault();
@@ -490,10 +491,11 @@ export function PixelWorldRadarSvg(props) {
       role="img"
       aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
       onClick={handleBackdropClick}
-      onPointerDown={(e) => { if (!e.target?.closest?.('.pixel-world-radar-svg__node')) { radarDragging = true; e.currentTarget.setPointerCapture?.(e.pointerId); panFromSvgPointer(e, e.currentTarget); } }}
+      onPointerDown={(e) => { if (!e.target?.closest?.('.pixel-world-radar-svg__node')) { radarDragging = true; suppressBackdropClick = true; try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {} panFromSvgPointer(e, e.currentTarget); } }}
       onPointerMove={(e) => { if (radarDragging) panFromSvgPointer(e, e.currentTarget); }}
-      onPointerUp={() => { radarDragging = false; }}
-      onPointerCancel={() => { radarDragging = false; }}
+      onPointerUp={endRadarDrag}
+      onPointerCancel={endRadarDrag}
+      onLostPointerCapture={() => { radarDragging = false; }}
       onWheel={handleRadarWheel}
       onMouseLeave={() => { radarDragging = false; props.onHoverNode?.(null); }}
     >

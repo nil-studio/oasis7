@@ -895,6 +895,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     if (boundPointerUp) {
       mountedCanvas.removeEventListener("pointerup", boundPointerUp);
       mountedCanvas.removeEventListener("pointercancel", boundPointerUp);
+      mountedCanvas.removeEventListener("lostpointercapture", boundPointerUp);
     }
     if (boundWheel) mountedCanvas.removeEventListener("wheel", boundWheel);
     if (boundClick) mountedCanvas.removeEventListener("click", boundClick);
@@ -986,12 +987,14 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       emit({ type: "hover_entity", selection: hit });
     };
     boundPointerUp = (event) => {
-      if (dragState && event.pointerId === dragState.pointerId) {
-        canvas.releasePointerCapture?.(event.pointerId);
-        const moved = dragState.moved;
+      if (dragState && (event.pointerId == null || event.pointerId === dragState.pointerId)) {
+        const moved = dragState.moved, pid = dragState.pointerId;
         suppressNextClick = event.type === "pointerup" && moved;
         dragState = null;
         canvas.style.cursor = moved ? "grab" : (lastHoverId ? "pointer" : "default");
+        if (event.type !== "lostpointercapture") {
+          try { if (!canvas.hasPointerCapture || canvas.hasPointerCapture(pid)) canvas.releasePointerCapture?.(pid); } catch {}
+        }
       }
     };
     boundWheel = (event) => {
@@ -1027,6 +1030,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     canvas.addEventListener("pointerleave", boundPointerMove);
     canvas.addEventListener("pointerup", boundPointerUp);
     canvas.addEventListener("pointercancel", boundPointerUp);
+    canvas.addEventListener("lostpointercapture", boundPointerUp);
     canvas.addEventListener("wheel", boundWheel, { passive: false });
     canvas.addEventListener("click", boundClick);
     canvas.addEventListener("dblclick", boundDblClick);
