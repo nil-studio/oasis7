@@ -466,7 +466,7 @@ function tryExtractModuleSpecifierAt(source, keywordIdx, keyword, endLimit) {
  * - Invokes `onOpenTag(tag, openOffset, ancestorButtons)` for every JSX opening tag.
  */
 export function scanJsxAndCode(source, { onOpenTag } = {}) {
-  const chars = Array.from(source);
+  const chars = source.split("");
   const lineStarts = buildLineStarts(source);
   const moduleSpecifiers = [];
 
@@ -732,7 +732,7 @@ function isGuaranteedNegativeOrNullishTabIndexExpr(rawExpr) {
 }
 
 function attributeProducesInteractiveRole(attr) {
-  if (!attr || attr.name.toLowerCase() !== "role") return null;
+  if (!attr || attr.name?.toLowerCase() !== "role") return null;
   if (attr.kind === "string") {
     const tokens = attr.value.trim().toLowerCase().split(/\s+/);
     return tokens.find((token) => token === "button" || token === "link") || null;

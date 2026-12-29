@@ -146,3 +146,17 @@ test("enforces strict monotonic decrease on knownLayerDebt (ratchet down on part
   assert.equal(missingFileDebt.failures.length, 1);
   assert.match(missingFileDebt.failures[0], /file is missing or not audited as production source/);
 });
+
+test("preserves UTF-16 code-unit offsets and exact line numbers after supplementary Unicode / emoji literals", () => {
+  const sample = [
+    'const banner = "😀😀😀😀😀😀😀😀😀😀";',
+    "await reader.cancel();",
+    'sendJson({ emoji: "🚀🛰️🌌" });',
+  ].join("\n");
+  const hits = scanViewerLayerHitsInSource(
+    "crates/oasis7_viewer/software_safe_src/emoji_alignment.js",
+    sample,
+  );
+  assert.deepEqual(hits.get(LAYER_BOUNDARY_RULES.BLOCKING_READER_CANCEL), [2]);
+  assert.deepEqual(hits.get(LAYER_BOUNDARY_RULES.L1_RAW_SEND_JSON), [3]);
+});

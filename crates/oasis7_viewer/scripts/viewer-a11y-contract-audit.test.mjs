@@ -52,7 +52,7 @@ test("allows sibling interactive layout after self-closing JSX inside {expr}, ne
     '    <div class="selectable-card">',
     '      <button type="button" tabIndex={0} onClick={() => props.index < props.max && props.onSelect()}>',
     "        {props.icon ? <Icon size={16} /> : null}",
-    '        <span tabIndex={-1}>Don\'t trap sibling</span>',
+    '        <span {...props.badgeAttrs} tabIndex={-1}>Don\'t trap sibling</span>',
     '        <span tabindex="-1">{isLow() ? "Low" : "OK"}</span>',
     "        <span tabIndex={props.disabled ? -1 : undefined}>Hint</span>",
     "      </button>",
