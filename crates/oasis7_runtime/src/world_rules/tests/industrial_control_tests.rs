@@ -20,10 +20,7 @@ fn manufactured_actor_cannot_reuse_unbound_first_claim_to_expand_without_an_orde
     // A legitimate unbound first-claim supplies a complete canonical event;
     // replacing only its actor must not open that route to a manufactured child.
     let mut legitimate = World::new_with_state(state.clone());
-    legitimate.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "primary".into(),
-        target_agent_id: "recipient".into(),
-    });
+    legitimate.submit_action(crate::new_claim_agent_action("primary", "recipient"));
     legitimate.step().unwrap();
     let mut raw = legitimate
         .journal()
@@ -53,10 +50,7 @@ fn manufactured_actor_cannot_reuse_unbound_first_claim_to_expand_without_an_orde
     let claims = world.state().agent_claims.clone();
     let balances = world.state().main_token_balances.clone();
     let supply = world.state().main_token_supply.clone();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: child,
-        target_agent_id: "recipient".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action(child, "recipient"));
     world.step().unwrap();
     assert!(
         world
@@ -204,10 +198,7 @@ fn legitimate_successor_claim_creates_fresh_source_instead_of_reviving_old_one()
         .unwrap();
     state.starter_oc_claims.get_mut("owner").unwrap().player_id = "successor-player".into();
     let mut world = World::new_with_state(state);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "owner".into(),
-        target_agent_id: target.clone(),
-    });
+    world.submit_action(crate::new_claim_agent_action("owner", target.clone()));
     world.step().unwrap();
     assert!(
         world.state().agent_claims.contains_key(&target),
@@ -263,10 +254,7 @@ fn historical_registered_namespace_is_not_reinterpreted_as_manufactured_control(
 fn primary_binding_without_economic_claim_cannot_use_plain_claim_as_free_extra_supply() {
     let state = industrial_fixture();
     let mut world = crate::World::new_with_state(state);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "owner".into(),
-        target_agent_id: "recipient".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action("owner", "recipient"));
     world.step().unwrap();
     assert!(!world.state().agent_claims.contains_key("recipient"));
     assert!(world.journal().events.iter().any(|e| matches!(
@@ -301,10 +289,7 @@ fn identical_same_tick_successor_acquisitions_use_persistent_sequence_and_never_
             None,
         )
         .unwrap();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "owner".into(),
-        target_agent_id: target.clone(),
-    });
+    world.submit_action(crate::new_claim_agent_action("owner", target.clone()));
     world.step().unwrap();
     let acquire = world
         .journal()
@@ -496,18 +481,12 @@ fn manufactured_identity_counter_overflow_rejects_root_rotation_atomically() {
             None,
         )
         .unwrap();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "owner".into(),
-        target_agent_id: target.clone(),
-    });
+    world.submit_action(crate::new_claim_agent_action("owner", target.clone()));
     world.step().unwrap();
     assert!(!world.state().agent_claims.contains_key(&target));
     assert_eq!(world.state().agent_claim_acquisition_sequences[&target], 1);
     let mut candidate = World::new_with_state(world.state().clone());
-    candidate.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "owner".into(),
-        target_agent_id: target.clone(),
-    });
+    candidate.submit_action(crate::new_claim_agent_action("owner", target.clone()));
     candidate.step().unwrap();
     let raw = candidate
         .journal()

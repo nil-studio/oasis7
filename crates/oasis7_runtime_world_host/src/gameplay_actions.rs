@@ -110,10 +110,10 @@ pub fn build_runtime_action_from_gameplay_request(
                 }
             })?,
         }),
-        ACTION_CLAIM_AGENT => Some(RuntimeAction::ClaimAgent {
-            claimer_agent_id: required_actor_agent_id(request)?,
-            target_agent_id: target_agent_id.to_string(),
-        }),
+        ACTION_CLAIM_AGENT => Some(oasis7_runtime::new_claim_agent_action(
+            required_actor_agent_id(request)?,
+            target_agent_id.to_string(),
+        )),
         ACTION_CLAIM_STARTER_OC => Some(RuntimeAction::ClaimStarterOc {
             agent_id: target_agent_id.to_string(),
             player_id: required_player_id(request)?,
@@ -124,10 +124,10 @@ pub fn build_runtime_action_from_gameplay_request(
                 .filter(|value| !value.is_empty())
                 .map(ToOwned::to_owned),
         }),
-        ACTION_RELEASE_AGENT_CLAIM => Some(RuntimeAction::ReleaseAgentClaim {
-            claimer_agent_id: required_actor_agent_id(request)?,
-            target_agent_id: target_agent_id.to_string(),
-        }),
+        ACTION_RELEASE_AGENT_CLAIM => Some(oasis7_runtime::new_release_agent_claim_action(
+            required_actor_agent_id(request)?,
+            target_agent_id.to_string(),
+        )),
         ACTION_BUILD_SMELTER_MK1 => runtime_factory_build_action(
             target_agent_id,
             "site-smelter",

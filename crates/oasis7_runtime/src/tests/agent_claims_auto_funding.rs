@@ -52,10 +52,10 @@ fn setup_claim_world_with_treasury(
 fn first_slot_claim_auto_funds_shortfall_from_dedicated_pool_without_approval() {
     let mut world = setup_claim_world_with_treasury(225 * OC, 100 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("auto-fund and claim slot 1");
 
     let claim = world.agent_claim("bob").expect("claim exists");
@@ -102,10 +102,10 @@ fn first_slot_claim_auto_funds_shortfall_from_dedicated_pool_without_approval() 
 fn auto_funded_restricted_bond_refund_returns_to_dedicated_pool_on_release() {
     let mut world = setup_claim_world_with_treasury(225 * OC, 100 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("auto-fund and claim slot 1");
     let claim = world.agent_claim("bob").expect("claim exists").clone();
     let upkeep_topup = claim
@@ -119,10 +119,10 @@ fn auto_funded_restricted_bond_refund_returns_to_dedicated_pool_on_release() {
         .set_main_token_account_balance("alice", upkeep_topup, 0)
         .expect("top up alice for release upkeep");
 
-    world.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_release_agent_claim_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("request release");
     for _ in 0..claim.release_cooldown_epochs.saturating_sub(1) {
         world.step().expect("advance release cooldown");
