@@ -473,7 +473,8 @@ fn private_paid_tail_inherits_stage_remainder_across_pause() {
         let stop = AtomicBool::new(false);
         let mut worker = raw_worker(file, &stop);
         worker.limits.max_output_bytes = 65_536;
-        for remaining in [1, 2] {
+        for (remaining, events_left) in [(1, 3), (2, 2), (2, 3)] {
+            let expect_limit = remaining < 2 || events_left < 3;
             let mut sandbox = CountingSandbox::new();
             let mut prefix = |ledger: &mut StageLogicalLedger| -> Result<_, WorldError> {
                 let (_, adapter) = execute_ordinary_rule_plan_group(
@@ -501,6 +502,9 @@ fn private_paid_tail_inherits_stage_remainder_across_pause() {
                 // Model intervening consumption without dispatching the FIFO.
                 let debit = LogicalUsage {
                     calls: plan.host_usage().calls - paid.calls - remaining,
+                    original_events: plan.host_usage().original_events
+                        - paid.original_events
+                        - events_left,
                     ..Default::default()
                 };
                 let ticket = ledger.reserve(debit).unwrap();
@@ -524,14 +528,18 @@ fn private_paid_tail_inherits_stage_remainder_across_pause() {
                     .unwrap();
             assert_eq!(direct, resumed);
             let before = direct.accounting();
-            let expected = paid_worker::run_tail(&first, &worker, memory, direct, remaining);
-            let actual = paid_worker::run_tail(&second, &worker, memory, resumed, remaining);
+            let expected = paid_worker::run_tail(&first, &worker, memory, direct, expect_limit);
+            let actual = paid_worker::run_tail(&second, &worker, memory, resumed, expect_limit);
             assert_eq!(expected, actual);
             assert_eq!(sandbox.rule_plan_calls, 6);
-            if remaining == 1 {
+            if expect_limit {
                 assert_eq!(actual, before);
             } else {
                 assert_eq!(actual.used().calls, plan.host_usage().calls);
+                assert_eq!(
+                    actual.used().original_events,
+                    plan.host_usage().original_events
+                );
                 assert_eq!(actual.reserved_live_peak(), before.reserved_live_peak());
             }
             assert_eq!(world.journal.events.len(), height);

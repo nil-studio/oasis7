@@ -200,7 +200,7 @@ fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
         let world = &owner.state().world;
         let height = world.journal.events.len();
         let baseline = memory.used();
-        for consumed in [2, 1] {
+        for (consumed, events) in [(2, 1), (1, 2), (1, 1)] {
             {
                 let mut sink = pages.clone();
                 let mut q = quota();
@@ -232,10 +232,9 @@ fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
                     .unwrap();
                 assert_eq!(port.transit_loss.seen_read_points, [point]);
 
-                // Model a settled earlier segment. The paged port has no
-                // authority to start a fresh budget for the two tail batches.
                 let mut ledger = StageLogicalLedger::new(LogicalUsage {
                     calls: 3,
+                    original_events: 4,
                     fuel: 1 << 40,
                     input_bytes: 1 << 20,
                     request_bytes: 2 << 20,
@@ -245,12 +244,13 @@ fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
                 });
                 let usage = LogicalUsage {
                     calls: consumed,
+                    original_events: events,
                     ..Default::default()
                 };
                 let ticket = ledger.reserve(usage).unwrap();
                 ledger.settle(ticket, usage).unwrap();
                 let prefix = ledger.accounting();
-                let fail = consumed == 2;
+                let fail = consumed == 2 || events == 2;
                 let case = FrozenBatchCase {
                     binding,
                     time: frame.clock.time(),
@@ -279,6 +279,7 @@ fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
                     assert!(port.transit_loss.into_staged().is_err());
                 } else {
                     assert_eq!(actual.used().calls, 3);
+                    assert_eq!(actual.used().original_events, 4);
                     assert_eq!(port.transit_loss.stage_calls, 1);
                     let staged = port.transit_loss.into_staged().unwrap();
                     assert_eq!(staged.staged_event_bodies(), native.bodies.as_slice());
