@@ -89,24 +89,13 @@ where
                                 current_owner_electricity.map(|_| 0),
                                 current_fuel_available,
                             );
-                            if let PowerPlantTickSettlementOutcome::Credited(ref mut credit) = outcome {
+                            if let PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
                                 let before = current_owner_electricity.unwrap_or(0);
                                 let att = match super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(&world.state, true, maximum, ctx)? {
                                     Some(sp) => sp.attenuate_power(&read.factory().site_id, credit.electricity_credited, tick_now, ctx)?,
                                     None => credit.electricity_credited,
                                 };
-                                match oasis7_agent_api::world_resource::checked_resource_add_v1(ResourceKind::Electricity, before, att) {
-                                    Ok(after) => {
-                                        (credit.electricity_before, credit.electricity_credited, credit.electricity_after) = (before, att, after);
-                                    }
-                                    Err(_) => {
-                                        outcome = PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
-                                            owner_agent_id: credit.owner_agent_id.clone(),
-                                            electricity_before: before,
-                                            attempted_credit: att,
-                                        };
-                                    }
-                                }
+                                outcome = credit.settle_spatial_output(before, att);
                             }
                             if let PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
                                 if let Some(debit) = &credit.fuel_debit {

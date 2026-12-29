@@ -71,6 +71,35 @@ pub enum PowerPlantTickSettlementOutcome {
     Credited(PowerPlantTickCreditV1),
 }
 
+impl PowerPlantTickCreditV1 {
+    /// Finalize the provisional credit after the caller has applied site
+    /// attenuation. Only a successful credit carries the planned fuel debit.
+    /// Both execution paths must use the latest owner balance at this boundary.
+    pub fn settle_spatial_output(
+        mut self,
+        before: i64,
+        output: i64,
+    ) -> PowerPlantTickSettlementOutcome {
+        match checked_resource_add_v1(ResourceKind::Electricity, before, output) {
+            Ok(after) => {
+                self.electricity_before = before;
+                self.electricity_credited = output;
+                self.electricity_after = after;
+                PowerPlantTickSettlementOutcome::Credited(self)
+            }
+            Err(_) => PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
+                owner_agent_id: self.owner_agent_id,
+                electricity_before: before,
+                attempted_credit: output,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/spatial_power_credit_tests.rs"]
+mod spatial_power_credit_tests;
+
 /// Pure single-boundary periodic settlement kernel shared by Hot `WorldState`
 /// (`PreparedFactoryLifecycle`) and Paged `TickFrame` execution.
 ///
