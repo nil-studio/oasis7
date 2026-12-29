@@ -649,6 +649,8 @@ pub enum ViewerResponse<Snapshot, Event, DecisionTrace, Metrics, Time> {
         status: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         receipt: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rejection_code: Option<String>,
     },
     CollectDataPreflight {
         quote: CollectDataPreflight,

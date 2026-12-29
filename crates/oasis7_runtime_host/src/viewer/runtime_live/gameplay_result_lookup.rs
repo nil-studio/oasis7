@@ -12,6 +12,7 @@ pub(super) struct PreparedGameplayLookup {
     origin: Option<GameplayFeedbackOrigin>,
     status: &'static str,
     receipt: Option<serde_json::Value>,
+    rejection_code: Option<String>,
 }
 
 impl ViewerRuntimeLiveServer {
@@ -51,6 +52,7 @@ impl ViewerRuntimeLiveServer {
             origin: None,
             status: "unauthorized",
             receipt: None,
+            rejection_code: None,
         };
         let (client, origin) = {
             let mut server = lock_shared_server(shared).ok()?;
@@ -86,13 +88,13 @@ impl ViewerRuntimeLiveServer {
         })();
         prepared.status = match result {
             Ok(response) => {
-                let stage =
-                    super::world_service_link::classify_public_intent_outcome(&response.outcome)
-                        .stage;
+                let disposition =
+                    super::world_service_link::classify_public_intent_outcome(&response.outcome);
+                prepared.rejection_code = disposition.public_reason.map(str::to_owned);
                 if let IntentOutcome::Committed { receipt, .. } = response.outcome {
                     prepared.receipt = Some(receipt);
                 }
-                stage
+                disposition.stage
             }
             Err(_) => "unavailable",
         };
@@ -105,7 +107,7 @@ impl ViewerRuntimeLiveServer {
         session: &RuntimeLiveSession,
         writer: &mut dyn Write,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        let (status, receipt) = self
+        let (status, receipt, rejection_code) = self
             .prepared_gameplay_lookup
             .take()
             .filter(|prepared| {
@@ -113,12 +115,12 @@ impl ViewerRuntimeLiveServer {
             })
             .map(|prepared| {
                 if self.gameplay_feedback_session_matches(session, prepared.origin.as_ref()) {
-                    (prepared.status, prepared.receipt)
+                    (prepared.status, prepared.receipt, prepared.rejection_code)
                 } else {
-                    ("unauthorized", None)
+                    ("unauthorized", None, None)
                 }
             })
-            .unwrap_or(("unavailable", None));
+            .unwrap_or(("unavailable", None, None));
         send_response(
             writer,
             &ViewerResponse::GameplayActionResult {
@@ -128,6 +130,7 @@ impl ViewerRuntimeLiveServer {
                 request_auth_nonce: request.auth.map(|auth| auth.nonce),
                 status: status.into(),
                 receipt,
+                rejection_code,
             },
         )
     }

@@ -330,6 +330,7 @@ impl<'a> ViewerSession<'a> {
                         request_auth_nonce: request.auth.map(|auth| auth.nonce),
                         status: "unavailable".into(),
                         receipt: None,
+                        rejection_code: None,
                     },
                 )?;
             }

@@ -550,7 +550,7 @@ impl ViewerRuntimeLiveServer {
         match observed {
             (IntentOutcome::Rejected { .. }, _) => {
                 let code = disposition
-                    .rejection_code
+                    .public_reason
                     .unwrap_or("world_service_intent_rejected");
                 Err(error(
                     code,
