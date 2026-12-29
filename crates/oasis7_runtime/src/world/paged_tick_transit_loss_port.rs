@@ -204,8 +204,10 @@ where
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<RuleHashV1, PagedActionError> {
-        let fw = self.factory_wear.candidate_overlay_digest(ctx)?;
-        let tl = self.transit_loss.candidate_overlay_digest(ctx)?;
+        let fw =
+            RuntimeRuleDomainPort::<R, W, C>::candidate_overlay_digest(&self.factory_wear, ctx)?;
+        let tl =
+            RuntimeRuleDomainPort::<R, W, C>::candidate_overlay_digest(&self.transit_loss, ctx)?;
         ctx.charge_work(2, 64)?;
         let mut h = Sha256::new();
         h.update(MULTI_STAGE_OVERLAY_DOMAIN);

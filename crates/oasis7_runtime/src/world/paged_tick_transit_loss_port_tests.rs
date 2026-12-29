@@ -182,10 +182,22 @@ fn multi_stage_paged_port_routes_by_descriptor_and_rejects_unknown() {
     );
 
     let d1 = frame
-        .contribute(|c| multi.candidate_overlay_digest(c))
+        .contribute(|c| {
+            RuntimeRuleDomainPort::<
+                crate::world::paged_actions::tests::Pages,
+                crate::world::paged_actions::tests::Pages,
+                _,
+            >::candidate_overlay_digest(&multi, c)
+        })
         .unwrap();
     let d2 = frame
-        .contribute(|c| multi.candidate_overlay_digest(c))
+        .contribute(|c| {
+            RuntimeRuleDomainPort::<
+                crate::world::paged_actions::tests::Pages,
+                crate::world::paged_actions::tests::Pages,
+                _,
+            >::candidate_overlay_digest(&multi, c)
+        })
         .unwrap();
     assert_eq!(d1, d2);
 }
