@@ -631,14 +631,41 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
             request_id: "req-settle-rec".into(),
             bounty_id: "bounty-rec".into(),
             claimer_principal_id: "hauler".into(),
-            verified_world_receipt_id: "direct_transfer_receipt:1002".into(),
-            proof: rec_proof,
+            verified_world_receipt_id: "direct_transfer_receipt:0001002".into(),
+            proof: rec_proof.clone(),
             settled_at_tick: 0,
         })
         .unwrap()
         .liquid_oc_escrow_delta
         .payout_out_oc,
         12 * OC
+    );
+    for ok_alias in ["0001002", "direct_transfer_receipt:0001002"] {
+        assert_eq!(
+            w.settle_outcome_bounty_journaled(SettleOutcomeBountyInputV1 {
+                request_id: "req-settle-rec".into(),
+                bounty_id: "bounty-rec".into(),
+                claimer_principal_id: "hauler".into(),
+                verified_world_receipt_id: ok_alias.into(),
+                proof: rec_proof.clone(),
+                settled_at_tick: 0,
+            })
+            .unwrap()
+            .liquid_oc_escrow_delta
+            .payout_out_oc,
+            12 * OC
+        );
+    }
+    assert!(
+        w.settle_outcome_bounty_journaled(SettleOutcomeBountyInputV1 {
+            request_id: "req-settle-rec".into(),
+            bounty_id: "bounty-rec".into(),
+            claimer_principal_id: "hauler".into(),
+            verified_world_receipt_id: "transit_event:0001002".into(),
+            proof: rec_proof,
+            settled_at_tick: 0,
+        })
+        .is_err()
     );
 
     // Electricity-denominated beacon receipts cannot be claimed as OC storm losses.

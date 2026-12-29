@@ -54,12 +54,36 @@ struct SettledLogisticsRowV1 {
     arrived_amount: i64,
 }
 
+#[derive(Deserialize)]
+struct W3ModeProbe {
+    #[serde(default)]
+    mode: Phase4Wave3RuleModeV1,
+}
+
 pub(crate) fn is_phase4_wave3_peacetime_mode_active(state: &crate::WorldState) -> bool {
     state
         .module_states
         .get(KEY_P3)
-        .and_then(|b| serde_json::from_slice::<P3Led>(b).ok())
+        .and_then(|b| serde_json::from_slice::<W3ModeProbe>(b).ok())
         .is_some_and(|l| l.mode == Phase4Wave3RuleModeV1::ActiveV1)
+}
+
+pub(crate) fn is_phase4_wave3_peacetime_mode_active_metered<E>(
+    state: &crate::WorldState,
+    mut charge: impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    charge(
+        (state.module_states.len() as u64).min(64) + 1,
+        KEY_P3.len() as u64,
+    )?;
+    let Some(raw) = state.module_states.get(KEY_P3) else {
+        return Ok(false);
+    };
+    for ch in raw.chunks(256) {
+        charge(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
+    }
+    Ok(serde_json::from_slice::<W3ModeProbe>(raw)
+        .is_ok_and(|l| l.mode == Phase4Wave3RuleModeV1::ActiveV1))
 }
 
 fn retry_receipt_id_matches_committed(
@@ -75,12 +99,32 @@ fn retry_receipt_id_matches_committed(
     }
     match proof {
         OutcomeBountyProofFactsV1::PioneerWindowCompliantTransfer { .. } => {
-            saved.strip_prefix("pioneer_window_transfer:") == Some(raw)
+            let key = raw.strip_prefix("pioneer_window_transfer:").unwrap_or(raw);
+            !key.is_empty()
+                && key.trim() == key
+                && saved.strip_prefix("pioneer_window_transfer:") == Some(key)
         }
         OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery { .. } => {
-            raw.bytes().all(|b| b.is_ascii_digit())
-                && (saved.strip_prefix("direct_transfer_receipt:") == Some(raw)
-                    || saved.strip_prefix("transit_event:") == Some(raw))
+            let (kind, digits) = if let Some(d) = raw.strip_prefix("direct_transfer_receipt:") {
+                (Some("direct_transfer_receipt:"), d)
+            } else if let Some(d) = raw.strip_prefix("transit_event:") {
+                (Some("transit_event:"), d)
+            } else {
+                (None, raw)
+            };
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return false;
+            }
+            let Ok(id) = digits.parse::<u64>() else {
+                return false;
+            };
+            match kind {
+                Some(pfx) => saved == format!("{pfx}{id}"),
+                None => {
+                    saved == format!("direct_transfer_receipt:{id}")
+                        || saved == format!("transit_event:{id}")
+                }
+            }
         }
     }
 }
