@@ -8,6 +8,24 @@ impl Drop for Release {
         ViewerRuntimeLiveServer::test_release_lineage_publication_gate(&self.0);
     }
 }
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 fn sidecar(path: PathBuf, branch: &str) -> RuntimeLlmSidecar {
     let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     sidecar.provider_lineage_store = Some(path);
@@ -30,8 +48,8 @@ fn sidecar(path: PathBuf, branch: &str) -> RuntimeLlmSidecar {
 
 #[test]
 fn lineage_confirmed_idle_outcome_poll_does_not_create_an_unpublishable_dispatch_loop() {
-    let root = std::env::temp_dir().join(format!("lineage-idle-outcome-{}", std::process::id()));
-    let path = root.join("lineage.json");
+    let root = TempDir::new("lineage-idle-outcome");
+    let path = root.path().join("lineage.json");
     let mut owner = sidecar(path.clone(), "idle-outcome");
     owner.runner = Some(crate::viewer::runtime_live::control_plane::llm_sidecar::RuntimeDecisionRunner::ProviderBacked(
         crate::simulator::AsyncAgentRunner::with_default_capacity(),
@@ -61,13 +79,12 @@ fn lineage_confirmed_idle_outcome_poll_does_not_create_an_unpublishable_dispatch
         assert!(owner.take_queued_publications().is_empty());
     }
     assert_eq!(std::fs::read(path).unwrap(), original);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn lineage_confirmed_unchanged_wake_observation_stays_published_but_real_change_is_fenced() {
-    let root = std::env::temp_dir().join(format!("lineage-idle-wake-{}", std::process::id()));
-    let path = root.join("lineage.json");
+    let root = TempDir::new("lineage-idle-wake");
+    let path = root.path().join("lineage.json");
     let mut owner = sidecar(path.clone(), "idle-wake");
     let world = crate::runtime::World::new();
     owner.provider_service_required = true;
@@ -110,14 +127,13 @@ fn lineage_confirmed_unchanged_wake_observation_stays_published_but_real_change_
         .confirm_lineage_publication(owner.publication_ticket())
         .unwrap();
     assert_eq!(owner.ensure_lineage_published(), Ok(()));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn lineage_wake_sync_checkpoint_failure_retries_original_before_new_projection() {
-    let root = std::env::temp_dir().join(format!("lineage-wake-sync-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("lineage.json");
+    let root = TempDir::new("lineage-wake-sync");
+    std::fs::create_dir_all(root.path()).unwrap();
+    let path = root.path().join("lineage.json");
     std::fs::create_dir(&path).unwrap();
     let mut owner = sidecar(path.clone(), "sync-wake");
     let world = crate::runtime::World::new();
@@ -176,20 +192,12 @@ fn lineage_wake_sync_checkpoint_failure_retries_original_before_new_projection()
         checkpoint["pending_runtime_wakes"][&wake.wake_id],
         serde_json::to_value(&wake).unwrap()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn lineage_publication_late_generation_cannot_replace_newer_scope() {
-    let directory = std::env::temp_dir().join(format!(
-        "lineage-publication-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("lineage.json");
+    let directory = TempDir::new("lineage-publication");
+    std::fs::create_dir_all(directory.path()).unwrap();
+    let path = directory.path().join("lineage.json");
     sidecar(path.clone(), "old-scope")
         .persist_provider_lineage()
         .unwrap();
@@ -221,7 +229,7 @@ fn lineage_publication_late_generation_cannot_replace_newer_scope() {
     let final_bytes = std::fs::read(&path).unwrap();
     let retained_old = std::fs::read(&temporary).ok();
     ViewerRuntimeLiveServer::test_clear_lineage_publication_gate(&path);
-    let _ = std::fs::remove_dir_all(directory);
+    drop(directory);
     assert!(
         final_bytes == newer,
         "late old-generation rename must not overwrite the newer scope"
@@ -240,16 +248,9 @@ fn lineage_publication_late_generation_cannot_replace_newer_scope() {
 #[test]
 fn lineage_owned_publication_failure_retries_original_before_dispatch_confirmation() {
     use crate::viewer::runtime_live::control_plane::llm_sidecar::lineage_persistence::checkpoint_write::DeferredPublications;
-    let root = std::env::temp_dir().join(format!(
-        "lineage-retry-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    let blocked_parent = root.join("blocked");
+    let root = TempDir::new("lineage-retry");
+    std::fs::create_dir_all(root.path()).unwrap();
+    let blocked_parent = root.path().join("blocked");
     std::fs::write(&blocked_parent, b"not a directory").unwrap();
     let path = blocked_parent.join("lineage.json");
     let sidecar = sidecar(path.clone(), "original-scope");
@@ -298,21 +299,13 @@ fn lineage_owned_publication_failure_retries_original_before_dispatch_confirmati
         std::fs::read(&path).unwrap() == bytes,
         "confirmed original is not replaced on retry"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn lineage_old_ack_cannot_clear_newer_unpublished_batch() {
     use crate::viewer::runtime_live::control_plane::llm_sidecar::lineage_persistence::checkpoint_write::DeferredPublications;
-    let root = std::env::temp_dir().join(format!(
-        "lineage-ack-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let path = root.join("lineage.json");
+    let root = TempDir::new("lineage-ack");
+    let path = root.path().join("lineage.json");
     let mut owner = sidecar(path.clone(), "old-scope");
     let first = DeferredPublications::begin(&owner).unwrap();
     owner.persist_provider_lineage().unwrap();
@@ -355,20 +348,12 @@ fn lineage_old_ack_cannot_clear_newer_unpublished_batch() {
     assert_eq!(current["provider_session_ids"]["agent-a"], "new-session");
     first.lock().unwrap()[0].execute().unwrap();
     assert!(std::fs::read(&path).unwrap() == bytes);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn lineage_chain_event_during_real_publication_keeps_new_dirty_ticket() {
-    let root = std::env::temp_dir().join(format!(
-        "lineage-chain-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let path = root.join("lineage.json");
+    let root = TempDir::new("lineage-chain");
+    let path = root.path().join("lineage.json");
     let mut owner = sidecar(path.clone(), "same-scope");
     owner.enable_deferred_publications();
     owner.persist_provider_lineage().unwrap();
@@ -457,20 +442,12 @@ fn lineage_chain_event_during_real_publication_keeps_new_dirty_ticket() {
     owner.confirm_lineage_publication(new_ticket).unwrap();
     assert_eq!(owner.ensure_lineage_published(), Ok(()));
     ViewerRuntimeLiveServer::test_clear_lineage_publication_gate(&path);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn lineage_publication_overflow_retains_first_original_and_never_false_acks() {
-    let root = std::env::temp_dir().join(format!(
-        "lineage-overflow-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let owner = sidecar(root.join("lineage.json"), "same-scope");
+    let root = TempDir::new("lineage-overflow");
+    let owner = sidecar(root.path().join("lineage.json"), "same-scope");
     owner.enable_deferred_publications();
     for _ in 0..32 {
         owner.persist_provider_lineage().unwrap();
@@ -526,10 +503,9 @@ fn lineage_publication_overflow_retains_first_original_and_never_false_acks() {
 #[test]
 #[cfg(unix)]
 fn lineage_deferred_rename_directory_failure_retries_exact_original_after_repair() {
-    let root =
-        std::env::temp_dir().join(format!("lineage-rename-directory-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("lineage.json");
+    let root = TempDir::new("lineage-rename-directory");
+    std::fs::create_dir_all(root.path()).unwrap();
+    let path = root.path().join("lineage.json");
     let owner = sidecar(path.clone(), "rename-original");
     owner.enable_deferred_publications();
     owner.persist_provider_lineage().unwrap();
@@ -566,7 +542,6 @@ fn lineage_deferred_rename_directory_failure_retries_exact_original_after_repair
     assert_eq!(owner.ensure_lineage_published(), Ok(()));
     batch[0].execute().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -604,15 +579,8 @@ fn lineage_owned_bare_relative_path_publishes_and_confirms_exact_retry() {
         assert_eq!(std::fs::read(&path).unwrap(), expected);
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "lineage-bare-relative-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = TempDir::new("lineage-bare-relative");
+    std::fs::create_dir(root.path()).unwrap();
     let test_name = std::thread::current()
         .name()
         .expect("named Rust test thread")
@@ -621,10 +589,9 @@ fn lineage_owned_bare_relative_path_publishes_and_confirms_exact_retry() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &test_name, "--nocapture"])
         .env(CHILD, "1")
-        .current_dir(&root)
+        .current_dir(root.path())
         .output()
         .unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
     assert!(
         output.status.success(),
         "actual owned relative publication failed: stdout={} stderr={}",
