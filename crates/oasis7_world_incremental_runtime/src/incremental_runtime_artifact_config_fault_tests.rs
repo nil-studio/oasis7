@@ -8,7 +8,7 @@ use oasis7_formal_protocol::{
         AuthorityBinding, ExecutionError, ExecutionParent, ExecutionTransaction, TransactionLimits,
     },
     incremental_state::StatePageWriter,
-    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
+    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::{

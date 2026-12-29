@@ -11,7 +11,7 @@ use oasis7_formal_protocol::{
         TransitionVerifier,
     },
     incremental_state::{StateNamespaceV1, StateScanBudget},
-    incremental_value::{ValueNodeWriter, ValueReadContext},
+    incremental_value::ValueNodeWriter,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};

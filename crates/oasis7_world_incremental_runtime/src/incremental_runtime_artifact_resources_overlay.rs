@@ -8,7 +8,6 @@ use crate::{
     incremental_field_overlay::{
         WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, required_member,
     },
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_record_tree::{self, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
     incremental_record_value_read::{
         RecordReadLabelsV1, RecordReadProfileV1, RecordValueV1, read_record_value_v1,

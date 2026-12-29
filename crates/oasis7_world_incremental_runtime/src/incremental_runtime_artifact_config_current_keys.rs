@@ -4,7 +4,6 @@ use super::*;
 use crate::{
     incremental_field_member::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_record_key_read::{OriginalKeyKind, OriginalSemanticKeyProbe},
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };

@@ -195,7 +195,7 @@ pub(super) enum FixtureIssue {
 
 pub(super) struct FixtureWriteContext<'a> {
     pub(super) values: &'a mut ValuePages,
-    memory: &'a MemoryBudget,
+    pub(super) memory: &'a MemoryBudget,
     pub(super) state: &'a StatePages,
     pub(super) value_io: &'a mut ValueIoBudget,
     pub(super) key_work: &'a mut SemanticKeyBudget,

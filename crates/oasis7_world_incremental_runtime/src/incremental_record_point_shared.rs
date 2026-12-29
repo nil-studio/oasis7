@@ -365,7 +365,7 @@ macro_rules! define_single_cell_record_point_v1 {
                     .memory
                     .reserve(32 << 10, MemoryClass::Ordinary)
                     .map_err(ValueTreeError::Memory)?;
-                let mut records = crate::inventory_reader!(context, cancel);
+                let mut records = $crate::inventory_reader!(context, cancel);
                 Ok(resolve(request, tx, &mut records, error, max, output)?.4)
             })
         }
@@ -423,7 +423,7 @@ macro_rules! define_single_cell_record_point_v1 {
                     .map_err(ValueTreeError::Memory)?;
                 let (outer, child, cell_key, before) = {
                     let mut combined = || cancel() || (write.cancelled)();
-                    let mut records = crate::inventory_reader!(context, &mut combined);
+                    let mut records = $crate::inventory_reader!(context, &mut combined);
                     let mut compare = Compare::new(change.expected.text().as_bytes());
                     let (outer, child, cell_key, before, actual) = resolve(
                         $RequestTy {
@@ -597,7 +597,7 @@ macro_rules! define_pair_cell_record_point_v1 {
                     .map_err(ValueTreeError::Memory)?;
                 let resolved = {
                     let mut combined = || cancel() || (write.cancelled)();
-                    let mut records = crate::inventory_reader!(context, &mut combined);
+                    let mut records = $crate::inventory_reader!(context, &mut combined);
                     let mut compare = Compare::new(change.expected.map_or("", $ValueRefTy::text).as_bytes());
                     let resolved = overlay_read::resolve(
                         $RequestTy {

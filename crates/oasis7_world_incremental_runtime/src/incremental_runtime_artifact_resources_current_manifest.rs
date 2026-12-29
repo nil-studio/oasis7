@@ -4,7 +4,6 @@ use super::*;
 use crate::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup,
 };
-use crate::incremental_inventory_value_read::InventoryValueReader;
 use oasis7_formal_protocol::incremental_execution::{ExecutionFence, PreparedGuard};
 #[allow(clippy::too_many_arguments)]
 pub fn open_current_chain_resource_manifest_v1<M, R, E, C>(

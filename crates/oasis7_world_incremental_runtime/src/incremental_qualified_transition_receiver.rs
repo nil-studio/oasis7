@@ -151,7 +151,7 @@ macro_rules! define_value_read_transition_receiver_v1 {
                 {
                     return Err(invalid().into());
                 }
-                let mut records = crate::inventory_reader!(context);
+                let mut records = $crate::inventory_reader!(context);
                 let format = records.key(
                     field,
                     WorldFieldRecordKindV1::Entry,

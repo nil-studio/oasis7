@@ -5,7 +5,6 @@ use crate::incremental_field_member::*;
 use crate::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup,
 };
-use crate::incremental_inventory_value_read::InventoryValueReader;
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
     incremental_state::{MerkleNodeReader, StateNamespaceV1},

@@ -1,8 +1,7 @@
 //! Isolated fixed records: qualified create and closed whole-record deletion.
 use super::*;
-use crate::{
-    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
-    incremental_inventory_value_read::InventoryValueReader,
+use crate::incremental_field_overlay::{
+    WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup,
 };
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},

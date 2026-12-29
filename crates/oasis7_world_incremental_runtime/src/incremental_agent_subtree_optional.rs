@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     incremental_expected_bytes::Compare,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_value_mutation::ValueMutationContextV1,
 };
 use oasis7_formal_protocol::{

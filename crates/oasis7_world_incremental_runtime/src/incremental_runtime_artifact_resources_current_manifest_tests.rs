@@ -10,7 +10,7 @@ use crate::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
-use oasis7_formal_protocol::{incremental_execution::*, incremental_value::*};
+use oasis7_formal_protocol::incremental_execution::*;
 use support::*;
 
 #[test]

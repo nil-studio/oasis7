@@ -4,7 +4,6 @@ use crate::{
     incremental_agent_genesis::{AgentGenesisContext, write_agent_cell_fields},
     incremental_agent_mutation::{BodyMutationContext, BodyMutationError},
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup_raw},
-    incremental_inventory_value_read::InventoryValueReader,
 };
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},

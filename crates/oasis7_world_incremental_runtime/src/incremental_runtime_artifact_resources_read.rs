@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     incremental_field_member::{MemberPayloadCodecV1, MemberRecordLimitsV1, read_member_record_v1},
     incremental_field_read::WorldFieldReadContextV1,
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_record_value_read::{
         RecordReadLabelsV1, RecordReadProfileV1, RecordValueV1, read_record_value_v1,
     },
