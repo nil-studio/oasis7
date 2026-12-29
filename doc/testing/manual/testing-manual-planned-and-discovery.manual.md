@@ -167,7 +167,7 @@ Trace refs: O7-REQ-e84d3e5c-af7c-4293-8d02-3b466af6dbfa；[准确专业接受关
 <a id="uws-v-status"></a>
 ### 11.3 UWS-V-STATUS：当前 status 来源正负例
 
-源码与 [Cargo bin 配置](../../../crates/oasis7_chain_runtime/Cargo.toml)对应：对固定候选使用 `cargo test -p oasis7_chain_runtime --features node-libp2p --lib <filter>`，filter 分别为 `status_prefers_latest_execution_record_cas_snapshot_over_stale_execution_world_json`、`status_rejects_tampered_authoritative_execution_record_cas_snapshot`、`status_rejects_invalid_latest_execution_record_over_ready_legacy_json`、`status_rejects_newer_execution_record_with_stale_verified_snapshot_height`；原测试使用临时离线材料。先核 discovery 每个命中具名测试，再保存原输出及使用的 record/CAS/height 关系，0 tests、编译失败或环境阻塞不报通过。另用现有 `status_uses_runtime_execution_snapshot_when_simulator_mirror_is_empty` 检查其真实 fallback fixture，不把一个 fallback 覆盖全部 recovery。范围只为来源读取和拒绝旧 ready，不启动链或证明共识。本次未运行。
+按[宿主库配置](../../../crates/oasis7_chain_runtime/Cargo.toml)对固定候选使用 `cargo test -p oasis7_chain_runtime --features node-libp2p --lib <filter>`，filter 分别为 `status_prefers_latest_execution_record_cas_snapshot_over_stale_execution_world_json`、`status_rejects_tampered_authoritative_execution_record_cas_snapshot`、`status_rejects_invalid_latest_execution_record_over_ready_legacy_json`、`status_rejects_newer_execution_record_with_stale_verified_snapshot_height`；原测试使用临时离线材料。先核 discovery 每个命中具名测试，再保存原输出及使用的 record/CAS/height 关系，0 tests、编译失败或环境阻塞不报通过。另用现有 `status_uses_runtime_execution_snapshot_when_simulator_mirror_is_empty` 检查其真实 fallback fixture，不把一个 fallback 覆盖全部 recovery。范围只为来源读取和拒绝旧 ready，不启动链或证明共识。本次未运行。
 
 <a id="uws-v-consumers"></a>
 ### 11.4 UWS-V-CONSUMERS：正式目标的对账与阻塞记录
@@ -304,12 +304,12 @@ Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`；主责合同为[发�
 
 ```sh
 env -u RUSTC_WRAPPER cargo test -p oasis7_net --features libp2p --lib --locked
-env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --test host_api --locked
+env -u RUSTC_WRAPPER cargo test -p oasis7_chain_entry --test host_api --locked
 ```
 
 | 真实入口与固定输入 | 独立观察及判定 |
 | --- | --- |
-| `host_api::shipping_budget_process`：实际二进制的 `dev node --config` 和 `dev local-provider --config`，同一份显式配置、TCP＋QUIC 监听 | 非法额度在运行时文件副作用前拒绝；正向进程经认证 RR 成功返回可独立解码的原 peer record，核对 peer／world／policy，并观察双向实际字节。provider 使用可执行 WASM，重开原 world 后核对模块授予和原 authority。不得把畸形请求、unsupported 响应或只有 HTTP ready 当正向协议成功。 |
+| `host_api` 的 `host_api_cases::shipping_budget_process`：实际二进制的 `dev node --config` 和 `dev local-provider --config`，同一份显式配置、TCP＋QUIC 监听 | 非法额度在运行时文件副作用前拒绝；正向进程经认证 RR 成功返回可独立解码的原 peer record，核对 peer／world／policy，并观察双向实际字节。provider 使用可执行 WASM，重开原 world 后核对模块授予和原 authority。不得把畸形请求、unsupported 响应或只有 HTTP ready 当正向协议成功。 |
 | Net `connection_budget` 的真实 TCP／QUIC／relay、多地址竞速和 pending 测试 | 以 socket、真实 Swarm 终态和独立对端核对 total／pending／unknown inbound／outbound／per-peer；认证拒绝和请求关闭不能提前退款，真实终止后才恢复，重复或迟到事件不释放其他 attempt。 |
 | 同一认证连接上的 Kademlia／rendezvous；真实业务 RR／gossip 与 relay 嵌套流 | 下层固定样本与接收端结果对照收、发和总量，巨大响应在完整读取前等待或拒绝；协议切换不另起账本，relay 两个受控边界分别计费。 |
 | `wire_byte_window`、vectored I/O 与真实 muxer | 部分／空输入、Pending、可信零进展错误、不确定进展、提交前后取消及并发读写分别核对 `A`、`C`、`U=A+C`、`R`；底层回调期间不持有账本锁，预留不会造成额外额度。 |
@@ -417,7 +417,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；范围见[单节点正
 
 - `bash scripts/tests/oasis7-node-observability-report.test.sh` 与 `python3 scripts/tests/p2p-profile-readiness.test.py`：实际 file report 入口、旧 HTTP 兼容、未知 schema/profile、实例绑定、停止／阻断、缺字段、陈旧／未来观察和恢复；保留 JSON／Markdown 只读角色边界，不输出私有配置和原始 error。现有 observability 合同入口同时执行它。
 - `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib schema2_process_hook_reports_verified_public_readiness_and_stops_cleanly`：真实 observer supervisor 与 `process::status` 正／停止状态进入报告；这不是外部 CLI 进程证明。
-- `env -u RUSTC_WRAPPER cargo build -p oasis7_chain_runtime --bin oasis7_chain_runtime`，再设置 `OASIS7_FORMAL_NODE_TEST_BIN` 为该候选二进制，执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_full_state_sync_cli_ -- --ignored --test-threads=1`：shipping CLI 的首次就绪、重启、停止及 epoch 演进后的旧 grant 拒绝状态送入实际报告。普通不带 ignored 的 cargo test 不代签此项；沿现有 formal process CI suite 执行。
+- `env -u RUSTC_WRAPPER cargo build -p oasis7_chain_entry --bin oasis7_chain_runtime`，再设置 `OASIS7_FORMAL_NODE_TEST_BIN` 为该候选二进制，执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_full_state_sync_cli_ -- --ignored --test-threads=1`：shipping CLI 的首次就绪、重启、停止及 epoch 演进后的旧 grant 拒绝状态送入实际报告。普通不带 ignored 的 cargo test 不代签此项；沿现有 formal process CI suite 执行。
 
 文件报告保留 producer 检查时点与年龄，报告生成不更新源观察。ready 只说明受支持本地实例的最近只读观察，source freshness 不等于已证明最新 head；不证明 triad HTTP profile 接线、生产部署、撤销协议正确性、BFT 或 P/R。本次不改变 Agent 游戏接入、行为或玩法，不触发 Agent 自主试玩。
 

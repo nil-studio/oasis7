@@ -168,7 +168,7 @@ Trace refs: `O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4`、`O7-REQ-103d7ad7-33f
 ```bash
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_full_sync -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_net --lib encoded_exchange -- --test-threads=1
-env -u RUSTC_WRAPPER cargo build --locked -p oasis7_chain_runtime --bin oasis7_chain_runtime
+env -u RUSTC_WRAPPER cargo build --locked -p oasis7_chain_entry --bin oasis7_chain_runtime
 env -u RUSTC_WRAPPER OASIS7_FORMAL_NODE_TEST_BIN="$PWD/target/debug/oasis7_chain_runtime" cargo test --locked -p oasis7_chain_runtime --lib node_lifecycle::formal_full_sync::tests::cli_process_tests::formal_full_state_sync_cli_init_join_restart_preserves_external_c0 -- --ignored --exact --test-threads=1 --nocapture
 ```
 
