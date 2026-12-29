@@ -648,13 +648,65 @@ jobs:
           if [[ "$ROLLBACK" == true ]]; then args+=(--rollback); fi
           python3 scripts/ecs-preview-release.py "${args[@]}"
 
+  prepare-game-client-tag:
+    needs: plan
+    if: >-
+      !cancelled() &&
+      inputs.retained_release == '' && !inputs.rollback_preview &&
+      github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.plan.result == 'success' && needs.plan.outputs.preview == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: none
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Pre-create immutable game-client tag before long build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "nil-studio/oasis7"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          tag="game-client-${GITHUB_SHA:0:12}"
+          verify_tag_commit() {
+            local record object kind
+            record="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")"
+            object="$(jq -r '.object.sha' <<< "$record")"
+            kind="$(jq -r '.object.type' <<< "$record")"
+            while [[ "$kind" == tag ]]; do
+              record="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object")"
+              object="$(jq -r '.object.sha' <<< "$record")"
+              kind="$(jq -r '.object.type' <<< "$record")"
+            done
+            test "$kind" = commit
+            test "$object" = "$GITHUB_SHA"
+          }
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            verify_tag_commit
+          elif ! gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$tag" \
+            -f "sha=$GITHUB_SHA" >/dev/null; then
+            verify_tag_commit
+          fi
+
   publish-game-client-github-release:
-    needs: [package, native-trusted]
+    needs: [prepare-game-client-tag, package, native-trusted]
     if: >-
       always() && !cancelled() &&
       inputs.retained_release == '' && !inputs.rollback_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.prepare-game-client-tag.result == 'success' &&
       needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' &&
       needs.native-trusted.result == 'success'
     permissions:
@@ -757,6 +809,17 @@ jobs:
           tag="game-client-${GITHUB_SHA:0:12}"
           asset="oasis7_game_client-linux-x64"
           notes="Prebuilt oasis7_game_client (linux-x64) for commit ${GITHUB_SHA}."
+          tag_record="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")"
+          tag_object="$(jq -r '.object.sha' <<< "$tag_record")"
+          tag_kind="$(jq -r '.object.type' <<< "$tag_record")"
+          while [[ "$tag_kind" == tag ]]; do
+            tag_record="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object")"
+            tag_object="$(jq -r '.object.sha' <<< "$tag_record")"
+            tag_kind="$(jq -r '.object.type' <<< "$tag_record")"
+          done
+          test "$tag_kind" = commit
+          test "$tag_object" = "$GITHUB_SHA"
+
           if release_json="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets 2>/dev/null)"; then
             printf '%s\n' "$release_json" > "$work/release.json"
             missing_out="$(python3 - "$work" "$tag" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$asset" <<'PY'
@@ -801,6 +864,7 @@ jobs:
               "$work/$asset" \
               "$work/SHA256SUMS.txt" \
               --prerelease \
+              --verify-tag \
               --target "$GITHUB_SHA" \
               --title "Oasis7 Game Client (${GITHUB_SHA:0:12})" \
               --notes "$notes" \
