@@ -712,7 +712,7 @@ pub(super) fn prepare_world_service_update(
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
-    prepare_world_service_update_until(config, previous, pending, query_state, None)
+    prepare_world_service_update_until(config, previous, pending, query_state, None, true)
 }
 
 pub(super) fn prepare_world_service_update_for_shared_request(
@@ -723,6 +723,7 @@ pub(super) fn prepare_world_service_update_for_shared_request(
         crate::world_service::WorldServicePayloadV1,
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
+    retry_policy_on_unchanged: bool,
     context: WorldServiceCoherenceTraceContext,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
     prepare_world_service_update_with_trace_context(
@@ -731,6 +732,7 @@ pub(super) fn prepare_world_service_update_for_shared_request(
         pending,
         query_state,
         None,
+        retry_policy_on_unchanged,
         context,
     )
 }
@@ -744,6 +746,7 @@ pub(super) fn prepare_world_service_update_until(
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
     deadline: Option<Instant>,
+    retry_policy_on_unchanged: bool,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
     let context = WorldServiceCoherenceTraceContext {
         caller_phase: if deadline.is_some() {
@@ -768,6 +771,7 @@ pub(super) fn prepare_world_service_update_until(
         pending,
         query_state,
         deadline,
+        retry_policy_on_unchanged,
         context,
     )
 }
@@ -781,6 +785,7 @@ fn prepare_world_service_update_with_trace_context(
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
     deadline: Option<Instant>,
+    retry_policy_on_unchanged: bool,
     trace_context: WorldServiceCoherenceTraceContext,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
     // The coherence diagnostic is test-tier only; keep its call context
@@ -1025,7 +1030,7 @@ fn prepare_world_service_update_with_trace_context(
     let commit_changed = previous
         .as_ref()
         .is_none_or(|old| old.version().commit != view.version().commit);
-    let participant_admission_active = if commit_changed {
+    let participant_admission_active = if commit_changed || retry_policy_on_unchanged {
         read_verified_participant_policy_available(&config, deadline)
     } else {
         None

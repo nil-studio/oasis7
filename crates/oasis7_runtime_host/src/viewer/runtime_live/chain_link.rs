@@ -342,6 +342,11 @@ impl ViewerRuntimeLiveServer {
         let state = &prepared.verified_view.projection().state;
         let checked_root = match self.inspect_service_refresh(&prepared)? {
             ServiceRefresh::Unchanged => {
+                if let Some(active) = prepared.participant_admission_active {
+                    self.world_service_participant_admission_active = Some(active);
+                    self.world_service_participant_policy_commit =
+                        Some(prepared.verified_view.version().commit.clone());
+                }
                 self.llm_sidecar.clear_stale_local_test_bindings(state);
                 self.verified_world_view = Some(prepared.verified_view);
                 return Ok(ChainLinkedRuntimeDispatch::default());
@@ -394,6 +399,8 @@ impl ViewerRuntimeLiveServer {
         }
         if let Some(active) = prepared.participant_admission_active {
             self.world_service_participant_admission_active = Some(active);
+            self.world_service_participant_policy_commit =
+                Some(prepared.verified_view.version().commit.clone());
         }
 
         for result in &prepared.intent_results {

@@ -319,6 +319,12 @@ impl ViewerRuntimeLiveServer {
         }
     }
 
+    pub(super) fn needs_world_service_participant_policy_refresh(&self) -> bool {
+        self.verified_world_view.as_ref().is_none_or(|view| {
+            self.world_service_participant_policy_commit.as_ref() != Some(&view.version().commit)
+        })
+    }
+
     pub(super) fn canonical_participant_admission_active(&self) -> bool {
         if self.config.uses_world_service() {
             self.world_service_participant_admission_active

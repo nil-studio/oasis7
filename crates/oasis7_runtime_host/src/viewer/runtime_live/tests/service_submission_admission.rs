@@ -911,24 +911,46 @@ fn world_service_participant_admission_policy_survives_world_reconstruction_and_
         .accept_view_response(view_resp, view_req)
         .unwrap();
 
-    // Advance height so apply_chain_linked_runtime_update reconstructs self.world
-    // via crate::world::new_with_state(state.clone()).
-    let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+    // Advance height with a simulated transient policy-observation failure (None)
+    // so apply_chain_linked_runtime_update reconstructs self.world without a policy yet.
+    let initial_prepared = PreparedChainLinkedRuntimeUpdate::service_read(
         ws_config.read_authority().ok(),
         None,
+        verified_view.clone(),
+        Vec::new(),
+        Vec::new(),
+    )
+    .with_participant_admission_active(None);
+    let mut session = RuntimeLiveSession::new_with_playing(false);
+    server
+        .apply_chain_linked_runtime_update(initial_prepared, &mut session)
+        .unwrap();
+    assert!(
+        server.needs_world_service_participant_policy_refresh(),
+        "transient policy observation failure must keep policy refresh armed on unchanged commits"
+    );
+
+    // Subsequent unchanged-commit refresh recovers the authenticated policy without
+    // requiring a new commit.
+    let recovered_prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+        ws_config.read_authority().ok(),
+        Some(&verified_view),
         verified_view,
         Vec::new(),
         Vec::new(),
     )
     .with_participant_admission_active(Some(true));
-    let mut session = RuntimeLiveSession::new_with_playing(false);
     server
-        .apply_chain_linked_runtime_update(prepared, &mut session)
+        .apply_chain_linked_runtime_update(recovered_prepared, &mut session)
         .unwrap();
 
     assert!(
         server.canonical_participant_admission_active(),
-        "authenticated participant admission policy must survive world reconstruction"
+        "authenticated participant admission policy must survive world reconstruction and unchanged-commit recovery"
+    );
+    assert!(
+        !server.needs_world_service_participant_policy_refresh(),
+        "successful policy observation for the current commit must clear pending policy retry"
     );
     server
         .session_policy

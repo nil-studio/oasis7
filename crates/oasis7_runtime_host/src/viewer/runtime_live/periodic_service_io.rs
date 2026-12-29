@@ -45,6 +45,7 @@ struct Job {
     token: Token,
     pending: Pending,
     query_state: WorldServiceQueryState,
+    retry_policy_on_unchanged: bool,
     destination: SyncSender<Completion>,
     permit: Permit,
     trace: Option<PeriodicIoTrace>,
@@ -497,6 +498,7 @@ impl Executor {
                     let baseline = job.token.baseline.clone();
                     let pending = job.pending.clone();
                     let query_state = job.query_state;
+                    let retry_policy_on_unchanged = job.retry_policy_on_unchanged;
                     let outcome = run_periodic_read(&mut job.trace, || {
                         prepare_world_service_update_until(
                             config,
@@ -504,6 +506,7 @@ impl Executor {
                             pending,
                             query_state,
                             Some(Instant::now() + budget),
+                            retry_policy_on_unchanged,
                         )
                     });
                     let terminal = job.trace.as_ref().map(PeriodicIoTrace::terminal_event);
@@ -883,6 +886,7 @@ impl SessionPoll {
             },
             pending,
             query_state: server.world_service_query_state.clone(),
+            retry_policy_on_unchanged: server.needs_world_service_participant_policy_refresh(),
             destination,
             permit,
             trace,

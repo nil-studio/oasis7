@@ -112,16 +112,18 @@ impl ViewerRuntimeLiveServer {
         }
         let remote = {
             let server = lock_shared_server(shared)?;
+            let retry_policy_on_unchanged = server.needs_world_service_participant_policy_refresh();
             server.config.world_service.clone().map(|config| {
                 (
                     config,
                     server.verified_world_view.clone(),
                     server.pending_world_service_gameplay.clone(),
                     server.world_service_query_state.clone(),
+                    retry_policy_on_unchanged,
                 )
             })
         };
-        if let Some((config, previous, pending, query_state)) = remote {
+        if let Some((config, previous, pending, query_state, retry_policy_on_unchanged)) = remote {
             #[cfg(any(test, feature = "test_tier_required"))]
             let prime_started = std::time::Instant::now();
             #[cfg(any(test, feature = "test_tier_required"))]
@@ -135,6 +137,7 @@ impl ViewerRuntimeLiveServer {
                 previous,
                 pending,
                 query_state,
+                retry_policy_on_unchanged,
                 WorldServiceCoherenceTraceContext {
                     caller_phase: "shared_request_prime",
                     request_kind,
