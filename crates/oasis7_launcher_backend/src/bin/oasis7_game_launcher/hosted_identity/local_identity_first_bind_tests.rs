@@ -278,7 +278,9 @@ fn protected_account_and_device_status_survive_context_expiry_and_cleanup() {
     let other = format!("{fresh}; __Host-oasis7_sid={}", fixture.token);
     assert_eq!(server.get(&path, &other).status, 401);
     assert_eq!(server.get(&path, &fresh).status, 401);
-    assert_eq!(server.get(&path, &same).body["phase"], "pending");
+    let pending_body = server.get(&path, &same).body;
+    assert_eq!(pending_body["phase"], "pending");
+    assert_eq!(pending_body["next_action"], "retry_original_ceremony");
     assert_eq!(
         server.get("/session", &same).body["account"]["first_bind_pending"],
         true
@@ -304,7 +306,9 @@ fn protected_account_and_device_status_survive_context_expiry_and_cleanup() {
             })
             .unwrap();
     }
-    assert_eq!(server.get(&path, &same).body["phase"], "expired");
+    let expired_body = server.get(&path, &same).body;
+    assert_eq!(expired_body["phase"], "expired");
+    assert_eq!(expired_body["next_action"], "start_new_ceremony");
     assert_eq!(
         server.get("/session", &same).body["account"]["first_bind_pending"],
         false

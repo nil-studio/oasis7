@@ -40,6 +40,7 @@ impl IdentityService {
         );
         let epoch = self.config.rp.identity_instance_epoch;
         let complete_digest = complete_body_digest(&request).map_err(|_| StoreError::Corrupt)?;
+        let custody_enabled = self.custody.is_some();
         let secret = self.config.session_key;
         let saved = self.store.transaction(|tx| {
             consume_quota(
@@ -68,6 +69,19 @@ impl IdentityService {
                 .is_some_and(|v| v != &complete_digest)
             {
                 return Err(reject("idempotency_conflict"));
+            }
+            if saved.value.proof_bytes.is_none() {
+                if !custody_enabled {
+                    return Err(reject("custody_disabled"));
+                }
+                if saved.value.ceremony_expires_at <= now || saved.value.failed_attempts >= 5 {
+                    return Err(reject("ceremony_expired"));
+                }
+                saved
+                    .value
+                    .request
+                    .validate(now)
+                    .map_err(|_| reject("intent_expired"))?;
             }
             if saved.value.complete_digest.is_none() {
                 saved.value.complete_digest = Some(complete_digest.clone());

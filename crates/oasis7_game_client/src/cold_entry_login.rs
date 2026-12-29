@@ -62,7 +62,9 @@ fn progress(operation: &str, state: &str, next: &str) -> Value {
     json!({"stage":"login_refresh","state":state,"operation_id":operation,"next_action":next,"business_operations_replaced":false})
 }
 fn known_unusable(error: &str) -> bool {
-    error.starts_with("authentication_failed;") || error.starts_with("ceremony_expired;")
+    error.starts_with("authentication_failed;")
+        || error.starts_with("ceremony_expired;")
+        || error.starts_with("csrf_failed;")
 }
 fn confirm(
     store: &OwnerControlStore,
@@ -244,5 +246,22 @@ mod tests {
         assert_eq!(confirmed.active, fresh);
         assert_eq!(confirmed.pending, None);
         assert_eq!(immutable.operations, original);
+    }
+
+    #[test]
+    fn known_unusable_recognizes_preauth_csrf_failure_without_dropping_unknown_errors() {
+        assert!(known_unusable(
+            "authentication_failed; explicit fresh authentication required"
+        ));
+        assert!(known_unusable(
+            "ceremony_expired; explicit fresh authentication required"
+        ));
+        assert!(known_unusable(
+            "csrf_failed; refresh capabilities or start fresh authentication"
+        ));
+        assert!(!known_unusable("rate_limited; retain original operation"));
+        assert!(!known_unusable(
+            "identity_outcome_unknown; retain original operation"
+        ));
     }
 }

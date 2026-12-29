@@ -78,6 +78,7 @@ impl AccountServiceClient {
                     401 => map_service_code("unauthorized"),
                     403 => map_service_code("origin_denied"),
                     400 => map_service_code("request_denied"),
+                    429 => map_service_code("call_limit_exhausted"),
                     _ => AccountServiceAdapterError::new(
                         AccountServiceErrorKind::ServiceUnavailable,
                         "account_service_malformed_json",
@@ -93,6 +94,7 @@ impl AccountServiceClient {
                 401 => map_service_code("unauthorized"),
                 403 => map_service_code("origin_denied"),
                 400 => map_service_code("request_denied"),
+                429 => map_service_code("call_limit_exhausted"),
                 _ => map_service_code("account_service_unavailable"),
             });
         }

@@ -745,3 +745,69 @@ fn atomic_write_json_concurrent_writers_preserve_complete_json_without_temp_leak
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn failed_refresh_or_reissue_rolls_back_in_memory_sequence_and_active_slot() {
+    let root = std::env::temp_dir().join(format!(
+        "oasis7-hosted-rollback-{}-{}",
+        std::process::id(),
+        now_unix_ms()
+    ));
+    fs::create_dir_all(&root).expect("create rollback test root");
+    let ledger_path = root.join("hosted-player-sessions.json");
+    let mut issuer =
+        HostedPlayerSessionIssuer::with_ledger_path(ledger_path.clone()).expect("open ledger");
+    let grant = issuer
+        .issue_for_player(DeploymentMode::HostedPublicJoin, "rollback-player")
+        .grant
+        .expect("issue initial slot");
+    let digest = release_token_digest(grant.release_token.as_str());
+    let pinned_seen = now_unix_ms().saturating_sub(15_000);
+    issuer
+        .last_seen_unix_ms_by_release_token
+        .insert(digest.clone(), pinned_seen);
+    let seq_before = issuer.next_sequence;
+
+    // Replace ledger file with a directory so persist_ledger() fails deterministically.
+    fs::remove_file(&ledger_path).expect("remove ledger file");
+    fs::create_dir_all(&ledger_path).expect("occupy ledger path with directory");
+
+    let failed_refresh = issuer.refresh(
+        DeploymentMode::HostedPublicJoin,
+        grant.player_id.as_str(),
+        grant.release_token.as_str(),
+        None,
+    );
+    assert!(!failed_refresh.ok);
+    assert_eq!(
+        failed_refresh.error_code.as_deref(),
+        Some("session_ledger_persist_failed")
+    );
+    assert_eq!(issuer.next_sequence, seq_before);
+    assert_eq!(
+        issuer.last_seen_unix_ms_by_release_token.get(&digest),
+        Some(&pinned_seen)
+    );
+
+    let failed_reissue =
+        issuer.issue_for_player(DeploymentMode::HostedPublicJoin, "rollback-player");
+    assert!(!failed_reissue.ok);
+    assert_eq!(
+        failed_reissue.error_code.as_deref(),
+        Some("session_ledger_persist_failed")
+    );
+    assert_eq!(issuer.next_sequence, seq_before);
+    assert_eq!(
+        issuer
+            .active_release_tokens_by_player
+            .get("rollback-player"),
+        Some(&digest)
+    );
+    assert!(!issuer.runtime_revoked_players.contains("rollback-player"));
+    assert_eq!(
+        issuer.release_telemetry.last_reason.as_deref(),
+        Some("persistence_rollback")
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

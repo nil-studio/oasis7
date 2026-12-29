@@ -67,6 +67,21 @@ impl EntryOwnerError {
             {
                 ("action_required", "owner_authentication_required")
             }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "csrf_failed" =>
+            {
+                ("blocked", "owner_csrf_failed")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "origin_rejected" =>
+            {
+                ("blocked", "owner_origin_rejected")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "upstream_forbidden" =>
+            {
+                ("blocked", "owner_upstream_forbidden")
+            }
             Self::Http(IdentityHttpError::HttpStatus { status, .. })
                 if *status == 202 || *status == 408 =>
             {

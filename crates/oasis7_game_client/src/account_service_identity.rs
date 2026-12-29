@@ -404,7 +404,7 @@ fn map_service_code(code: &str) -> AccountServiceAdapterError {
             AccountServiceErrorKind::CredentialUnavailable,
             "credential_unavailable",
         ),
-        "call_limit_exhausted" => (
+        "call_limit_exhausted" | "rate_limited" => (
             AccountServiceErrorKind::CallLimitExhausted,
             "call_limit_exhausted",
         ),

@@ -418,24 +418,22 @@ impl HostedPlayerSessionIssuer {
                 device_session_id: None,
             };
         }
-        self.last_seen_unix_ms_by_release_token
-            .insert(token_digest, now_unix_ms());
-        let (registration_grant, device_session_id) = match registration_public_key
+        let refreshed_at_unix_ms = now_unix_ms();
+        let (registration_grant, device_session_id, next_sequence) = match registration_public_key
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
             Some(public_key) => {
-                let issued_at_unix_ms = now_unix_ms();
-                self.next_sequence = self.next_sequence.saturating_add(1);
+                let candidate_sequence = self.next_sequence.saturating_add(1);
                 let device_session_id =
-                    build_device_session_id(issued_at_unix_ms, self.next_sequence);
+                    build_device_session_id(refreshed_at_unix_ms, candidate_sequence);
                 match build_registration_grant(
                     expected_player_id,
                     public_key,
                     device_session_id.as_str(),
-                    issued_at_unix_ms,
+                    refreshed_at_unix_ms,
                 ) {
-                    Ok(grant) => (Some(grant), Some(device_session_id)),
+                    Ok(grant) => (Some(grant), Some(device_session_id), candidate_sequence),
                     Err(error) => {
                         return HostedPlayerSessionAdmissionResponse {
                             ok: false,
@@ -449,9 +447,14 @@ impl HostedPlayerSessionIssuer {
                     }
                 }
             }
-            None => (None, None),
+            None => (None, None, self.next_sequence),
         };
+        let snapshot = self.clone();
+        self.next_sequence = next_sequence;
+        self.last_seen_unix_ms_by_release_token
+            .insert(token_digest, refreshed_at_unix_ms);
         if let Err(error) = self.persist_ledger() {
+            *self = snapshot;
             return HostedPlayerSessionAdmissionResponse {
                 ok: false,
                 error_code: Some("session_ledger_persist_failed".to_string()),
@@ -542,6 +545,7 @@ impl HostedPlayerSessionIssuer {
                 grant: None,
             };
         }
+        let snapshot = self.clone();
         let issued_at_unix_ms = now_unix_ms();
         self.next_sequence = self.next_sequence.saturating_add(1);
         let player_id = player_id_override
@@ -562,6 +566,11 @@ impl HostedPlayerSessionIssuer {
         if admission.effective_player_sessions >= admission.max_player_sessions
             && !reassociating_runtime_player
         {
+            *self = snapshot;
+            let admission = self.admission_snapshot(
+                contract.admission.issue_rate_limit_per_minute,
+                contract.admission.max_player_sessions,
+            );
             return HostedPlayerSessionIssueResponse {
                 ok: false,
                 error_code: Some("world_full".to_string()),
@@ -586,6 +595,11 @@ impl HostedPlayerSessionIssuer {
                 ) {
                     Ok(value) => value,
                     Err(_) => {
+                        *self = snapshot;
+                        let admission = self.admission_snapshot(
+                            contract.admission.issue_rate_limit_per_minute,
+                            contract.admission.max_player_sessions,
+                        );
                         return HostedPlayerSessionIssueResponse {
                             ok: false,
                             error_code: Some("registration_issuer_not_configured".to_string()),
@@ -609,6 +623,11 @@ impl HostedPlayerSessionIssuer {
                 ) {
                     Ok(grant) => Some(grant),
                     Err(error) => {
+                        *self = snapshot;
+                        let admission = self.admission_snapshot(
+                            contract.admission.issue_rate_limit_per_minute,
+                            contract.admission.max_player_sessions,
+                        );
                         return HostedPlayerSessionIssueResponse {
                             ok: false,
                             error_code: Some("registration_grant_issue_failed".to_string()),
@@ -634,11 +653,8 @@ impl HostedPlayerSessionIssuer {
         self.runtime_seen_players.remove(player_id.as_str());
         self.runtime_revoked_players.remove(player_id.as_str());
         if let Err(error) = self.persist_ledger() {
-            let _ = self.release_slot_for_player_with_reason(
-                player_id.as_str(),
-                SlotReleaseReason::PersistenceRollback,
-                None,
-            );
+            *self = snapshot;
+            self.record_release(SlotReleaseReason::PersistenceRollback, None);
             return HostedPlayerSessionIssueResponse {
                 ok: false,
                 error_code: Some("session_ledger_persist_failed".to_string()),
