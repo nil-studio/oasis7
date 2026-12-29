@@ -102,6 +102,7 @@ impl ViewerRuntimeLiveServer {
                     // No new cursor, event or intent disposition is observed.
                     service_events: Vec::new(),
                     intent_results: Vec::new(),
+                    participant_admission_active: None,
                 };
                 let mut silent_session = RuntimeLiveSession::new_with_playing(false);
                 return Ok(server
