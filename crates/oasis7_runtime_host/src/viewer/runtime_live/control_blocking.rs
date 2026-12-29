@@ -417,12 +417,15 @@ impl ViewerRuntimeLiveServer {
             snapshot_player_id
                 .and_then(|player_id| self.llm_sidecar.bound_agent_for_player(player_id))
         };
+        let epoch_length_ticks = if self.chain_link_enabled() {
+            // WorldService projections carry WorldState rather than World::governance_execution_policy;
+            // do not read from the disposable local self.world mirror in WorldService mode.
+            crate::runtime::GovernanceExecutionPolicy::default().epoch_length_ticks
+        } else {
+            self.world.governance_execution_policy().epoch_length_ticks
+        };
         let primary_agent_claim = snapshot_bound_agent_id.and_then(|agent_id| {
-            build_player_agent_claim_snapshot(
-                runtime_state,
-                agent_id,
-                self.world.governance_execution_policy().epoch_length_ticks,
-            )
+            build_player_agent_claim_snapshot(runtime_state, agent_id, epoch_length_ticks)
         });
         let first_agent_claim_target_bound = if self.config.world_service.is_some() {
             // Claim availability is a public ownership and existence fact,

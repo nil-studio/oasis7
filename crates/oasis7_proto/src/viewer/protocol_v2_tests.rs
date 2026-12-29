@@ -327,3 +327,52 @@ fn v2_signature_binds_replay_event_and_byte_bounds() {
         );
     }
 }
+
+#[test]
+fn gameplay_action_result_rejection_code_round_trips_and_defaults_to_none() {
+    type AnyViewerResponse = ViewerResponse<
+        serde_json::Value,
+        serde_json::Value,
+        serde_json::Value,
+        serde_json::Value,
+        u64,
+    >;
+
+    let legacy_wire = r#"{
+        "type": "gameplay_action_result",
+        "action_id": "claim_first_agent",
+        "target_agent_id": "starter-agent-0",
+        "player_id": "player-1",
+        "request_auth_nonce": 7,
+        "status": "rejected"
+    }"#;
+    let decoded_legacy: AnyViewerResponse =
+        serde_json::from_str(legacy_wire).expect("decode legacy gameplay_action_result");
+    let encoded_legacy = serde_json::to_value(&decoded_legacy).expect("encode legacy result");
+    assert!(encoded_legacy.get("rejection_code").is_none());
+
+    let rejected = AnyViewerResponse::GameplayActionResult {
+        action_id: "claim_first_agent".into(),
+        target_agent_id: "starter-agent-0".into(),
+        player_id: "player-1".into(),
+        request_auth_nonce: Some(8),
+        status: "rejected".into(),
+        receipt: None,
+        rejection_code: Some("agent_already_exists".into()),
+    };
+    let encoded = serde_json::to_value(&rejected).expect("encode rejected result");
+    assert_eq!(encoded["rejection_code"], "agent_already_exists");
+    let round_tripped: AnyViewerResponse =
+        serde_json::from_value(encoded).expect("decode rejected result");
+    match round_tripped {
+        ViewerResponse::GameplayActionResult {
+            status,
+            rejection_code,
+            ..
+        } => {
+            assert_eq!(status, "rejected");
+            assert_eq!(rejection_code.as_deref(), Some("agent_already_exists"));
+        }
+        other => panic!("unexpected response variant: {other:?}"),
+    }
+}

@@ -261,10 +261,9 @@ fn serve_lookup(
                 execution_evidence_scope: None,
                 contract_version: 1,
                 correlation,
-                outcome: if response_kind == "history" {
-                    IntentOutcome::HistoryUnavailable
-                } else if response_kind == "committed" {
-                    IntentOutcome::Committed {
+                outcome: match response_kind {
+                    "history" => IntentOutcome::HistoryUnavailable,
+                    "committed" => IntentOutcome::Committed {
                         commit: Box::new(CommitRef {
                             world: WorldIdentity {
                                 world_id: "world".into(),
@@ -284,12 +283,20 @@ fn serve_lookup(
                             state_root_ref: "root".into(),
                         }),
                         receipt: serde_json::json!({"action_id":101}),
-                    }
-                } else {
-                    IntentOutcome::Rejected {
+                    },
+                    "rejected_allowlisted" => IntentOutcome::Rejected {
+                        reason: WorldServiceErrorKind::Conflict,
+                        rejection_code: Some("agent_already_exists".into()),
+                    },
+                    "rejected_unlisted" => IntentOutcome::Rejected {
+                        reason: WorldServiceErrorKind::Unauthorized,
+                        rejection_code: Some("unlisted_internal_error".into()),
+                    },
+                    "expired" => IntentOutcome::Expired,
+                    _ => IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Conflict,
                         rejection_code: None,
-                    }
+                    },
                 },
             },
             &hex::encode([9; 32]),
@@ -492,6 +499,56 @@ fn original_lookup_overload_history_and_mismatched_receipts_never_become_rejecti
                 "unavailable"
             }
         );
+        drop(server);
+        host = Arc::try_unwrap(shared)
+            .ok()
+            .expect("unique shared server")
+            .into_inner()
+            .unwrap();
+    }
+}
+
+#[test]
+fn original_lookup_preserves_sanitized_rejection_code_and_expired_code() {
+    let mut host =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let base_world = host.world.clone();
+    for (response_kind, expected_status, expected_code) in [
+        ("rejected_allowlisted", "rejected", "agent_already_exists"),
+        ("rejected_unlisted", "rejected", "unauthorized"),
+        ("rejected_none", "rejected", "conflict"),
+        ("expired", "expired", "world_service_intent_expired"),
+    ] {
+        let (mut session, original, listener) = reset_fixture(&mut host, &base_world);
+        let server = host;
+        let shared = Arc::new(Mutex::new(server));
+        let http = serve_lookup(listener, original.clone(), response_kind);
+        let prepared = ViewerRuntimeLiveServer::prepare_shared_gameplay_lookup(
+            &shared,
+            &ViewerRequest::LookupGameplayAction {
+                request: original.clone(),
+            },
+            &session,
+        )
+        .unwrap();
+        http.join().unwrap();
+        let mut server = shared.lock().unwrap();
+        server.prepared_gameplay_lookup = Some(prepared);
+        let mut output = Vec::new();
+        server
+            .handle_request(
+                ViewerRequest::LookupGameplayAction { request: original },
+                &mut session,
+                &mut output,
+            )
+            .unwrap();
+        let result: serde_json::Value =
+            serde_json::from_slice(output.strip_suffix(b"\n").unwrap_or(&output)).unwrap();
+        assert_eq!(result["type"], "gameplay_action_result");
+        assert_eq!(result["status"], expected_status);
+        assert_eq!(result["rejection_code"], expected_code);
+        assert!(result.get("receipt").is_none());
         drop(server);
         host = Arc::try_unwrap(shared)
             .ok()

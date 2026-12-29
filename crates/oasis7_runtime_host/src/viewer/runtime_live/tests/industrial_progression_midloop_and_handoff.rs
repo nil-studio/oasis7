@@ -421,7 +421,7 @@ fn service_gameplay_rejection_does_not_initialize_local_model() {
     let error = server
         .handle_gameplay_action(submit_request)
         .expect_err("authenticated service rejected the original gameplay request");
-    assert_eq!(error.code, "world_service_intent_rejected");
+    assert_eq!(error.code, "unauthorized");
     assert_eq!(
         serde_json::to_value(server.world.snapshot()).unwrap(),
         before_world

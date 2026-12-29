@@ -545,11 +545,17 @@ impl ViewerRuntimeLiveServer {
             _ => (IntentOutcome::Unknown, None),
         };
         match observed {
-            (IntentOutcome::Rejected { rejection_code, .. }, _) => {
+            (
+                IntentOutcome::Rejected {
+                    reason,
+                    rejection_code,
+                },
+                _,
+            ) => {
                 let code = rejection_code
                     .as_deref()
                     .filter(|code| is_valid_intent_rejection_code(code))
-                    .unwrap_or("world_service_intent_rejected");
+                    .unwrap_or_else(|| world_service_error_kind_label(&reason));
                 Err(error(
                     code,
                     "world service rejected the original request".into(),

@@ -5,6 +5,7 @@ use crate::viewer::GameplayActionRequest;
 use crate::world_service::client::WorldServicePort;
 use oasis7_client_api::world_service::{
     IntentOutcome, LookupIntentRequest, WORLD_SERVICE_CONTRACT_VERSION,
+    is_valid_intent_rejection_code,
 };
 
 pub(super) struct PreparedGameplayLookup {
@@ -12,6 +13,7 @@ pub(super) struct PreparedGameplayLookup {
     origin: Option<GameplayFeedbackOrigin>,
     status: &'static str,
     receipt: Option<serde_json::Value>,
+    rejection_code: Option<String>,
 }
 
 impl ViewerRuntimeLiveServer {
@@ -51,6 +53,7 @@ impl ViewerRuntimeLiveServer {
             origin: None,
             status: "unauthorized",
             receipt: None,
+            rejection_code: None,
         };
         let (client, origin) = {
             let mut server = lock_shared_server(shared).ok()?;
@@ -90,8 +93,25 @@ impl ViewerRuntimeLiveServer {
                     prepared.receipt = Some(receipt);
                     "committed"
                 }
-                IntentOutcome::Rejected { .. } => "rejected",
-                IntentOutcome::Expired => "expired",
+                IntentOutcome::Rejected {
+                    reason,
+                    rejection_code,
+                } => {
+                    prepared.rejection_code = Some(
+                        rejection_code
+                            .as_deref()
+                            .filter(|code| is_valid_intent_rejection_code(code))
+                            .unwrap_or_else(|| {
+                                super::world_service_link::world_service_error_kind_label(&reason)
+                            })
+                            .to_owned(),
+                    );
+                    "rejected"
+                }
+                IntentOutcome::Expired => {
+                    prepared.rejection_code = Some("world_service_intent_expired".into());
+                    "expired"
+                }
                 IntentOutcome::Received { .. } => "received",
                 IntentOutcome::Pending => "pending",
                 IntentOutcome::Unknown => "unknown",
@@ -108,7 +128,7 @@ impl ViewerRuntimeLiveServer {
         session: &RuntimeLiveSession,
         writer: &mut dyn Write,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        let (status, receipt) = self
+        let (status, receipt, rejection_code) = self
             .prepared_gameplay_lookup
             .take()
             .filter(|prepared| {
@@ -116,12 +136,12 @@ impl ViewerRuntimeLiveServer {
             })
             .map(|prepared| {
                 if self.gameplay_feedback_session_matches(session, prepared.origin.as_ref()) {
-                    (prepared.status, prepared.receipt)
+                    (prepared.status, prepared.receipt, prepared.rejection_code)
                 } else {
-                    ("unauthorized", None)
+                    ("unauthorized", None, None)
                 }
             })
-            .unwrap_or(("unavailable", None));
+            .unwrap_or(("unavailable", None, None));
         send_response(
             writer,
             &ViewerResponse::GameplayActionResult {
@@ -131,6 +151,7 @@ impl ViewerRuntimeLiveServer {
                 request_auth_nonce: request.auth.map(|auth| auth.nonce),
                 status: status.into(),
                 receipt,
+                rejection_code,
             },
         )
     }

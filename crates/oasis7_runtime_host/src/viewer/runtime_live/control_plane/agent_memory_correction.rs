@@ -55,7 +55,15 @@ fn operation_payload(command: &AgencyControlOperation) -> Result<Value, String> 
 }
 
 fn action_kind_valid(kind: &str) -> bool {
-    matches!(kind, "MoveAgent" | "TransferMaterial" | "ScheduleRecipe")
+    matches!(
+        kind,
+        "MoveAgent"
+            | "TransferMaterial"
+            | "BuildFactory"
+            | "ScheduleRecipe"
+            | "WorldRule"
+            | "SiteBeacon"
+    )
 }
 
 impl ViewerRuntimeLiveServer {
@@ -64,15 +72,7 @@ impl ViewerRuntimeLiveServer {
         request: AgencyControlRequest,
     ) -> AgencyControlResponse {
         let request_id = request.request_id.as_str();
-        if self.chain_link_enabled()
-            && matches!(
-                &request.command,
-                AgencyControlOperation::InstallDelegation { .. }
-                    | AgencyControlOperation::RevokeDelegation { .. }
-                    | AgencyControlOperation::OverridePendingIntent { .. }
-                    | AgencyControlOperation::InterruptPendingIntent { .. }
-            )
-        {
+        if self.chain_link_enabled() {
             return agency_error(
                 request_id,
                 "canonical_agency_control_unavailable",

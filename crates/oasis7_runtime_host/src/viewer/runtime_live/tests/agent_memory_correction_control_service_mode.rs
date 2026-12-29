@@ -358,3 +358,124 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
         }
     }
 }
+
+#[test]
+fn inspect_and_correct_memory_fail_closed_in_service_mode() {
+    let _lock = runtime_provider_env_lock()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let _provider = OfflineProviderFixture::start();
+    let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
+        118,
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    );
+    let base_world = server.world.clone();
+    let base_nonces = server.llm_sidecar.player_auth_last_nonce.clone();
+    let commands = [
+        AgencyControlOperation::Inspect,
+        AgencyControlOperation::CorrectMemory {
+            correction_id: "corr-service-mode".into(),
+            target_memory_id: "mem-1".into(),
+            expected_revision: 1,
+            replacement_summary: "updated summary".into(),
+        },
+    ];
+    for has_verified_view in [false, true] {
+        for (idx, command) in commands.iter().enumerate() {
+            server.world = base_world.clone();
+            server.llm_sidecar.player_auth_last_nonce = base_nonces.clone();
+            server.config.world_service = Some(super::super::mock_http::test_world_service_config(
+                "http://127.0.0.1:1",
+                &server.config.world_id,
+            ));
+            server.verified_world_view = has_verified_view.then(|| {
+                super::super::periodic_connection_lifecycle::verified_service_view(&server)
+            });
+            let request = signed_agency_request(
+                &server,
+                &agent_id,
+                &format!("service-agency-{idx}"),
+                command.clone(),
+                1_050,
+                PLAYER_ID,
+                &public_key,
+                &private_key,
+            );
+            let denied = server.handle_agency_control_request(request);
+            assert_eq!(denied.status, "error", "{denied:?}");
+            assert_eq!(
+                denied.error.as_ref().unwrap().code,
+                "canonical_agency_control_unavailable"
+            );
+            assert!(denied.data.is_none());
+            assert!(
+                server
+                    .llm_sidecar
+                    .validate_player_auth_nonce(PLAYER_ID, 1_050)
+                    .is_ok(),
+                "service-mode denial must not consume owner nonce"
+            );
+        }
+    }
+}
+
+#[test]
+fn install_delegation_accepts_build_factory_world_rule_and_site_beacon_action_kinds() {
+    let _lock = runtime_provider_env_lock()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let _provider = OfflineProviderFixture::start();
+    let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
+        119,
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    );
+    let now = server.world.state().time;
+    let request = signed_agency_request(
+        &server,
+        &agent_id,
+        "install-six-actions",
+        AgencyControlOperation::InstallDelegation {
+            grant_id: "six-actions-grant".into(),
+            object_id: agent_id.clone(),
+            action_kinds: vec![
+                "BuildFactory".into(),
+                "WorldRule".into(),
+                "SiteBeacon".into(),
+            ],
+            period_id: "six-actions-period".into(),
+            valid_from_tick: now,
+            valid_until_tick: now.saturating_add(100),
+            limit_units: 6,
+        },
+        1_060,
+        PLAYER_ID,
+        &public_key,
+        &private_key,
+    );
+    let response = server.handle_agency_control_request(request);
+    assert_eq!(response.status, "ok", "{response:?}");
+
+    let invalid = signed_agency_request(
+        &server,
+        &agent_id,
+        "install-unknown-action",
+        AgencyControlOperation::InstallDelegation {
+            grant_id: "unknown-action-grant".into(),
+            object_id: agent_id,
+            action_kinds: vec!["UnsupportedAction".into()],
+            period_id: "unknown-action-period".into(),
+            valid_from_tick: now,
+            valid_until_tick: now.saturating_add(100),
+            limit_units: 1,
+        },
+        1_061,
+        PLAYER_ID,
+        &public_key,
+        &private_key,
+    );
+    let rejected = server.handle_agency_control_request(invalid);
+    assert_eq!(rejected.status, "error", "{rejected:?}");
+    assert_eq!(rejected.error.as_ref().unwrap().code, "grant_scope_invalid");
+}

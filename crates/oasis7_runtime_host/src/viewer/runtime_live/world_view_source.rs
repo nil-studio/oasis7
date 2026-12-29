@@ -510,6 +510,9 @@ pub(super) mod tests {
     pub(in crate::viewer::runtime_live) fn fixture() -> ViewerRuntimeLiveServer {
         fixture_bound(1, 1, false)
     }
+    pub(in crate::viewer::runtime_live) fn owned_fixture() -> (ViewerRuntimeLiveServer, String) {
+        (fixture_owned(1, 1, false, true), owner_test_key())
+    }
     fn fixture_bound(position: u64, permission: u64, controlled: bool) -> ViewerRuntimeLiveServer {
         fixture_owned(position, permission, controlled, false)
     }

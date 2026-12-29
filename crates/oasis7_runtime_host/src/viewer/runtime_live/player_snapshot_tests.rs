@@ -253,3 +253,72 @@ fn published_card_selects_a_factory_with_byproducts_and_omits_source_records() {
         assert!(frame["runtime_snapshot"]["state"].get(key).is_none());
     }
 }
+
+#[test]
+fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
+    let (mut server, public_key) =
+        crate::viewer::runtime_live::world_view_source::tests::owned_fixture();
+    let mut state = server
+        .published_verified_service_view()
+        .expect("published service view")
+        .projection()
+        .state
+        .clone();
+    state.time = 240;
+    server
+        .session_policy
+        .register_session("owner", &public_key)
+        .expect("register session");
+    server
+        .llm_sidecar
+        .agent_player_bindings
+        .insert("a".into(), "owner".into());
+    server
+        .world
+        .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
+            epoch_length_ticks: 1,
+            ..crate::runtime::GovernanceExecutionPolicy::default()
+        })
+        .expect("mutate disposable local world policy");
+
+    // In WorldService mode, disposable self.world policy drift must not leak into claim epochs.
+    let service = server.project_player_gameplay(
+        &state,
+        server.published_verified_service_view(),
+        SnapshotAudience {
+            player: Some("owner"),
+            feedback: None,
+            owner_view: None,
+            verified: true,
+        },
+    );
+    assert_eq!(
+        service
+            .primary_agent_claim
+            .as_ref()
+            .expect("service claim snapshot")
+            .current_epoch,
+        240 / crate::runtime::GovernanceExecutionPolicy::default().epoch_length_ticks
+    );
+
+    // In offline mode, the local world's governance_execution_policy applies.
+    server.config.world_service = None;
+    let offline = server.project_player_gameplay(
+        &state,
+        None,
+        SnapshotAudience {
+            player: Some("owner"),
+            feedback: None,
+            owner_view: None,
+            verified: false,
+        },
+    );
+    assert_eq!(
+        offline
+            .primary_agent_claim
+            .as_ref()
+            .expect("offline claim snapshot")
+            .current_epoch,
+        240
+    );
+}
