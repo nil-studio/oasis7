@@ -2,6 +2,7 @@ import { fireEvent, render } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
+import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
 import { createViewerLiveControlAndAuthProofModule } from "./viewer_live_control_and_auth_proof_module.js";
 import { generateEphemeralEd25519Keypair, importSigningIdentity, setSigningIdentityLookup } from "./viewer_auth_crypto.js";
 
@@ -85,5 +86,6 @@ describe("StandingPolicyDilemmaSurface & sendAgencyControl", () => {
     expect(container.querySelector("[data-fleet-suppressed-count]")?.getAttribute("data-fleet-suppressed-count")).toBe("2");
     expect(container.querySelector("[data-fleet-digest-item='agent-2']")?.getAttribute("data-near-idle-reclaim")).toBe("1");
     expect(container.querySelector("[data-fleet-digest-item='agent-3']")?.getAttribute("data-near-idle-reclaim")).toBe("0");
+    assertSurfaceInvariants(container, { locale: "en-US" });
   });
 });
