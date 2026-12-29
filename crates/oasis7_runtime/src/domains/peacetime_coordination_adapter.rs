@@ -8,6 +8,7 @@ use oasis7_agent_api::phase4_peacetime_escrow_and_season::{
     OutcomeBountyPredicateV1, PeacetimeInstitutionExemplarIdV1, PeacetimeMilestoneEntryV1,
     Phase4Wave3ContractErrorV1 as E3, Phase4Wave3RuleModeV1, SponsorshipTargetKindV1,
 };
+use oasis7_agent_api::spatial_beacon::EscrowSettlementCurrency;
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::frontier_survey_ledger::{
@@ -104,11 +105,14 @@ fn claimer_owns_source_ledger(
 ) -> bool {
     match from_ledger {
         MaterialLedgerId::Agent(id) => id == claimer,
+        MaterialLedgerId::Site(site) => state.factory_site_authorities.get(site).is_some_and(|a| {
+            a.site_id == *site && a.authority_revision > 0 && a.owner_agent_id == claimer
+        }),
         MaterialLedgerId::Factory(fid) => state
             .factories
             .get(fid)
-            .is_some_and(|f| f.builder_agent_id == claimer),
-        MaterialLedgerId::Site(_) | MaterialLedgerId::World => false,
+            .is_some_and(|f| f.factory_id == *fid && f.builder_agent_id == claimer),
+        MaterialLedgerId::World => false,
     }
 }
 
@@ -650,6 +654,9 @@ impl World {
                 .values()
                 .any(|c| evaluate_beacon_storm_emergency_relief_v1(receipt.fulfilled_at_tick, c));
             if !in_storm {
+                return Err(w3_err(E3::PredicateVerificationFailed));
+            }
+            if receipt.settlement_currency != EscrowSettlementCurrency::MainTokenOc {
                 return Err(w3_err(E3::PredicateVerificationFailed));
             }
             let max_loss_oc = u128::try_from(receipt.total_payment_settled)

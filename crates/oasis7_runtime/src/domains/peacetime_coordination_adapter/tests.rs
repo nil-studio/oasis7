@@ -35,7 +35,7 @@ fn sample_beacon_receipt(
         side: EscrowBeaconSide::SellMaterial,
         material_kind: "iron_ingot".into(),
         filled_qty: 10,
-        settlement_currency: EscrowSettlementCurrency::Oc,
+        settlement_currency: EscrowSettlementCurrency::MainTokenOc,
         unit_price_electricity_or_oc: settled_oc / 10,
         total_payment_settled: settled_oc,
         previous_revision: 1,
@@ -485,8 +485,8 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
     };
     w.state.direct_material_transfer_receipts.insert(
         999,
-        oasis7_world_state::state::MaterialTransferReceiptV1 {
-            action_id: 999,
+        MaterialTransferReceiptV1 {
+            transfer_id: 999,
             requester_agent_id: "hauler".into(),
             from_ledger: MaterialLedgerId::agent("hauler"),
             to_ledger: MaterialLedgerId::agent("fac-4frag"),
@@ -520,5 +520,113 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
     assert!(
         w.settle_outcome_bounty_journaled(mk_in(format!("transit_event:{}", transit_ev_id + 1)))
             .is_err()
+    );
+
+    // Owned Site inventory is accepted as a valid bounty delivery source, while unowned Site fails.
+    let pred_site = OutcomeBountyPredicateV1::FourFragmentFacilityDelivery {
+        facility_id: "fac-4frag".into(),
+        material_kind: "iron_ingot".into(),
+        min_arrived_units: 10,
+    };
+    w.open_outcome_bounty_journaled(
+        "req-open-site",
+        "bounty-site",
+        "poster",
+        15 * OC,
+        0,
+        pred_site,
+        500,
+    )
+    .unwrap();
+    w.state.direct_material_transfer_receipts.insert(
+        1001,
+        MaterialTransferReceiptV1 {
+            transfer_id: 1001,
+            requester_agent_id: "hauler".into(),
+            from_ledger: MaterialLedgerId::Site("hauler-site".into()),
+            to_ledger: MaterialLedgerId::Factory("fac-4frag".into()),
+            kind: "iron_ingot".into(),
+            amount: 10,
+            distance_km: 0,
+            priority: Default::default(),
+            route_id: None,
+        },
+    );
+    let site_in = || SettleOutcomeBountyInputV1 {
+        request_id: "req-settle-site".into(),
+        bounty_id: "bounty-site".into(),
+        claimer_principal_id: "hauler".into(),
+        verified_world_receipt_id: "direct_transfer_receipt:1001".into(),
+        proof: proof.clone(),
+        settled_at_tick: 0,
+    };
+    assert!(w.settle_outcome_bounty_journaled(site_in()).is_err());
+    w.state.factory_site_authorities.insert(
+        "hauler-site".into(),
+        serde_json::from_str(r#"{"site_id":"hauler-site","owner_agent_id":"hauler","active":true,"authority_revision":1}"#).unwrap(),
+    );
+    assert_eq!(
+        w.settle_outcome_bounty_journaled(site_in())
+            .unwrap()
+            .liquid_oc_escrow_delta
+            .payout_out_oc,
+        15 * OC
+    );
+
+    // Electricity-denominated beacon receipts cannot be claimed as OC storm losses.
+    let mut elec_rcpt = sample_beacon_receipt(
+        "req-elec-bcn",
+        "site-beacon-fulfilled:req-elec-bcn",
+        "hauler",
+        500,
+        10,
+    );
+    elec_rcpt.settlement_currency = EscrowSettlementCurrency::Electricity;
+    let mut reg = SpatialBeaconRegistryV1::default();
+    let mut mod_s = CrisisRuleModifier::identity();
+    mod_s.power_attenuation_bps = 3_000;
+    reg.spatial_crises_v2.insert(
+        "storm-e".into(),
+        CrisisInstanceV2::new_checked(
+            "storm-e",
+            "solar_storm",
+            3,
+            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
+            0,
+            2,
+            5,
+            100,
+            mod_s,
+            10,
+        )
+        .unwrap(),
+    );
+    reg.fulfill_receipts_by_request
+        .insert("req-elec-bcn".into(), elec_rcpt);
+    w.state
+        .module_states
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), reg.encode_bytes());
+    w.contribute_storm_mutual_aid_journaled(
+        "req-pool-e",
+        "pool-e",
+        "sec-1",
+        1,
+        400,
+        "poster",
+        20 * OC,
+        0,
+    )
+    .unwrap();
+    assert!(
+        w.register_verified_storm_claim_journaled(
+            oasis7_world_state::peacetime_coordination_and_season::RegisterStormClaimInputV1 {
+                request_id: "req-clm-elec".into(),
+                pool_id: "pool-e".into(),
+                claimant_principal_id: "hauler".into(),
+                storm_receipt_lineage_id: "site-beacon-fulfilled:req-elec-bcn".into(),
+                verified_loss_oc: 100,
+            }
+        )
+        .is_err()
     );
 }
