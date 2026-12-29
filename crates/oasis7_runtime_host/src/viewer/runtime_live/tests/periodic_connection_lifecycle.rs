@@ -98,8 +98,9 @@ impl LiveFixture {
             genesis_digest: "trace-fixture-genesis".into(),
         };
         let base_commit = fixture_commit(&identity, 1);
-        let mut projection = oasis7_world_service::projection::from_world(&server.world, None)
-            .expect("project fixture world");
+        let mut projection =
+            oasis7_world_service::projection::from_world(server.world.test_world(), None)
+                .expect("project fixture world");
         projection.runtime_binding = None;
         if let Some(events) = events {
             projection.events = events;
@@ -700,7 +701,8 @@ pub(super) fn verified_service_view(
     server: &ViewerRuntimeLiveServer,
 ) -> crate::world_service::verified_view::VerifiedWorldView {
     let config = server.config.world_service.as_ref().unwrap();
-    let mut projection = oasis7_world_service::projection::from_world(&server.world, None).unwrap();
+    let mut projection =
+        oasis7_world_service::projection::from_world(server.world.test_world(), None).unwrap();
     projection.runtime_binding = None;
     let response = fixture_view_response(
         projection,

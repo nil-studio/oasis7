@@ -5,7 +5,7 @@ use super::*;
 fn witness(server: &ViewerRuntimeLiveServer, session: &RuntimeLiveSession) -> serde_json::Value {
     serde_json::json!({
         "world": server.world.snapshot(),
-        "cognition": server.world.cognition(),
+        "cognition": server.world.test_world().cognition(),
         "pending": server.pending_world_service_gameplay,
         "feedback": server.latest_player_gameplay_feedback,
         "private_feedback_players": server.scoped_gameplay_feedback.len(),

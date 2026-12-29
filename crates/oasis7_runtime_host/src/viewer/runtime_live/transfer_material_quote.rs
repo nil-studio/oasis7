@@ -42,7 +42,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             request.requester_agent_id.as_str(),
             verified.player_id.as_str(),
@@ -79,6 +79,7 @@ impl ViewerRuntimeLiveServer {
         });
         let quote = self
             .world
+            .read_world()
             .logistics_transfer_quote_with_route_id(
                 request.requester_agent_id.as_str(),
                 &from_ledger,

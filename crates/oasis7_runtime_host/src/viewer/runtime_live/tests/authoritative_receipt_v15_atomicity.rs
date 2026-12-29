@@ -68,6 +68,7 @@ fn signed_strict_audit(
             reorg_epoch: receipt.committed_reorg_epoch,
             candidate_state_root: server
                 .world
+                .test_world()
                 .execution_state_identity()
                 .expect("current root")
                 .state_root_hash,
@@ -170,7 +171,7 @@ fn invalid_supplied_strict_audit_is_atomic_after_all_clear_across_restart() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("restarted server");
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    restarted.world = generation_after.world;
+    restarted.world.replace_test_world(generation_after.world);
     restarted.rollback_intents = persisted.rollback_intents;
     restarted.reorg_epoch = persisted.reorg_epoch;
     restarted.rollback_readiness = persisted.rollback_readiness;

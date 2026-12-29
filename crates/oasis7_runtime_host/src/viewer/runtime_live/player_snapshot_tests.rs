@@ -84,7 +84,9 @@ fn player_frame_and_recovery_ignore_same_tick_mirror_drift() {
     let mut session = negotiate(&mut server);
     let mut mirror = server.world.state().clone();
     mirror.agents.remove("a");
-    server.world = crate::world::new_with_state(mirror);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(mirror));
     let first = request(&mut server, &mut session, ViewerRequest::RequestSnapshot);
     assert_eq!(
         first[0]["snapshot"]["model"]["agents"]["a"]["pos"]["x_cm"],

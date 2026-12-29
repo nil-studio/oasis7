@@ -56,6 +56,7 @@ fn runtime_power_sale_quote_is_seller_session_bound_signed_deterministic_and_map
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             seller_agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,

@@ -108,7 +108,9 @@ fn owner_fixture() -> (ViewerRuntimeLiveServer, String, ProviderScope) {
         .industrial_work
         .roots
         .insert("private-root".into(), root);
-    server.world = crate::runtime::World::new_with_state(state);
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_with_state(state));
     (server, agent, provider)
 }
 
@@ -147,14 +149,20 @@ fn authenticated_local_owner_gets_canonical_status_and_replaced_source_loses_old
     assert!(projected["roots"].get("private-root").is_some());
     assert_eq!(
         projected,
-        server.world.world_rule_status(Some(&agent)).unwrap()["recipe_substitution"]
+        server
+            .world
+            .test_world()
+            .world_rule_status(Some(&agent))
+            .unwrap()["recipe_substitution"]
     );
 
     // Replacing the frozen economic source keeps the Agent registry key. The
     // current session may inspect current status, but never its old graph.
     let mut state = server.world.state().clone();
     state.starter_oc_claims.get_mut(&agent).unwrap().claimed_at += 1;
-    server.world = crate::runtime::World::new_with_state(state);
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_with_state(state));
     let replacement = server.compat_snapshot(Some("agency-owner"));
     let replacement = replacement
         .player_gameplay
@@ -168,7 +176,11 @@ fn authenticated_local_owner_gets_canonical_status_and_replaced_source_loses_old
 fn service_backed_snapshot_never_falls_back_to_local_private_graph() {
     let (mut server, agent, _provider) = owner_fixture();
     assert!(
-        server.world.world_rule_status(Some(&agent)).unwrap()["recipe_substitution"]["roots"]
+        server
+            .world
+            .test_world()
+            .world_rule_status(Some(&agent))
+            .unwrap()["recipe_substitution"]["roots"]
             .get("private-root")
             .is_some()
     );

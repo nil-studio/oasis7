@@ -12,7 +12,7 @@ impl ViewerRuntimeLiveServer {
         }
         self.llm_sidecar
             .prepare_hosted_local_mock_prompt_context(
-                &mut self.world,
+                self.world.sidecar_mirror_mut(),
                 &self.snapshot_config,
                 self.config.world_id.as_str(),
             )
@@ -209,7 +209,7 @@ impl ViewerRuntimeLiveServer {
         }
         if input.recheck_player_access {
             ensure_agent_player_access_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 ctx.agent_id.as_str(),
                 ctx.player_id.as_str(),

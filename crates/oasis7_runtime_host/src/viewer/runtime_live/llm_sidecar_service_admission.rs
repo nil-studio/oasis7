@@ -711,7 +711,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             .ok_or("canonical service missing")?;
         let operation = if self.llm_sidecar.hosted_admission.is_some() {
             self.llm_sidecar
-                .hosted_admission_job(&self.world)?
+                .hosted_admission_job(self.world.read_world())?
                 .ok_or("fresh admission stage has no operation")?
         } else {
             AgentServiceIoOperation::View(ReadWorldViewRequest {

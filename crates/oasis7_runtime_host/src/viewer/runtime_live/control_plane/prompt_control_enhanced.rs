@@ -330,7 +330,7 @@ impl ViewerRuntimeLiveServer {
         }
         let public_key = normalize_optional_public_key(env.public_key);
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id.as_str(),
             player_id.as_str(),

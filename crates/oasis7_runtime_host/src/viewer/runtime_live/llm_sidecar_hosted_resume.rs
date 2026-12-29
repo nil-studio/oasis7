@@ -624,9 +624,12 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             if !eligible || self.llm_sidecar.hosted_admission.is_some() {
                 return Ok(AgentServiceProgress::Idle);
             };
-            self.llm_sidecar.sync_runtime_wakes(&self.world)?;
+            self.llm_sidecar
+                .sync_runtime_wakes(self.world.read_world())?;
             if !self.llm_sidecar.capture_hosted_final_budget()?
-                && !self.llm_sidecar.capture_hosted_resume(&self.world)?
+                && !self
+                    .llm_sidecar
+                    .capture_hosted_resume(self.world.read_world())?
             {
                 return Ok(AgentServiceProgress::Idle);
             };

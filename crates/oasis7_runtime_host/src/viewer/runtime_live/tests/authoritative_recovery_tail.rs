@@ -150,6 +150,7 @@ fn runtime_authoritative_recovery_converges_after_post_index_commit_error() {
     assert!(
         server
             .world
+            .test_world()
             .rollback_nonce_outcome("nonce-post-commit-converge")
             .is_some()
     );

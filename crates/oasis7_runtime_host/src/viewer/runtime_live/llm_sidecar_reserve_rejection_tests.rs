@@ -297,7 +297,9 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
     // never scan it into a fresh admission or make a network/model request.
     let mut restored = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     restored.provider_lineage_store = Some(path.clone());
-    restored.restore_provider_lineage(&server.world).unwrap();
+    restored
+        .restore_provider_lineage(server.world.test_world())
+        .unwrap();
     assert!(restored.hosted_admission.is_none());
     assert!(restored.provider_active_turns.is_empty());
     assert_eq!(

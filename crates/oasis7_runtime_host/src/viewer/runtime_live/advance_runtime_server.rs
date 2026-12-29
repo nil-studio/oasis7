@@ -35,7 +35,11 @@ impl ViewerRuntimeLiveServer {
             return Ok(());
         }
         let baseline_logical_time = self.world.state().time;
-        let baseline_event_seq = latest_runtime_event_seq(&self.world);
+        let baseline_event_seq = self
+            .world
+            .local_world()
+            .map(latest_runtime_event_seq)
+            .unwrap_or(0);
         let mut runtime_events_for_feedback = Vec::new();
 
         for _ in 0..step_count.max(1) {
@@ -45,7 +49,7 @@ impl ViewerRuntimeLiveServer {
             self.sync_runtime_wake_projection()?;
             if let Err(reason) = self
                 .llm_sidecar
-                .ensure_gameplay_ready(&self.world, &self.snapshot_config)
+                .ensure_gameplay_ready(self.world.read_world(), &self.snapshot_config)
             {
                 let (delta_logical_time, delta_event_seq) =
                     self.control_completion_delta(baseline_logical_time, baseline_event_seq);
@@ -78,9 +82,17 @@ impl ViewerRuntimeLiveServer {
             // append their terminal action event before the compatibility
             // tick below runs. Capture the complete journal delta so the
             // viewer still presents that authoritative event.
-            let journal_start = self.world.journal().events.len();
+            let journal_start = self
+                .world
+                .local_world()
+                .map(|w| w.journal().events.len())
+                .unwrap_or(0);
             match self.config.decision_mode {
-                ViewerLiveDecisionMode::Script => self.script.enqueue(&mut self.world),
+                ViewerLiveDecisionMode::Script => {
+                    if let Some(world) = self.world.local_world_mut() {
+                        self.script.enqueue(world);
+                    }
+                }
                 ViewerLiveDecisionMode::Llm => {
                     self.llm_sidecar.request_decision();
                     match self.enqueue_llm_action_from_sidecar() {
@@ -136,7 +148,8 @@ impl ViewerRuntimeLiveServer {
                 }
             }
             if self.should_advance_compatibility_tick(iteration_logical_time)
-                && let Err(error) = self.world.step()
+                && let Some(world) = self.world.local_world_mut()
+                && let Err(error) = world.step()
             {
                 let (delta_logical_time, delta_event_seq) =
                     self.control_completion_delta(baseline_logical_time, baseline_event_seq);
@@ -155,11 +168,20 @@ impl ViewerRuntimeLiveServer {
             self.sync_runtime_wake_projection()?;
             session.transient_play_failures = 0;
             if self.world.state().time > baseline_logical_time
-                || latest_runtime_event_seq(&self.world) > baseline_event_seq
+                || self
+                    .world
+                    .local_world()
+                    .map(latest_runtime_event_seq)
+                    .unwrap_or(0)
+                    > baseline_event_seq
             {
                 self.confirm_player_gameplay_progress();
             }
-            let new_events: Vec<_> = self.world.journal().events[journal_start..].to_vec();
+            let new_events: Vec<_> = self
+                .world
+                .local_world()
+                .map(|w| w.journal().events[journal_start..].to_vec())
+                .unwrap_or_default();
             self.update_gameplay_feedback_from_runtime_events(&new_events);
             runtime_events_for_feedback.extend(new_events.iter().cloned());
             let mut mapped_events = Vec::new();
@@ -176,7 +198,10 @@ impl ViewerRuntimeLiveServer {
                 self.llm_sidecar.notify_recipe_completion_with_binding(
                     runtime_event,
                     event.clone(),
-                    self.world.current_cognition_runtime_binding().ok(),
+                    self.world
+                        .read_world()
+                        .current_cognition_runtime_binding()
+                        .ok(),
                 );
                 mapped_events.push(event);
             }
@@ -260,8 +285,12 @@ impl ViewerRuntimeLiveServer {
                 .state()
                 .time
                 .saturating_sub(baseline_logical_time);
-            let delta_event_seq =
-                latest_runtime_event_seq(&self.world).saturating_sub(baseline_event_seq);
+            let delta_event_seq = self
+                .world
+                .local_world()
+                .map(latest_runtime_event_seq)
+                .unwrap_or(0)
+                .saturating_sub(baseline_event_seq);
             let status = if delta_logical_time > 0 || delta_event_seq > 0 {
                 ControlCompletionStatus::Advanced
             } else {

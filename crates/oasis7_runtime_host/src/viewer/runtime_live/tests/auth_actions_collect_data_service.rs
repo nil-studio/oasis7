@@ -31,7 +31,8 @@ fn install_collect_data_verified_projection(
         execution_block_hash: format!("block-{position}"),
         state_root_ref: format!("root-{position}"),
     };
-    let mut projection = crate::world_service::projection::from_world(&server.world, None).unwrap();
+    let mut projection =
+        crate::world_service::projection::from_world(server.world.test_world(), None).unwrap();
     projection.runtime_binding = None;
     projection.state.starter_oc_claims.clear();
     for index in 0..claims {
@@ -134,6 +135,7 @@ fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_pr
         let collector = server.world.state().agents.keys().next().unwrap().clone();
         server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(
                 &collector,
                 oasis7_agent_api::world_action::ResourceKind::Electricity,

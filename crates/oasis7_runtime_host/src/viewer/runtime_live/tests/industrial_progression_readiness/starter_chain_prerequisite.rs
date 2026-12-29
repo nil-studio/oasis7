@@ -18,6 +18,7 @@ fn setup_before_smelter_settlement(seed: u8) -> (ViewerRuntimeLiveServer, String
     ] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(builder_ledger.clone(), kind, amount)
             .expect("seed assembler build material");
     }
@@ -80,6 +81,7 @@ fn runtime_rejects_assembler_atomically_before_starter_smelter_settlement() {
     let builder_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
     let power_before = server
         .world
+        .test_world()
         .agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity)
         .expect("builder power before rejection");
 
@@ -100,18 +102,21 @@ fn runtime_rejects_assembler_atomically_before_starter_smelter_settlement() {
         .expect("queue assembler action");
     server
         .world
+        .test_world_mut()
         .step()
         .expect("settle rejected assembler action");
 
     assert!(
         !server
             .world
+            .test_world()
             .has_factory(crate::viewer::FACTORY_ASSEMBLER_MK1)
     );
-    assert_eq!(server.world.pending_factory_builds_len(), 0);
+    assert_eq!(server.world.test_world().pending_factory_builds_len(), 0);
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity)
             .expect("builder power after rejection"),
         power_before
@@ -122,7 +127,10 @@ fn runtime_rejects_assembler_atomically_before_starter_smelter_settlement() {
         ("copper_wire", 8),
     ] {
         assert_eq!(
-            server.world.ledger_material_balance(&builder_ledger, kind),
+            server
+                .world
+                .test_world()
+                .ledger_material_balance(&builder_ledger, kind),
             amount,
             "rejected build consumed {kind}"
         );
@@ -159,7 +167,11 @@ fn starter_milestone_survives_latest_recipe_and_restart() {
         ))
         .expect("queue starter iron settlement");
     for _ in 0..12 {
-        server.world.step().expect("settle starter iron settlement");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("settle starter iron settlement");
         if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
             break;
         }
@@ -189,10 +201,12 @@ fn starter_milestone_survives_latest_recipe_and_restart() {
     );
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger, "copper_ore", 36)
         .expect("seed later recipe");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund later recipe");
     let completed_before = server.world.state().industry_progress.completed_recipe_jobs;
@@ -212,7 +226,11 @@ fn starter_milestone_survives_latest_recipe_and_restart() {
         ))
         .expect("queue follow-up recipe");
     for _ in 0..12 {
-        server.world.step().expect("settle follow-up recipe");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("settle follow-up recipe");
         if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
             break;
         }

@@ -137,7 +137,7 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
             ),
     )
     .expect("runtime server");
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -151,8 +151,10 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
         .expect("decode continuation scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
     let (mut writer, _client) = test_writer_pair();
@@ -230,7 +232,7 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
             next_request_seen,
             wait_feedback_seen,
             _wait_scheduled,
-        ) = read_progress(&server.world);
+        ) = read_progress(server.world.test_world());
         if stale_feedback_seen {
             break;
         }
@@ -248,7 +250,7 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
         next_request_seen,
         _wait_feedback_seen,
         _wait_scheduled,
-    ) = read_progress(&server.world);
+    ) = read_progress(server.world.test_world());
     // No provider work remains after the bounded poll. Release the process
     // environment lock before inspecting the recorded evidence so a later
     // assertion failure cannot poison the shared test lock and cascade.
@@ -312,6 +314,7 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
     assert!(
         server
             .world
+            .test_world()
             .cognition()
             .get("cognition_journal")
             .and_then(|journal| journal.get("events"))
@@ -333,12 +336,21 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
         }),
         "provider Wait must not emit the legacy ad-hoc expiry reason: {feedbacks:?}"
     );
-    assert!(!server.world.journal().events.iter().any(|event| matches!(
-        event.body,
-        crate::runtime::WorldEventBody::Domain(crate::runtime::DomainEvent::ActionAccepted { .. })
-            | crate::runtime::WorldEventBody::EffectQueued(_)
-            | crate::runtime::WorldEventBody::ReceiptAppended(_)
-    )));
+    assert!(
+        !server
+            .world
+            .test_world()
+            .journal()
+            .events
+            .iter()
+            .any(|event| matches!(
+                event.body,
+                crate::runtime::WorldEventBody::Domain(
+                    crate::runtime::DomainEvent::ActionAccepted { .. }
+                ) | crate::runtime::WorldEventBody::EffectQueued(_)
+                    | crate::runtime::WorldEventBody::ReceiptAppended(_)
+            ))
+    );
 }
 
 #[test]
@@ -386,6 +398,7 @@ fn exhausted_stale_replan_disposition_never_claims_a_queued_replacement() {
     assert!(
         server
             .world
+            .test_world()
             .agent_causal_receipts("agent-0")
             .unwrap()
             .is_empty()
@@ -492,6 +505,7 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
     super::provider_continuation_drains::install_cognition_scheduler(&mut server);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(&agent_id)
         .unwrap();
     super::agent_memory_correction_control::drive_provider_action(&mut server, false).unwrap();
@@ -520,8 +534,13 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
         );
         std::thread::sleep(Duration::from_millis(2));
     }
-    let receipts_before = server.world.agent_causal_receipts(&agent_id).unwrap().len();
-    server.world.step().unwrap();
+    let receipts_before = server
+        .world
+        .test_world()
+        .agent_causal_receipts(&agent_id)
+        .unwrap()
+        .len();
+    server.world.test_world_mut().step().unwrap();
     // Fail the exact terminal's strict write before the delayed response is
     // released. The previous checkpoint and prepared actor must survive.
     let checkpoint_before_failed_write = std::fs::read(&path).unwrap();
@@ -567,7 +586,12 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
         if terminal["status"] == "rejected" && terminal["reject_reason"] == "stale_base" {
             saw_terminal = true;
             assert_eq!(
-                server.world.agent_causal_receipts(&agent_id).unwrap().len(),
+                server
+                    .world
+                    .test_world()
+                    .agent_causal_receipts(&agent_id)
+                    .unwrap()
+                    .len(),
                 receipts_before
             );
             break;
@@ -591,14 +615,21 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
         saved_terminal["decision_request_id"].as_str().unwrap()
     );
     assert_eq!(
-        server.world.runtime_feedback_outbox().unwrap().len(),
+        server
+            .world
+            .test_world()
+            .runtime_feedback_outbox()
+            .unwrap()
+            .len(),
         2,
         "crash cut leaves seq3 only in the exact terminal checkpoint"
     );
     let sequence_before = checkpoint["provider_feedback_seq"].clone();
     let mut restored = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     restored.configure_provider_lineage_store(path.clone());
-    restored.restore_provider_lineage(&server.world).unwrap();
+    restored
+        .restore_provider_lineage(server.world.test_world())
+        .unwrap();
     *server.llm_sidecar = restored;
     register_runtime_session(
         &mut server,
@@ -637,6 +668,7 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
     );
     let mut acknowledged = server
         .world
+        .test_world()
         .runtime_feedback_outbox()
         .unwrap()
         .into_iter()
@@ -704,6 +736,7 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
     );
     let receipt = server
         .world
+        .test_world()
         .agent_causal_receipts(&agent_id)
         .unwrap()
         .pop()

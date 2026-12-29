@@ -151,20 +151,22 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     );
-    let base_world = server.world.clone();
+    let base_world = server.world.test_world().clone();
     let base_nonces = server.llm_sidecar.player_auth_last_nonce.clone();
     // A service view remains a projection after it has been authenticated.
     for has_verified_view in [false, true] {
         for operation_index in 0..4 {
-            server.world = base_world.clone();
+            server.world.replace_test_world(base_world.clone());
             server.llm_sidecar.player_auth_last_nonce = base_nonces.clone();
             server.config.world_service = None;
+            server.world.sync_mode(false);
             server.verified_world_view = None;
             let command = runtime_commands(&server, &agent_id).remove(operation_index);
             server.config.world_service = Some(super::super::mock_http::test_world_service_config(
                 "http://127.0.0.1:1",
                 &server.config.world_id,
             ));
+            server.world.sync_mode(true);
             if has_verified_view {
                 server.verified_world_view = Some(
                     super::super::periodic_connection_lifecycle::verified_service_view(&server),
@@ -192,10 +194,11 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
             )
             .expect("actual owner signature verifies before testing the service boundary");
             let before_snapshot = serde_json::to_value(server.world.snapshot()).unwrap();
-            let before_journal = serde_json::to_value(server.world.journal()).unwrap();
-            let before_cognition = server.world.cognition().clone();
+            let before_journal = serde_json::to_value(server.world.test_world().journal()).unwrap();
+            let before_cognition = server.world.test_world().cognition().clone();
             let before_root = server
                 .world
+                .test_world()
                 .execution_state_identity()
                 .unwrap()
                 .state_root_hash;
@@ -214,18 +217,19 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                 before_snapshot
             );
             assert_eq!(
-                serde_json::to_value(server.world.journal()).unwrap(),
+                serde_json::to_value(server.world.test_world().journal()).unwrap(),
                 before_journal
             );
             assert_eq!(
                 server
                     .world
+                    .test_world()
                     .execution_state_identity()
                     .unwrap()
                     .state_root_hash,
                 before_root
             );
-            assert_eq!(server.world.cognition(), &before_cognition);
+            assert_eq!(server.world.test_world().cognition(), &before_cognition);
             assert!(
                 server
                     .llm_sidecar
@@ -237,6 +241,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
             // success proves denial neither consumed authentication nor
             // changed the pending intent/delegation preconditions.
             server.config.world_service = None;
+            server.world.sync_mode(false);
             server.verified_world_view = None;
             let offline_command = request.command.clone();
             let offline = server.handle_agency_control_request(request.clone());
@@ -251,7 +256,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                     .is_err()
             );
             assert_ne!(
-                server.world.cognition(),
+                server.world.test_world().cognition(),
                 &before_cognition,
                 "offline authorization must alter the actual delegation/control ledger"
             );
@@ -264,6 +269,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                 } => {
                     let rows = server
                         .world
+                        .test_world()
                         .agent_delegation_authorizations(&agent_id)
                         .unwrap();
                     let grant = &rows
@@ -284,6 +290,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                 } => {
                     let rows = server
                         .world
+                        .test_world()
                         .agent_delegation_authorizations(&agent_id)
                         .unwrap();
                     let grant = &rows
@@ -303,6 +310,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                 } => {
                     let (actual, _) = server
                         .world
+                        .test_world()
                         .signed_owner_control_replay(&request, &server.current_owner_authority())
                         .unwrap()
                         .unwrap();
@@ -328,6 +336,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                 } => {
                     let (actual, disposition) = server
                         .world
+                        .test_world()
                         .signed_owner_control_replay(&request, &server.current_owner_authority())
                         .unwrap()
                         .unwrap();

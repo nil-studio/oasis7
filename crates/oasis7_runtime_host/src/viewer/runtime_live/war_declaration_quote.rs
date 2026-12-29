@@ -48,7 +48,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             actor_id,
             verified.player_id.as_str(),
@@ -63,6 +63,7 @@ impl ViewerRuntimeLiveServer {
         // Verification and the session binding both trim the player ID. The
         // verified actor therefore owns the base quote and its optional preview.
         self.world
+            .read_world()
             .war_declaration_quote(
                 actor_id,
                 request.aggressor_alliance_id.as_str(),

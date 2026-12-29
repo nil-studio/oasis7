@@ -109,7 +109,7 @@ impl ViewerRuntimeLiveServer {
             return err("player_session_invalid", &m);
         }
         if super::control_plane::ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             aid,
             &ver.player_id,
@@ -118,7 +118,8 @@ impl ViewerRuntimeLiveServer {
         .is_err()
             || self
                 .world
-                .current_agent_owner(aid)
+                .local_world()
+                .and_then(|world| world.current_agent_owner(aid))
                 .is_none_or(|c| c.player_id != ver.player_id)
         {
             return err("agent_control_forbidden", "player is not current owner");
@@ -129,9 +130,13 @@ impl ViewerRuntimeLiveServer {
         {
             return err("auth_nonce_replay", &m);
         }
-        let Ok(sanitized) = self
-            .world
-            .apply_owner_custom_callsign(aid, &ver.player_id, callsign)
+        let Some(local_world) = self.world.local_world_mut() else {
+            return err(
+                "canonical_agency_control_unavailable",
+                "local callsign mutation is unavailable in WorldService mirror mode",
+            );
+        };
+        let Ok(sanitized) = local_world.apply_owner_custom_callsign(aid, &ver.player_id, callsign)
         else {
             return err("invalid_request", "callsign rejected");
         };

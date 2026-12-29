@@ -203,7 +203,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             adjudicator_agent_id,
             verified.player_id.as_str(),
@@ -304,7 +304,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             verified.player_id.as_str(),
@@ -384,7 +384,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             declarer_agent_id,
             verified.player_id.as_str(),
@@ -547,7 +547,7 @@ impl ViewerRuntimeLiveServer {
                 })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             publisher_agent_id,
             player,
@@ -561,7 +561,10 @@ impl ViewerRuntimeLiveServer {
         })?;
         runtime_publish_quote(
             self.world.state(),
-            &self.world.journal().events,
+            self.world
+                .local_world()
+                .map(|w| w.journal().events.as_slice())
+                .unwrap_or(&[]),
             publisher_agent_id,
             request,
         )
@@ -607,7 +610,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             publisher_agent_id,
             verified.player_id.as_str(),

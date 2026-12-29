@@ -32,13 +32,13 @@ fn restart_provider_server(
     // Runtime world is loaded. The bootstrap Minimal world intentionally has
     // no provider capability identity and must never be used for payer lookup.
     let mut server = ViewerRuntimeLiveServer::new(config).expect("restarted Runtime live server");
-    server.world = world;
+    server.world.replace_test_world(world);
     server
         .llm_sidecar
         .configure_provider_lineage_store(lineage_path.to_path_buf());
     server
         .llm_sidecar
-        .restore_provider_lineage(&server.world)
+        .restore_provider_lineage(server.world.test_world())
         .expect("restore provider lineage against authoritative Runtime world");
     server
 }
@@ -124,7 +124,7 @@ fn assert_provider_wait_post_admission_fault_is_compensated(
         runtime_config().with_provider_lineage_store(lineage_path.clone()),
     )
     .expect("runtime server");
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -138,8 +138,10 @@ fn assert_provider_wait_post_admission_fault_is_compensated(
         .expect("decode continuation scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
     // SAFETY: This test holds the canonical provider environment lock.
@@ -233,13 +235,14 @@ fn assert_provider_wait_post_admission_fault_is_compensated(
         assert!(
             server
                 .world
+                .test_world()
                 .cognition_in_flight_wakes()
                 .expect("Runtime in-flight wakes")
                 .is_empty(),
             "compensation must not leave a Runtime wake for compatibility handling"
         );
         assert!(
-            server.world.cognition()["continuations"]
+            server.world.test_world().cognition()["continuations"]
                 .as_array()
                 .is_some_and(|continuations| {
                     continuations.iter().all(|continuation| {
@@ -280,13 +283,16 @@ fn assert_provider_wait_post_admission_fault_is_compensated(
             assert!(
                 server
                     .llm_sidecar
-                    .retry_provider_wait_compensation(&mut server.world)
+                    .retry_provider_wait_compensation(server.world.test_world_mut())
                     .expect("retry real persistence fault after blocker removal"),
                 "real persistence fault must be retryable on the same server"
             );
         }
-        let mut restarted =
-            restart_provider_server(runtime_config(), server.world.clone(), &lineage_path);
+        let mut restarted = restart_provider_server(
+            runtime_config(),
+            server.world.test_world().clone(),
+            &lineage_path,
+        );
         wait_for_provider_phase(
             "provider Wait recovery after restore",
             Duration::from_secs(5),
@@ -317,6 +323,7 @@ fn assert_provider_wait_post_admission_fault_is_compensated(
         assert!(
             restarted
                 .world
+                .test_world()
                 .cognition_in_flight_wakes()
                 .expect("Runtime in-flight wakes after recovery")
                 .is_empty(),
@@ -484,7 +491,7 @@ fn runtime_provider_wait_real_checkpoint_blocker_retries_same_server_then_reload
         runtime_config().with_provider_lineage_store(lineage_path.clone()),
     )
     .expect("runtime server");
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -498,8 +505,10 @@ fn runtime_provider_wait_real_checkpoint_blocker_retries_same_server_then_reload
         .expect("decode continuation scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
 
@@ -574,7 +583,7 @@ fn runtime_provider_wait_real_checkpoint_blocker_retries_same_server_then_reload
     assert!(
         server
             .llm_sidecar
-            .retry_provider_wait_compensation(&mut server.world)
+            .retry_provider_wait_compensation(server.world.test_world_mut())
             .expect("retry real checkpoint cleanup")
     );
     let cleaned: serde_json::Value = serde_json::from_slice(
@@ -594,8 +603,11 @@ fn runtime_provider_wait_real_checkpoint_blocker_retries_same_server_then_reload
     assert_eq!(decision_requests(), 1);
 
     // Reload the persisted cleanup before allowing a later fresh provider turn.
-    let mut restarted =
-        restart_provider_server(runtime_config(), server.world.clone(), &lineage_path);
+    let mut restarted = restart_provider_server(
+        runtime_config(),
+        server.world.test_world().clone(),
+        &lineage_path,
+    );
     assert!(
         !restarted.llm_sidecar.has_provider_wait_recovery("agent-0"),
         "reload must observe persisted compensation cleanup"

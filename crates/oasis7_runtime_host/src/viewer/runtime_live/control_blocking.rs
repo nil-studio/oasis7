@@ -331,10 +331,14 @@ impl ViewerRuntimeLiveServer {
                 .unwrap_or(false)
         } else {
             self.world
-                .capability_revocation_state()
-                .participants
-                .policy
-                .as_ref()
+                .local_world()
+                .and_then(|world| {
+                    world
+                        .capability_revocation_state()
+                        .participants
+                        .policy
+                        .as_ref()
+                })
                 .is_some_and(|policy| policy.enabled && policy.registry_complete)
         }
     }
@@ -417,12 +421,15 @@ impl ViewerRuntimeLiveServer {
             snapshot_player_id
                 .and_then(|player_id| self.llm_sidecar.bound_agent_for_player(player_id))
         };
+        let epoch_length_ticks = self
+            .world
+            .local_world()
+            .map(|world| world.governance_execution_policy().epoch_length_ticks)
+            .unwrap_or_else(|| {
+                crate::runtime::GovernanceExecutionPolicy::default().epoch_length_ticks
+            });
         let primary_agent_claim = snapshot_bound_agent_id.and_then(|agent_id| {
-            build_player_agent_claim_snapshot(
-                runtime_state,
-                agent_id,
-                self.world.governance_execution_policy().epoch_length_ticks,
-            )
+            build_player_agent_claim_snapshot(runtime_state, agent_id, epoch_length_ticks)
         });
         let first_agent_claim_target_bound = if self.config.world_service.is_some() {
             // Claim availability is a public ownership and existence fact,
@@ -551,7 +558,9 @@ impl ViewerRuntimeLiveServer {
                         // Service event windows omit ReceiptAppended. Never
                         // complete a signed observation with a mirror event.
                         receipt_ref: if offline {
-                            committed_receipt_tuple(intent, self.world.journal())
+                            self.world
+                                .local_world()
+                                .and_then(|world| committed_receipt_tuple(intent, world.journal()))
                         } else {
                             None
                         },
@@ -689,13 +698,14 @@ impl ViewerRuntimeLiveServer {
                         })
                 })
             });
-            player_gameplay.gameplay_capability =
-                serde_json::to_value(self.world.gameplay_capability_query(
+            player_gameplay.gameplay_capability = self.world.local_world().and_then(|world| {
+                serde_json::to_value(world.gameplay_capability_query(
                     subject,
                     "current_industrial_capability",
                     execution_actor,
                 ))
-                .ok();
+                .ok()
+            });
         }
 
         if owner_sync_pending {
@@ -739,7 +749,8 @@ impl ViewerRuntimeLiveServer {
         {
             player_gameplay.recipe_substitution = self
                 .world
-                .world_rule_status(Some(agent_id))
+                .local_world()
+                .and_then(|world| world.world_rule_status(Some(agent_id)))
                 .and_then(|status| status.get("recipe_substitution").cloned())
                 .filter(|value| !value.is_null());
         }
@@ -761,14 +772,14 @@ impl ViewerRuntimeLiveServer {
             && primary_intent.source_class.as_deref() == Some("runtime_projection")
             && primary_intent.freshness.as_deref() == Some("current")
         {
-            primary_intent.agency_read_model = Some(
+            primary_intent.agency_read_model = self.world.local_world().map(|world| {
                 super::player_agency_projection::project_player_agency_read_model(
-                    &self.world,
+                    world,
                     &self.llm_sidecar,
                     agent_id,
                     primary_intent.intent_id.as_deref(),
-                ),
-            );
+                )
+            });
         }
         player_gameplay.micro_depot_facilities = self
             .seed_model
@@ -880,7 +891,7 @@ impl ViewerRuntimeLiveServer {
             LiveControl::Play | LiveControl::Step { .. } => {
                 self.configure_service_provider();
                 self.llm_sidecar
-                    .ensure_gameplay_ready(&self.world, &self.snapshot_config)
+                    .ensure_gameplay_ready(self.world.read_world(), &self.snapshot_config)
             }
         }
     }
@@ -893,7 +904,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<(), (String, String)> {
         self.configure_service_provider();
         self.llm_sidecar
-            .ensure_gameplay_ready(&self.world, &self.snapshot_config)
+            .ensure_gameplay_ready(self.world.read_world(), &self.snapshot_config)
             .map_err(|message| {
                 let code = if self.llm_sidecar.is_llm_mode() {
                     "llm_init_failed"
@@ -920,7 +931,11 @@ impl ViewerRuntimeLiveServer {
                 .state()
                 .time
                 .saturating_sub(baseline_logical_time),
-            latest_runtime_event_seq(&self.world).saturating_sub(baseline_event_seq),
+            self.world
+                .local_world()
+                .map(latest_runtime_event_seq)
+                .unwrap_or(0)
+                .saturating_sub(baseline_event_seq),
         )
     }
 

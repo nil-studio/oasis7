@@ -146,7 +146,9 @@ fn stale_starter_binding_without_runtime_agent_keeps_first_agent_claim_action() 
             false,
         )
         .expect("seed stale binding");
-    server.world = crate::runtime::World::new_production_hardened();
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_production_hardened());
     assert!(server.world.state().agents.is_empty());
 
     let snapshot = server.compat_snapshot(Some("new-player"));

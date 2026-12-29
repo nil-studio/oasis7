@@ -62,7 +62,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             verified.player_id.as_str(),
@@ -97,6 +97,7 @@ impl ViewerRuntimeLiveServer {
             .collect::<Vec<_>>();
         let preview = self
             .world
+            .read_world()
             .market_quote_decision_preview(&MaterialLedgerId::agent(agent_id), &consume);
         Ok(quote_presentation::market(agent_id, &preview))
     }

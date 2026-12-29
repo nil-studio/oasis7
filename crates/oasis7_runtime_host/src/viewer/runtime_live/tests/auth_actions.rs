@@ -444,6 +444,7 @@ fn runtime_background_play_tolerates_transient_llm_failure_after_confirmed_progr
     .expect("runtime server");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
     let (mut writer, _client) = test_writer_pair();
@@ -466,7 +467,7 @@ fn runtime_background_play_tolerates_transient_llm_failure_after_confirmed_progr
     }
     let progress_confirmed = server.confirmed_player_gameplay_progress_time.is_some();
     let advanced_time = server.world.state().time;
-    let baseline_journal_len = server.world.journal().events.len();
+    let baseline_journal_len = server.world.test_world().journal().events.len();
 
     let mut failure_observed = false;
     let failure_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -502,7 +503,7 @@ fn runtime_background_play_tolerates_transient_llm_failure_after_confirmed_progr
         "the Runtime base must remain stable while the transient provider response is pending"
     );
     assert!(
-        !server.world.journal().events[baseline_journal_len..]
+        !server.world.test_world().journal().events[baseline_journal_len..]
             .iter()
             .any(|event| matches!(
                 event.body,

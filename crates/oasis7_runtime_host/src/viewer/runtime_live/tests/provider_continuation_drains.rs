@@ -19,7 +19,7 @@ fn wait_for_provider_phase(
 }
 
 pub(super) fn install_cognition_scheduler(server: &mut ViewerRuntimeLiveServer) {
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -33,6 +33,7 @@ pub(super) fn install_cognition_scheduler(server: &mut ViewerRuntimeLiveServer) 
         .expect("decode continuation scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
 }
 
 pub(super) fn drain_step_provider_response(
@@ -57,7 +58,7 @@ pub(super) fn drain_step_provider_response(
 }
 
 pub(super) fn drain_final_continuation(server: &mut ViewerRuntimeLiveServer) -> Result<(), String> {
-    server.world.step().map_err(|error| {
+    server.world.test_world_mut().step().map_err(|error| {
         format!("normal Runtime tick selects final continuation wake: {error:?}")
     })?;
     server
@@ -70,7 +71,7 @@ pub(super) fn drain_final_continuation(server: &mut ViewerRuntimeLiveServer) -> 
             server.llm_sidecar.request_decision();
             match server.enqueue_llm_action_from_sidecar() {
                 Ok(None) => {
-                    let cognition = server.world.cognition();
+                    let cognition = server.world.test_world().cognition();
                     let budget_exhausted =
                         cognition["continuations"]
                             .as_array()
@@ -83,6 +84,7 @@ pub(super) fn drain_final_continuation(server: &mut ViewerRuntimeLiveServer) -> 
                             });
                     let no_selected_wake = server
                         .world
+                        .test_world()
                         .cognition_in_flight_wakes()
                         .map_err(|error| format!("inspect final continuation wake: {error:?}"))?
                         .is_empty();
