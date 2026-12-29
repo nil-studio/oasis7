@@ -195,14 +195,14 @@ fn concurrent_claim_conflict_charges_only_winner() {
     let mut world = setup_claim_world(1_000 * OC, 0);
     let journal_len_before = world.journal().events.len();
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "carol".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
+    world.submit_action(crate::new_claim_agent_action(
+        "carol".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("process competing claims");
 
     let claim = world.agent_claim("bob").expect("winning claim persisted");
@@ -249,16 +249,16 @@ fn concurrent_claim_conflict_charges_only_winner() {
 fn claimed_agent_rejects_second_owner() {
     let mut world = setup_claim_world(1_000 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("initial claim");
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "carol".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "carol".to_string(),
+        "bob".to_string(),
+    ));
     let journal_len_before = world.journal().events.len();
     world.step().expect("reject duplicate claim");
 
@@ -285,10 +285,10 @@ fn legacy_reputation_tier_scales_second_slot_and_enforces_claim_cap() {
     register_agent(&mut world, "dave");
     register_agent(&mut world, "erin");
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim slot 1");
     let first_claim = world.agent_claim("bob").expect("slot 1 claim").clone();
 
@@ -304,10 +304,10 @@ fn legacy_reputation_tier_scales_second_slot_and_enforces_claim_cap() {
     assert_eq!(world.claimed_agent_count("alice"), 2);
 
     let journal_len_before = world.journal().events.len();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "dave".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "dave".to_string(),
+    ));
     world.step().expect("reject slot 3 over cap");
 
     let rejection = world.journal().events[journal_len_before..]
@@ -335,18 +335,18 @@ fn legacy_reputation_tier_scales_second_slot_and_enforces_claim_cap() {
 fn release_refunds_remaining_bond_after_cooldown() {
     let mut world = setup_claim_world(2_000 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim agent");
     let claim = world.agent_claim("bob").expect("claim").clone();
     let cooldown_epochs = claim.release_cooldown_epochs;
 
-    world.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_release_agent_claim_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("request release");
     assert!(
         world
@@ -390,10 +390,10 @@ fn release_refunds_remaining_bond_after_cooldown() {
 fn grace_claim_recovers_when_owner_refills_before_deadline() {
     let mut world = setup_claim_world(325 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim agent");
     world.step().expect("enter grace");
 
@@ -429,10 +429,10 @@ fn grace_claim_recovers_when_owner_refills_before_deadline() {
 fn missed_upkeep_enters_grace_then_forced_reclaim() {
     let mut world = setup_claim_world(325 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim agent");
     assert_eq!(world.main_token_liquid_balance("alice"), 0);
     let initial_claim = world.agent_claim("bob").expect("claim exists").clone();
@@ -489,10 +489,10 @@ fn missed_upkeep_enters_grace_then_forced_reclaim() {
 fn idle_claim_emits_warning_then_reclaims() {
     let mut world = setup_claim_world(2_000 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim agent");
     let claim = world.agent_claim("bob").expect("claim").clone();
     let warning_epochs = claim.idle_warning_epochs;
@@ -555,10 +555,10 @@ fn idle_claim_emits_warning_then_reclaims() {
 fn slot_1_claim_can_spend_restricted_balance() {
     let mut world = setup_claim_world_with_balances(50 * OC, 325 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world
         .step()
         .expect("claim first agent with restricted balance");
@@ -579,10 +579,10 @@ fn slot_1_claim_can_spend_restricted_balance() {
 fn mixed_slot_1_claim_tracks_bond_provenance_and_refunds_back_to_source_buckets() {
     let mut world = setup_claim_world_with_balances(500 * OC, 150 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim first agent with mixed funding");
     let claim = world.agent_claim("bob").expect("claim exists").clone();
     assert_eq!(claim.upfront_restricted_spent_amount, 150 * OC);
@@ -590,10 +590,10 @@ fn mixed_slot_1_claim_tracks_bond_provenance_and_refunds_back_to_source_buckets(
     assert_eq!(claim.claim_bond_locked_restricted_amount, 50 * OC);
     assert_eq!(claim.claim_bond_locked_liquid_amount, 150 * OC);
 
-    world.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_release_agent_claim_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("request release");
     for _ in 0..claim.release_cooldown_epochs.saturating_sub(1) {
         world.step().expect("advance release cooldown");
@@ -638,17 +638,17 @@ fn slot_2_claim_cannot_spend_restricted_balance() {
     );
     let mut world = setup_claim_world_with_balances(200 * OC, 500 * OC, 10);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim slot 1");
 
     let journal_len_before = world.journal().events.len();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "carol".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "carol".to_string(),
+    ));
     world.step().expect("reject slot 2 without enough liquid");
 
     assert!(world.agent_claim("carol").is_none());
@@ -675,10 +675,10 @@ fn slot_2_claim_cannot_spend_restricted_balance() {
 fn slot_1_upkeep_uses_restricted_balance_before_liquid() {
     let mut world = setup_claim_world_with_balances(100 * OC, 350 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim first agent");
     let claimed_at_epoch = world
         .agent_claim("bob")
@@ -711,10 +711,10 @@ fn slot_1_upkeep_uses_restricted_balance_before_liquid() {
 fn forced_reclaim_preserves_refund_provenance_after_mixed_funding() {
     let mut world = setup_claim_world_with_balances(1_000 * OC, 150 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim first agent");
     let claim = world.agent_claim("bob").expect("claim exists").clone();
 
@@ -825,10 +825,10 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
     });
     world.step().expect("issue restricted grant");
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim using restricted grant");
     let claim = world.agent_claim("bob").expect("claim exists").clone();
     assert_eq!(claim.claim_bond_locked_restricted_amount, 200 * OC);
@@ -861,10 +861,10 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
         0
     );
 
-    world.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_release_agent_claim_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world
         .step()
         .expect("request release after grant termination");

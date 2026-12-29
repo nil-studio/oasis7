@@ -162,10 +162,10 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
         public_key: Some("pk-starter".to_string()),
     });
     // Day-0 slot-1 Agent claim for a zero-balance account auto-funds from liveops pool.
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "claimer-agent".to_string(),
-        target_agent_id: "target-agent".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "claimer-agent".to_string(),
+        "target-agent".to_string(),
+    ));
     world.step().expect("day0 starter OC and slot-1 claim");
 
     assert_eq!(

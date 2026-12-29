@@ -2,10 +2,7 @@ use super::*;
 
 fn claimed(balance: u128) -> World {
     let mut world = setup_claim_world(balance, 0);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action("alice".into(), "bob".into()));
     world.step().unwrap();
     world
 }
@@ -20,10 +17,10 @@ fn release() -> (World, DomainEvent) {
         .upkeep_paid_through_epoch = 100;
     let base = World::new_with_state(state);
     let mut action = base.clone();
-    action.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    action.submit_action(crate::new_release_agent_claim_action(
+        "alice".into(),
+        "bob".into(),
+    ));
     action.step().unwrap();
     let event = action
         .journal()
@@ -321,10 +318,10 @@ fn success_has_no_monetary_side_effects_routes_owner_only_and_matches_action() {
     }
     let (base, _) = release();
     let mut action = base.clone();
-    action.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    action.submit_action(crate::new_release_agent_claim_action(
+        "alice".into(),
+        "bob".into(),
+    ));
     action.step().unwrap();
     let event = action
         .journal()

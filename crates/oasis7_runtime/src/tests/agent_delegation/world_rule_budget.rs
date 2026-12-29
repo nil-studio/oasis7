@@ -21,10 +21,10 @@ fn manufacturing_base() -> WorldState {
     world
         .set_main_token_account_balance_with_restricted(AGENT_ID, 100_000_000_000_000, 0, 0)
         .unwrap();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: AGENT_ID.into(),
-        target_agent_id: "primary".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        AGENT_ID.into(),
+        "primary".into(),
+    ));
     world.step().unwrap();
     let mut state = world.state().clone();
     state.factories.insert(

@@ -272,10 +272,10 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
     ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "claimer".into(),
-        target_agent_id: "target".into(),
-    });
+    let last = source.submit_action(crate::new_claim_agent_action(
+        "claimer".into(),
+        "target".into(),
+    ));
     compare(source, last, |prefix, events| {
         let state = &prefix.state;
         assert_eq!(

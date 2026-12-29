@@ -488,6 +488,7 @@ where
         let Action::ReleaseAgentClaim {
             claimer_agent_id,
             target_agent_id,
+            ..
         } = &selected.action
         else {
             return Ok(None);

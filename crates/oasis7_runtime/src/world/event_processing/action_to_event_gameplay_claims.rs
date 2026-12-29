@@ -21,6 +21,7 @@ impl World {
             Action::ClaimAgent {
                 claimer_agent_id,
                 target_agent_id,
+                ..
             } => crate::world::claim_acquisition_admission::hot_claim(
                 self,
                 action_id,
@@ -30,6 +31,7 @@ impl World {
             Action::ReleaseAgentClaim {
                 claimer_agent_id,
                 target_agent_id,
+                ..
             } => Ok(crate::world::claim_release_admission::hot_release(
                 self,
                 action_id,

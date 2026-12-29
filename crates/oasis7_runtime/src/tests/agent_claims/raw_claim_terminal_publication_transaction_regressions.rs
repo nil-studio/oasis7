@@ -29,15 +29,12 @@ fn reclaimed(event: &DomainEvent) -> bool {
 
 fn release_fixture() -> (World, DomainEvent) {
     let mut world = setup_claim_world(2_000 * OC, 0);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action("alice".into(), "bob".into()));
     world.step().unwrap();
-    world.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    world.submit_action(crate::new_release_agent_claim_action(
+        "alice".into(),
+        "bob".into(),
+    ));
     world.step().unwrap();
     let mut state = world.state().clone();
     state
@@ -57,25 +54,19 @@ fn release_fixture() -> (World, DomainEvent) {
 
 fn reclaim_fixture() -> (World, DomainEvent) {
     let mut world = setup_claim_world(325 * OC, 0);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action("alice".into(), "bob".into()));
     world.step().unwrap();
     event_after_steps(world, reclaimed)
 }
 
 fn terminal_from(mut world: World, release: bool) -> (World, DomainEvent) {
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action("alice".into(), "bob".into()));
     world.step().unwrap();
     if release {
-        world.submit_action(Action::ReleaseAgentClaim {
-            claimer_agent_id: "alice".into(),
-            target_agent_id: "bob".into(),
-        });
+        world.submit_action(crate::new_release_agent_claim_action(
+            "alice".into(),
+            "bob".into(),
+        ));
         world.step().unwrap();
         let mut state = world.state().clone();
         state

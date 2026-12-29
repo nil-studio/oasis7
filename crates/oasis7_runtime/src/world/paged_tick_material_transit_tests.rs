@@ -254,10 +254,7 @@ fn assert_hot_transfer_prefix(dispatch: bool, charge_between_transits: bool) {
             .set(ResourceKind::Data, 7)
             .unwrap();
     }
-    let original = Action::ClaimAgent {
-        claimer_agent_id: OPERATOR.into(),
-        target_agent_id: OPERATOR.into(),
-    };
+    let original = crate::new_claim_agent_action(OPERATOR.into(), OPERATOR.into());
     let reserved = transfer(target.clone(), 100, Some("a-route"), false);
     for action in [
         original,

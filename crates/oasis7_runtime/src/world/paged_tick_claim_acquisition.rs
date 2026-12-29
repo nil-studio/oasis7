@@ -515,6 +515,7 @@ fn prepare_quote<C: FnMut() -> bool>(
     let Action::ClaimAgent {
         claimer_agent_id,
         target_agent_id,
+        ..
     } = &selected.action
     else {
         return Ok(None);

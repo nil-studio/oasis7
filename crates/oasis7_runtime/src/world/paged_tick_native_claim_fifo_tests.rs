@@ -22,14 +22,8 @@ fn native_claim_fifo_rechecks_starter_ownership_and_spends_once_before_release()
             player_id: "player".into(),
             public_key: Some("key-a".into()),
         };
-        let acquire = |owner: &str| Action::ClaimAgent {
-            claimer_agent_id: owner.into(),
-            target_agent_id: "target".into(),
-        };
-        let release = || Action::ReleaseAgentClaim {
-            claimer_agent_id: "owner".into(),
-            target_agent_id: "target".into(),
-        };
+        let acquire = |owner: &str| crate::new_claim_agent_action(owner.into(), "target".into());
+        let release = || crate::new_release_agent_claim_action("owner".into(), "target".into());
         // The newly bound member needs an industrial delivery for another
         // agent. The unbound owner can buy slot one with either funding path.
         let ids = [
@@ -111,10 +105,7 @@ fn native_claim_quotes_reputation_after_same_tick_settlement() {
         open(kind),
         accept(),
         settle(),
-        Action::ClaimAgent {
-            claimer_agent_id: CREATOR.into(),
-            target_agent_id: PEER.into(),
-        },
+        crate::new_claim_agent_action(CREATOR.into(), PEER.into()),
     ]
     .map(|action| source.submit_action(action));
     let mut hot = source.clone();
