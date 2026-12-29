@@ -4,10 +4,10 @@ use super::recovery_ledger::{
 };
 use super::*;
 use oasis7_agent_api::{FeedbackEnvelopeV1, cognition_response_digest};
-use oasis7_runtime_host::decision_provider::{
+use oasis7_provider_decision::decision_provider::{
     DecisionProvider, DecisionResponse, golden_decision_provider_fixtures,
 };
-use oasis7_runtime_host::provider_loopback_http::ContinuousAgentResponseContextV1;
+use oasis7_provider_decision::provider_loopback_http::ContinuousAgentResponseContextV1;
 use oasis7_simulator::Action;
 use std::io::{Read, Write};
 use std::net::TcpListener;

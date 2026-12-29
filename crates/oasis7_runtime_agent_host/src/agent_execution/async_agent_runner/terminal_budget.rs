@@ -32,7 +32,8 @@ impl AsyncAgentRunner {
             |_| persist(),
         )
     }
-    #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
     #[expect(
         clippy::too_many_arguments,
         reason = "Keep the Agent, signed proposal, canonical predecessor/terminal, authority and restore flag explicit at this authenticated transaction boundary"

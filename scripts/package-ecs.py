@@ -48,6 +48,7 @@ ECS_ORCHESTRATION_OPT2_PACKAGES = (
     "oasis7_launcher_backend",
     "oasis7_node",
     "oasis7_runtime",
+    "oasis7_runtime_agent_host",
     "oasis7_runtime_host",
     "oasis7_runtime_world_host",
     "oasis7_world_projection",

@@ -349,7 +349,7 @@ pub(super) fn build_behavior(
             let request_builder_provider = MockDecisionProvider::new("parity-request-builder");
             let request_builder_state = request_builder_provider.shared_state();
             let mut request_builder =
-                oasis7_runtime_host::decision_provider::ProviderBackedAgentBehavior::new_legacy_compatibility(
+                oasis7_provider_decision::decision_provider::ProviderBackedAgentBehavior::new_legacy_compatibility(
                     agent_id.to_string(),
                     request_builder_provider,
                     phase1_action_catalog(),

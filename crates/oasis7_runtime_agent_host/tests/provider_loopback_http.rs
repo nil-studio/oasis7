@@ -5,11 +5,11 @@ mod common;
 mod support;
 use support::*;
 
-use oasis7_runtime_host::decision_provider::*;
-use oasis7_runtime_host::decision_provider::{DecisionResponse, FeedbackEnvelope};
-use oasis7_runtime_host::provider_loopback_adapter::*;
-use oasis7_runtime_host::provider_loopback_http::*;
-use oasis7_runtime_host::provider_material_capture::*;
+use oasis7_provider_decision::decision_provider::*;
+use oasis7_provider_decision::decision_provider::{DecisionResponse, FeedbackEnvelope};
+use oasis7_provider_decision::provider_loopback_http::*;
+use oasis7_provider_decision::provider_material_capture::*;
+use oasis7_runtime_agent_host::provider_loopback_adapter::*;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

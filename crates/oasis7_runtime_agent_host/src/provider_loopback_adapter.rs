@@ -13,7 +13,6 @@ use oasis7_wasm_abi::{
 };
 
 use crate::decision_provider::ProviderCapabilityContext;
-pub use crate::decision_provider::{DecisionProvider, DecisionProviderError};
 use crate::provider_json_admission::ProviderResponseContextLease;
 use crate::provider_loopback_http::{
     CONTINUOUS_AGENT_CONTEXT_DISCRIMINATOR, CONTINUOUS_AGENT_CONTEXT_VERSION,
@@ -25,6 +24,7 @@ use crate::provider_loopback_http::{
 use crate::provider_material_capture::{
     ProviderOriginalMaterialRefsV1, ProviderOriginalMaterialStore,
 };
+pub use oasis7_provider_decision::decision_provider::{DecisionProvider, DecisionProviderError};
 
 const DEFAULT_ID: &str = "provider_loopback_http";
 const PHASE1_REFS: &[&str] = &[

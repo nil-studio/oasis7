@@ -120,7 +120,7 @@ Developers can explore Rust/WASM modules to extend the world. Development, compi
 <summary>Implementation references for resources, history and extensions</summary>
 
 - Resource constraints: [trading implementation](./crates/oasis7_simulator/src/kernel/actions_resolution.rs).
-- World history: [memory implementation](./crates/oasis7_simulator/src/agent_memory.rs) · [persistence test source](./crates/oasis7_runtime_host/src/tests/persist.rs). Memory recovery does not establish long-term learning.
+- World history: [memory implementation](./crates/oasis7_simulator/src/agent_memory.rs) · [persistence test source](./crates/oasis7_runtime_agent_host/src/tests/persist.rs). Memory recovery does not establish long-term learning.
 - Programmable capabilities: [module lifecycle test source](./crates/oasis7_runtime/src/world/governed_module_lifecycle_transaction_regressions.rs). Deployment and upgrades remain subject to resources, permissions and governance.
 
 These are implementation and test references; specific capabilities still need validation at the relevant version.
