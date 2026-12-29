@@ -62,6 +62,8 @@ fn progress_for(
         last_height: owner.roots().height,
         first_tick: owner.roots().simulation_tick,
         last_tick: owner.roots().simulation_tick,
+        prefix_roots: std::env::var_os("OASIS7_BENCH_COMMITTED_ROWS")
+            .map(|_| Vec::with_capacity(steady_ticks as usize)),
         active_rows: Vec::with_capacity(steady_ticks as usize),
         submit_ns: Vec::with_capacity(steady_ticks as usize),
         gc_ns: Vec::with_capacity(steady_ticks as usize),
@@ -693,6 +695,9 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
             let ns = |from: Instant, to: Instant| {
                 u64::try_from(to.duration_since(from).as_nanos()).unwrap()
             };
+            if let Some(roots) = &mut progress.prefix_roots {
+                roots.push(root.clone());
+            }
             progress.active_rows.push(row_count as u64);
             progress.submit_ns.push(ns(start, submitted));
             progress
@@ -894,6 +899,9 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
         worker_trace.record(obs_guard.delta());
         last_root = root;
         last_backlog_after = backlog_after;
+        if let Some(roots) = &mut progress.prefix_roots {
+            roots.push(last_root.clone());
+        }
         progress.submit_ns.push(ns(start, t0));
         progress
             .gc_ns

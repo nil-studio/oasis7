@@ -281,8 +281,9 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        contains(github.event.pull_request.body, '[run-rule-plan-short]'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[run-committed-10000]') && 240 || 120 }}
     env:
+      COMMITTED_LONG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[run-committed-10000]') }}
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
       HOST_FLOOR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-host]') }}
@@ -327,6 +328,10 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           mkdir -p output/rule-plan
+          if [[ "$COMMITTED_LONG" == true && "$FRAME_OWNERSHIP" != true ]]; then
+            echo "::error::Committed validation requires the shared frame comparison"
+            exit 1
+          fi
           worker=target/release/oasis7-wasm-worker
           if [[ "$FLOOR_TAIL" == true && ( "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ||
                 "$PROFILE_WORKER" == true || "$AOT_WORKER" == true || "$HOST_FLOOR" == true ) ]]; then
@@ -2297,6 +2302,114 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               out.write(report)
           print(report)
+          PY
+      - name: Verify uninterrupted committed ticks at and over the batch limit
+        if: env.COMMITTED_LONG == 'true'
+        timeout-minutes: 150
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=output/rule-plan
+          sha256sum -c "$out/binaries.sha256"
+          cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:4])))')
+          test "$(nproc)" -ge 4
+          for rows in 256 257; do
+            unit="long-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$rows.service"
+            echo "AllowedCPUs=$cpus MemoryMax=4G unit=$unit" | tee -a "$out/environment.txt"
+            sudo systemd-run --wait --pipe --collect --unit="$unit" --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
+              --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
+              --property=RuntimeMaxSec=4300 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=/sys/fs/cgroup/system.slice/$unit/memory.peak" \
+              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER" \
+              --setenv=OASIS7_BENCH_CATALOG_ARM=aot --setenv=OASIS7_BENCH_NO_HOST_TRACE=1 \
+              --setenv=OASIS7_BENCH_ADVANCING_BOUNDARY=1 --setenv=OASIS7_BENCH_REQUEST_SIZING=fast \
+              --setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct --setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired \
+              --setenv=OASIS7_BENCH_DEBIT_RUN=artifact-replay --setenv=OASIS7_BENCH_ARTIFACT_METER=sequence \
+              --setenv="OASIS7_BENCH_COMMITTED_ROWS=$rows" \
+              "$PWD/target/release/examples/rule_plan_full_tick_bench" --long-steady-ticks 10000 \
+              --out "$out/committed-$rows.json" 2>&1 | tee "$out/committed-$rows.txt"
+            grep -Ex 'artifact-meter=sequence calls=[1-9][0-9]* bytes=[1-9][0-9]*' "$out/committed-$rows.txt"
+            grep -Fx 'request-sampling traced=false plain=true' "$out/committed-$rows.txt"
+          done
+          sha256sum -c "$out/binaries.sha256"
+          cd "$out"
+          python3 - <<'PY'
+          import json, math, os, re
+          from pathlib import Path
+
+          def require(ok, context):
+              if not ok:
+                  raise ValueError(f"invalid committed run {context}")
+
+          def check(data, ref, rows, ticks):
+              env = data["environment"]
+              hashes = env["artifact_digests"]
+              require(data["schema"] == "oasis7.rule_plan.committed_shared.v1" and
+                      env == dict(ref, artifact_digests=hashes) and env["profile"] == "release" and
+                      env["cpu_logical_cores"] == 4 and hashes and
+                      all(ref["artifact_digests"].get(k) == v for k,v in hashes.items()), "identity")
+              cases = {s["scenario_id"]: s for s in data["scenarios"]}
+              require(len(cases) == len(data["scenarios"]) == 4, "routes")
+              result = {}
+              for shape, suffix, progress, active in (
+                      ("diamond", "wasm_synonymous_1mod", "graph_progress", rows),
+                      ("f8_factory_wear", "wasm_1mod", "wear_progress", 8)):
+                  native = None
+                  for mode in ("native_v0", suffix):
+                      key = f"advancing_{ticks}t_{shape}_r{rows}_{mode}"
+                      s = cases[key]
+                      p = s[progress]
+                      calls = 0 if mode == "native_v0" else math.ceil(rows/256)
+                      route = mode if shape == "diamond" else ("paged_governed" if calls else "native_shadow")
+                      interval = 64 if shape == "diamond" else 32
+                      require(s["mode"] == ("wasm_synonymous_1mod" if calls else "native_v0") and s["node_count"] == int(bool(calls)) and
+                              p["route"] == route and
+                              all((v > 0) == (i % interval == 0 or i % 1000 == 0)
+                                  for i,v in enumerate(p["gc_ns"],1)), key)
+                      require(s["state_progression"] == "advancing_committed_state" and
+                              (s["batch_rows"],s["row_count"]) == (256,rows) and
+                              s["pending_fifo_backlog_before"] == 1 and s["pending_fifo_backlog_after"] == 0 and
+                              s["steady_state_ticks"] == p["requested_ticks"] == ticks and
+                              p["last_tick"] - p["first_tick"] == ticks and
+                              p["last_height"] - p["first_height"] == 2*ticks and
+                              p["active_rows"] == [active]*ticks, key)
+                      roots = p["prefix_roots"]
+                      require(len(roots) == len(set(roots)) == ticks and all(re.fullmatch("[a-f0-9]{64}", r) for r in roots)
+                              and roots[-1] == s["state_root_after"], key)
+                      if native is None:
+                          native = p
+                      else:
+                          require(native["prefix_roots"] == roots and native["first_tick"] == p["first_tick"]
+                                  and native["first_height"] == p["first_height"], key)
+                      rss = s["rss_checkpoints_1000_kib"]
+                      require(len(rss) == ticks//1000 and all(x > 0 for x in rss) and
+                              s["rss"]["exact_tree_peak"] and 0 < s["rss"]["cgroup_memory_peak_bytes"] <= 4<<30, key)
+                      workers = s["worker_ticks"]
+                      require("host_ticks" not in s and len(workers) == ticks and
+                              all(w["calls"] == w["spawns"] == calls for w in workers) and
+                              s["worker_calls"] == s["worker_spawns"] == calls*ticks and
+                              (s["fuel_used_total"] > 0) == bool(calls), key)
+                      for k in ("request", "response"):
+                          require(sum(w[k+"_bytes"] for w in workers) == s[k+"_wire_bytes"], key)
+                      whole = sorted(p["end_to_end_ns"])
+                      require(len(whole) == ticks and all(0 < t <= e and t + a + g <= e for t,e,a,g in zip(
+                          s["samples_ns"],p["end_to_end_ns"],p["submit_ns"],p["gc_ns"],strict=True)), key)
+                      result[key] = dict(p95_ms=whole[math.ceil(.95*ticks)-1]/1e6,
+                                         p99_ms=whole[math.ceil(.99*ticks)-1]/1e6,
+                                         ticks_per_second=ticks*1e9/s["total_wall_ns"],
+                                         rss_kib=rss, calls=calls*ticks)
+              return result
+
+          ref = json.loads(Path("measurements.json").read_text())["environment"]
+          report = {}
+          for rows in (256,257):
+              report.update(check(json.loads(Path(f"committed-{rows}.json").read_text()),ref,rows,10000))
+          Path("committed-summary.json").write_text(json.dumps(report,indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+              print("### Committed 10,000 ticks · shared flag · diagnostic only",file=out)
+              print("|Scenario|p95 ms|p99 ms|Tick/s|Calls|\n|---|---:|---:|---:|---:|",file=out)
+              for key,s in report.items():
+                  print(f"|{key}|{s['p95_ms']:.2f}|{s['p99_ms']:.2f}|{s['ticks_per_second']:.2f}|{s['calls']}|",file=out)
           PY
       - name: Preserve candidate diagnostics even on failure
         if: always()
