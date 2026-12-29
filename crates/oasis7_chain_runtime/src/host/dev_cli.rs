@@ -58,7 +58,15 @@ pub(super) fn parse<'a>(
     })))
 }
 
+#[cfg(test)]
 pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    run_with_reads(args, crate::task_read_adapter::DECODERS)
+}
+
+pub(super) fn run_with_reads<'a>(
+    args: impl Iterator<Item = &'a str>,
+    reads: crate::task_read::Decoders,
+) -> Result<(), String> {
     let args: Vec<&str> = args.collect();
     if args.as_slice() == ["prepare-config", "--help"] {
         println!(
@@ -94,7 +102,7 @@ pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String>
             return Err("dev node/local-provider accepts only one --config PATH".into());
         }
         let config = super::development_runtime::read_config(std::path::Path::new(path))?;
-        return super::development_runtime::run(config, require_provider);
+        return super::development_runtime::run(config, require_provider, reads);
     }
     match parse(args.into_iter())? {
         None => {

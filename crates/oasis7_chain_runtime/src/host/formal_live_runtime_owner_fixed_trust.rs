@@ -43,6 +43,7 @@ pub(crate) fn run_operation_owner_worker_with_fixed_trust(
     request: &str,
     config_digest: &str,
     expected_trust: Option<&str>,
+    decode_task: crate::task_read::formal::Decoder,
 ) -> Result<(), String> {
     owner::run_operation_worker_with_fixed_trust(
         config,
@@ -50,5 +51,6 @@ pub(crate) fn run_operation_owner_worker_with_fixed_trust(
         request,
         config_digest,
         expected_trust,
+        decode_task,
     )
 }

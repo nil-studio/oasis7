@@ -1,14 +1,5 @@
 use super::*;
 use oasis7_client_api::world_service::participant_discovery::ParticipantOwnerViewProfileV1;
-use serde_json::json;
-fn request() -> ParticipantOwnerViewRequestV1 {
-    let ns = json!({"service_id":"identity","environment_id":"test","instance_epoch":"1"});
-    serde_json::from_value(json!({
-        "owner":{"request":{"api_rev":1,"client_operation_id":"register","identity_namespace":ns,"account_id":"account","world_id":"world","genesis_digest":"genesis","owner_public_key":"ab".repeat(32),"owner_key_version":"1"},"subject_public_key":"ab".repeat(32),"signature_hex":"00".repeat(64)},
-        "admission":{"request":{"api_rev":1,"business_digest":"digest","identity_namespace":ns,"account_id":"account","world_id":"world","genesis_digest":"genesis","owner_public_key":"ab".repeat(32),"branch_id":"main","reorg_epoch":"0","policy_generation":"1","valid_from_tick":"0","valid_until_tick":"100"},"subject_public_key":"cd".repeat(32),"signature_hex":"00".repeat(64)},
-        "read":{"request":{"contract_version":1,"observation_nonce":"ef".repeat(32),"world":{"world_id":"world","genesis_digest":"genesis"},"scope_id":"agent:agent","min_commit":null,"fixed_commit":null,"deadline_unix_ms":null},"subject_public_key":"ab".repeat(32),"signature_hex":"00".repeat(64)}
-    })).unwrap()
-}
 
 #[test]
 fn guarded_actual_compact_read_rejects_before_any_world_read() {
@@ -48,7 +39,7 @@ fn guarded_actual_compact_read_rejects_before_any_world_read() {
         runtime: &runtime,
         guarded: Some((&root, &guarded)),
     };
-    let mut req = request();
+    let mut req = crate::world_service_api::owner_view_sample();
     req.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerControlV1);
     assert_eq!(
         read(&service, &req).unwrap_err(),
