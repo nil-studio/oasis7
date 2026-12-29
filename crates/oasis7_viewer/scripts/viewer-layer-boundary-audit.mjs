@@ -38,32 +38,6 @@ export const KNOWN_LAYER_DEBT = Object.freeze([
 
   // L1 raw sendJson( facade bridge remaining after #11497 -> migrate/retire with #11486
   { relPath: "crates/oasis7_viewer/software_safe_src/legacy_core.js", rule: "l1-raw-send-json", maxHits: 5, owner: "viewer_engineer", trackingIssue: "#11486" },
-
-  // L3 (.jsx) direct legacy_core.js imports -> migrate to domain_models/viewer_state_selectors.js (#11486)
-  { relPath: "crates/oasis7_viewer/software_safe_src/beacon_crisis_inspector_card.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/command_schematic_telemetry.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_canvas_renderer.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_focus_command_surface.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_host_diagnostics.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_radar_minimap.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_renderer_targets.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_spatial_inspection.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_visual_clarity.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/reprioritize_action_form.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/targets_beacons_crises_section.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_agent_claim_panel.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_app.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_command_tactical_cards.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_details_panel.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_hosted_login_gate.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_interaction_advanced_panels.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_interaction_panel.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_starter_oc_panels.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_targets_panel.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_ui_cards.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_world_diagnostics_section.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_world_stage_hero.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
 ]);
 
 export function classifyViewerLayer(relPath) {

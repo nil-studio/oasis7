@@ -1,7 +1,7 @@
 import { currentCanonicalReorgEpoch } from "./viewer_canonical_owner_read_module.js";
 import { executeSignedQuoteRequest, sendGuardedJson, sendGuardedJsonWithAck } from "./transport_session/index.js";
 import { quoteDependencyFingerprint } from "./viewer_quote_dependencies.js";
-import { buildAuthEnvelope, signAuthPayload } from "./viewer_auth_crypto.js";
+import { buildAuthEnvelope, hasInstalledSigningIdentity, signAuthPayload } from "./viewer_auth_crypto.js";
 
 export function createViewerLiveControlAndAuthProofModule({
   state, getSocket, getViewerPromptControlModule, viewerAgentChatAuthModule,
@@ -193,33 +193,95 @@ export function createViewerLiveControlAndAuthProofModule({
   const sortJsonKeys = (v) => Array.isArray(v) ? v.map(sortJsonKeys) : (v && typeof v === "object")
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortJsonKeys(v[k])]).filter(([, x]) => x !== undefined && x !== null)) : v;
 
+  const inFlightAgencyDispatches = new Set();
+
   async function sendAgencyControl(agentId, command, requestIdOverride = null, opts = null) {
     const sock = getSocket();
     if (!sock || sock.readyState !== WebSocket.OPEN) throw new Error("viewer websocket is not connected");
-    await ensureHostedPlayerAuthAvailable();
-    const targetAgentId = String(agentId || state.auth.boundAgentId || "").trim();
-    if (!state.auth.available || !targetAgentId) throw new Error("agency control requires an authenticated bound Agent session");
-    await ensureRegisteredPlayerSession(targetAgentId);
-    const feed = state.worldFeed, worldId = String(feed?.worldId || "").trim(), reorgEpoch = currentCanonicalReorgEpoch(state);
-    if (!["ready", "replay", "empty"].includes(feed?.status) || !worldId || reorgEpoch == null || feed?.stale === true) throw new Error("agency control requires current worldFeed authority");
-    const reqId = String(requestIdOverride || (globalThis.crypto?.randomUUID ? `sp-${globalThis.crypto.randomUUID()}` : `sp-${Date.now()}-${nextRequestId()}`));
-    const nonce = nextAuthNonce(), sortedCommand = sortJsonKeys(command);
-    const signerPlayerId = state.auth.playerId, signerPublicKey = state.auth.publicKey;
-    const signature = await signAuthPayload(new TextEncoder().encode(JSON.stringify({ domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId, player_id: signerPlayerId, public_key: signerPublicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand })), state.auth);
-    if (getSocket() !== sock || sock.readyState !== WebSocket.OPEN || state.auth.playerId !== signerPlayerId || state.auth.publicKey !== signerPublicKey || !["ready", "replay", "empty"].includes(state.worldFeed?.status) || state.worldFeed?.stale === true || currentCanonicalReorgEpoch(state) !== reorgEpoch || String(state.worldFeed?.worldId || "").trim() !== worldId) {
-      throw new Error("world authority changed during agency control signing");
+    const explicitAgentId = String(agentId || "").trim();
+    const initialAuth = state.auth;
+    const initialAuthAvailable = Boolean(initialAuth?.available);
+    const initialPlayerId = initialAuthAvailable ? initialAuth.playerId : null;
+    const initialPublicKey = initialAuthAvailable ? initialAuth.publicKey : null;
+    const initialHadKey = Boolean(initialPublicKey && hasInstalledSigningIdentity(initialAuth));
+    const initialBoundAgentId = String(initialAuth?.boundAgentId || "").trim();
+    const sortedCommand = sortJsonKeys(command);
+    const provisionalTarget = explicitAgentId || initialBoundAgentId;
+    const explicitReqId = requestIdOverride ? String(requestIdOverride) : "";
+    const dedupeKey = explicitReqId
+      ? `req:${initialPlayerId || ""}::${explicitReqId}`
+      : `cmd:${initialPlayerId || ""}::${provisionalTarget}::${JSON.stringify(sortedCommand)}`;
+    if (inFlightAgencyDispatches.has(dedupeKey)) {
+      throw new Error("agency control dispatch is already in flight");
     }
-    const frame = { type: "agency_control_request", request_id: reqId, player_id: signerPlayerId, public_key: signerPublicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, command: sortedCommand, auth: { scheme: "ed25519", player_id: signerPlayerId, public_key: signerPublicKey, nonce, signature } };
-    if (!opts?.awaitAck) { sendGuardedJson(sendJson, frame); return { ok: true, frame }; }
-    if (!state.pendingAgencyAcks) state.pendingAgencyAcks = new Map();
-    const ackPromise = sendGuardedJsonWithAck(sendJson, frame, {
-      ackMap: state.pendingAgencyAcks,
-      requestId: reqId,
-      timeoutMs: 10000,
-      createTimeoutResponse: () => ({ status: "error", error: { message: "agency control timed out" } }),
-    });
-    const response = await ackPromise;
-    return response?.status === "ok" ? { ok: true, frame, response } : { ok: false, frame, response, reason: String(response?.error?.message || response?.error?.code || "agency control rejected") };
+    inFlightAgencyDispatches.add(dedupeKey);
+    try {
+      await ensureHostedPlayerAuthAvailable();
+      const hostedKeyChangedUnexpectedly = initialAuthAvailable
+        && (initialHadKey || (state.auth === initialAuth && Boolean(initialPublicKey)))
+        && state.auth?.publicKey !== initialPublicKey;
+      if (
+        getSocket() !== sock
+        || sock.readyState !== WebSocket.OPEN
+        || (initialAuthAvailable && state.auth?.playerId !== initialPlayerId)
+        || hostedKeyChangedUnexpectedly
+        || (!explicitAgentId && initialBoundAgentId && String(state.auth?.boundAgentId || "").trim() !== initialBoundAgentId)
+      ) {
+        throw new Error("world authority changed during agency control signing");
+      }
+      const targetAgentId = explicitAgentId || String(state.auth?.boundAgentId || "").trim();
+      if (!state.auth?.available || !targetAgentId) throw new Error("agency control requires an authenticated bound Agent session");
+      const preRegisterAuth = state.auth;
+      const preRegisterPlayerId = preRegisterAuth.playerId;
+      const preRegisterPublicKey = preRegisterAuth.publicKey;
+      const preRegisterHadKey = Boolean(preRegisterPublicKey && hasInstalledSigningIdentity(preRegisterAuth));
+      await ensureRegisteredPlayerSession(targetAgentId);
+      const registerKeyChangedUnexpectedly = (preRegisterHadKey || (state.auth === preRegisterAuth && Boolean(preRegisterPublicKey)))
+        && state.auth?.publicKey !== preRegisterPublicKey;
+      if (
+        getSocket() !== sock
+        || sock.readyState !== WebSocket.OPEN
+        || !state.auth?.available
+        || state.auth.playerId !== preRegisterPlayerId
+        || registerKeyChangedUnexpectedly
+        || (!explicitAgentId && String(state.auth?.boundAgentId || "").trim() !== targetAgentId)
+      ) {
+        throw new Error("world authority changed during agency control signing");
+      }
+      const signerPlayerId = state.auth.playerId, signerPublicKey = state.auth.publicKey;
+      if (!signerPlayerId || !signerPublicKey) throw new Error("agency control requires an authenticated bound Agent session");
+      const feed = state.worldFeed, worldId = String(feed?.worldId || "").trim(), reorgEpoch = currentCanonicalReorgEpoch(state);
+      if (!["ready", "replay", "empty"].includes(feed?.status) || !worldId || reorgEpoch == null || feed?.stale === true) throw new Error("agency control requires current worldFeed authority");
+      const reqId = String(explicitReqId || (globalThis.crypto?.randomUUID ? `sp-${globalThis.crypto.randomUUID()}` : `sp-${Date.now()}-${nextRequestId()}`));
+      const nonce = nextAuthNonce();
+      const signature = await signAuthPayload(new TextEncoder().encode(JSON.stringify({ domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId, player_id: signerPlayerId, public_key: signerPublicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand })), state.auth);
+      if (
+        getSocket() !== sock
+        || sock.readyState !== WebSocket.OPEN
+        || state.auth?.playerId !== signerPlayerId
+        || state.auth?.publicKey !== signerPublicKey
+        || (!explicitAgentId && String(state.auth?.boundAgentId || "").trim() !== targetAgentId)
+        || !["ready", "replay", "empty"].includes(state.worldFeed?.status)
+        || state.worldFeed?.stale === true
+        || currentCanonicalReorgEpoch(state) !== reorgEpoch
+        || String(state.worldFeed?.worldId || "").trim() !== worldId
+      ) {
+        throw new Error("world authority changed during agency control signing");
+      }
+      const frame = { type: "agency_control_request", request_id: reqId, player_id: signerPlayerId, public_key: signerPublicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, command: sortedCommand, auth: { scheme: "ed25519", player_id: signerPlayerId, public_key: signerPublicKey, nonce, signature } };
+      if (!opts?.awaitAck) { sendGuardedJson(sendJson, frame); return { ok: true, frame }; }
+      if (!state.pendingAgencyAcks) state.pendingAgencyAcks = new Map();
+      const ackPromise = sendGuardedJsonWithAck(sendJson, frame, {
+        ackMap: state.pendingAgencyAcks,
+        requestId: reqId,
+        timeoutMs: 10000,
+        createTimeoutResponse: () => ({ status: "error", error: { message: "agency control timed out" } }),
+      });
+      const response = await ackPromise;
+      return response?.status === "ok" ? { ok: true, frame, response } : { ok: false, frame, response, reason: String(response?.error?.message || response?.error?.code || "agency control rejected") };
+    } finally {
+      inFlightAgencyDispatches.delete(dedupeKey);
+    }
   }
 
   return {

@@ -1,3 +1,4 @@
+import { hasInstalledSigningIdentity } from "../viewer_auth_crypto.js";
 import { isOpenViewerSocket, isSameLiveSocket } from "./epoch_action_guard.js";
 import { sendGuardedJson } from "./guarded_ws_sender.js";
 
@@ -60,10 +61,22 @@ export async function executeSignedQuoteRequest({
     generation = bumpGeneration();
   }
   const isCurrentGeneration = () => generation === getGeneration();
+  const initialAuth = state.auth;
+  const initialAuthAvailable = Boolean(initialAuth?.available);
+  const initialPlayerId = initialAuthAvailable ? initialAuth.playerId : null;
+  const initialPublicKey = initialAuthAvailable ? initialAuth.publicKey : null;
+  const initialHadKey = Boolean(initialPublicKey && hasInstalledSigningIdentity(initialAuth));
 
   try {
     await ensureHostedPlayerAuthAvailable();
-    if (!isCurrentGeneration()) {
+    const hostedKeyChangedUnexpectedly = initialAuthAvailable
+      && (initialHadKey || (state.auth === initialAuth && Boolean(initialPublicKey)))
+      && state.auth?.publicKey !== initialPublicKey;
+    if (
+      !isCurrentGeneration()
+      || (initialAuthAvailable && state.auth?.playerId !== initialPlayerId)
+      || hostedKeyChangedUnexpectedly
+    ) {
       return { ok: false, reason: supersededReason };
     }
 
@@ -77,8 +90,22 @@ export async function executeSignedQuoteRequest({
       return { ok: false, reason: sessionCheck.reason };
     }
 
+    const preRegisterAuth = state.auth;
+    const preRegisterPlayerId = preRegisterAuth?.playerId;
+    const preRegisterPublicKey = preRegisterAuth?.publicKey;
+    const preRegisterHadKey = Boolean(preRegisterPublicKey && hasInstalledSigningIdentity(preRegisterAuth));
     await ensureRegisteredPlayerSession(sessionCheck.agentId);
-    if (!isCurrentGeneration()) {
+    const registerKeyChangedUnexpectedly = (preRegisterHadKey || (state.auth === preRegisterAuth && Boolean(preRegisterPublicKey)))
+      && state.auth?.publicKey !== preRegisterPublicKey;
+    if (
+      !isCurrentGeneration()
+      || state.auth?.playerId !== preRegisterPlayerId
+      || registerKeyChangedUnexpectedly
+    ) {
+      return { ok: false, reason: supersededReason };
+    }
+    const postRegisterSessionCheck = resolveSessionAgent(state, validated.data);
+    if (!postRegisterSessionCheck.ok || postRegisterSessionCheck.agentId !== sessionCheck.agentId) {
       return { ok: false, reason: supersededReason };
     }
 
@@ -117,10 +144,13 @@ export async function executeSignedQuoteRequest({
     if (!isCurrentGeneration()) {
       return { ok: false, reason: supersededReason };
     }
+    const postSignSessionCheck = resolveSessionAgent(state, validated.data);
     if (
       !state.auth?.available
       || state.auth.playerId !== signerPlayerId
       || state.auth.publicKey !== signerPublicKey
+      || !postSignSessionCheck.ok
+      || postSignSessionCheck.agentId !== sessionCheck.agentId
     ) {
       return { ok: false, reason: supersededReason };
     }
@@ -142,7 +172,8 @@ export async function executeSignedQuoteRequest({
         }
         return { ok: false, reason: postCheck.reason };
       }
-    } else if (!socketValid) {
+    }
+    if (!socketValid) {
       setRequestState({
         status: "error",
         ...(disconnectedErrorCode ? { errorCode: disconnectedErrorCode } : {}),
