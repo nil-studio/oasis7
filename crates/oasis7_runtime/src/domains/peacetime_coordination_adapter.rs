@@ -19,10 +19,12 @@ use oasis7_world_state::peacetime_coordination_and_season::{
     PeacetimeCoordinationAndSeasonLedgerV1 as P3Led, RecordCommemorativeSponsorshipInputV1,
     RegisterStormClaimInputV1, SettleOutcomeBountyInputV1, StormMutualAidSettlementResultV1,
 };
+use oasis7_world_state::spatial_storm_upside::evaluate_beacon_storm_emergency_relief_v1;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::institutions::storm_receipt_verifier::{
-    ConsumedStormClaimReceiptsLedgerV1, SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY,
+    ConsumedStormClaimReceiptsLedgerV1, MAX_CONSUMED_STORM_CLAIM_RECEIPTS,
+    SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY,
 };
 use crate::{DomainEvent, World, WorldError, WorldEventBody};
 
@@ -149,21 +151,30 @@ impl World {
             .map(|_| ())
     }
 
-    fn verify_authoritative_bounty_proof(
+    fn verify_and_canonicalize_bounty_proof(
         &self,
         claimer: &str,
         receipt_id: &str,
         proof: &OutcomeBountyProofFactsV1,
-    ) -> Result<(), WorldError> {
+    ) -> Result<String, WorldError> {
+        if receipt_id.is_empty() || receipt_id.trim() != receipt_id {
+            return Err(w3_err(E3::PredicateVerificationFailed));
+        }
         match proof {
             OutcomeBountyProofFactsV1::PioneerWindowCompliantTransfer {
                 window_id,
                 actual_recipient_id,
             } => {
+                let raw_key = receipt_id
+                    .strip_prefix("pioneer_window_transfer:")
+                    .unwrap_or(receipt_id);
+                if raw_key.is_empty() || raw_key.trim() != raw_key {
+                    return Err(w3_err(E3::PredicateVerificationFailed));
+                }
                 let fr: FrontierSurveyLedgerV1 = self.load_w3(KEY_FR)?;
                 let (_, win) = fr
                     .window_transfer_receipts
-                    .get(receipt_id)
+                    .get(raw_key)
                     .ok_or_else(|| w3_err(E3::PredicateVerificationFailed))?;
                 let from_claimer = fr.deep_survey_receipts.values().any(|(_, orig)| {
                     orig.site_id == win.site_id && orig.holder_owner_id == claimer
@@ -174,54 +185,73 @@ impl World {
                 {
                     return Err(w3_err(E3::PredicateVerificationFailed));
                 }
-                Ok(())
+                Ok(format!("pioneer_window_transfer:{raw_key}"))
             }
             OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery {
                 facility_id,
                 material_kind,
                 arrived_units,
             } => {
-                let raw_id = receipt_id
-                    .strip_prefix("direct_transfer_receipt:")
-                    .unwrap_or(receipt_id);
-                let Some(id) = raw_id.parse::<u64>().ok() else {
+                let (explicit_kind, raw_digits) =
+                    if let Some(d) = receipt_id.strip_prefix("direct_transfer_receipt:") {
+                        (Some("direct"), d)
+                    } else if let Some(d) = receipt_id.strip_prefix("transit_event:") {
+                        (Some("transit"), d)
+                    } else {
+                        (None, receipt_id)
+                    };
+                if raw_digits.is_empty() || !raw_digits.bytes().all(|b| b.is_ascii_digit()) {
                     return Err(w3_err(E3::PredicateVerificationFailed));
-                };
-                if let Some(r) = self.state.direct_material_transfer_receipts.get(&id)
-                    && r.requester_agent_id == claimer
-                    && ledger_is(&r.to_ledger, facility_id)
-                    && &r.kind == material_kind
-                    && u64::try_from(r.amount.max(0)).unwrap_or(0) >= *arrived_units
-                {
-                    return Ok(());
                 }
+                let id = raw_digits
+                    .parse::<u64>()
+                    .map_err(|_| w3_err(E3::PredicateVerificationFailed))?;
+                let direct_ok = explicit_kind != Some("transit")
+                    && self
+                        .state
+                        .direct_material_transfer_receipts
+                        .get(&id)
+                        .is_some_and(|r| {
+                            r.requester_agent_id == claimer
+                                && ledger_is(&r.to_ledger, facility_id)
+                                && &r.kind == material_kind
+                                && u64::try_from(r.amount.max(0)).unwrap_or(0) >= *arrived_units
+                        });
                 let persisted: BTreeMap<u64, SettledLogisticsRowV1> =
                     self.load_w3(CORRIDOR_SETTLED_LOGISTICS_KEY)?;
-                if let Some(e) = persisted.get(&id)
-                    && ledger_is(&e.from_ledger, claimer)
-                    && ledger_is(&e.to_ledger, facility_id)
-                    && &e.kind == material_kind
-                    && u64::try_from(e.arrived_amount.max(0)).unwrap_or(0) >= *arrived_units
-                {
-                    return Ok(());
+                let persisted_ok = persisted.get(&id).is_some_and(|e| {
+                    ledger_is(&e.from_ledger, claimer)
+                        && ledger_is(&e.to_ledger, facility_id)
+                        && &e.kind == material_kind
+                        && u64::try_from(e.arrived_amount.max(0)).unwrap_or(0) >= *arrived_units
+                });
+                let journal_ok = self
+                    .journal
+                    .events
+                    .iter()
+                    .find(|e| e.id == id)
+                    .is_some_and(|ev| {
+                        matches!(
+                            &ev.body,
+                            WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
+                                requester_agent_id,
+                                from_ledger,
+                                to_ledger,
+                                kind,
+                                received_amount,
+                                ..
+                            }) if (requester_agent_id == claimer || ledger_is(from_ledger, claimer))
+                                && ledger_is(to_ledger, facility_id)
+                                && kind == material_kind
+                                && u64::try_from((*received_amount).max(0)).unwrap_or(0) >= *arrived_units
+                        )
+                    });
+                let transit_ok = explicit_kind != Some("direct") && (persisted_ok || journal_ok);
+                match (direct_ok, transit_ok) {
+                    (true, false) => Ok(format!("direct_transfer_receipt:{id}")),
+                    (false, true) => Ok(format!("transit_event:{id}")),
+                    _ => Err(w3_err(E3::PredicateVerificationFailed)),
                 }
-                if let Some(ev) = self.journal.events.iter().find(|e| e.id == id)
-                    && let WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
-                        requester_agent_id,
-                        from_ledger,
-                        to_ledger,
-                        kind,
-                        received_amount,
-                        ..
-                    }) = &ev.body
-                    && (requester_agent_id == claimer || ledger_is(from_ledger, claimer))
-                    && ledger_is(to_ledger, facility_id)
-                    && kind == material_kind
-                    && u64::try_from((*received_amount).max(0)).unwrap_or(0) >= *arrived_units
-                {
-                    return Ok(());
-                }
-                Err(w3_err(E3::PredicateVerificationFailed))
             }
         }
     }
@@ -254,7 +284,10 @@ impl World {
                 requested_escrow_oc,
                 attempted_restricted_or_held_oc,
             )?;
-            let is_retry = led.escrow_receipts.contains_key(request_id);
+            let (is_retry, opened_at_tick) = match led.escrow_receipts.get(request_id) {
+                Some((_, saved)) => (true, saved.settled_at_tick),
+                None => (false, tx.state.time),
+            };
             let rec = led
                 .open_outcome_bounty_v1(OpenOutcomeBountyInputV1 {
                     request_id: request_id.into(),
@@ -262,7 +295,7 @@ impl World {
                     poster_principal_id: poster_principal_id.into(),
                     funding,
                     predicate,
-                    opened_at_tick: tx.state.time,
+                    opened_at_tick,
                     expires_at_tick,
                 })
                 .map_err(w3_err)?;
@@ -289,14 +322,20 @@ impl World {
             }
             input.settled_at_tick = tx.state.time;
             let mut led: P3Led = tx.load_w3(KEY_P3)?;
-            if led.escrow_receipts.contains_key(&input.request_id) {
-                return led.settle_outcome_bounty_v1(input).map_err(w3_err);
-            }
-            tx.verify_authoritative_bounty_proof(
+            let is_retry = led.escrow_receipts.contains_key(&input.request_id);
+            let canonical_rid = match tx.verify_and_canonicalize_bounty_proof(
                 &input.claimer_principal_id,
                 &input.verified_world_receipt_id,
                 &input.proof,
-            )?;
+            ) {
+                Ok(rid) => rid,
+                Err(_) if is_retry => return Err(w3_err(E3::SemanticConflict)),
+                Err(e) => return Err(e),
+            };
+            input.verified_world_receipt_id = canonical_rid;
+            if is_retry {
+                return led.settle_outcome_bounty_v1(input).map_err(w3_err);
+            }
             let (claimer, bid, rid) = (
                 input.claimer_principal_id.clone(),
                 input.bounty_id.clone(),
@@ -392,7 +431,7 @@ impl World {
 
     pub fn register_verified_storm_claim_journaled(
         &mut self,
-        input: RegisterStormClaimInputV1,
+        mut input: RegisterStormClaimInputV1,
     ) -> Result<(), WorldError> {
         self.with_w3_tx(|tx| {
             if is_sys_acct(&input.claimant_principal_id) {
@@ -402,29 +441,64 @@ impl World {
             if led.storm_claim_requests.contains_key(&input.request_id) {
                 return led.register_verified_storm_claim_v1(input).map_err(w3_err);
             }
+            let pool = led
+                .storm_mutual_aid_pools
+                .get(&input.pool_id)
+                .ok_or_else(|| w3_err(E3::EscrowNotFound))?;
+            if pool.settled {
+                return Err(w3_err(E3::EscrowNotOpen));
+            }
+            let (pool_open, pool_close) = (pool.opens_at_tick, pool.closes_at_tick);
             let mut sc32_used =
                 ConsumedStormClaimReceiptsLedgerV1::decode_from_world_state(&tx.state)
-                    .map_err(|e| w3_err(e.message))?;
-            if sc32_used
-                .consumed_by_receipt_id
-                .contains_key(&input.storm_receipt_lineage_id)
-            {
-                return Err(w3_err(E3::DuplicateStormReceiptLineage));
-            }
+                    .map_err(w3_err)?;
             if !tx.state.has_spatial_beacon_registry() {
                 return Err(w3_err(E3::PredicateVerificationFailed));
             }
             let reg = tx.state.spatial_beacon_registry()?;
-            let ok = reg.fulfilled_receipts.values().any(|r| {
-                r.receipt_id == input.storm_receipt_lineage_id
-                    && (r.taker_agent_id == input.claimant_principal_id
-                        || r.maker_owner_id == input.claimant_principal_id)
-            }) || reg
-                .spatial_crises_v2
-                .contains_key(&input.storm_receipt_lineage_id);
-            if !ok {
+            let trimmed_lin = input.storm_receipt_lineage_id.trim();
+            if trimmed_lin.is_empty() || trimmed_lin != input.storm_receipt_lineage_id {
                 return Err(w3_err(E3::PredicateVerificationFailed));
             }
+            let receipt = reg
+                .fulfill_receipts_by_request
+                .values()
+                .find(|r| r.receipt_id == trimmed_lin)
+                .ok_or_else(|| w3_err(E3::PredicateVerificationFailed))?;
+            if receipt.taker_agent_id != input.claimant_principal_id
+                && receipt.maker_owner_id != input.claimant_principal_id
+            {
+                return Err(w3_err(E3::PredicateVerificationFailed));
+            }
+            if receipt.fulfilled_at_tick < pool_open || receipt.fulfilled_at_tick >= pool_close {
+                return Err(w3_err(E3::PredicateVerificationFailed));
+            }
+            let in_storm = reg
+                .spatial_crises_v2
+                .values()
+                .any(|c| evaluate_beacon_storm_emergency_relief_v1(receipt.fulfilled_at_tick, c));
+            if !in_storm {
+                return Err(w3_err(E3::PredicateVerificationFailed));
+            }
+            let max_loss_oc = u128::try_from(receipt.total_payment_settled)
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| w3_err(E3::PredicateVerificationFailed))?;
+            if input.verified_loss_oc == 0 || input.verified_loss_oc > max_loss_oc {
+                return Err(w3_err(E3::PredicateVerificationFailed));
+            }
+            if sc32_used
+                .consumed_by_receipt_id
+                .contains_key(&receipt.receipt_id)
+            {
+                return Err(w3_err(E3::DuplicateStormReceiptLineage));
+            }
+            if sc32_used.consumed_by_receipt_id.len().saturating_add(1)
+                > MAX_CONSUMED_STORM_CLAIM_RECEIPTS
+            {
+                return Err(w3_err("MAX_CONSUMED_STORM_CLAIM_RECEIPTS"));
+            }
+            input.storm_receipt_lineage_id = receipt.receipt_id.clone();
             let (rid, lin) = (
                 input.request_id.clone(),
                 input.storm_receipt_lineage_id.clone(),
@@ -434,9 +508,7 @@ impl World {
             sc32_used
                 .consumed_by_receipt_id
                 .insert(lin, format!("p4w3:{rid}"));
-            let cbor = sc32_used
-                .encode_canonical_cbor()
-                .map_err(|e| w3_err(e.message))?;
+            let cbor = sc32_used.encode_canonical_cbor().map_err(w3_err)?;
             tx.save_raw_w3(
                 SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY,
                 format!("p4-w3-storm-lineage-{rid}"),
