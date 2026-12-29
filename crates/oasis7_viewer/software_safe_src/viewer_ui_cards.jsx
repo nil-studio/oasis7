@@ -221,12 +221,53 @@ function ExpansionTradeoffCards(props) {
   );
 }
 
+const claimedInlineHelpNodes = new Map();
+let nextInlineHelpInstanceSeq = 0;
+
+function isInlineHelpIdClaimLive(id) {
+  const entry = claimedInlineHelpNodes.get(id);
+  if (entry) {
+    if (entry.active && (!entry.mounted || Boolean(entry.getNode()?.isConnected))) {
+      return true;
+    }
+    claimedInlineHelpNodes.delete(id);
+  }
+  return typeof document !== "undefined" && Boolean(document.getElementById?.(id));
+}
+
+function allocateInlineHelpPanelId(rawBaseId, getNode) {
+  const baseId = String(rawBaseId || "").trim();
+  if (!baseId) return undefined;
+  let resolvedId = baseId;
+  while (isInlineHelpIdClaimLive(resolvedId)) {
+    nextInlineHelpInstanceSeq += 1;
+    resolvedId = `${baseId}-${nextInlineHelpInstanceSeq}`;
+  }
+  const entry = { active: true, mounted: false, getNode };
+  claimedInlineHelpNodes.set(resolvedId, entry);
+  return { resolvedId, entry };
+}
+
 function InlineHelpTip(props) {
   const locale = () => props.locale ?? uiLocale();
   const [isOpen, setIsOpen] = createSignal(false);
   let rootRef;
+  const allocated = allocateInlineHelpPanelId(props.id, () => rootRef);
+  const panelId = allocated?.resolvedId;
+
+  if (allocated) {
+    onCleanup(() => {
+      allocated.entry.active = false;
+      if (claimedInlineHelpNodes.get(allocated.resolvedId) === allocated.entry) {
+        claimedInlineHelpNodes.delete(allocated.resolvedId);
+      }
+    });
+  }
 
   onMount(() => {
+    if (allocated) {
+      allocated.entry.mounted = true;
+    }
     const handlePointerDown = (event) => {
       if (!rootRef?.contains(event.target)) {
         setIsOpen(false);
@@ -246,19 +287,24 @@ function InlineHelpTip(props) {
   });
 
   return (
-    <div ref={rootRef} class="inline-help-tip" data-open={isOpen() ? "true" : "false"}>
+    <div
+      ref={rootRef}
+      class="inline-help-tip"
+      data-open={isOpen() ? "true" : "false"}
+      data-help-unit-id={props.id || undefined}
+    >
       <button
         type="button"
         class="inline-help-tip__button"
         aria-label={props.label ?? tr(locale(), "打开比例说明", "Open scale guidance")}
-        aria-describedby={props.id}
+        aria-describedby={panelId}
         aria-expanded={isOpen() ? "true" : "false"}
-        aria-controls={props.id}
+        aria-controls={panelId}
         onClick={() => setIsOpen((value) => !value)}
       >
         ?
       </button>
-      <div id={props.id} class="inline-help-tip__panel" aria-hidden={isOpen() ? "false" : "true"}>
+      <div id={panelId} class="inline-help-tip__panel" aria-hidden={isOpen() ? "false" : "true"}>
         <div class="inline-help-tip__title">{props.title ?? tr(locale(), "比例说明", "Scale Guidance")}</div>
         <div class="inline-help-tip__body">
           <For each={props.lines ?? []}>
