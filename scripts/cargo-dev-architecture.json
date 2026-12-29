@@ -3279,6 +3279,280 @@
         "owner_role": "repository_health_engineer",
         "issue": 11322,
         "exit_condition": "Remove if the entry split is abandoned. Once activated, retire with the corresponding chain entry feature or dependency."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_provider_tools",
+          "crates/oasis7_provider_tools/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime_agent_host/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_provider_tools",
+          "crates/oasis7_provider_tools/Cargo.toml",
+          "test_tier_full",
+          "oasis7_runtime_agent_host/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime/test-support"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime_agent_host/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_runtime_agent_host/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_hosted_access",
+          "crates/oasis7_hosted_access/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_hosted_access",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_agent_harness"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
       }
     ]
   },
@@ -3714,7 +3988,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -3901,7 +4175,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -4076,7 +4350,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
+      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -4252,7 +4526,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -4356,7 +4630,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -4448,7 +4722,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4471,7 +4745,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -7791,7 +8065,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -8486,7 +8760,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -8667,7 +8941,7 @@
     },
     {
       "key": "world-state-effects",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_effects",
@@ -8845,7 +9119,7 @@
     },
     {
       "key": "world-state-owned-graph",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_owned_graph",
