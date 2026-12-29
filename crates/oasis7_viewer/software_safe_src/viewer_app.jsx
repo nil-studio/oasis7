@@ -1,4 +1,4 @@
-import { localeCode, tr } from "./viewer_i18n.js";
+import { formatLocaleNumber, localeCode, tr, trPlural } from "./viewer_i18n.js";
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import { AttractionAndProgressionProofSections, CapabilityEconomicsDisclosureSection, RuntimeTransportAndExecutionLanes } from "./viewer_summary_diagnostics_sections.jsx";
@@ -680,9 +680,10 @@ function WorldSummaryPanel(props = {}) {
                       {(() => {
                         const list = gameplay().microDepotFacilities || [];
                         const deg = list.filter((d) => String(d?.status || "").toLowerCase() === "degraded" || d?.upkeepPaid === false || d?.upkeep_paid === false).length;
+                        const hubsLabel = trPlural(locale(), list.length, { zh: "# 处", one: "# hub", other: "# hubs" });
                         return deg > 0
-                          ? tr(locale(), `${list.length} 处 · ${deg} 处降级`, `${list.length} hubs · ${deg} degraded`)
-                          : tr(locale(), `${list.length} 处在线`, `${list.length} active`);
+                          ? tr(locale(), `${hubsLabel} · ${formatLocaleNumber(locale(), deg)} 处降级`, `${hubsLabel} · ${formatLocaleNumber(locale(), deg)} degraded`)
+                          : tr(locale(), `${formatLocaleNumber(locale(), list.length)} 处在线`, `${formatLocaleNumber(locale(), list.length)} active`);
                       })()}
                     </Badge>
                   </summary>
