@@ -473,6 +473,80 @@ class ProductionGraph(unittest.TestCase):
                                         AssertionError, f"{issue}.*{host} -> {client}"):
                                     hosts.check(nodes)
 
+    def test_protocol_dependency_direction_in_both_build_graphs(self):
+        for hosted, root in ((False, self.out), (True, self.hosted)):
+            nodes = {path.parent.relative_to(root).as_posix():
+                     self.node(path.parent.relative_to(root), hosted=hosted)
+                     for area in ("crates", "vendor")
+                     for path in (root / area).glob("*/BUILD.bazel")}
+            proto = "crates/oasis7_proto"
+            abi = "crates/oasis7_wasm_abi"
+            helper = "crates/oasis7_meter_helper"
+            nodes[helper] = dict(name="oasis7_meter_helper", local={})
+            nodes.setdefault(abi, dict(name="oasis7_wasm_abi", local={}))
+            # A real consumer may share the pool. The protocol crate may
+            # drop the ABI but must not acquire a reverse edge to policy.
+            with mock.patch.dict(nodes[proto]["local"], clear=True):
+                hosts.check(nodes)
+            with mock.patch.dict(nodes[proto]["local"], renamed=helper):
+                with self.assertRaisesRegex(AssertionError, "#11244 .*proto -> meter_helper"):
+                    hosts.check(nodes)
+            with mock.patch.dict(nodes[proto]["local"], stable=abi), self.subTest(hosted=hosted):
+                with mock.patch.dict(nodes[abi]["local"], hidden=helper):
+                    with self.assertRaisesRegex(AssertionError, "#11244 .*proto -> wasm_abi -> meter_helper"):
+                        hosts.check(nodes)
+            nodes[helper]["local"]["pool"] = proto
+            with mock.patch.dict(nodes["crates/oasis7_runtime"]["local"], consumer=helper):
+                hosts.check(nodes)
+            for caller in ("wasm_executor", "agent_harness", "simulator"):
+                with self.subTest(hosted=hosted, caller=caller):
+                    name = "oasis7_" + caller
+                    deps = nodes.setdefault("crates/" + name, dict(name=name, local={}))["local"]
+                    with mock.patch.dict(deps, renamed=helper):
+                        with self.assertRaisesRegex(AssertionError, f"#11244 .*{caller} -> meter_helper -> proto"):
+                            hosts.check(nodes)
+
+    def test_build_script_packages_stage_src_but_not_the_tests_directory(self):
+        # Exercise the real macro with its build script present. The staged
+        # workspace must not link tests/. Test modules still under src/ remain
+        # inputs, including nested suites and files named *_tests.rs.
+        for hosted, root in ((False, self.out), (True, self.hosted)):
+            for name in ("proto", "runtime"):
+                with self.subTest(hosted=hosted, name=name):
+                    package = "crates/oasis7_" + name
+                    staged = root / package
+                    self.assertFalse((staged / "tests").exists())
+                    self.assertFalse((staged / "tests").is_symlink())
+                    self.assertTrue((staged / "build.rs").is_file())
+                    node = self.node(package, hosted=hosted)
+                    self.assertEqual(node["test_exclusions"], [])
+
+                    def glob(patterns, **kwargs):
+                        if patterns != ["build.rs"]:
+                            self.assertEqual(kwargs["exclude"], {
+                                "src/**/*.rs": ["src/bin/**"],
+                                "src/**": ["src/**/*.rs", "src/bin/**"],
+                            }[patterns[0]])
+                        return patterns
+
+                    library, build = mock.Mock(), mock.Mock()
+                    module = dict(load=lambda *args: None, cargo_build_script=build,
+                                  native=mock.Mock(glob=glob), rust_library=library)
+                    exec((ecs.HERE / "ecs.bzl").read_text(), module)
+                    external = dict(deps_by_platform={}, build_deps_by_platform={}, deps=[],
+                                    build_deps=[], aliases={})
+                    module["ecs_crate"](node, external)
+                    library.assert_called_once()
+                    build.assert_called_once()
+                    self.assertEqual(library.call_args.kwargs["srcs"], ["src/**/*.rs"])
+                    self.assertEqual(library.call_args.kwargs["compile_data"], ["src/**"])
+                    self.assertIn(":build_script", library.call_args.kwargs["deps"])
+                    script = build.call_args.kwargs
+                    self.assertEqual(script["srcs"], ["build.rs"])
+                    self.assertCountEqual(script["data"], ["Cargo.toml", "//:Cargo.lock", "//:Cargo.toml"])
+                    self.assertEqual(script["compile_data"],
+                                     ["//crates/oasis7_proto:build.rs"] if name == "runtime" else [])
+
     def test_alias_and_feature_selection_use_production_manifests(self):
         original = ecs.manifest
         package = "crates/oasis7_world_service"
