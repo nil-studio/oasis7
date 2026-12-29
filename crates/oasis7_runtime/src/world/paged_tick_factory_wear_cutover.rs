@@ -384,5 +384,5 @@ where
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-#[path = "factory_wear_cutover_tests.rs"]
+#[path = "../../tests/unit/factory_wear_cutover_tests.rs"]
 mod tests;

@@ -788,5 +788,5 @@ where
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-#[path = "paid_rule_runtime_adapter_tests.rs"]
+#[path = "../../tests/unit/paid_rule_runtime_adapter_tests.rs"]
 mod tests;
