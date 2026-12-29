@@ -4,7 +4,8 @@ fn main() -> std::process::ExitCode {
     oasis7_observability::init_tracing("oasis7_chain_runtime");
     let args: Vec<String> = std::env::args().skip(1).collect();
     let owner_worker = is_owner_worker(&args);
-    match oasis7_chain_runtime::run_cli(args) {
+    match oasis7_chain_runtime::run_cli_with_reads(args, oasis7_client_gateway::task_read::DECODERS)
+    {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             report_public_failure(&error, &mut std::io::stderr().lock());

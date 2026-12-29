@@ -5764,6 +5764,7 @@ dependencies = [
  "libc",
  "oasis7_chain_runtime",
  "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_game_client",
  "oasis7_hosted_access",
  "oasis7_net",

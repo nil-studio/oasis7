@@ -33,8 +33,6 @@ ed25519-dalek = { version = "3", features = ["rand_core"] }
 getrandom = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# Only the native node serves the concrete ordinary and formal task reads.
-oasis7_client_gateway = { path = "../oasis7_client_gateway" }
 oasis7_task_read_api = { path = "../oasis7_task_read_api" }
 oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
 oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
@@ -111,6 +109,8 @@ oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Only host fixtures bind the native gateway. Production assembly belongs to chain_entry.
+oasis7_client_gateway = { path = "../oasis7_client_gateway" }
 oasis7_game_client = { path = "../oasis7_game_client" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }

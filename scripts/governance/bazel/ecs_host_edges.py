@@ -26,7 +26,7 @@ REVIEWED = {
         "runtime_world_host": set(),
     },
     "#11322": {
-        "chain_runtime": {"client_gateway"},
+        "chain_runtime": set(),
         "chain_host_services": set(),
         "chain_live_services": set(),
     },
