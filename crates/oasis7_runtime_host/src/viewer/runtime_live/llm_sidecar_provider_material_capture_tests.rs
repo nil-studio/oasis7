@@ -526,14 +526,22 @@ fn live_server_owner_configuration_reaches_provider_sidecar_and_adapter() {
         .cloned()
         .unwrap_or_else(|| "capture-agent".to_string());
     if server.world.state().agents.is_empty() {
-        server.world.submit_action(RuntimeAction::RegisterAgent {
-            agent_id: agent_id.clone(),
-            pos: GeoPos::new(0, 0, 0),
-        });
-        server.world.step().expect("seed provider fixture agent");
+        server
+            .world
+            .test_world_mut()
+            .submit_action(RuntimeAction::RegisterAgent {
+                agent_id: agent_id.clone(),
+                pos: GeoPos::new(0, 0, 0),
+            });
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("seed provider fixture agent");
     }
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id.as_str())
         .expect("install provider capability fixture");
 
@@ -543,14 +551,14 @@ fn live_server_owner_configuration_reaches_provider_sidecar_and_adapter() {
         .expect("install explicit owner through Viewer config entry");
     server
         .llm_sidecar
-        .refresh_observation_view(&server.world, &server.snapshot_config)
+        .refresh_observation_view(server.world.test_world(), &server.snapshot_config)
         .expect("sync sidecar observation view");
     server
         .llm_sidecar
         .ensure_runner_initialized()
         .expect("initialize the configured ProviderBacked runner");
     crate::viewer::runtime_live::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
-        &server.world,
+        server.world.test_world(),
         server
             .llm_sidecar
             .runner
@@ -567,18 +575,18 @@ fn live_server_owner_configuration_reaches_provider_sidecar_and_adapter() {
     assert!(
         server
             .llm_sidecar
-            .next_async_provider_decision(&mut server.world, &facts, world_id)
+            .next_async_provider_decision(server.world.test_world_mut(), &facts, world_id)
             .is_none(),
         "first call starts the actual async ProviderBacked adapter"
     );
 
     let deadline = Instant::now() + Duration::from_secs(10);
     let decision = loop {
-        if let Some(decision) =
-            server
-                .llm_sidecar
-                .next_async_provider_decision(&mut server.world, &facts, world_id)
-        {
+        if let Some(decision) = server.llm_sidecar.next_async_provider_decision(
+            server.world.test_world_mut(),
+            &facts,
+            world_id,
+        ) {
             if decision.cognition.is_some() {
                 break decision;
             }

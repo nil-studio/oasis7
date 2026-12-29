@@ -462,7 +462,7 @@ fn stale_replan_exhaustion_cleans_restored_lease_before_terminal_return() {
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .expect("Runtime live server");
-    server.world = world;
+    server.world.replace_test_world(world);
     server
         .llm_sidecar
         .provider_agent_ids
@@ -498,6 +498,7 @@ fn stale_replan_exhaustion_cleans_restored_lease_before_terminal_return() {
     assert_eq!(
         server
             .world
+            .test_world()
             .cognition_economy()
             .expect("read economy after stale replan exhaustion")
             .leases

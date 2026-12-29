@@ -15,7 +15,7 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    let projected_world = server.world.clone();
+    let projected_world = server.world.test_world().clone();
     let clock = projected_world.state().time;
     let event_sequence = latest_runtime_event_seq(&crate::world::new_with_state(
         projected_world.state().clone(),
@@ -121,7 +121,10 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
                 .any(|response| matches!(response, ViewerResponse::Event { .. }))
         );
         assert_eq!(server.world.state().time, clock);
-        assert_eq!(latest_runtime_event_seq(&server.world), event_sequence);
+        assert_eq!(
+            latest_runtime_event_seq(server.world.test_world()),
+            event_sequence
+        );
         assert_eq!(server.last_chain_committed_height, expected_height);
     }
 }

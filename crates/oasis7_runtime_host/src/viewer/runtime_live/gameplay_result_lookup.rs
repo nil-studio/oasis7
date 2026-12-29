@@ -85,18 +85,15 @@ impl ViewerRuntimeLiveServer {
                 .map_err(|e| e.to_string())
         })();
         prepared.status = match result {
-            Ok(response) => match response.outcome {
-                IntentOutcome::Committed { receipt, .. } => {
+            Ok(response) => {
+                let stage =
+                    super::world_service_link::classify_public_intent_outcome(&response.outcome)
+                        .stage;
+                if let IntentOutcome::Committed { receipt, .. } = response.outcome {
                     prepared.receipt = Some(receipt);
-                    "committed"
                 }
-                IntentOutcome::Rejected { .. } => "rejected",
-                IntentOutcome::Expired => "expired",
-                IntentOutcome::Received { .. } => "received",
-                IntentOutcome::Pending => "pending",
-                IntentOutcome::Unknown => "unknown",
-                IntentOutcome::HistoryUnavailable => "history_unavailable",
-            },
+                stage
+            }
             Err(_) => "unavailable",
         };
         Some(prepared)

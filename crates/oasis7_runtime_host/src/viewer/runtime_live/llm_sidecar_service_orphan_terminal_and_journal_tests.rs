@@ -384,7 +384,7 @@ fn current_journal_orphan_advances_without_manufacturing_a_historical_commit() {
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .unwrap();
-    server.world = world;
+    server.world.replace_test_world(world);
     *server.llm_sidecar = sidecar;
     // This isolates the post-authentication consumer. Real signature/full-result
     // validation is covered by the SDK and actual HTTP fixture, not this raw DTO.

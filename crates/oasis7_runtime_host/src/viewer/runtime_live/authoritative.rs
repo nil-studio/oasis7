@@ -535,13 +535,16 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         batch_id: &str,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        let snapshot = self.world.snapshot();
-        let journal = self.world.journal().clone();
+        let Some(local_world) = self.world.local_world() else {
+            return Ok(());
+        };
+        let snapshot = local_world.snapshot();
+        let journal = local_world.journal().clone();
         let checkpoint = RuntimeStableCheckpoint {
             batch_id: batch_id.to_string(),
             snapshot,
             journal,
-            log_cursor: latest_runtime_event_seq(&self.world),
+            log_cursor: latest_runtime_event_seq(local_world),
         };
         if let Some(index) = self
             .stable_checkpoints

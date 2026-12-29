@@ -86,7 +86,14 @@ fn social_fact_quote_binds_publisher_stock_and_evidence_to_one_publication() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
     server.config.world_id = "social-quote-fixture".into();
-    let local = server.world.journal().events.first().unwrap().id;
+    let local = server
+        .world
+        .test_world()
+        .journal()
+        .events
+        .first()
+        .unwrap()
+        .id;
     let visible = local + 1_000;
     let (key, secret) = test_signer(102);
     publish(&mut server, &key, "public", visible);

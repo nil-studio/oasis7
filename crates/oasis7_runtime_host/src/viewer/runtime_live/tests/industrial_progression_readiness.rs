@@ -35,6 +35,7 @@ fn submit_iron_ingot_schedule(
         .expect("queue iron ingot schedule");
     server
         .world
+        .test_world_mut()
         .step()
         .expect("settle rejected iron ingot schedule");
 }
@@ -49,7 +50,11 @@ fn settle_one_smelter_iron_ingot_job(
     let completed_before = server.world.state().industry_progress.completed_recipe_jobs;
     submit_iron_ingot_schedule(server, agent_id, public_key, private_key, nonce);
     for _ in 0..12 {
-        server.world.step().expect("settle starter smelter recipe");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("settle starter smelter recipe");
         if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
             return;
         }
@@ -70,6 +75,7 @@ fn seed_assembler_site_materials(server: &mut ViewerRuntimeLiveServer, materials
     for (kind, amount) in materials {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(site_ledger.clone(), *kind, *amount)
             .expect("seed assembler site material");
     }
@@ -269,6 +275,7 @@ fn runtime_gameplay_schedule_readiness_matches_governed_recipe_and_output_unlock
 
     server
         .world
+        .test_world_mut()
         .upsert_recipe_profile(RecipeProfileV1 {
             substitution_rules: Vec::new(),
             recipe_id: "recipe.smelter.iron_ingot".to_string(),
@@ -290,6 +297,7 @@ fn runtime_gameplay_schedule_readiness_matches_governed_recipe_and_output_unlock
 
     server
         .world
+        .test_world_mut()
         .upsert_recipe_profile(RecipeProfileV1 {
             substitution_rules: Vec::new(),
             recipe_id: "recipe.smelter.iron_ingot".to_string(),
@@ -311,6 +319,7 @@ fn runtime_gameplay_schedule_readiness_matches_governed_recipe_and_output_unlock
 
     server
         .world
+        .test_world_mut()
         .upsert_recipe_profile(RecipeProfileV1 {
             substitution_rules: Vec::new(),
             recipe_id: "recipe.smelter.iron_ingot".to_string(),
@@ -321,6 +330,7 @@ fn runtime_gameplay_schedule_readiness_matches_governed_recipe_and_output_unlock
         .expect("allow governed iron ingot recipe");
     server
         .world
+        .test_world_mut()
         .upsert_product_profile(ProductProfileV1 {
             product_id: "iron_ingot".to_string(),
             role_tag: "scale".to_string(),
@@ -342,6 +352,7 @@ fn runtime_gameplay_schedule_readiness_matches_governed_recipe_and_output_unlock
 
     server
         .world
+        .test_world_mut()
         .upsert_product_profile(ProductProfileV1 {
             product_id: "iron_ingot".to_string(),
             role_tag: "scale".to_string(),
@@ -373,10 +384,12 @@ fn runtime_gameplay_smelter_readiness_matches_submit_material_and_owner_power_ch
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund agent electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, i64::MAX)
         .expect("fund agent data");
 
@@ -390,10 +403,12 @@ fn runtime_gameplay_smelter_readiness_matches_submit_material_and_owner_power_ch
         .clone();
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(input_ledger, "iron_ore", 0)
         .expect("drain smelter iron ore");
     server
         .world
+        .test_world_mut()
         .set_material_balance("iron_ore", 0)
         .expect("drain world iron ore");
 
@@ -434,10 +449,12 @@ fn runtime_gameplay_smelter_readiness_matches_submit_material_and_owner_power_ch
         .clone();
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(input_ledger, "iron_ore", 400)
         .expect("restore smelter iron ore");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 0)
         .expect("drain factory-owner electricity");
 
@@ -482,11 +499,18 @@ fn runtime_gameplay_actions_keep_retired_starter_factory_rebuild_disabled() {
         .cloned()
         .expect("seed agent");
 
-    server.world.submit_action(Action::RecycleFactory {
-        operator_agent_id: agent_id,
-        factory_id: "factory.smelter.mk1".to_string(),
-    });
-    server.world.step().expect("settle starter smelter recycle");
+    server
+        .world
+        .test_world_mut()
+        .submit_action(Action::RecycleFactory {
+            operator_agent_id: agent_id,
+            factory_id: "factory.smelter.mk1".to_string(),
+        });
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("settle starter smelter recycle");
     assert!(
         server
             .world
@@ -529,6 +553,7 @@ fn runtime_gameplay_allows_recipe_when_current_site_authority_revision_changes()
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund factory owner electricity");
 
@@ -553,6 +578,7 @@ fn runtime_gameplay_allows_recipe_when_current_site_authority_revision_changes()
     assert_ne!(site_authority.authority_revision, construction_revision);
     server
         .world
+        .test_world_mut()
         .set_factory_site_authority(site_authority)
         .expect("advance current site authority revision");
     assert_eq!(
@@ -579,12 +605,12 @@ fn runtime_gameplay_allows_recipe_when_current_site_authority_revision_changes()
 fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_is_deactivated_or_revoked() {
     let _guard = lock_test_llm_env();
     let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(75);
-    let base_world = server.world.clone();
+    let base_world = server.world.test_world().clone();
     for (deactivate_only, label) in [
         (true, "recipe schedule after site deactivation"),
         (false, "recipe schedule after site access revocation"),
     ] {
-        server.world = base_world.clone();
+        server.world.replace_test_world(base_world.clone());
         let mut site_authority = server
             .world
             .state()
@@ -601,6 +627,7 @@ fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_is_deactivated_or_re
         }
         server
             .world
+            .test_world_mut()
             .set_factory_site_authority(site_authority)
             .expect("update smelter site authority");
         assert_smelter_schedule_enabled(&mut server, label);
@@ -614,6 +641,7 @@ fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_moves() {
     let moved_location_id = "location-moved-for-recipe-schedule";
     server
         .world
+        .test_world_mut()
         .set_location_anchor(crate::runtime::LocationAnchorV1 {
             location_id: moved_location_id.to_string(),
             active: true,
@@ -632,6 +660,7 @@ fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_moves() {
     site_authority.location_id = moved_location_id.to_string();
     server
         .world
+        .test_world_mut()
         .set_factory_site_authority(site_authority)
         .expect("move smelter site authority");
 
@@ -652,10 +681,12 @@ fn runtime_gameplay_smelter_readiness_does_not_fallback_to_global_material_ledge
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund agent electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, i64::MAX)
         .expect("fund agent data");
 
@@ -670,10 +701,12 @@ fn runtime_gameplay_smelter_readiness_does_not_fallback_to_global_material_ledge
     for kind in ["iron_ore", "carbon_fuel"] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(input_ledger.clone(), kind, 0)
             .expect("drain factory input ledger");
         server
             .world
+            .test_world_mut()
             .set_material_balance(kind, 200)
             .expect("seed global fallback material");
     }

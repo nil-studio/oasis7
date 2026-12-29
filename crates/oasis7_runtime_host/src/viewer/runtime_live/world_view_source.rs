@@ -17,7 +17,10 @@ impl ViewerRuntimeLiveServer {
                             None => source,
                         };
                         source.with_events(
-                            &self.world.journal().events,
+                            self.world
+                                .local_world()
+                                .map(|w| w.journal().events.as_slice())
+                                .unwrap_or(&[]),
                             &self.config.world_id,
                             self.reorg_epoch,
                         )
@@ -260,7 +263,9 @@ pub(super) mod tests {
         let mut mirror = server.world.state().clone();
         mirror.time = 90;
         mirror.starter_oc_claims.clear();
-        server.world = crate::world::new_with_state(mirror);
+        server
+            .world
+            .replace_test_world(crate::world::new_with_state(mirror));
         replace_session_view_from_provider_read(&mut server, "same-published-cut");
         let old_key = owner_test_key();
         let new_key = hex::encode([6; 32]);
@@ -292,7 +297,9 @@ pub(super) mod tests {
         .unwrap();
         let mut local = server.world.state().clone();
         local.time = 17;
-        server.world = crate::world::new_with_state(local);
+        server
+            .world
+            .replace_test_world(crate::world::new_with_state(local));
         let old_key = owner_test_key();
         let new_key = hex::encode([6; 32]);
         for command in lifecycle_commands(&old_key, &new_key) {
@@ -537,7 +544,9 @@ pub(super) mod tests {
                 "agent_id":"a","player_id":"owner","public_key":owner_test_key(),"amount":0,"claimed_at":0
             })).unwrap());
         }
-        server.world = crate::world::new_with_state(state);
+        server
+            .world
+            .replace_test_world(crate::world::new_with_state(state));
         let world = WorldIdentity {
             world_id: "view-world".into(),
             genesis_digest: "genesis".into(),
@@ -584,7 +593,7 @@ pub(super) mod tests {
             state_root_ref: "root".into(),
         };
         let mut projection =
-            oasis7_world_service::projection::from_world(&server.world, None).unwrap();
+            oasis7_world_service::projection::from_world(server.world.test_world(), None).unwrap();
         projection.runtime_binding = None;
         let response = ReadWorldViewResponse {
             contract_version: WORLD_SERVICE_CONTRACT_VERSION,

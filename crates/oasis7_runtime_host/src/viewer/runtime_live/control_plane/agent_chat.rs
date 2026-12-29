@@ -95,6 +95,12 @@ impl ViewerRuntimeLiveServer {
         };
         let durable_replay = self
             .world
+            .local_world()
+            .ok_or_else(|| AgentChatError {
+                code: "canonical_chat_unsupported".to_string(),
+                message: "local agent chat is unavailable in WorldService mirror mode".to_string(),
+                agent_id: Some(agent_id.clone()),
+            })?
             .agent_chat_intent_replay_disposition(
                 verified.player_id.as_str(),
                 agent_id.as_str(),
@@ -151,7 +157,11 @@ impl ViewerRuntimeLiveServer {
         self.llm_sidecar
             .ensure_provider_agent_chat_capability(agent_id.as_str())?;
         if !self.world.state().is_manufactured_agent(agent_id.as_str())
-            && self.world.main_token_liquid_balance(agent_id.as_str()) == 0
+            && self
+                .world
+                .read_world()
+                .main_token_liquid_balance(agent_id.as_str())
+                == 0
             && !self
                 .world
                 .state()
@@ -179,12 +189,26 @@ impl ViewerRuntimeLiveServer {
         // Commit the canonical intent before touching the provider or emitting
         // a local echo. A provider timeout must never leave an observable chat
         // side effect whose runtime authority was not persisted.
-        let mut candidate = self.world.clone();
+        let mut candidate = self
+            .world
+            .local_world()
+            .cloned()
+            .ok_or_else(|| AgentChatError {
+                code: "canonical_chat_unsupported".to_string(),
+                message: "local agent chat is unavailable in WorldService mirror mode".to_string(),
+                agent_id: Some(agent_id.clone()),
+            })?;
         let record_outcome = candidate.record_signed_local_agent_chat(
             &request,
             &super::agent_memory_correction::CurrentOwnerAuthority { server: self },
         );
-        self.world = candidate;
+        self.world
+            .replace_local_world(candidate)
+            .map_err(|message| AgentChatError {
+                code: "canonical_chat_unsupported".to_string(),
+                message: message.to_string(),
+                agent_id: Some(agent_id.clone()),
+            })?;
         let record_outcome = record_outcome.map_err(|error| AgentChatError {
             code: "intent_persistence_failed".to_string(),
             message: format!("failed to persist canonical agent intent: {error:?}"),
@@ -195,6 +219,13 @@ impl ViewerRuntimeLiveServer {
             // suppress duplicate provider and echo effects for the same tuple.
             let disposition = self
                 .world
+                .local_world()
+                .ok_or_else(|| AgentChatError {
+                    code: "canonical_chat_unsupported".to_string(),
+                    message: "local agent chat is unavailable in WorldService mirror mode"
+                        .to_string(),
+                    agent_id: Some(agent_id.clone()),
+                })?
                 .agent_chat_intent_replay_disposition(
                     verified.player_id.as_str(),
                     agent_id.as_str(),
@@ -251,7 +282,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let chat_echo_enabled = self.config.agent_chat_echo_enabled;
         match self.llm_sidecar.push_chat_message_for_intent(
-            &self.world,
+            self.world.read_world(),
             &self.snapshot_config,
             &accepted_intent,
             player_id.as_str(),
@@ -277,6 +308,13 @@ impl ViewerRuntimeLiveServer {
                     AgentIntentProviderFailureDisposition::Rejected
                 };
                 self.world
+                    .local_world_mut()
+                    .ok_or_else(|| AgentChatError {
+                        code: "intent_disposition_failed".to_string(),
+                        message: "local provider failure recording is unavailable in WorldService mirror mode"
+                            .to_string(),
+                        agent_id: Some(agent_id.clone()),
+                    })?
                     .record_agent_provider_failure(
                         crate::runtime::AgentIntentReference { agent_id: agent_id.as_str(), intent_id: accepted_intent.intent_id.as_str(), request_digest: accepted_intent.request_digest.as_str() },
                         disposition,

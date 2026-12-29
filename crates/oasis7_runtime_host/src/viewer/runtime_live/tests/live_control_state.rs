@@ -54,7 +54,7 @@ fn live_control_state_confirms_pause_without_world_progress() {
         .clone();
     assert_eq!(original["paused"], false);
     let before_time = server.world.state().time;
-    let before_events = server.world.journal().len();
+    let before_events = server.world.test_world().journal().len();
     let mut bytes = Vec::new();
     server
         .handle_request(
@@ -78,7 +78,7 @@ fn live_control_state_confirms_pause_without_world_progress() {
     assert_eq!(paused["epoch"], original["epoch"]);
     assert!(paused["revision"].as_u64().unwrap() > original["revision"].as_u64().unwrap());
     assert_eq!(server.world.state().time, before_time);
-    assert_eq!(server.world.journal().len(), before_events);
+    assert_eq!(server.world.test_world().journal().len(), before_events);
     assert!(
         !responses
             .iter()

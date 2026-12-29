@@ -271,7 +271,8 @@ fn run_periodic_late_completion_case(change: &str, slow_case: Option<(Duration, 
         world_id: "w1".into(),
         genesis_digest: "late-periodic-genesis".into(),
     };
-    let mut projection = oasis7_world_service::projection::from_world(&server.world, None).unwrap();
+    let mut projection =
+        oasis7_world_service::projection::from_world(server.world.test_world(), None).unwrap();
     projection.runtime_binding = None;
     let (service_pub, service_priv) = test_signer(9);
     let (owner_pub, owner_priv) = test_signer(7);

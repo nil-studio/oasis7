@@ -52,7 +52,9 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
             .llm_sidecar
             .bind_agent_player("real", "regular-player", None, false)
             .unwrap();
-        server.world = crate::world::new_with_state(state);
+        server
+            .world
+            .replace_test_world(crate::world::new_with_state(state));
         assert_eq!(server.world.state().time, tick);
         assert!(
             !server
@@ -152,7 +154,9 @@ fn ordinary_refresh_defers_only_repeats_and_rechecks_the_installed_world() {
     let stale = fetch(&server);
     let mut state = server.world.state().clone();
     state.reputation_scores.insert("local-drift".into(), 100);
-    server.world = crate::world::new_with_state(state);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(state));
     assert!(!server.can_reuse_service_refresh(&stale).unwrap());
     assert!(
         server
@@ -297,6 +301,7 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
         let mut server = fixture.shared.lock().unwrap();
         server
             .world
+            .test_world_mut()
             .step()
             .expect("advance the independently observed world");
         let identity = server
@@ -306,9 +311,10 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
             .version()
             .commit
             .world
+            .test_world()
             .clone();
         let mut projection =
-            oasis7_world_service::projection::from_world(&server.world, None).unwrap();
+            oasis7_world_service::projection::from_world(server.world.test_world(), None).unwrap();
         projection.runtime_binding = None;
         let time = server.world.state().time;
         let view = super::super::super::world_view_source::tests::authenticated_fixture_view(
@@ -457,7 +463,7 @@ fn world_service_prepare_install_request_feed_uses_verified_public_history() {
     let mut output = Vec::new();
     install_feed_fixture_view(&mut server, &mut session, &mut output);
     assert!(
-        server.world.journal().events.is_empty(),
+        server.world.test_world().journal().events.is_empty(),
         "mapping journal stays disposable"
     );
     output.clear();

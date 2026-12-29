@@ -119,7 +119,11 @@ fn committed_v2_exact_retry_rejects_mismatched_outer_request_reason_atomically()
         "initial commit returns its receipt"
     );
     assert!(
-        server.world.rollback_nonce_outcome(nonce).is_some(),
+        server
+            .world
+            .test_world()
+            .rollback_nonce_outcome(nonce)
+            .is_some(),
         "initial commit freezes the nonce outcome"
     );
     let receipt_before = server
@@ -130,8 +134,8 @@ fn committed_v2_exact_retry_rejects_mismatched_outer_request_reason_atomically()
         .expect("initial commit persists a generation");
     let memory_before = serde_json::to_vec(&(
         server.world.snapshot(),
-        server.world.journal(),
-        server.world.rollback_nonce_outcome(nonce),
+        server.world.test_world().journal(),
+        server.world.test_world().rollback_nonce_outcome(nonce),
         &server.rollback_readiness,
         &receipt_before,
     ))
@@ -140,7 +144,7 @@ fn committed_v2_exact_retry_rejects_mismatched_outer_request_reason_atomically()
         generation_before.generation_id,
         &generation_before.recovery_metadata,
         generation_before.world.snapshot(),
-        generation_before.world.journal(),
+        generation_before.world.test_world().journal(),
     ))
     .expect("encode persisted generation before retry");
 
@@ -157,8 +161,8 @@ fn committed_v2_exact_retry_rejects_mismatched_outer_request_reason_atomically()
     assert_eq!(
         serde_json::to_vec(&(
             server.world.snapshot(),
-            server.world.journal(),
-            server.world.rollback_nonce_outcome(nonce),
+            server.world.test_world().journal(),
+            server.world.test_world().rollback_nonce_outcome(nonce),
             &server.rollback_readiness,
             &receipt_after,
         ))

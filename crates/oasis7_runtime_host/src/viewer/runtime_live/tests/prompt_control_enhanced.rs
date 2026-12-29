@@ -66,6 +66,7 @@ fn hosted_local_mock_runtime_server() -> ViewerRuntimeLiveServer {
 fn prime_hosted_local_mock_provider_context(server: &mut ViewerRuntimeLiveServer, agent_id: &str) {
     let world_id = server
         .world
+        .test_world()
         .current_cognition_runtime_binding()
         .expect("Hosted local-mock Runtime binding")
         .world_id
@@ -73,7 +74,7 @@ fn prime_hosted_local_mock_provider_context(server: &mut ViewerRuntimeLiveServer
     server
         .llm_sidecar
         .prepare_provider_backed_test_context(
-            &mut server.world,
+            server.world.test_world_mut(),
             &WorldConfig::default(),
             world_id.as_str(),
             agent_id,
@@ -117,12 +118,14 @@ fn runtime_prompt_control_hosted_local_mock_provider_rejects_rotated_runtime_bin
         .expect("seed agent");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id.as_str())
         .expect("install proof-bearing local-mock capability context");
     prime_hosted_local_mock_provider_context(&mut server, agent_id.as_str());
 
     let mut rotated_binding = server
         .world
+        .test_world()
         .current_cognition_runtime_binding()
         .expect("current Runtime binding")
         .clone();
@@ -157,16 +160,18 @@ fn runtime_prompt_control_hosted_local_mock_provider_refreshes_after_runtime_reb
         .expect("seed agent");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id.as_str())
         .expect("install initial proof-bearing local-mock capability context");
     prime_hosted_local_mock_provider_context(&mut server, agent_id.as_str());
 
     let old_binding = server
         .world
+        .test_world()
         .current_cognition_runtime_binding()
         .expect("initial Runtime binding")
         .clone();
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -180,13 +185,16 @@ fn runtime_prompt_control_hosted_local_mock_provider_refreshes_after_runtime_reb
         .expect("decode Runtime scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     let next_reorg_epoch = old_binding.reorg_epoch.saturating_add(1);
     server
         .world
+        .test_world_mut()
         .invalidate_cognition_for_reorg(next_reorg_epoch)
         .expect("authorize Runtime binding rotation");
     server
         .world
+        .test_world_mut()
         .bind_cognition_runtime(
             old_binding.world_id.clone(),
             old_binding.branch_id.clone(),
@@ -201,6 +209,7 @@ fn runtime_prompt_control_hosted_local_mock_provider_refreshes_after_runtime_reb
         .expect("bind the new authoritative Runtime head");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id.as_str())
         .expect("install proof-bearing context for the new Runtime head");
 
@@ -210,13 +219,14 @@ fn runtime_prompt_control_hosted_local_mock_provider_refreshes_after_runtime_reb
     server
         .llm_sidecar
         .refresh_provider_backed_test_context(
-            &mut server.world,
+            server.world.test_world_mut(),
             &WorldConfig::default(),
             old_binding.world_id.as_str(),
         )
         .expect("refresh provider context after Runtime rebind");
     let current_binding = server
         .world
+        .test_world()
         .current_cognition_runtime_binding()
         .expect("current Runtime binding");
     assert_eq!(

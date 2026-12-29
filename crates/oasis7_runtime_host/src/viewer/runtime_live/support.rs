@@ -398,7 +398,7 @@ pub(super) fn runtime_metrics(
             ..RunnerMetrics::default()
         }
     } else {
-        local_runtime_metrics(&server.world)
+        local_runtime_metrics(server.world.read_world())
     };
     Some(ViewerResponse::Metrics {
         time: Some(metrics.total_ticks),

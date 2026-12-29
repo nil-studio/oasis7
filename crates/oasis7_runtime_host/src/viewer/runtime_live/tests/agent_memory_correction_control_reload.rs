@@ -128,6 +128,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     super::super::provider_continuation_drains::install_cognition_scheduler(&mut server);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id.as_str())
         .expect("install Runtime provider capability fixture");
 
@@ -179,6 +180,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     assert!(accepted.data.as_ref().unwrap()["correction"]["runtime_receipt_id"].is_null());
     let accepted_spend = server
         .world
+        .test_world()
         .agent_delegation_authorizations(agent_id.as_str())
         .expect("delegation usage")
         .first()
@@ -190,6 +192,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_delegation_authorizations(agent_id.as_str())
             .expect("delegation usage after replay")[0]
             .spent_units,
@@ -227,6 +230,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
         .expect("actual committed Runtime receipt");
     let runtime_receipts = server
         .world
+        .test_world()
         .agent_causal_receipts(agent_id.as_str())
         .expect("committed causal receipts");
     let applied_receipt = runtime_receipts
@@ -243,6 +247,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     );
     let spent_after_matching_commit = server
         .world
+        .test_world()
         .agent_delegation_authorizations(agent_id.as_str())
         .expect("delegation usage after corrected action")[0]
         .spent_units;
@@ -356,6 +361,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
 
     let expected_receipt_ids = server
         .world
+        .test_world()
         .agent_causal_receipts(agent_id.as_str())
         .expect("pre-restart receipts")
         .into_iter()
@@ -363,6 +369,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
         .collect::<Vec<_>>();
     let final_spend = server
         .world
+        .test_world()
         .agent_delegation_authorizations(agent_id.as_str())
         .expect("final grant usage")[0]
         .spent_units;
@@ -378,13 +385,15 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
             0,
         );
     let mut restarted = ViewerRuntimeLiveServer::new(restart_config).expect("restart server");
-    restarted.world = server.world.clone();
+    restarted
+        .world
+        .replace_test_world(server.world.test_world().clone());
     restarted
         .llm_sidecar
         .configure_provider_lineage_store(lineage_path.clone());
     restarted
         .llm_sidecar
-        .restore_provider_lineage(&restarted.world)
+        .restore_provider_lineage(restarted.world.test_world())
         .expect("restore memory corrections and provider lineage");
     register_runtime_session(
         &mut restarted,
@@ -403,6 +412,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     assert_eq!(
         restarted
             .world
+            .test_world()
             .agent_delegation_authorizations(agent_id.as_str())
             .expect("reloaded grant usage")[0]
             .spent_units,
@@ -412,6 +422,7 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     assert_eq!(
         restarted
             .world
+            .test_world()
             .agent_causal_receipts(agent_id.as_str())
             .expect("reloaded receipts")
             .into_iter()

@@ -111,7 +111,7 @@ pub(super) fn assert_rogue_manifest_rejected_before_restart_readiness_mutation(
     sign_mutated_evidence(&mut full_evidence, governance);
     assert!(
         crate::viewer::runtime_live::recovery_audit::verify_strict_audit_evidence(
-            &server.world,
+            server.world.test_world(),
             &full_evidence,
             crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms(),
         )
@@ -138,7 +138,7 @@ pub(super) fn assert_rogue_manifest_rejected_before_restart_readiness_mutation(
     sign_mutated_evidence(&mut evidence, governance);
     assert!(
         crate::viewer::runtime_live::recovery_audit::verify_strict_audit_evidence(
-            &server.world,
+            server.world.test_world(),
             &evidence,
             crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms(),
         )

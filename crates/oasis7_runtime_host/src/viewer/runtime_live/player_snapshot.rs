@@ -103,10 +103,21 @@ impl ViewerRuntimeLiveServer {
                 _ => None,
             };
             let fw = pg.and_then(|g| g.flywheel.as_deref());
-            let own = ag.and_then(|a| self.world.current_agent_owner(a).map(|o| o.player_id));
+            let own = ag.and_then(|a| {
+                self.world
+                    .local_world()
+                    .and_then(|world| world.current_agent_owner(a))
+                    .map(|o| o.player_id)
+            });
             let pols = fw
                 .map(|f| f.standing_policies.clone())
-                .or_else(|| ag.and_then(|a| self.world.agent_standing_policies(a).ok()))
+                .or_else(|| {
+                    ag.and_then(|a| {
+                        self.world
+                            .local_world()
+                            .and_then(|world| world.agent_standing_policies(a).ok())
+                    })
+                })
                 .unwrap_or_default();
             let q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
                 world_id: &self.config.world_id,

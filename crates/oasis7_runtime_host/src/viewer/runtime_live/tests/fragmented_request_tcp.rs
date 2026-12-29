@@ -56,6 +56,7 @@ fn fragmented_pause_survives_an_observed_read_timeout_and_preserves_next_frame()
     .unwrap();
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .unwrap();
     let shared = Arc::new(Mutex::new(server));

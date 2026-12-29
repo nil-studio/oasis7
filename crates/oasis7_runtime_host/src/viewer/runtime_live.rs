@@ -56,6 +56,7 @@ mod periodic_service_io;
 mod request_frame;
 mod response_outbox;
 mod stream_budget_diagnostics;
+mod world_backing;
 mod world_service_client_cache;
 use tracing::Level;
 
@@ -240,7 +241,7 @@ impl SessionSocket {
 
 pub struct ViewerRuntimeLiveServer {
     config: ViewerRuntimeLiveServerConfig,
-    world: RuntimeWorld,
+    world: world_backing::RuntimeWorldBacking,
     initial_world_time: u64,
     auto_play_paused: bool,
     control_state: control_state::ControlStatePublisher,
@@ -449,13 +450,14 @@ impl ViewerRuntimeLiveServer {
         let world_service_clients =
             world_service_client_cache::ClientCache::new(config.world_service.as_ref())?;
         let next_virtual_event_id = latest_runtime_event_seq(&world).saturating_add(1).max(1);
+        let world_service_enabled = config.world_service.is_some();
         let mut server = Self {
             #[cfg(any(test, feature = "test_tier_required"))]
             _world_writer_guard: world_writer_guard,
             auto_play_paused: !config.auto_play_on_connect,
             control_state: control_state::ControlStatePublisher::new(!config.auto_play_on_connect)?,
             config,
-            world,
+            world: world_backing::RuntimeWorldBacking::new(world, world_service_enabled),
             initial_world_time,
             next_auto_play_step_at: None,
             last_chain_committed_height: 0,

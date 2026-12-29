@@ -656,16 +656,22 @@ fn runtime_queued_gameplay_feedback_follows_its_real_action_success_and_rejectio
         let result = session_feedback(&mut server, &mut sender).unwrap();
         assert_eq!(result.stage, expected);
         assert!(
-            server.world.journal().events.iter().any(|event| {
-                event.caused_by == Some(crate::runtime::CausedBy::Action(ack.runtime_action_id))
-                    && matches!(
-                        &event.body,
-                        RuntimeWorldEventBody::Domain(
-                            RuntimeDomainEvent::StarterOcClaimed { .. }
-                                | RuntimeDomainEvent::ActionRejected { .. }
+            server
+                .world
+                .test_world()
+                .journal()
+                .events
+                .iter()
+                .any(|event| {
+                    event.caused_by == Some(crate::runtime::CausedBy::Action(ack.runtime_action_id))
+                        && matches!(
+                            &event.body,
+                            RuntimeWorldEventBody::Domain(
+                                RuntimeDomainEvent::StarterOcClaimed { .. }
+                                    | RuntimeDomainEvent::ActionRejected { .. }
+                            )
                         )
-                    )
-            }),
+                }),
             "feedback must be backed by this exact Runtime action"
         );
         let mut anonymous = RuntimeLiveSession::new();

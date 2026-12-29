@@ -85,6 +85,8 @@ impl ViewerRuntimeLiveServer {
         self.llm_sidecar
             .update_provider_wake_recovery(agent_id, status, reason)?;
         self.world
+            .local_world_mut()
+            .ok_or("local cognition wake consumption is unavailable in WorldService mirror mode")?
             .consume_cognition_wake(&wake_id, |_wake| {
                 Ok(CognitionWakeDispositionV1::Terminal {
                     status,
@@ -133,7 +135,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
         self.llm_sidecar
-            .sync_runtime_wakes(&self.world)
+            .sync_runtime_wakes(self.world.read_world())
             .map_err(ViewerRuntimeLiveServerError::Init)
     }
 }

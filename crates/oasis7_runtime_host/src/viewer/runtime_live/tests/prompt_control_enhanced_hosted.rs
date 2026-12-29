@@ -12,7 +12,13 @@ fn hosted_local_mock_service_empty_runtime_server() -> ViewerRuntimeLiveServer {
     let server = ViewerRuntimeLiveServer::new(config)
         .expect("empty service-backed Hosted local-mock runtime server");
     assert!(server.world.state().agents.is_empty());
-    assert!(server.world.capability_invocation_contexts().is_empty());
+    assert!(
+        server
+            .world
+            .test_world()
+            .capability_invocation_contexts()
+            .is_empty()
+    );
     assert!(server.hosted_local_mock_test_lane_active);
     assert!(server.llm_sidecar.supports_prompt_control_result());
     server
@@ -24,21 +30,21 @@ fn hosted_prompt_control_runtime_state(
     agent_id: &str,
 ) -> serde_json::Value {
     serde_json::json!({
-        "capability_contexts": server.world.capability_invocation_contexts(),
+        "capability_contexts": server.world.test_world().capability_invocation_contexts(),
         "provider_contexts_empty": server.llm_sidecar.provider_contexts_empty(),
         "lease": server.llm_sidecar.provider_cognition_lease(agent_id),
         "lease_agents_in_flight": server
             .llm_sidecar
-            .provider_cognition_lease_agents_in_flight(&server.world),
+            .provider_cognition_lease_agents_in_flight(server.world.test_world()),
         "feedback_outbox": server
-            .world
+            .world.test_world()
             .runtime_feedback_outbox()
             .expect("read runtime feedback outbox"),
         "wait_recovery_agent": server.llm_sidecar.provider_wait_recovery_agent(),
         "wait_recovery_requires_attention": server
             .llm_sidecar
             .provider_wait_recovery_requires_attention(),
-        "cognition_continuations": server.world.cognition_continuations(),
+        "cognition_continuations": server.world.test_world().cognition_continuations(),
         "prompt_profiles": server.llm_sidecar.prompt_profiles,
         "result_ledger_len": server.prompt_control_authority.result_ledger.len(),
     })
@@ -377,7 +383,11 @@ fn runtime_prompt_control_hosted_local_mock_invalid_auth_does_not_prepare_runtim
         .next()
         .cloned()
         .expect("seed agent");
-    let capability_contexts_before = server.world.capability_invocation_contexts().clone();
+    let capability_contexts_before = server
+        .world
+        .test_world()
+        .capability_invocation_contexts()
+        .clone();
     let provider_contexts_empty_before = server.llm_sidecar.provider_contexts_empty();
     assert!(provider_contexts_empty_before);
     let profile_before = server.llm_sidecar.prompt_profiles.clone();
@@ -424,7 +434,7 @@ fn runtime_prompt_control_hosted_local_mock_invalid_auth_does_not_prepare_runtim
     drop(_llm_guard);
 
     assert_eq!(
-        server.world.capability_invocation_contexts(),
+        server.world.test_world().capability_invocation_contexts(),
         &capability_contexts_before,
         "invalid PromptControl must not install Hosted local-mock fixtures before auth"
     );
@@ -481,7 +491,11 @@ fn runtime_prompt_control_hosted_local_mock_auth_lost_does_not_prepare_runtime_s
         .expect("revoke session");
     assert!(!emit_snapshot_after_revoke);
 
-    let capability_contexts_before = server.world.capability_invocation_contexts().clone();
+    let capability_contexts_before = server
+        .world
+        .test_world()
+        .capability_invocation_contexts()
+        .clone();
     let provider_contexts_empty_before = server.llm_sidecar.provider_contexts_empty();
     assert!(provider_contexts_empty_before);
     let profile_before = server.llm_sidecar.prompt_profiles.clone();
@@ -529,7 +543,7 @@ fn runtime_prompt_control_hosted_local_mock_auth_lost_does_not_prepare_runtime_s
     drop(_llm_guard);
 
     assert_eq!(
-        server.world.capability_invocation_contexts(),
+        server.world.test_world().capability_invocation_contexts(),
         &capability_contexts_before,
         "auth-lost PromptControl must not install Hosted local-mock fixtures before auth"
     );
@@ -570,10 +584,17 @@ fn runtime_prompt_control_hosted_local_mock_preview_apply_and_rollback_use_resul
         .expect("seed agent");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id.as_str())
         .expect("install proof-bearing local-mock capability context");
     prime_hosted_local_mock_provider_context(&mut server, agent_id.as_str());
-    assert!(!server.world.capability_invocation_contexts().is_empty());
+    assert!(
+        !server
+            .world
+            .test_world()
+            .capability_invocation_contexts()
+            .is_empty()
+    );
 
     let (public_key, private_key) = test_signer(91);
     let registration = register_runtime_session(

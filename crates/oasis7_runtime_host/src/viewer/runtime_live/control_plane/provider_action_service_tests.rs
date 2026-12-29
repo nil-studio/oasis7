@@ -54,7 +54,14 @@ fn canonical_wait_notification_without_harness_preserves_world_and_sends_no_http
         serde_json::to_value(server.llm_sidecar.provider_memory_store()).unwrap(),
         memory_before
     );
-    assert!(server.world.runtime_feedback_outbox().unwrap().is_empty());
+    assert!(
+        server
+            .world
+            .test_world()
+            .runtime_feedback_outbox()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
@@ -81,6 +88,7 @@ fn canonical_chat_unsigned_refusal_precedes_binding_and_world_mutation() {
         canonical_authority: None,
     };
     server.config.world_service = Some(test_world_service());
+    server.world.sync_mode(true);
     let before = serde_json::to_value(server.world.snapshot()).unwrap();
     let before_sidecar = server.test_canonical_provider_summary();
     assert_eq!(
@@ -98,6 +106,7 @@ fn canonical_chat_unsigned_refusal_precedes_binding_and_world_mutation() {
     );
     assert_eq!(server.test_canonical_provider_summary(), before_sidecar);
     server.config.world_service = None;
+    server.world.sync_mode(false);
     assert_eq!(
         server.handle_agent_chat(request).unwrap_err().code,
         "llm_mode_required"
@@ -109,6 +118,7 @@ fn offline_provider_idle_pass_preserves_world_without_service() {
     let mut server =
         crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
     server.config.world_service = None;
+    server.world.sync_mode(false);
     assert!(!server.chain_link_enabled());
     let before = serde_json::to_value(server.world.snapshot()).unwrap();
     assert!(server.enqueue_llm_action_from_sidecar().unwrap().is_none());

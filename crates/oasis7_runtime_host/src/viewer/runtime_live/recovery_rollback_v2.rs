@@ -36,8 +36,16 @@ impl ViewerRuntimeLiveServer {
                 None,
             ));
         }
-        if self
-            .world
+        let local_world = self.world.local_world().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local rollback v2 is unavailable in WorldService mirror mode",
+                Some(intent.replay_target.batch_id.clone()),
+                None,
+                None,
+            )
+        })?;
+        if local_world
             .is_authenticated_committed_rollback_v2_retry(
                 &request.approval,
                 super::recovery_receipt::current_unix_time_ms(),

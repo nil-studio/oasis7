@@ -42,7 +42,7 @@ impl ViewerRuntimeLiveServer {
             }
         } else {
             control_plane::ensure_agent_player_binding_target_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 agent_id,
                 player_id,
@@ -143,7 +143,11 @@ impl ViewerRuntimeLiveServer {
         Ok(RuntimeRecoveryCursor {
             snapshot_hash,
             snapshot_height: self.world.state().time,
-            log_cursor: latest_runtime_event_seq(&self.world),
+            log_cursor: self
+                .world
+                .local_world()
+                .map(latest_runtime_event_seq)
+                .unwrap_or(0),
             stable_batch_id: self
                 .stable_checkpoints
                 .back()
@@ -381,7 +385,7 @@ impl ViewerRuntimeLiveServer {
             }
         } else {
             control_plane::ensure_agent_player_binding_target_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 agent_id,
                 player_id,
