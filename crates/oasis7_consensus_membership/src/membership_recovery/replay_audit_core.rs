@@ -1,6 +1,5 @@
 pub(super) use std::collections::BTreeMap;
-pub(super) use std::fs::{self, OpenOptions};
-pub(super) use std::io::{BufRead, BufReader};
+pub(super) use std::fs;
 pub(super) use std::path::{Path, PathBuf};
 pub(super) use std::sync::{Arc, Mutex};
 
@@ -235,14 +234,12 @@ impl MembershipRevocationDeadLetterReplayPolicyAuditStore
         node_id: &str,
         record: &MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord,
     ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.records.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay policy audit store lock poisoned".into(),
-            )
-        })?;
-        guard.entry(key).or_default().push(record.clone());
-        Ok(())
+        crate::util::append_scoped_record(
+            &self.records,
+            normalized_schedule_key(world_id, node_id)?,
+            record,
+            "membership revocation dead-letter replay policy audit store lock poisoned",
+        )
     }
 
     fn list(
@@ -251,13 +248,11 @@ impl MembershipRevocationDeadLetterReplayPolicyAuditStore
         node_id: &str,
     ) -> Result<Vec<MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord>, WorldError>
     {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.records.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay policy audit store lock poisoned".into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
+        crate::util::list_scoped_records(
+            &self.records,
+            normalized_schedule_key(world_id, node_id)?,
+            "membership revocation dead-letter replay policy audit store lock poisoned",
+        )
     }
 }
 
@@ -294,9 +289,7 @@ impl MembershipRevocationDeadLetterReplayPolicyAuditStore
         node_id: &str,
         record: &MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord,
     ) -> Result<(), WorldError> {
-        let path = self.audit_path(world_id, node_id)?;
-        let line = serde_json::to_string(record)?;
-        crate::tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())
+        crate::tiered_file_log::append_jsonl_record(&self.audit_path(world_id, node_id)?, record)
     }
 
     fn list(
@@ -305,21 +298,7 @@ impl MembershipRevocationDeadLetterReplayPolicyAuditStore
         node_id: &str,
     ) -> Result<Vec<MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord>, WorldError>
     {
-        let path = self.audit_path(world_id, node_id)?;
-        if !path.exists() {
-            return Ok(Vec::new());
-        }
-        let file = OpenOptions::new().read(true).open(path)?;
-        let reader = BufReader::new(file);
-        let mut records = Vec::new();
-        for line in reader.lines() {
-            let line = line?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            records.push(serde_json::from_str(&line)?);
-        }
-        Ok(records)
+        crate::tiered_file_log::read_jsonl_records(&self.audit_path(world_id, node_id)?)
     }
 }
 
@@ -344,14 +323,11 @@ impl MembershipRevocationDeadLetterReplayRollbackAlertStateStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayRollbackAlertState, WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback alert state lock poisoned"
-                    .into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
+        crate::util::load_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            "membership revocation dead-letter replay rollback alert state lock poisoned",
+        )
     }
 
     fn save_alert_state(
@@ -360,15 +336,12 @@ impl MembershipRevocationDeadLetterReplayRollbackAlertStateStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayRollbackAlertState,
     ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback alert state lock poisoned"
-                    .into(),
-            )
-        })?;
-        guard.insert(key, state.clone());
-        Ok(())
+        crate::util::save_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            state,
+            "membership revocation dead-letter replay rollback alert state lock poisoned",
+        )
     }
 }
 
@@ -404,12 +377,7 @@ impl MembershipRevocationDeadLetterReplayRollbackAlertStateStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayRollbackAlertState, WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        if !path.exists() {
-            return Ok(MembershipRevocationDeadLetterReplayRollbackAlertState::default());
-        }
-        let bytes = fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        crate::util::read_json_or_default(&self.state_path(world_id, node_id)?)
     }
 
     fn save_alert_state(
@@ -418,9 +386,7 @@ impl MembershipRevocationDeadLetterReplayRollbackAlertStateStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayRollbackAlertState,
     ) -> Result<(), WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        let bytes = serde_json::to_vec(state)?;
-        crate::util::write_bytes_atomic(&path, &bytes)
+        crate::util::write_compact_json_to_path(state, &self.state_path(world_id, node_id)?)
     }
 }
 
@@ -447,14 +413,11 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayRollbackGovernanceState, WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance state lock poisoned"
-                    .into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
+        crate::util::load_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            "membership revocation dead-letter replay rollback governance state lock poisoned",
+        )
     }
 
     fn save_governance_state(
@@ -463,15 +426,12 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayRollbackGovernanceState,
     ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance state lock poisoned"
-                    .into(),
-            )
-        })?;
-        guard.insert(key, state.clone());
-        Ok(())
+        crate::util::save_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            state,
+            "membership revocation dead-letter replay rollback governance state lock poisoned",
+        )
     }
 }
 
@@ -507,12 +467,7 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayRollbackGovernanceState, WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        if !path.exists() {
-            return Ok(MembershipRevocationDeadLetterReplayRollbackGovernanceState::default());
-        }
-        let bytes = fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        crate::util::read_json_or_default(&self.state_path(world_id, node_id)?)
     }
 
     fn save_governance_state(
@@ -521,9 +476,7 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayRollbackGovernanceState,
     ) -> Result<(), WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        let bytes = serde_json::to_vec(state)?;
-        crate::util::write_bytes_atomic(&path, &bytes)
+        crate::util::write_compact_json_to_path(state, &self.state_path(world_id, node_id)?)
     }
 }
 
@@ -547,15 +500,12 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
         node_id: &str,
         record: &MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord,
     ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.records.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance audit store lock poisoned"
-                    .into(),
-            )
-        })?;
-        guard.entry(key).or_default().push(record.clone());
-        Ok(())
+        crate::util::append_scoped_record(
+            &self.records,
+            normalized_schedule_key(world_id, node_id)?,
+            record,
+            "membership revocation dead-letter replay rollback governance audit store lock poisoned",
+        )
     }
 
     fn list(
@@ -564,14 +514,11 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
         node_id: &str,
     ) -> Result<Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord>, WorldError>
     {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.records.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance audit store lock poisoned"
-                    .into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
+        crate::util::list_scoped_records(
+            &self.records,
+            normalized_schedule_key(world_id, node_id)?,
+            "membership revocation dead-letter replay rollback governance audit store lock poisoned",
+        )
     }
 }
 
@@ -604,9 +551,7 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
         node_id: &str,
         record: &MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord,
     ) -> Result<(), WorldError> {
-        let path = self.audit_path(world_id, node_id)?;
-        let line = serde_json::to_string(record)?;
-        crate::tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())
+        crate::tiered_file_log::append_jsonl_record(&self.audit_path(world_id, node_id)?, record)
     }
 
     fn list(
@@ -615,20 +560,6 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
         node_id: &str,
     ) -> Result<Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord>, WorldError>
     {
-        let path = self.audit_path(world_id, node_id)?;
-        if !path.exists() {
-            return Ok(Vec::new());
-        }
-        let file = OpenOptions::new().read(true).open(path)?;
-        let reader = BufReader::new(file);
-        let mut records = Vec::new();
-        for line in reader.lines() {
-            let line = line?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            records.push(serde_json::from_str(&line)?);
-        }
-        Ok(records)
+        crate::tiered_file_log::read_jsonl_records(&self.audit_path(world_id, node_id)?)
     }
 }

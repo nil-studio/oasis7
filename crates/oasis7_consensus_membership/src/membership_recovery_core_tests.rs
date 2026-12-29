@@ -1,9 +1,6 @@
 pub(super) use std::fs;
-pub(super) use std::path::PathBuf;
 pub(super) use std::sync::{Arc, Mutex};
-pub(super) use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
 pub(super) use oasis7_cas::LocalCasStore;
 
 pub(super) use crate::{
@@ -22,14 +19,11 @@ pub(super) use crate::{
     MembershipRevocationDeadLetterRetention, MembershipRevocationPendingAlert,
     MembershipRevocationReconcilePolicy, MembershipRevocationReconcileSchedulePolicy,
     MembershipRevocationReconcileScheduleState, MembershipRevocationScheduleCoordinator,
-    MembershipRevocationScheduleStateStore, MembershipSyncClient,
-    StoreBackedMembershipRevocationScheduleCoordinator, error::WorldError,
+    MembershipRevocationScheduleStateStore, StoreBackedMembershipRevocationScheduleCoordinator,
+    error::WorldError,
 };
 
-pub(super) fn sample_client() -> MembershipSyncClient {
-    let network: Arc<dyn DistributedNetwork + Send + Sync> = Arc::new(InMemoryNetwork::new());
-    MembershipSyncClient::new(network)
-}
+pub(super) use crate::test_support::sample_client;
 
 pub(super) fn sample_keyring() -> MembershipDirectorySignerKeyring {
     let mut keyring = MembershipDirectorySignerKeyring::new();
@@ -40,13 +34,7 @@ pub(super) fn sample_keyring() -> MembershipDirectorySignerKeyring {
     keyring
 }
 
-pub(super) fn temp_membership_dir(prefix: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
-    std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
-}
+pub(super) use crate::test_support::temp_membership_dir;
 
 pub(super) fn sample_alert(
     world_id: &str,

@@ -659,35 +659,42 @@ impl MembershipSyncClient {
     }
 }
 
-fn validate_replay_interval_ms(replay_interval_ms: i64) -> Result<(), WorldError> {
-    if replay_interval_ms <= 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!(
-                "membership revocation dead-letter replay_interval_ms must be positive, got {}",
-                replay_interval_ms
-            ),
-        });
+fn validation_err(reason: impl Into<String>) -> WorldError {
+    WorldError::DistributedValidationFailed {
+        reason: reason.into(),
+    }
+}
+
+fn require_positive_i64(value: i64, label: &str) -> Result<(), WorldError> {
+    if value <= 0 {
+        return Err(validation_err(format!(
+            "membership revocation dead-letter {label} must be positive, got {value}"
+        )));
     }
     Ok(())
+}
+
+fn require_positive_usize(value: usize, label: &str) -> Result<(), WorldError> {
+    if value == 0 {
+        return Err(validation_err(format!(
+            "membership revocation dead-letter {label} must be positive"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_replay_interval_ms(replay_interval_ms: i64) -> Result<(), WorldError> {
+    require_positive_i64(replay_interval_ms, "replay_interval_ms")
 }
 
 fn validate_dead_letter_replay_policy(
     policy: &MembershipRevocationDeadLetterReplayPolicy,
 ) -> Result<(), WorldError> {
-    if policy.max_replay_per_run == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "membership revocation dead-letter max_replay_per_run must be positive"
-                .to_string(),
-        });
-    }
-    if policy.max_retry_limit_exceeded_streak == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason:
-                "membership revocation dead-letter max_retry_limit_exceeded_streak must be positive"
-                    .to_string(),
-        });
-    }
-    Ok(())
+    require_positive_usize(policy.max_replay_per_run, "max_replay_per_run")?;
+    require_positive_usize(
+        policy.max_retry_limit_exceeded_streak,
+        "max_retry_limit_exceeded_streak",
+    )
 }
 
 fn validate_adaptive_policy_bounds(
@@ -696,34 +703,17 @@ fn validate_adaptive_policy_bounds(
     max_replay_per_run: usize,
     max_retry_limit_exceeded_streak: usize,
 ) -> Result<(), WorldError> {
-    if metrics_lookback == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "membership revocation dead-letter metrics_lookback must be positive"
-                .to_string(),
-        });
-    }
-    if min_replay_per_run == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "membership revocation dead-letter min_replay_per_run must be positive"
-                .to_string(),
-        });
-    }
+    require_positive_usize(metrics_lookback, "metrics_lookback")?;
+    require_positive_usize(min_replay_per_run, "min_replay_per_run")?;
     if min_replay_per_run > max_replay_per_run {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!(
-                "membership revocation dead-letter replay bounds are invalid: min={} > max={}",
-                min_replay_per_run, max_replay_per_run
-            ),
-        });
+        return Err(validation_err(format!(
+            "membership revocation dead-letter replay bounds are invalid: min={min_replay_per_run} > max={max_replay_per_run}"
+        )));
     }
-    if max_retry_limit_exceeded_streak == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason:
-                "membership revocation dead-letter max_retry_limit_exceeded_streak must be positive"
-                    .to_string(),
-        });
-    }
-    Ok(())
+    require_positive_usize(
+        max_retry_limit_exceeded_streak,
+        "max_retry_limit_exceeded_streak",
+    )
 }
 
 fn validate_adaptive_policy_guard_bounds(
@@ -731,65 +721,32 @@ fn validate_adaptive_policy_guard_bounds(
     max_replay_step_change: usize,
     max_retry_streak_step_change: usize,
 ) -> Result<(), WorldError> {
-    if policy_cooldown_ms <= 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!(
-                "membership revocation dead-letter policy_cooldown_ms must be positive, got {}",
-                policy_cooldown_ms
-            ),
-        });
-    }
-    if max_replay_step_change == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "membership revocation dead-letter max_replay_step_change must be positive"
-                .to_string(),
-        });
-    }
-    if max_retry_streak_step_change == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason:
-                "membership revocation dead-letter max_retry_streak_step_change must be positive"
-                    .to_string(),
-        });
-    }
-    Ok(())
+    require_positive_i64(policy_cooldown_ms, "policy_cooldown_ms")?;
+    require_positive_usize(max_replay_step_change, "max_replay_step_change")?;
+    require_positive_usize(max_retry_streak_step_change, "max_retry_streak_step_change")
 }
 
 fn validate_dead_letter_replay_rollback_guard(
     guard: &MembershipRevocationDeadLetterReplayRollbackGuard,
 ) -> Result<(), WorldError> {
-    if guard.min_attempted == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason:
-                "membership revocation dead-letter rollback guard min_attempted must be positive"
-                    .to_string(),
-        });
+    require_positive_usize(guard.min_attempted, "rollback guard min_attempted")?;
+    for (ratio, name) in [
+        (guard.failure_ratio_per_mille, "failure_ratio_per_mille"),
+        (
+            guard.dead_letter_ratio_per_mille,
+            "dead_letter_ratio_per_mille",
+        ),
+    ] {
+        if ratio > 1_000 {
+            return Err(validation_err(format!(
+                "membership revocation dead-letter rollback guard {name} must be <= 1000, got {ratio}"
+            )));
+        }
     }
-    if guard.failure_ratio_per_mille > 1_000 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!(
-                "membership revocation dead-letter rollback guard failure_ratio_per_mille must be <= 1000, got {}",
-                guard.failure_ratio_per_mille
-            ),
-        });
-    }
-    if guard.dead_letter_ratio_per_mille > 1_000 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!(
-                "membership revocation dead-letter rollback guard dead_letter_ratio_per_mille must be <= 1000, got {}",
-                guard.dead_letter_ratio_per_mille
-            ),
-        });
-    }
-    if guard.rollback_cooldown_ms <= 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!(
-                "membership revocation dead-letter rollback guard rollback_cooldown_ms must be positive, got {}",
-                guard.rollback_cooldown_ms
-            ),
-        });
-    }
-    Ok(())
+    require_positive_i64(
+        guard.rollback_cooldown_ms,
+        "rollback guard rollback_cooldown_ms",
+    )
 }
 
 fn should_rollback_to_stable_policy(

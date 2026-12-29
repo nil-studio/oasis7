@@ -66,6 +66,71 @@ pub mod util {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
+    pub(crate) fn read_json_or_default<T: DeserializeOwned + Default>(
+        path: &Path,
+    ) -> Result<T, WorldError> {
+        if !path.exists() {
+            return Ok(T::default());
+        }
+        read_json_from_path(path)
+    }
+
+    pub(crate) fn write_compact_json_to_path<T: Serialize>(
+        value: &T,
+        path: &Path,
+    ) -> Result<(), WorldError> {
+        let bytes = serde_json::to_vec(value)?;
+        write_bytes_atomic(path, &bytes)
+    }
+
+    pub(crate) fn load_scoped_state<T: Clone + Default>(
+        states: &std::sync::Mutex<std::collections::BTreeMap<(String, String), T>>,
+        key: (String, String),
+        poison_msg: &'static str,
+    ) -> Result<T, WorldError> {
+        let guard = states
+            .lock()
+            .map_err(|_| WorldError::Io(poison_msg.into()))?;
+        Ok(guard.get(&key).cloned().unwrap_or_default())
+    }
+
+    pub(crate) fn save_scoped_state<T: Clone>(
+        states: &std::sync::Mutex<std::collections::BTreeMap<(String, String), T>>,
+        key: (String, String),
+        state: &T,
+        poison_msg: &'static str,
+    ) -> Result<(), WorldError> {
+        let mut guard = states
+            .lock()
+            .map_err(|_| WorldError::Io(poison_msg.into()))?;
+        guard.insert(key, state.clone());
+        Ok(())
+    }
+
+    pub(crate) fn append_scoped_record<T: Clone>(
+        records: &std::sync::Mutex<std::collections::BTreeMap<(String, String), Vec<T>>>,
+        key: (String, String),
+        record: &T,
+        poison_msg: &'static str,
+    ) -> Result<(), WorldError> {
+        let mut guard = records
+            .lock()
+            .map_err(|_| WorldError::Io(poison_msg.into()))?;
+        guard.entry(key).or_default().push(record.clone());
+        Ok(())
+    }
+
+    pub(crate) fn list_scoped_records<T: Clone>(
+        records: &std::sync::Mutex<std::collections::BTreeMap<(String, String), Vec<T>>>,
+        key: (String, String),
+        poison_msg: &'static str,
+    ) -> Result<Vec<T>, WorldError> {
+        let guard = records
+            .lock()
+            .map_err(|_| WorldError::Io(poison_msg.into()))?;
+        Ok(guard.get(&key).cloned().unwrap_or_default())
+    }
+
     pub fn to_canonical_cbor<T: Serialize>(value: &T) -> Result<Vec<u8>, WorldError> {
         let mut buf = Vec::with_capacity(256);
         let canonical_value = serde_cbor::value::to_value(value)?;
@@ -205,3 +270,6 @@ mod membership_recovery_tests;
 mod membership_restore_auth_tests;
 #[cfg(test)]
 mod membership_tests;
+
+#[cfg(test)]
+mod test_support;
