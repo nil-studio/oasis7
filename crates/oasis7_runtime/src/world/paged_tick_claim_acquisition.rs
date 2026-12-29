@@ -257,7 +257,7 @@ fn acquire_body<C: FnMut() -> bool>(
             forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
             forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
             owner_account_id: None,
-            owner_auth_nonce: None,
+            owner_auth_nonce: &None,
         },
         maximum,
     )?)
