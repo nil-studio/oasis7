@@ -54,10 +54,11 @@ class PlannerTests(unittest.TestCase):
 
     def test_pure_rust_crate_test_fixtures_add_modify_move_delete_route_rust(self):
         self.write('crates/oasis7/Cargo.toml', '[package]\nname="oasis7"\nversion="0.1.0"\n')
+        self.write('crates/oasis7_runtime_agent_host/Cargo.toml', '[package]\nname="oasis7_runtime_agent_host"\nversion="0.1.0"\n')
         self.write('crates/oasis7_runtime_host/Cargo.toml', '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\n')
         self.base = self.commit()
         for path in (
-            'crates/oasis7_runtime_host/src/agent_execution/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
+            'crates/oasis7_runtime_agent_host/src/agent_execution/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
             'crates/oasis7_runtime_host/tests/fixtures/sample_case.cbor',
             'crates/oasis7_runtime_host/fixtures/compressed.zst',
             'crates/oasis7_runtime_host/testdata/nested/case.json',
@@ -82,7 +83,7 @@ class PlannerTests(unittest.TestCase):
         # Moving a golden fixture (including .bin) from crates/oasis7 to crates/oasis7_runtime_host routes both endpoints to rust-repo.
         for old_path, new_path, payload in (
             ('crates/oasis7/src/simulator/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
-             'crates/oasis7_runtime_host/src/agent_execution/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
+             'crates/oasis7_runtime_agent_host/src/agent_execution/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
              '{"decision":"wait"}'),
             ('crates/oasis7/tests/fixtures/runtime_history/moved.bin',
              'crates/oasis7_runtime_host/tests/fixtures/runtime_history/moved.bin',

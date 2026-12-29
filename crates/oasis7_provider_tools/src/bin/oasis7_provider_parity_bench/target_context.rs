@@ -5,7 +5,7 @@ use oasis7_agent_api::{
     ContinuationProposalV1, ContinuousAgentRequestContextV1, ContinuousAgentTurnContextV1,
     DecisionRequest, Digest32, MemoryContextSnapshotV1, RuntimeBindingV1, WakeConditionV1, h_v1,
 };
-use oasis7_runtime_host::cognition_policy::{GoalSnapshotInputV1, GoalSnapshotProjector};
+use oasis7_runtime_agent_host::cognition_policy::{GoalSnapshotInputV1, GoalSnapshotProjector};
 use oasis7_simulator::Observation;
 use oasis7_wasm_abi::CapabilityCatalogSnapshot;
 use serde_json::json;

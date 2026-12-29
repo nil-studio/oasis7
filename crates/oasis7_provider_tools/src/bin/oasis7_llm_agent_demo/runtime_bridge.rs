@@ -1,12 +1,12 @@
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_provider_decision::agent::ActionResult;
 use oasis7_runtime::{
     Action as RuntimeAction, CrisisStatus, DomainEvent as RuntimeDomainEvent,
     EconomicContractFulfillmentKind, RejectReason as RuntimeRejectReason, World as RuntimeWorld,
     WorldEventBody as RuntimeWorldEventBody,
 };
-use oasis7_runtime_host::agent::ActionResult;
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
+use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;
+use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_simulator::{Action as SimulatorAction, RejectReason, ResourceOwner, WorldEventKind};
 
 fn simulator_gameplay_action_to_runtime(action: &SimulatorAction) -> Option<RuntimeAction> {
@@ -454,7 +454,7 @@ impl RuntimeGameplayBridge {
     }
 
     pub(crate) fn from_kernel(kernel: &WorldKernel) -> Result<Self, String> {
-        let mut world = oasis7_runtime_host::world::new();
+        let mut world = oasis7_runtime_world_host::world::new();
         let mut agent_ids: Vec<String> = kernel.model().agents.keys().cloned().collect();
         agent_ids.sort();
         for agent_id in &agent_ids {

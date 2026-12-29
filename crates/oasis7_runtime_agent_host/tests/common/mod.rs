@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 pub fn production_request_fixture(attempt: u64, budget_ms: u64) -> Value {
     let mut base = serde_json::to_value(
-        oasis7_runtime_host::decision_provider::golden_decision_provider_fixtures()
+        oasis7_provider_decision::decision_provider::golden_decision_provider_fixtures()
             .into_iter()
             .next()
             .unwrap()

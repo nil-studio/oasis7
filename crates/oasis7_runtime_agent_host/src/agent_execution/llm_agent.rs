@@ -74,7 +74,9 @@ use oasis7_model_provider::openai_stream_diagnostics::format_stream_transport_di
 
 pub use oasis7_model_provider::config_constants::*;
 
-pub use crate::llm_prompt_profile::{DEFAULT_LLM_PROMPT_PROFILE, LlmPromptProfile};
+pub use oasis7_provider_decision::llm_prompt_profile::{
+    DEFAULT_LLM_PROMPT_PROFILE, LlmPromptProfile,
+};
 
 // One real owner for all portable prompt, goal and execution-budget defaults.
 // Legacy LlmAgentConfig consumers retain the original identical symbols.

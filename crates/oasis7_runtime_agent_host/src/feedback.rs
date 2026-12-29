@@ -1,9 +1,9 @@
 //! Trusted host conversions and receipt-backed memory projection.
-pub use crate::agent_api_compat::{feedback_to_api, request_context_to_api};
 pub use crate::agent_execution::async_agent_runner::{
     CommittedFeedbackMemoryInput, project_receipt_memory,
 };
 pub use crate::world_service_feedback_host::{check_fresh_session, restore_preverified};
+pub use oasis7_provider_decision::agent_api_compat::{feedback_to_api, request_context_to_api};
 
 /// Commit memory only after the Runner validates the actual host receipt.
 pub fn with_committed_feedback_memory_transaction<A, F>(

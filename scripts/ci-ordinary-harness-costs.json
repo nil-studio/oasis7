@@ -938,6 +938,24 @@
         "elapsed_ms": 14000
       },
       {
+        "package": "oasis7_runtime_agent_host",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime_agent_host",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
+        "package": "oasis7_runtime_agent_host",
+        "target_kind": "test",
+        "target_name": "provider_loopback_http",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 1102
+      },
+      {
         "package": "oasis7_runtime_host",
         "target_kind": "lib",
         "target_name": "oasis7_runtime_host",
@@ -954,15 +972,6 @@
         "mode": "filter",
         "selector": "snapshot_progress::",
         "elapsed_ms": 3128
-      },
-      {
-        "package": "oasis7_runtime_host",
-        "target_kind": "test",
-        "target_name": "provider_loopback_http",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 1102
       },
       {
         "package": "oasis7_runtime_host",

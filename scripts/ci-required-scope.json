@@ -180,6 +180,7 @@
   ],
   "targeted_policy_required_packages": {
     "runtime_host_packages": [
+      "oasis7_runtime_agent_host",
       "oasis7_runtime_host",
       "oasis7_runtime_world_host",
       "oasis7_provider_decision",
@@ -1192,6 +1193,7 @@
     "oasis7_runtime_kernel",
     "oasis7_runtime_paged_plan",
     "oasis7_runtime_paged_domain_steps",
+    "oasis7_runtime_agent_host",
     "oasis7_runtime_host",
     "oasis7_runtime_world_host",
     "oasis7_provider_decision",
@@ -3191,6 +3193,9 @@
     "oasis7_runtime_paged_domain_steps": {
       "ordinary_package": true
     },
+    "oasis7_runtime_agent_host": {
+      "ordinary_package": true
+    },
     "oasis7_runtime_host": {
       "ordinary_package": true
     },
@@ -3492,6 +3497,9 @@
       "oasis7_required"
     ],
     "oasis7_runtime_paged_domain_steps": [
+      "oasis7_required"
+    ],
+    "oasis7_runtime_agent_host": [
       "oasis7_required"
     ],
     "oasis7_runtime_host": [

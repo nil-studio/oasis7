@@ -1479,20 +1479,6 @@
           "oasis7_provider_tools",
           "crates/oasis7_provider_tools/Cargo.toml",
           "test_tier_full",
-          "oasis7_runtime_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_provider_tools",
-          "crates/oasis7_provider_tools/Cargo.toml",
-          "test_tier_full",
           "oasis7_simulator/test_tier_full"
         ],
         "state": "active",
@@ -1508,20 +1494,6 @@
           "crates/oasis7_provider_tools/Cargo.toml",
           "test_tier_required",
           "oasis7_runtime/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_provider_tools",
-          "crates/oasis7_provider_tools/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime_host/test_tier_required"
         ],
         "state": "active",
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
@@ -3287,7 +3259,7 @@
           "crates/oasis7_runtime_agent_host/Cargo.toml",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3300,7 +3272,7 @@
           "crates/oasis7_runtime_agent_host/Cargo.toml",
           "test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3314,7 +3286,7 @@
           "test_tier_required",
           "oasis7_runtime_agent_host/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3328,7 +3300,7 @@
           "test_tier_full",
           "oasis7_runtime_agent_host/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3342,7 +3314,7 @@
           "test_tier_required",
           "oasis7_runtime/test-support"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3356,7 +3328,7 @@
           "test_tier_required",
           "oasis7_simulator/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3370,7 +3342,7 @@
           "test_tier_full",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3384,7 +3356,7 @@
           "test_tier_full",
           "oasis7_simulator/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3398,7 +3370,7 @@
           "test_tier_full",
           "oasis7_world_service/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3412,7 +3384,7 @@
           "test_tier_required",
           "oasis7_runtime_agent_host/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3426,7 +3398,7 @@
           "test_tier_full",
           "oasis7_runtime_agent_host/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3444,7 +3416,7 @@
           "oasis7_hosted_access",
           "test-support"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3462,7 +3434,7 @@
           "oasis7_runtime",
           "test-support"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3480,7 +3452,7 @@
           "oasis7_simulator",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3497,7 +3469,7 @@
           "<unconditional>",
           "oasis7_agent_harness"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3514,7 +3486,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3531,7 +3503,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3548,7 +3520,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
         "owner_role": "repository_health_engineer",
         "issue": 11421,
@@ -3649,6 +3621,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -3800,6 +3775,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -3931,6 +3909,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4098,6 +4079,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4285,6 +4269,9 @@
         },
         {
           "name": "rustls"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4445,6 +4432,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4573,6 +4563,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4662,6 +4655,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4788,6 +4784,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4973,6 +4972,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -5141,6 +5143,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -5450,6 +5455,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -5765,6 +5773,9 @@
         },
         {
           "name": "oasis7_task_read_api"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6092,6 +6103,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6158,6 +6172,9 @@
         },
         {
           "name": "async-openai"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6248,6 +6265,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6328,6 +6348,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6550,6 +6573,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6828,6 +6854,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -7495,6 +7524,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8216,6 +8248,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -8288,6 +8323,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8446,6 +8484,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8547,6 +8588,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8627,6 +8671,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8921,6 +8968,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -9099,6 +9149,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -9274,6 +9327,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -9452,6 +9508,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -9654,6 +9713,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -9835,6 +9897,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -9951,6 +10016,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -10157,6 +10225,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -10329,6 +10400,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -10503,6 +10577,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -10659,6 +10736,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -10772,6 +10852,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -10981,6 +11064,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -11306,6 +11392,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -11513,6 +11602,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -11712,6 +11804,9 @@
         },
         {
           "name": "libp2p"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -12040,6 +12135,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -12074,6 +12172,167 @@
       "required_profiles": [
         "host",
         "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "runtime-agent-host-viewer-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_runtime_agent_host",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "tungstenite"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_chain_entry"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "test_tier_required",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_required"
+          ],
+          "mode": "test"
+        },
+        {
+          "id": "test_tier_full",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_full"
+          ],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L3 oasis7_runtime_agent_host isolates headless Agent execution, cognition continuation, harness authority, and hosted provider reconciliation completely free of oasis7_runtime_host Viewer/WebSocket session stack (tungstenite), full DistFS, P2P/Consensus engines, Chain hosts, CLI/Launcher tools, and wasmtime (#11421)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "test_tier_required",
+        "test_tier_full"
       ],
       "test_kinds": [
         "normal",

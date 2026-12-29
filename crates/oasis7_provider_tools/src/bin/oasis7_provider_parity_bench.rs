@@ -11,23 +11,25 @@ use oasis7_agent_api::{
     DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION, DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION,
     ProviderExecutionMode,
 };
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-use oasis7_runtime_host::simulator_archive::kernel_host::initialize_kernel;
-use oasis7_runtime_host::{
+use oasis7_provider_decision::{
     agent::{ActionResult, AgentBehavior},
-    agent_execution::{
-        llm_agent::{LlmAgentBehavior, OpenAiChatCompletionClient},
-        runner::AgentRunner,
-    },
     decision_provider::{
         MockDecisionProvider, MockDecisionProviderState, ProviderBackedAgentBehavior,
     },
-    provider_loopback_adapter::ProviderLoopbackAdapter,
     provider_loopback_http::{
         ProviderCompatibilityStatus, ProviderLoopbackHttpClient, evaluate_provider_compatibility,
         provider_phase1_required_actions, provider_phase1_required_capabilities,
     },
 };
+use oasis7_runtime_agent_host::{
+    agent_execution::{
+        llm_agent::{LlmAgentBehavior, OpenAiChatCompletionClient},
+        runner::AgentRunner,
+    },
+    provider_loopback_adapter::ProviderLoopbackAdapter,
+};
+use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;
+use oasis7_runtime_world_host::simulator_archive::kernel_host::initialize_kernel;
 use oasis7_simulator::{
     AgentDecision, AgentDecisionTrace, Observation, RuntimePerfSnapshot, WorldConfig,
     WorldInitConfig, WorldScenario,

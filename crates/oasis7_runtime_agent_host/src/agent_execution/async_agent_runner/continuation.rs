@@ -15,7 +15,8 @@ use super::{AsyncAgentRunner, AsyncAgentRunnerError, AsyncTurnId};
 impl AsyncAgentRunner {
     /// Opaque same-process test witnesses, never canonical or restart evidence.
     /// Order: Harness, continuations, awaiting runtime, awaiting outcomes, feedback.
-    #[cfg(any(test, feature = "test_tier_required"))]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
     pub fn rejected_wait_test_ledger_digests(&self) -> [String; 5] {
         fn digest(domain: &str, value: &impl std::fmt::Debug) -> String {
             let mut hash = blake3::Hasher::new();
@@ -146,7 +147,8 @@ impl AsyncAgentRunner {
 
     /// Inspect staged local ledgers immediately before the sole persistence callback.
     /// Only opaque hashes leave the runner; actors are not exposed or replaced.
-    #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
     pub fn with_rejected_unprojected_wait_cleanup_observed<F>(
         &mut self,
         agent_id: &str,
@@ -529,7 +531,8 @@ impl AsyncAgentRunner {
         self.rejected_runtime_continuation_cleanup_core(agent_id, runtime, authority, |_| persist())
     }
 
-    #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
     pub fn with_rejected_runtime_continuation_cleanup_observed<F>(
         &mut self,
         agent_id: &str,

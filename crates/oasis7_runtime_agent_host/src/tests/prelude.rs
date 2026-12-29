@@ -1,12 +1,5 @@
 #![allow(unused_imports)]
 
-pub use crate::agent::{
-    ActionResult, AgentBehavior, AgentDecision, AgentDecisionExplanationV1, AgentDecisionTrace,
-    AgentQuery, AgentQueryResult, LlmChatMessageTrace, LlmChatRole, LlmDecisionDiagnostics,
-    LlmEffectIntentTrace, LlmEffectReceiptTrace, LlmPromptSectionTrace, LlmStepTrace,
-    MicroDepotQuoteRequest,
-};
-pub use crate::agent_api_compat;
 pub use crate::agent_execution::async_agent_runner::{
     AsyncAgentRunner, AsyncAgentRunnerError, AsyncAgentTurnOutcome, AsyncTurnFeedback, AsyncTurnId,
     AsyncTurnLifecycle, AsyncWorldEffect, AsyncWorldProgress, CommittedFeedbackMemoryInput,
@@ -45,46 +38,8 @@ pub use crate::cognition_policy::{
     NormalizedMemoryWriteIntentV1, RuntimeContinuationStatusV1, WakeConditionSubjectV1,
     WakeConditionV1,
 };
-pub use crate::decision_provider::{
-    ActionCatalogEntry, DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION,
-    DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION, DecisionProvider, DecisionProviderError,
-    DecisionRequest, DecisionRequestContractError, DecisionResponse, DecisionResponseExplanation,
-    FeedbackEnvelope, GoldenDecisionFixture, MemoryWriteIntent, MockDecisionProvider,
-    MockDecisionProviderState, ObservationEnvelope, ProviderBackedAgentBehavior,
-    ProviderCapabilityContext, ProviderDecision, ProviderDiagnostics, ProviderErrorEnvelope,
-    ProviderExecutionMode, ProviderInteractionTarget, ProviderMissionContext,
-    ProviderModuleCommand, ProviderNavigationNode, ProviderNearbyEntity, ProviderObservation,
-    ProviderRecentEvent, ProviderSelfState, ProviderTokenUsage, ProviderTraceEnvelope,
-    ProviderTranscriptEntry, golden_decision_provider_fixtures,
-};
 pub use crate::provider_loopback_adapter::{
     ProviderLoopbackAdapter, RuntimeTrustedModuleExecutor, TrustedModuleCommandExecutor,
-};
-pub use crate::provider_loopback_http::{
-    LOOPBACK_HTTP_PROVIDER_TRANSPORT, PROVIDER_PHASE1_ACTION_SET_ALIAS, ProviderAgentChatRequest,
-    ProviderAgentChatResponse, ProviderCompatibilityReport, ProviderCompatibilityStatus,
-    ProviderFeedbackAck, ProviderHealth, ProviderInfo, ProviderLoopbackHttpClient,
-    ProviderLoopbackHttpError, REMOTE_HTTPS_PROVIDER_TRANSPORT, evaluate_provider_compatibility,
-    provider_agent_chat_log_key, provider_phase1_required_actions,
-    provider_phase1_required_capabilities, validate_provider_http_base_url,
-};
-pub use crate::provider_material_capture::{
-    ProviderAttemptAuthorityBindingV1, ProviderDispositionEvidenceV1, ProviderMaterialAttemptV1,
-    ProviderMaterialAuthority, ProviderMaterialOwnerBindingV1, ProviderOriginalMaterialRefsV1,
-    ProviderOriginalMaterialStore, ProviderPendingAttemptPhaseV1, ProviderPendingAttemptSummaryV1,
-    ProviderPendingRootsCursorV1, ProviderPendingRootsPageV1, ProviderPendingStateRootsV1,
-    ProviderSpoolReservation,
-};
-pub use crate::simulator_archive::archive::{WorldEvent, WorldSnapshotExtensions};
-pub use crate::simulator_archive::kernel_host::{
-    WorldEventRef, WorldJournalView, WorldKernel, initialize_kernel,
-};
-pub use crate::simulator_archive::persist::{
-    self, PersistError, PlayerAgentClaimOwnedSnapshot, PlayerAgentClaimQuoteSnapshot,
-    PlayerAgentClaimSnapshot, PlayerGameplayAction, PlayerGameplayCausalityKind,
-    PlayerGameplayExecutionState, PlayerGameplayFactoryProductionFailureDisposition,
-    PlayerGameplayGoalKind, PlayerGameplayRecentFeedback, PlayerGameplaySnapshot,
-    PlayerGameplayStageId, PlayerGameplayStageStatus, WorldJournal, WorldSnapshot,
 };
 pub use oasis7_agent_api::CapabilityInvocationContext;
 pub use oasis7_agent_api::intent_summary::{
@@ -111,4 +66,51 @@ pub use oasis7_agent_harness::{
     cognition_legacy_response_digest, cognition_response_digest,
 };
 pub use oasis7_model_provider::legacy_model_adapter::LlmCompletionModelProvider;
+pub use oasis7_provider_decision::agent::{
+    ActionResult, AgentBehavior, AgentDecision, AgentDecisionExplanationV1, AgentDecisionTrace,
+    AgentQuery, AgentQueryResult, LlmChatMessageTrace, LlmChatRole, LlmDecisionDiagnostics,
+    LlmEffectIntentTrace, LlmEffectReceiptTrace, LlmPromptSectionTrace, LlmStepTrace,
+    MicroDepotQuoteRequest,
+};
+pub use oasis7_provider_decision::agent_api_compat;
+pub use oasis7_provider_decision::decision_provider::{
+    ActionCatalogEntry, DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION,
+    DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION, DecisionProvider, DecisionProviderError,
+    DecisionRequest, DecisionRequestContractError, DecisionResponse, DecisionResponseExplanation,
+    FeedbackEnvelope, GoldenDecisionFixture, MemoryWriteIntent, MockDecisionProvider,
+    MockDecisionProviderState, ObservationEnvelope, ProviderBackedAgentBehavior,
+    ProviderCapabilityContext, ProviderDecision, ProviderDiagnostics, ProviderErrorEnvelope,
+    ProviderExecutionMode, ProviderInteractionTarget, ProviderMissionContext,
+    ProviderModuleCommand, ProviderNavigationNode, ProviderNearbyEntity, ProviderObservation,
+    ProviderRecentEvent, ProviderSelfState, ProviderTokenUsage, ProviderTraceEnvelope,
+    ProviderTranscriptEntry, golden_decision_provider_fixtures,
+};
+pub use oasis7_provider_decision::provider_loopback_http::{
+    LOOPBACK_HTTP_PROVIDER_TRANSPORT, PROVIDER_PHASE1_ACTION_SET_ALIAS, ProviderAgentChatRequest,
+    ProviderAgentChatResponse, ProviderCompatibilityReport, ProviderCompatibilityStatus,
+    ProviderFeedbackAck, ProviderHealth, ProviderInfo, ProviderLoopbackHttpClient,
+    ProviderLoopbackHttpError, REMOTE_HTTPS_PROVIDER_TRANSPORT, evaluate_provider_compatibility,
+    provider_agent_chat_log_key, provider_phase1_required_actions,
+    provider_phase1_required_capabilities, validate_provider_http_base_url,
+};
+pub use oasis7_provider_decision::provider_material_capture::{
+    ProviderAttemptAuthorityBindingV1, ProviderDispositionEvidenceV1, ProviderMaterialAttemptV1,
+    ProviderMaterialAuthority, ProviderMaterialOwnerBindingV1, ProviderOriginalMaterialRefsV1,
+    ProviderOriginalMaterialStore, ProviderPendingAttemptPhaseV1, ProviderPendingAttemptSummaryV1,
+    ProviderPendingRootsCursorV1, ProviderPendingRootsPageV1, ProviderPendingStateRootsV1,
+    ProviderSpoolReservation,
+};
+pub use oasis7_runtime_world_host::simulator_archive::archive::{
+    WorldEvent, WorldSnapshotExtensions,
+};
+pub use oasis7_runtime_world_host::simulator_archive::kernel_host::{
+    WorldEventRef, WorldJournalView, WorldKernel, initialize_kernel,
+};
+pub use oasis7_runtime_world_host::simulator_archive::persist::{
+    self, PersistError, PlayerAgentClaimOwnedSnapshot, PlayerAgentClaimQuoteSnapshot,
+    PlayerAgentClaimSnapshot, PlayerGameplayAction, PlayerGameplayCausalityKind,
+    PlayerGameplayExecutionState, PlayerGameplayFactoryProductionFailureDisposition,
+    PlayerGameplayGoalKind, PlayerGameplayRecentFeedback, PlayerGameplaySnapshot,
+    PlayerGameplayStageId, PlayerGameplayStageStatus, WorldJournal, WorldSnapshot,
+};
 pub use oasis7_simulator::*;
