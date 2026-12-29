@@ -435,6 +435,20 @@ fn resumed_stage_budget_keeps_paid_calls_bytes_and_live_peak() {
 
 #[test]
 fn private_paid_tail_inherits_stage_remainder_across_pause() {
+    check_private_paid_tail("private_paid_tail", 2, 3);
+}
+
+#[test]
+fn private_paid_tail_rejects_one_missing_call_after_pause() {
+    check_private_paid_tail("private_paid_tail_short_calls", 1, 3);
+}
+
+#[test]
+fn private_paid_tail_rejects_one_missing_original_event_after_pause() {
+    check_private_paid_tail("private_paid_tail_short_events", 2, 2);
+}
+
+fn check_private_paid_tail(fixture: &str, remaining: u64, events_left: u64) {
     use crate::world::{
         GovernedRuleCut, GovernedRuleScope,
         paid_rule_budget_scope::PaidRuleBudgetError,
@@ -445,7 +459,7 @@ fn private_paid_tail_inherits_stage_remainder_across_pause() {
     use sha2::{Digest, Sha256};
 
     with_installed_worker(|memory, file| {
-        let dir = temp_distfs_dir("private_paid_tail");
+        let dir = temp_distfs_dir(fixture);
         hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
         let mut base = build_cutover_base_world();
         base.state.time = 10;
@@ -473,7 +487,7 @@ fn private_paid_tail_inherits_stage_remainder_across_pause() {
         let stop = AtomicBool::new(false);
         let mut worker = raw_worker(file, &stop);
         worker.limits.max_output_bytes = 65_536;
-        for (remaining, events_left) in [(1, 3), (2, 2), (2, 3)] {
+        {
             let expect_limit = remaining < 2 || events_left < 3;
             let mut sandbox = CountingSandbox::new();
             let mut prefix = |ledger: &mut StageLogicalLedger| -> Result<_, WorldError> {
