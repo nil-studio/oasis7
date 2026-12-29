@@ -123,19 +123,6 @@
       {
         "fact": [
           "feature",
-          "oasis7_client_api",
-          "crates/oasis7_client_api/Cargo.toml",
-          "signature-metrics"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
           "test_tier_full"
@@ -6918,6 +6905,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_world_projection"
         }
       ],
       "kinds": [
