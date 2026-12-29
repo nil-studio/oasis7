@@ -323,6 +323,18 @@ where
         let due = self.contribute(|ctx| self.transit.census(now, maximum, ctx))?;
         if !due.is_empty() {
             self.ensure_tick_journal_stage()?;
+            self.contribute(|ctx| {
+                let _m = ctx.memory_budget().reserve(256, MemoryClass::Ordinary)?;
+                if crate::domains::industrial::phase4_wave2_adapter::is_phase4_wave2_corridor_mode_active_metered(
+                    &self.base.state,
+                    |v, b| ctx.charge_work(v, b),
+                )? {
+                    return Err(PagedActionError::Unsupported(
+                        "phase4 wave2 corridor logistics evidence requires hot settlement",
+                    ));
+                }
+                Ok(())
+            })?;
         }
         for &(_, _, id) in due.iter() {
             let job = self.contribute(|ctx| self.transit.due_job(id, maximum, ctx))?;
