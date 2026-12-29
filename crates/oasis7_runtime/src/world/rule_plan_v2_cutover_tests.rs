@@ -87,9 +87,9 @@ fn v2_spec_admitted_by_plan_reader_and_resolves_dual_stage_plan() {
     let resolve = |spec| {
         sd::resolve_rule_stage_plan(&dual, RuleStagePolicy::for_execution_spec(spec).unwrap())
     };
-    let g = |group_index, rule_kind| sd::StageRuleAuthority::GovernedGroup {
-        group_index,
-        rule_kind,
+    let g = |i, k| sd::StageRuleAuthority::GovernedGroup {
+        group_index: i,
+        rule_kind: k,
     };
     assert!(resolve(&RULE_PLAN_V1_EXECUTION_SPEC).is_err());
     let resolved = resolve(&RULE_PLAN_V2_EXECUTION_SPEC).expect("v2 dual-stage plan");
@@ -105,24 +105,22 @@ fn v2_spec_admitted_by_plan_reader_and_resolves_dual_stage_plan() {
 
 #[test]
 fn v2_carrier_manifest_fails_closed_without_verified_binding_and_unactivated_stays_native() {
-    let assert_policy_err = |res: Result<_, WorldError>| {
-        assert!(matches!(
-            res,
-            Err(WorldError::GovernancePolicyInvalid { .. })
-        ));
-    };
+    let bad =
+        |r: Result<_, WorldError>| matches!(r, Err(WorldError::GovernancePolicyInvalid { .. }));
     let mut world = World::new();
     world.manifest = Manifest {
         version: 2,
         content: serde_json::json!({ "rule_plan_v2": { "digest": "a".repeat(64), "byte_length": "128" } }),
     };
-    assert_policy_err(world.step());
-    assert_policy_err(world.step_with_modules(&mut RejectingSandbox));
-    assert_policy_err(world.set_active_rule_binding(ActiveRuleBinding::NativeV0 {
-        activation_id: [0x01; 32],
-        governing_manifest_hash: [0x02; 32],
-        metering_schedule_hash: [0x03; 32],
-    }));
+    assert!(bad(world.step()));
+    assert!(bad(world.step_with_modules(&mut RejectingSandbox)));
+    assert!(bad(world.set_active_rule_binding(
+        ActiveRuleBinding::NativeV0 {
+            activation_id: [0x01; 32],
+            governing_manifest_hash: [0x02; 32],
+            metering_schedule_hash: [0x03; 32],
+        }
+    )));
 
     // Unactivated world settles due material transits natively with zero drift.
     let mut native_world = World::new();
@@ -132,7 +130,7 @@ fn v2_carrier_manifest_fails_closed_without_verified_binding_and_unactivated_sta
             job_id: 7,
             requester_agent_id: "agent-7".into(),
             from_ledger: MaterialLedgerId::world(),
-            to_ledger: MaterialLedgerId::site("site-7".into()),
+            to_ledger: MaterialLedgerId::site("site-7"),
             kind: "iron_ingot".into(),
             amount: 1_000,
             distance_km: 7,

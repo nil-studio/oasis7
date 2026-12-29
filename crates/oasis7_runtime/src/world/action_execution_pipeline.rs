@@ -55,7 +55,7 @@ impl World {
         Ok(GuardOutcome::Proceed)
     }
 
-    fn route_events_to_optional_sandbox(
+    pub(super) fn route_events_to_optional_sandbox(
         &mut self,
         events: Vec<WorldEvent>,
         sandbox: &mut Option<&mut dyn ModuleSandbox>,
