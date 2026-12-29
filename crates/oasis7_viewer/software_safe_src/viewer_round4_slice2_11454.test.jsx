@@ -86,6 +86,39 @@ describe("Viewer & Site Round-4 Slice 2 (#11454: B2, B3, B6, A3, U6)", () => {
     await expect(outboxDb.read("o1")).rejects.toMatchObject({ code: "outbox_storage_unavailable" });
     await expect(outboxDb.write("o1", () => ({ seq: 1 }))).resolves.toEqual({ seq: 1 });
     expect(outboxIdb.getCalls()).toBe(2);
+
+    // Synchronous SecurityError throw on open() must reject with typed BrowserGameStorageError (no TDZ ReferenceError) and allow retry.
+    let syncThrowGame = true;
+    const syncGameDb = createBrowserGameDatabase({
+      open(...args) {
+        if (syncThrowGame) {
+          syncThrowGame = false;
+          throw new DOMException("Storage denied", "SecurityError");
+        }
+        return gameIdb.open(...args);
+      },
+    });
+    await expect(syncGameDb.get("k1")).rejects.toMatchObject({
+      name: "BrowserGameStorageError",
+      code: "indexeddb_unavailable",
+    });
+    await expect(syncGameDb.get("k1")).resolves.toEqual({ ok: true });
+
+    let syncThrowOutbox = true;
+    const syncOutboxDb = createOrthogonalOutboxDatabase({
+      open(...args) {
+        if (syncThrowOutbox) {
+          syncThrowOutbox = false;
+          throw new DOMException("Storage denied", "SecurityError");
+        }
+        return outboxIdb.open(...args);
+      },
+    });
+    await expect(syncOutboxDb.read("o1")).rejects.toMatchObject({
+      name: "BrowserGameStorageError",
+      code: "outbox_storage_unavailable",
+    });
+    await expect(syncOutboxDb.read("o1")).resolves.toEqual({ seq: 1 });
   });
 
   it("B3: does not hang on stalled reader.cancel() when callBrowserModel or createBrowserGameClient aborts oversized streams", async () => {

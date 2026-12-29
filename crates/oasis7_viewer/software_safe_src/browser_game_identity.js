@@ -10,9 +10,12 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { st
   const open = () => {
     if (!indexedDB?.open) return Promise.reject(new BrowserGameStorageError("indexeddb_unavailable"));
     if (!opening) {
-      const attempt = new Promise((resolve, reject) => {
+      let attempt;
+      let syncFailed = false;
+      attempt = new Promise((resolve, reject) => {
         const failOpen = (code) => {
-          if (opening === attempt) opening = undefined;
+          syncFailed = true;
+          if (attempt !== undefined && opening === attempt) opening = undefined;
           reject(new BrowserGameStorageError(code));
         };
         let request;
@@ -28,9 +31,8 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { st
         request.onerror = () => failOpen("indexeddb_unavailable");
         request.onblocked = () => failOpen("indexeddb_blocked");
       });
-      // Handle synchronous rejection inside executor when opening wasn't assigned yet.
-      attempt.catch(() => { if (opening === attempt) opening = undefined; });
-      opening = attempt;
+      if (!syncFailed) opening = attempt;
+      return attempt;
     }
     return opening;
   };

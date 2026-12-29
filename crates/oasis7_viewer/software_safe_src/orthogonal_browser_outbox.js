@@ -51,11 +51,12 @@ export function createOrthogonalOutboxDatabase(indexedDBRef = globalThis.indexed
   const open = () => {
     if (!indexedDBRef?.open) return Promise.reject(new BrowserGameStorageError("outbox_storage_unavailable"));
     if (!opening) {
-      const attempt = new Promise((resolve, reject) => {
-        let failed = false;
+      let attempt;
+      let failed = false;
+      attempt = new Promise((resolve, reject) => {
         const failOpen = (code) => {
           failed = true;
-          if (opening === attempt) opening = undefined;
+          if (attempt !== undefined && opening === attempt) opening = undefined;
           reject(new BrowserGameStorageError(code));
         };
         let request;
@@ -72,8 +73,8 @@ export function createOrthogonalOutboxDatabase(indexedDBRef = globalThis.indexed
           resolve(db);
         };
       });
-      attempt.catch(() => { if (opening === attempt) opening = undefined; });
-      opening = attempt;
+      if (!failed) opening = attempt;
+      return attempt;
     }
     return opening;
   };
