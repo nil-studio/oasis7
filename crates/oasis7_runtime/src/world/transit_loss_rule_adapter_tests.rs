@@ -84,9 +84,8 @@ fn assert_native_settlement(world: &World, staged: StagedTransitLossPostFifo) {
     );
 }
 
-#[test]
-fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
-    let plan = build_transit_loss_v1_rule_plan(TransitLossPlanNodeConfig {
+fn sample_node_config() -> TransitLossPlanNodeConfig {
+    TransitLossPlanNodeConfig {
         system_id: "sys.industrial".into(),
         instance_id: "inst.transit_loss".into(),
         module_version: "0.1.0".into(),
@@ -117,7 +116,12 @@ fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
             live_bytes: 65_536,
             original_events: 64,
         },
-    });
+    }
+}
+
+#[test]
+fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
+    let plan = build_transit_loss_v1_rule_plan(sample_node_config());
     let policy = RuleStagePolicy::MultiStagePreFifoAndPostFifoTransit;
     let res = resolve_rule_stage_plan(&plan, policy).expect("canonical plan");
     assert_eq!(
@@ -196,18 +200,32 @@ fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
 }
 
 #[cfg(feature = "wasmtime")]
+const WASM: &[u8] =
+    include_bytes!("../../tests/fixtures/rule_transit_loss_v1/rule_transit_loss_v1.bin");
+
+#[cfg(feature = "wasmtime")]
+fn guest_limits() -> oasis7_wasm_abi::ModuleLimits {
+    oasis7_wasm_abi::ModuleLimits {
+        max_mem_bytes: 16 * 1024 * 1024,
+        max_gas: 10_000_000,
+        max_call_rate: 16,
+        max_output_bytes: 65_536,
+        max_effects: 0,
+        max_emits: 1,
+    }
+}
+
+#[cfg(feature = "wasmtime")]
 fn guest_losses(exec: &mut dyn ModuleSandbox, first: u64, rows: Vec<Vec<u64>>) -> Vec<u64> {
     use oasis7_wasm_abi::{
         ModuleCallCaller, ModuleCallInput, ModuleCallOrigin, ModuleCallRequest, ModuleContext,
-        ModuleLimits, encode_canonical_cbor,
+        encode_canonical_cbor,
         rule_plan::{
             RuleBatchInputV1, RuleResultExpectationV1, RuleWireBoundsV1, decode_rule_result_v1,
             encode_rule_batch_input_v1,
         },
     };
 
-    const WASM: &[u8] =
-        include_bytes!("../../tests/fixtures/rule_transit_loss_v1/rule_transit_loss_v1.bin");
     let trace_id = format!("{first:032x}{:032x}", rows.len());
     let bounds = RuleWireBoundsV1 {
         max_bytes: 65_536,
@@ -219,14 +237,7 @@ fn guest_losses(exec: &mut dyn ModuleSandbox, first: u64, rows: Vec<Vec<u64>>) -
         first,
         rows,
     };
-    let limits = ModuleLimits {
-        max_mem_bytes: 16 * 1024 * 1024,
-        max_gas: 10_000_000,
-        max_call_rate: 16,
-        max_output_bytes: 65_536,
-        max_effects: 0,
-        max_emits: 1,
-    };
+    let limits = guest_limits();
     let input = ModuleCallInput {
         ctx: ModuleContext {
             v: "wasm-1".into(),
@@ -295,3 +306,11 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
     ad.stage(&b, &sink_desc(), &out).unwrap();
     assert_native_settlement(&world, ad.into_staged().unwrap());
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+#[path = "transit_loss_paid_worker_tests.rs"]
+mod paid_worker;
