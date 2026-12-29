@@ -38,17 +38,23 @@ export function SafeAlternativePanel(props) {
   const setWaypoints = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).waypoints = s; setWaypointsSignal(s); };
   const setArrival = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).arrival = s; setArrivalSignal(s); };
   const [error, setError] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
   const locale = () => {
     const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
     return String(raw || "en").trim().toLowerCase().startsWith("zh") ? "zh" : "en";
   };
   const ui = () => props.core.state.safeAlternative;
+  const isBusy = () => busy() || Boolean(ui()?.busy);
   const run = async (fn) => {
+    if (isBusy()) return;
+    setBusy(true);
     try {
       setError("");
       await fn();
     } catch (e) {
       setError(String(e));
+    } finally {
+      setBusy(false);
     }
   };
   const op = (operation, data) => props.core.safeAlternative.command({ operation, data });
@@ -107,19 +113,21 @@ export function SafeAlternativePanel(props) {
             type="button"
             class="safe-alternative-panel__btn--primary"
             onClick={() => run(propose)}
-            disabled={ui()?.status === "unknown"}
+            disabled={ui()?.status === "unknown" || isBusy()}
           >
             {tr(locale(), "比较替代方案", "Compare alternatives")}
           </button>
-          <button type="button" onClick={() => run(() => props.core.safeAlternative.recover())}>
+          <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover())}>
             {tr(locale(), "恢复原命令", "Recover original command")}
           </button>
-          <button type="button" onClick={() => run(() => props.core.safeAlternative.recover(true))}>
+          <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover(true))}>
             {tr(locale(), "重发原签名命令", "Retry exact original")}
           </button>
         </div>
         <p class="safe-alternative-panel__status" role="status">
-          {alternativeStatusLabel(ui()?.status, locale())} {error() || ui()?.error || ""}
+          {ui()?.outcome && !error()
+            ? `${alternativeOutcomeLabel(ui().outcome, locale())}${ui()?.error ? ` (${ui().error})` : ""}`
+            : `${alternativeStatusLabel(ui()?.status, locale())} ${error() || ui()?.error || ""}`.trim()}
         </p>
         <Show when={ui()?.record}>
           {(record) => (
@@ -157,7 +165,7 @@ export function SafeAlternativePanel(props) {
                       <button
                         type="button"
                         class="safe-alternative-panel__btn--primary"
-                        disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown"}
+                        disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown" || isBusy()}
                         onClick={() =>
                           run(() =>
                             op("confirm", {
@@ -181,7 +189,7 @@ export function SafeAlternativePanel(props) {
                 <button
                   type="button"
                   class="safe-alternative-panel__btn--primary"
-                  disabled={record().authorization?.state !== "available" || ui()?.status === "unknown"}
+                  disabled={record().authorization?.state !== "available" || ui()?.status === "unknown" || isBusy()}
                   onClick={() =>
                     run(() =>
                       op("execute", {
@@ -196,21 +204,21 @@ export function SafeAlternativePanel(props) {
                 </button>
                 <button
                   type="button"
-                  disabled={ui()?.status === "unknown"}
+                  disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("reevaluate", { request_id: record().request_id, valid_until_tick: expiry() }))}
                 >
                   {tr(locale(), "重新评估", "Reevaluate explicitly")}
                 </button>
                 <button
                   type="button"
-                  disabled={ui()?.status === "unknown"}
+                  disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("read", { request_id: record().request_id }))}
                 >
                   {tr(locale(), "刷新当前状态", "Read current state")}
                 </button>
                 <button
                   type="button"
-                  disabled={ui()?.status === "unknown"}
+                  disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("cancel", { request_id: record().request_id }))}
                 >
                   {tr(locale(), "拒绝或取消", "Decline or cancel")}

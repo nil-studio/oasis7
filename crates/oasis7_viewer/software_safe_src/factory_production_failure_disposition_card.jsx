@@ -80,7 +80,10 @@ export function FactoryProductionFailureDispositionCard(props) {
                   class="button button--secondary"
                   type="button"
                   data-testid="factory-failure-recovery-action"
-                  onClick={() => props.onAction?.(action())}
+                  disabled={Boolean(action().disabledReason)}
+                  onClick={() => {
+                    if (!action().disabledReason) props.onAction?.(action());
+                  }}
                 >
                   {action().label}
                 </button>

@@ -107,7 +107,12 @@ export function createViewerSessionRegisterModule({
       ? state.auth
       : await ensureHostedAuthSigningKey(state.auth);
     const operationContext = captureSessionContext(state, authConnectionGeneration(), state.wsUrl);
-    if (auth.source === "hosted_account_cookie" && !authCredentials(auth).registrationGrant) await hostedWorldAccount.renew();
+    if (auth.source === "hosted_account_cookie" && !authCredentials(auth).registrationGrant) {
+      await hostedWorldAccount.renew();
+      if (!isSessionContextCurrent(state, operationContext, authConnectionGeneration(), state.wsUrl)) {
+        throw new Error("registration context was invalidated");
+      }
+    }
     if (auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE && authCredentials(auth).releaseToken && !authCredentials(auth).registrationGrant) {
       const refreshed = await refreshHostedPlayerLease();
       if (!refreshed?.ok || !isSessionContextCurrent(state, operationContext, authConnectionGeneration(), state.wsUrl)) {

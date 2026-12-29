@@ -198,15 +198,23 @@ export function createViewerLiveControlAndAuthProofModule({
     if (!["ready", "replay", "empty"].includes(feed?.status) || !worldId || reorgEpoch == null || feed?.stale === true) throw new Error("agency control requires current worldFeed authority");
     const reqId = String(requestIdOverride || (globalThis.crypto?.randomUUID ? `sp-${globalThis.crypto.randomUUID()}` : `sp-${Date.now()}-${nextRequestId()}`));
     const nonce = nextAuthNonce(), sortedCommand = sortJsonKeys(command);
-    const signature = await signAuthPayload(new TextEncoder().encode(JSON.stringify({ domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId, player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand })), state.auth);
-    if (getSocket() !== sock || sock.readyState !== WebSocket.OPEN || !["ready", "replay", "empty"].includes(state.worldFeed?.status) || state.worldFeed?.stale === true || currentCanonicalReorgEpoch(state) !== reorgEpoch || String(state.worldFeed?.worldId || "").trim() !== worldId) {
+    const signerPlayerId = state.auth.playerId, signerPublicKey = state.auth.publicKey;
+    const signature = await signAuthPayload(new TextEncoder().encode(JSON.stringify({ domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId, player_id: signerPlayerId, public_key: signerPublicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand })), state.auth);
+    if (getSocket() !== sock || sock.readyState !== WebSocket.OPEN || state.auth.playerId !== signerPlayerId || state.auth.publicKey !== signerPublicKey || !["ready", "replay", "empty"].includes(state.worldFeed?.status) || state.worldFeed?.stale === true || currentCanonicalReorgEpoch(state) !== reorgEpoch || String(state.worldFeed?.worldId || "").trim() !== worldId) {
       throw new Error("world authority changed during agency control signing");
     }
-    const frame = { type: "agency_control_request", request_id: reqId, player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, command: sortedCommand, auth: { scheme: "ed25519", player_id: state.auth.playerId, public_key: state.auth.publicKey, nonce, signature } };
+    const frame = { type: "agency_control_request", request_id: reqId, player_id: signerPlayerId, public_key: signerPublicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, command: sortedCommand, auth: { scheme: "ed25519", player_id: signerPlayerId, public_key: signerPublicKey, nonce, signature } };
     if (!opts?.awaitAck) { sendJson(frame); return { ok: true, frame }; }
     if (!state.pendingAgencyAcks) state.pendingAgencyAcks = new Map();
-    const ackPromise = new Promise((res) => { const t = setTimeout(() => { state.pendingAgencyAcks?.delete(reqId); res({ status: "error", error: { message: "agency control timed out" } }); }, 10000); t?.unref?.(); state.pendingAgencyAcks.set(reqId, (m) => { clearTimeout(t); res(m); }); });
-    sendJson(frame);
+    let timeoutId = null;
+    const ackPromise = new Promise((res) => { timeoutId = setTimeout(() => { state.pendingAgencyAcks?.delete(reqId); res({ status: "error", error: { message: "agency control timed out" } }); }, 10000); timeoutId?.unref?.(); state.pendingAgencyAcks.set(reqId, (m) => { clearTimeout(timeoutId); res(m); }); });
+    try {
+      sendJson(frame);
+    } catch (error) {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      state.pendingAgencyAcks?.delete(reqId);
+      throw error;
+    }
     const response = await ackPromise;
     return response?.status === "ok" ? { ok: true, frame, response } : { ok: false, frame, response, reason: String(response?.error?.message || response?.error?.code || "agency control rejected") };
   }
