@@ -8,7 +8,6 @@ use crate::{
     incremental_field_overlay::{
         WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, required_member,
     },
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_record_tree::{self, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
     incremental_record_value_read::{
         RecordReadLabelsV1, RecordReadProfileV1, RecordValueV1, read_record_value_v1,
@@ -110,13 +109,7 @@ pub fn change_runtime_artifact_delta_tick_overlay_v1<
         work.spend(&mut cancelled)?;
 
         let (outer_key, child_root, tick_key, current_root, current) = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancelled,
-            };
+            let mut records = crate::inventory_reader!(context, &mut cancelled);
             let field = RuntimeArtifactFieldV1::LatestChainResourceDelta;
             let (outer_key, outer_root, outer_semantic_bytes) =
                 required_member(field.descriptor(), transaction, &mut records, error)?;

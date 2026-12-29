@@ -139,13 +139,7 @@ pub fn read_qualified_runtime_capability_subject_overlay_v1<
             .memory
             .reserve(64 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         Ok(resolve(
             request,
             tx,
@@ -233,13 +227,7 @@ pub fn change_qualified_runtime_capability_subject_v1<
         let after = values(change.after);
         let resolved = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut combined);
             let mut compare = Compare {
                 segments: before.map(RuntimeCapabilityValueRefV1::text),
                 index: 0,
@@ -280,13 +268,7 @@ pub fn change_qualified_runtime_capability_subject_v1<
             }
             let (key, old) = {
                 let mut combined = || cancel() || (write.cancelled)();
-                let mut records = InventoryValueReader {
-                    values: &mut ctx.values,
-                    key_work: &mut *ctx.key_work,
-                    semantic_bytes: ctx.semantic_bytes,
-                    record_bytes: ctx.record_bytes,
-                    cancelled: &mut combined,
-                };
+                let mut records = crate::inventory_reader!(ctx, &mut combined);
                 point::entry(change.request.key.kind, column, &child, &mut records)?
             };
             let row = {

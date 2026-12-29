@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     incremental_field_member::{MemberPayloadCodecV1, MemberRecordLimitsV1, read_member_record_v1},
     incremental_field_read::WorldFieldReadContextV1,
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_record_value_read::{
         RecordReadLabelsV1, RecordReadProfileV1, RecordValueV1, read_record_value_v1,
     },
@@ -220,13 +219,7 @@ pub fn read_runtime_artifact_member_v1<
     let Some(value_root) = context.lookup_raw(&child.root, key.as_bytes())? else {
         return Ok(None);
     };
-    let mut values = InventoryValueReader {
-        values: &mut context.values,
-        key_work: &mut *context.key_work,
-        semantic_bytes: context.semantic_bytes,
-        record_bytes: context.record_bytes,
-        cancelled: &mut context.cancelled,
-    };
+    let mut values = crate::inventory_reader!(context);
     let decoded = read_record_value_v1(
         &value_root,
         &(key, semantic_bytes),

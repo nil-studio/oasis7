@@ -144,12 +144,11 @@ fn provisional_mailbox_fifo_references_keep_absolute_frontiers_and_same_tx_repla
         &mut crate::incremental_field_read::WorldFieldReadContextV1 {
             root: &sealed.record.after.state[0],
             state: &state,
-            values: ValueReadContext {
-                source: &values,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut io(),
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &values,
+                &memory,
+                &mut io(),
+            ),
             key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
             },
@@ -427,12 +426,11 @@ fn generic_valid_mailbox_holes_missing_members_outside_ordinals_and_wrong_profil
             &mut crate::incremental_field_read::WorldFieldReadContextV1 {
                 root: &sealed.record.after.state[0],
                 state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io(),
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &values,
+                    &memory,
+                    &mut io(),
+                ),
                 key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                     bytes_remaining: 1 << 20,
                 },

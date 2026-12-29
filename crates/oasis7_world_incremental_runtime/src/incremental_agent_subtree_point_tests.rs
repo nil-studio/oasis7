@@ -40,12 +40,7 @@ macro_rules! overlay {
     ($tx:expr,$state:expr,$values:expr,$memory:expr,$io:expr,$keys:expr,$cancel:expr) => {
         WorldFieldOverlayContextV1 {
             transaction: $tx,
-            values: ValueReadContext {
-                source: $values,
-                memory: $memory,
-                class: MemoryClass::Ordinary,
-                io: $io,
-            },
+            values: crate::test_context_support::ordinary_value_read_context($values, $memory, $io),
             key_work: $keys,
             semantic_bytes: 1024,
             record_bytes: 1 << 20,
@@ -255,12 +250,11 @@ fn ordinary_scalars_preserve_same_transaction_optional_members_and_original_grou
         &mut crate::incremental_field_read::WorldFieldReadContextV1 {
             root: &sealed.record.after.state[0],
             state: &state,
-            values: ValueReadContext {
-                source: &values,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut io(),
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &values,
+                &memory,
+                &mut io(),
+            ),
             key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
             },
@@ -467,12 +461,11 @@ fn receiver_requires_option_flag_and_complete_original_group_delta() {
             &mut crate::incremental_field_read::WorldFieldReadContextV1 {
                 root: &sealed.record.after.state[0],
                 state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io(),
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &values,
+                    &memory,
+                    &mut io(),
+                ),
                 key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                     bytes_remaining: 1 << 20,
                 },

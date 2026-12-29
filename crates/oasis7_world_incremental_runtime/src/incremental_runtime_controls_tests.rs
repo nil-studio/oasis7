@@ -178,12 +178,9 @@ fn real_genesis_root_qualification_preserves_control_values_and_option_distincti
         let mut ctx = WorldFieldReadContextV1 {
             root: &roots.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 1024,
             record_bytes: 2 << 20,
@@ -294,12 +291,11 @@ fn same_transaction_controls_coalesce_and_pass_independent_replay_and_raw_qualif
     let mut root_read = WorldFieldReadContextV1 {
         root: &roots.state[0],
         state: &pages,
-        values: ValueReadContext {
-            source: &pages,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut value_io,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &pages,
+            &memory,
+            &mut value_io,
+        ),
         key_work: &mut keys,
         semantic_bytes: 1024,
         record_bytes: 2 << 20,
@@ -351,30 +347,26 @@ fn same_transaction_controls_coalesce_and_pass_independent_replay_and_raw_qualif
     {
         let mut read = WorldFieldOverlayContextV1 {
             transaction: &mut tx,
-            values: ValueReadContext {
-                source: &values,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &values, &memory, &mut reads,
+            ),
             key_work: &mut read_keys,
             semantic_bytes: 1024,
             record_bytes: 2 << 20,
             take_state_error: || None,
             cancelled: || false,
         };
-        let mut write = MemberRecordWriteContext {
-            sink: &mut sink,
-            memory: &memory,
-            io: &mut writes,
-            key_work: &mut write_keys,
-            limits: MemberRecordLimitsV1 {
+        let mut write = crate::test_context_support::member_write_context(
+            &mut sink,
+            &memory,
+            &mut writes,
+            &mut write_keys,
+            MemberRecordLimitsV1 {
                 semantic_bytes: 1024,
                 payload_bytes: 1 << 20,
                 record_bytes: 2 << 20,
             },
-            cancelled: || false,
-        };
+        );
         macro_rules! change {
             ($field:expr,$expected:expr,$after:expr) => {{
                 let guard = read.transaction.guard();
@@ -467,12 +459,9 @@ fn same_transaction_controls_coalesce_and_pass_independent_replay_and_raw_qualif
     let mut read = WorldFieldReadContextV1 {
         root: &after.state[0],
         state: &pages,
-        values: ValueReadContext {
-            source: &values,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut reads,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &values, &memory, &mut reads,
+        ),
         key_work: &mut keys,
         semantic_bytes: 1024,
         record_bytes: 2 << 20,
@@ -506,12 +495,9 @@ fn same_transaction_controls_coalesce_and_pass_independent_replay_and_raw_qualif
     let mut read = WorldFieldReadContextV1 {
         root: &after.state[0],
         state: &values,
-        values: ValueReadContext {
-            source: &values,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut reads,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &values, &memory, &mut reads,
+        ),
         key_work: &mut keys,
         semantic_bytes: 1024,
         record_bytes: 2 << 20,

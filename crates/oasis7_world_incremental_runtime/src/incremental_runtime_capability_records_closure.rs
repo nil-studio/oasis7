@@ -162,13 +162,7 @@ pub(super) fn body<
             }
             seen |= bit;
             let key = &keys[index].0;
-            let mut records = crate::incremental_inventory_value_read::InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut || cancel.borrow_mut()(),
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut || cancel.borrow_mut()());
             records.values.verify_closure(
                 &entry.value,
                 records.record_bytes,

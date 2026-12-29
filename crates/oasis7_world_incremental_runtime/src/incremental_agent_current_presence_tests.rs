@@ -36,12 +36,11 @@ fn real_current_agent_identity_point_reads_respect_parent_and_budget() {
     let mut original = crate::incremental_field_read::WorldFieldReadContextV1 {
         root: roots.state_root(AgentFieldV1::Identity.namespace()),
         state: &state,
-        values: ValueReadContext {
-            source: &pages,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut original_io,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &pages,
+            &memory,
+            &mut original_io,
+        ),
         key_work: &mut original_keys,
         semantic_bytes: 1024,
         record_bytes: 1 << 20,

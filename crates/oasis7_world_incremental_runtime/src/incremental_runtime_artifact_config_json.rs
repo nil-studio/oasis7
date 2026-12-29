@@ -195,13 +195,7 @@ where
             .map_err(ValueTreeError::Memory)?;
         let resolved = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             overlay::resolve(
                 request,
                 tx,
@@ -218,13 +212,7 @@ where
             .inner
             .validate_binding(genesis::json_profile(), root)?;
         let prepared = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: cancel,
-            };
+            let mut records = crate::inventory_reader!(context, cancel);
             prepare_json_subtree_change_records_v1(
                 genesis::json_profile(),
                 &change.json.inner,
@@ -247,13 +235,7 @@ where
         }
         let json = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             advance_json_subtree_records_v1(
                 genesis::json_profile(),
                 &change.json.inner,

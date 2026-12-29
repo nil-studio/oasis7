@@ -4,7 +4,6 @@ use crate::{
     incremental_field_member::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
     incremental_field_read::WorldFieldReadContextV1,
-    incremental_inventory_value_read::InventoryValueReader,
 };
 use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateScanBudget},
@@ -68,13 +67,7 @@ where
         let mut child = None;
         let mut present = None;
         {
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut ctx.cancelled,
-            };
+            let mut records = crate::inventory_reader!(ctx);
             for field in fields.into_iter().take(count) {
                 let meta = WorldFieldKeyV1::new(
                     field.descriptor(),
