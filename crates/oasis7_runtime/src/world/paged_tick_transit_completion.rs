@@ -286,6 +286,18 @@ where
                     ))
                 })?;
             }
+            self.contribute(|ctx| {
+                let _m = ctx.memory_budget().reserve(256, MemoryClass::Ordinary)?;
+                if crate::domains::peacetime_coordination_adapter::is_phase4_wave3_peacetime_mode_active_metered(
+                    &self.base.state,
+                    |v, b| ctx.charge_work(v, b),
+                )? {
+                    return Err(PagedActionError::Unsupported(
+                        "phase4 wave3 peacetime transit evidence requires hot settlement",
+                    ));
+                }
+                Ok(())
+            })?;
             self.complete_transit(&job, maximum)?;
         }
         self.contribute(|ctx| {
