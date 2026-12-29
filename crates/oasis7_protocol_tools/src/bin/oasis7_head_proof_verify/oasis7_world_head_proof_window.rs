@@ -218,7 +218,14 @@ pub(crate) fn verify_proof_window(
                 proof.height, expected, proof.world_id
             ));
         }
-        let expected_height = manifest.from_height + index as u64;
+        let offset = u64::try_from(index)
+            .map_err(|_| format!("proof window index {index} exceeds u64 height range"))?;
+        let expected_height = manifest.from_height.checked_add(offset).ok_or_else(|| {
+            format!(
+                "proof window height overflow at index {index}: from={}",
+                manifest.from_height
+            )
+        })?;
         if proof.height != expected_height {
             return Err(format!(
                 "proof window height gap at index {index}: expected={} actual={}",
@@ -227,7 +234,13 @@ pub(crate) fn verify_proof_window(
         }
         if index == 0 {
             if let Some(anchor) = manifest.trusted_anchor.as_ref() {
-                if anchor.height + 1 != proof.height {
+                let expected_first = anchor.height.checked_add(1).ok_or_else(|| {
+                    format!(
+                        "proof window anchor height overflow: anchor={}",
+                        anchor.height
+                    )
+                })?;
+                if expected_first != proof.height {
                     return Err(format!(
                         "proof window anchor height mismatch: anchor={} first_proof={}",
                         anchor.height, proof.height

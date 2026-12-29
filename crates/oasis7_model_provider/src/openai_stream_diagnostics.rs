@@ -41,6 +41,23 @@ pub struct StreamTransportMetadata {
     pub nested_transport_cause: String,
 }
 
+fn classify_bearer_token(token: &str) -> Option<bool> {
+    let lower = token.to_ascii_lowercase();
+    if lower == "bearer" || lower.ends_with(":bearer") || lower.ends_with("=bearer") {
+        Some(true)
+    } else if lower.starts_with("bearer=")
+        || lower.starts_with("bearer:")
+        || lower.contains(":bearer=")
+        || lower.contains(":bearer:")
+        || lower.contains("=bearer=")
+        || lower.contains("=bearer:")
+    {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 fn redact_transport_cause(raw: &str) -> String {
     let mut output = Vec::new();
     let mut redact_next = false;
@@ -49,9 +66,9 @@ fn redact_transport_cause(raw: &str) -> String {
             redact_next = false;
             continue;
         }
-        if token.eq_ignore_ascii_case("bearer") {
+        if let Some(consume_next) = classify_bearer_token(token) {
             output.push("Bearer <redacted>");
-            redact_next = true;
+            redact_next = consume_next;
         } else if token.to_ascii_lowercase().contains("://") {
             output.push("<url>");
         } else {
@@ -411,5 +428,29 @@ impl From<OpenAIError> for OpenAiRequestError {
             }
             other => Self::Other(other.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use super::redact_transport_cause;
+
+    #[test]
+    fn redact_transport_cause_masks_delimited_and_whitespace_bearer_tokens() {
+        for raw in [
+            "upstream failed Authorization: Bearer sk-live-secret-123 status=401",
+            "upstream failed Authorization:Bearer sk-live-secret-123 status=401",
+            "upstream failed bearer=sk-live-secret-123 status=401",
+            "upstream failed authorization=Bearer=sk-live-secret-123 status=401",
+        ] {
+            let redacted = redact_transport_cause(raw);
+            assert!(!redacted.contains("sk-live-secret-123"), "{redacted}");
+            assert!(redacted.contains("Bearer <redacted>"), "{redacted}");
+            assert!(redacted.contains("status=401"), "{redacted}");
+        }
+        assert_eq!(
+            redact_transport_cause("metric bearer_token_count=3 ok"),
+            "metric bearer_token_count=3 ok"
+        );
     }
 }
