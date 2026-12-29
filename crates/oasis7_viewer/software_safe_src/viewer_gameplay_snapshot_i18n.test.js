@@ -242,27 +242,25 @@ describe("bilingual gameplay snapshot projection (#11341)", () => {
       auth: { available: true, boundAgentId: "agent-0", registrationStatus: "registered" },
       snapshot: {
         model: { agents: { "agent-0": { id: "agent-0" } }, locations: {} },
-        semantic: {
-          gameplay: {
-            status: "branch_ready",
-            branch_recommendations: [
-              {
-                branch_id: "deepen_smelter",
-                route_label: "Deepen the smelter line",
-                immediate_gain: "Convert the stable line into higher-tier alloy output.",
-                future_beat_changed: "The next beat shifts from basic throughput to advanced inputs.",
-                risk_or_lockin: "Consumes line time that could have supplied basic materials.",
-                next_session_hook: "Return to turn the alloy output into the next production upgrade.",
-                first_delivery_preview: rawPreview,
-              },
-            ],
-            available_actions: [],
-          },
+        player_gameplay: {
+          stage_status: "branch_ready",
+          branch_recommendations: [
+            {
+              action_id: "deepen_smelter",
+              route_label: "Deepen the smelter line",
+              immediate_gain: "Convert the stable line into higher-tier alloy output.",
+              future_beat_changed: "The next beat shifts from basic throughput to advanced inputs.",
+              risk_or_lockin: "Consumes line time that could have supplied basic materials.",
+              next_session_hook: "Return to turn the alloy output into the next production upgrade.",
+              first_delivery_preview: rawPreview,
+            },
+          ],
+          available_actions: [],
         },
       },
     };
     const mod = createModule(state);
-    const zhSummary = mod.gameplaySummary();
+    const zhSummary = mod.buildGameplaySummary("zh");
     expect(zhSummary.branchRecommendations[0].routeLabel).toBe("深化冶炼产线");
     expect(zhSummary.branchRecommendations[0].immediateGain).toBe("将稳定产线升级为高阶合金产出。");
     expect(zhSummary.branchRecommendations[0].firstDeliveryPreview).toEqual({
@@ -274,8 +272,7 @@ describe("bilingual gameplay snapshot projection (#11341)", () => {
       returnVisitHook: "带着合金板回访，选择装配路线或继续巩固本地吞吐。",
     });
 
-    state.uiLocale = "en";
-    const enSummary = mod.gameplaySummary();
+    const enSummary = mod.buildGameplaySummary("en");
     expect(enSummary.branchRecommendations[0].routeLabel).toBe("Deepen the smelter line");
     expect(enSummary.branchRecommendations[0].firstDeliveryPreview.requiredInputs).toEqual([
       "Iron ingot × 2",
