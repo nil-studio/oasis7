@@ -71,6 +71,7 @@ pub(super) fn start_chain_status_server(
     storage_metrics: storage_metrics::SharedStorageMetrics,
     feedback_submit_signer: FeedbackSubmitSigner,
     runtime_authority_binding: Option<super::runtime_authority::RuntimeAuthorityBinding>,
+    decode_task: crate::task_read::OrdinaryDecoder,
 ) -> Result<ChainStatusServer, String> {
     let restore_context = super::execution_bridge::world_service_read::RestoreContext::new(
         release_security_policy.clone(),
@@ -142,6 +143,7 @@ pub(super) fn start_chain_status_server(
             storage_metrics,
             feedback_submit_signer,
             runtime_authority_binding,
+            decode_task,
             private_goal_store,
             restore_context,
         ) {
@@ -217,6 +219,7 @@ fn run_chain_status_server_loop(
     storage_metrics: storage_metrics::SharedStorageMetrics,
     feedback_submit_signer: FeedbackSubmitSigner,
     runtime_authority_binding: Option<super::runtime_authority::RuntimeAuthorityBinding>,
+    decode_task: crate::task_read::OrdinaryDecoder,
     private_goal_store: Option<Arc<oasis7_world_service::private_goal_store::PrivateGoalStore>>,
     restore_context: super::execution_bridge::world_service_read::RestoreContext,
 ) -> Result<(), String> {
@@ -272,6 +275,7 @@ fn run_chain_status_server_loop(
                         storage_metrics,
                         &feedback_submit_signer,
                         runtime_authority_binding.as_ref(),
+                        decode_task,
                         private_goal_store,
                         &restore_context,
                     ) {
@@ -316,6 +320,7 @@ fn handle_chain_status_connection(
     storage_metrics: storage_metrics::SharedStorageMetrics,
     feedback_submit_signer: &FeedbackSubmitSigner,
     runtime_authority_binding: Option<&super::runtime_authority::RuntimeAuthorityBinding>,
+    decode_task: crate::task_read::OrdinaryDecoder,
     private_goal_store: Option<Arc<oasis7_world_service::private_goal_store::PrivateGoalStore>>,
     restore_context: &super::execution_bridge::world_service_read::RestoreContext,
 ) -> Result<(), String> {
@@ -366,6 +371,7 @@ fn handle_chain_status_connection(
         execution_storage_root,
         feedback_submit_signer,
         private_goal_store.as_deref(),
+        decode_task,
         restore_context,
     )? {
         return Ok(());

@@ -373,14 +373,14 @@ pub(super) fn process(
     store: &PrivateGoalStore,
     path: &str,
     body: &[u8],
+    decode_task: crate::task_read::OrdinaryDecoder,
     before_delivery: impl FnOnce(),
 ) -> Result<Value, PrivateError> {
     if projection::handles(path) {
         return projection::process(service, store, path, body, before_delivery);
     }
     if matches!(path, TASK_RECIPE_QUOTE_PATH | TASK_FACTORY_QUOTE_PATH) {
-        let proof =
-            crate::task_read_adapter::ordinary(path, body).map_err(|_| PrivateError::Invalid)?;
+        let proof = decode_task(path, body).map_err(|_| PrivateError::Invalid)?;
         return quote_common::process_private_quote(
             service,
             store,

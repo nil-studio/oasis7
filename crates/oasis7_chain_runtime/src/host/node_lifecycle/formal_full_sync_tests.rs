@@ -361,6 +361,7 @@ fn start_live_service_with_read_gate(
         history_service,
         state,
         Arc::new(Mutex::new(())),
+        crate::task_read_adapter::DECODERS.formal,
     );
     if let Some(read_gate) = read_gate {
         service = service.with_full_sync_read_gate(read_gate).unwrap();

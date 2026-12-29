@@ -211,6 +211,7 @@ impl Default for FormalLiveState {
 }
 
 pub(crate) struct FormalLiveService {
+    decode_task: crate::task_read::formal::Decoder,
     node_id: String,
     world: WorldIdentity,
     signer: SigningKey,
@@ -243,8 +244,10 @@ impl FormalLiveService {
         history: Arc<dyn FormalLiveHistoryResolver>,
         state: FormalLiveState,
         admission_gate: Arc<Mutex<()>>,
+        decode_task: crate::task_read::formal::Decoder,
     ) -> Self {
         Self {
+            decode_task,
             node_id,
             world,
             signer,
