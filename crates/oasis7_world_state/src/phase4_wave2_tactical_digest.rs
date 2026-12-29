@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oasis7_agent_api::dilemma_projection::{DilemmaInboxView, DilemmaPriorityClassV1 as Prio};
-use oasis7_agent_api::phase3_telemetry::classify_power_runway_band;
+use oasis7_agent_api::phase4_playability_escort::classify_power_runway_band;
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
     DoctrineCardStateV1, MAX_TACTICAL_DILEMMA_PINS, OperationalDoctrineKindV1 as DocKind,
     TacticalDigestV1, TacticalDilemmaPinV1, TacticalFleetStatusSummaryV1, TacticalReportTripletV1,

@@ -533,7 +533,7 @@ impl MeritReputationLedgerV1 {
         let mut all_independent: BTreeSet<String> = qualified_exchange.iter().cloned().collect();
 
         let mut qualified_corridor: Vec<String> = Vec::new();
-        for (id, w) in cor_totals {
+        for (&id, &w) in &cor_totals {
             if w < thresh || cor_disqualified_receivers.contains(id) {
                 continue;
             }
@@ -550,7 +550,7 @@ impl MeritReputationLedgerV1 {
         }
 
         let mut qualified_sc31: Vec<String> = Vec::new();
-        for (id, w) in sc31_totals {
+        for (&id, &w) in &sc31_totals {
             if w < thresh || sc31_disqualified.contains(id) {
                 continue;
             }
