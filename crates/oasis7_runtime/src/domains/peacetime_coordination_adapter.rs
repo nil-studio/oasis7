@@ -488,9 +488,9 @@ impl World {
     pub(crate) fn persist_phase4_wave3_transit_events(
         &mut self,
         items: &[(crate::WorldEventId, WorldEventBody)],
-    ) -> Result<(), WorldError> {
+    ) -> Result<Option<crate::WorldEvent>, WorldError> {
         if items.is_empty() || !is_phase4_wave3_peacetime_mode_active(&self.state) {
-            return Ok(());
+            return Ok(None);
         }
         let matched: Vec<_> = items
             .iter()
@@ -516,7 +516,7 @@ impl World {
             })
             .collect();
         if matched.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let mut store: BTreeMap<u64, PersistedWave3TransitDeliveryV1> =
             self.load_w3(M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)?;
@@ -527,11 +527,54 @@ impl World {
         while store.len() > MAX_PERSISTED_WAVE3_TRANSIT_DELIVERIES {
             store.pop_first();
         }
-        self.save_w3(
-            M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY,
-            format!("p4-w3-settled-transit-{last_id}"),
-            &store,
-        )
+        let body = WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+            module_id: M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY.to_string(),
+            trace_id: format!("p4-w3-settled-transit-{last_id}"),
+            state: serde_json::to_vec(&store).map_err(w3_err)?,
+        });
+        let id = self.append_event(body.clone(), None)?;
+        Ok(Some(crate::WorldEvent {
+            id,
+            time: self.state.time,
+            caused_by: None,
+            body,
+        }))
+    }
+
+    pub(crate) fn reconstruct_wave3_due_transit_events(
+        &self,
+        now: u64,
+        prev_next_event_id: crate::WorldEventId,
+        due_bodies: &[(crate::WorldEventId, WorldEventBody)],
+        persisted_ev: Option<crate::WorldEvent>,
+        retained: &[crate::WorldEvent],
+    ) -> Vec<crate::WorldEvent> {
+        if due_bodies.is_empty() && persisted_ev.is_none() {
+            return retained.to_vec();
+        }
+        let mut by_id = BTreeMap::new();
+        for (id, body) in due_bodies {
+            if *id >= prev_next_event_id && *id < self.next_event_id {
+                by_id.insert(
+                    *id,
+                    crate::WorldEvent {
+                        id: *id,
+                        time: now,
+                        caused_by: None,
+                        body: body.clone(),
+                    },
+                );
+            }
+        }
+        if let Some(ev) = persisted_ev.filter(|e| e.id >= prev_next_event_id) {
+            by_id.insert(ev.id, ev);
+        }
+        for ev in retained {
+            if ev.id >= prev_next_event_id {
+                by_id.insert(ev.id, ev.clone());
+            }
+        }
+        by_id.into_values().collect()
     }
 
     pub fn settle_outcome_bounty_journaled(

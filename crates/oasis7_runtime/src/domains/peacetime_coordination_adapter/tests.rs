@@ -448,29 +448,24 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
         route_ids: vec![route_id],
         auto_reroute: false,
     });
+    w.step().unwrap();
+    w.runtime_memory_limits.max_journal_events = 1;
+    let mut returned_transit_ev_id = None;
     for _ in 0..8 {
-        w.step().unwrap();
-    }
-    let transit_ev_id = w
-        .journal
-        .events
-        .iter()
-        .rev()
-        .find(|e| {
+        let evs = w.process_due_material_transits().unwrap();
+        if let Some(ev) = evs.iter().find(|e| {
             matches!(
                 e.body,
                 WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted { .. })
             )
-        })
-        .unwrap()
-        .id;
-
-    w.runtime_memory_limits.max_journal_events = 1;
-    w.submit_action(Action::RegisterAgent {
-        agent_id: "evictor".into(),
-        pos: GeoPos::new(0, 0, 0),
-    });
-    w.step().unwrap();
+        }) {
+            returned_transit_ev_id = Some(ev.id);
+            assert!(evs.iter().any(|e| matches!(&e.body, WorldEventBody::ModuleStateUpdated(u) if u.module_id == M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)));
+            break;
+        }
+        w.step().unwrap();
+    }
+    let transit_ev_id = returned_transit_ev_id.unwrap();
     assert!(w.journal.events.iter().all(|e| e.id != transit_ev_id));
 
     let proof = OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery {
