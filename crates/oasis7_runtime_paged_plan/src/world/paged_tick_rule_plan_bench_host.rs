@@ -102,13 +102,20 @@ enum FloorMode {
     Tiered,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArtifactMeter {
+    Groups,
+    OwnedSequence,
+    Sequence,
+}
+
 thread_local! {
     static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
     static FLOOR_MODE: Cell<Option<FloorMode>> = const { Cell::new(None) };
     // Traced groups, counter mismatches and untraced coverage.
     static POOL_HINT: Cell<Option<(u64, u64, bool)>> = const { Cell::new(None) };
     // None outside the probe. Record the two observed capture states once.
-    static SEQUENCE: Cell<Option<(bool,u64,u64)>> = const { Cell::new(None) };
+    static SEQUENCE: Cell<Option<(ArtifactMeter,u64,u64)>> = const { Cell::new(None) };
     static ARTIFACT_REPLAY: Cell<Option<(u64,u64,bool)>> = const { Cell::new(None) };
     static FIXED_RUN: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
     static REQUEST_SAMPLING: Cell<bool> = const { Cell::new(false) };
@@ -173,8 +180,13 @@ pub fn configure_sizing() -> SizingArm {
             if arm == "artifact-replay" {
                 assert_eq!(CHARGE.get(), Some(true));
                 if let Some(mode) = std::env::var_os("OASIS7_BENCH_ARTIFACT_METER") {
-                    assert!(mode == "groups" || mode == "sequence");
-                    assert!(SEQUENCE.replace(Some((mode == "sequence", 0, 0))).is_none());
+                    let meter = match mode.to_str() {
+                        Some("groups") => ArtifactMeter::Groups,
+                        Some("owned-sequence") => ArtifactMeter::OwnedSequence,
+                        Some("sequence") => ArtifactMeter::Sequence,
+                        _ => panic!("unknown artifact meter"),
+                    };
+                    assert!(SEQUENCE.replace(Some((meter, 0, 0))).is_none());
                 }
                 assert!(ARTIFACT_REPLAY.replace(Some((0, 0, false))).is_none());
             }
@@ -279,9 +291,9 @@ pub fn artifact_replay() -> bool {
 }
 
 // Once per admitted artifact, including untraced steady and warm-up work.
-pub fn use_sequence_meter(elements: usize) -> bool {
+pub fn artifact_meter(elements: usize) -> ArtifactMeter {
     let Some((sequence, calls, bytes)) = SEQUENCE.get() else {
-        return false;
+        return ArtifactMeter::Groups;
     };
     SEQUENCE.set(Some((sequence, calls + 1, bytes + elements as u64)));
     sequence
@@ -361,7 +373,11 @@ impl Drop for SizingArm {
             eprintln!("pool-hint groups={groups} changes={changes} plain={plain}");
         }
         if let Some((sequence, calls, bytes)) = SEQUENCE.take() {
-            let arm = if sequence { "sequence" } else { "groups" };
+            let arm = match sequence {
+                ArtifactMeter::Groups => "groups",
+                ArtifactMeter::OwnedSequence => "owned-sequence",
+                ArtifactMeter::Sequence => "sequence",
+            };
             eprintln!("artifact-meter={arm} calls={calls} bytes={bytes}");
         }
         if let Some((calls, elements, plain)) = ARTIFACT_REPLAY.take() {
@@ -703,6 +719,24 @@ pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_control_counts_each_artifact_and_resets() {
+        for mode in [
+            ArtifactMeter::Groups,
+            ArtifactMeter::OwnedSequence,
+            ArtifactMeter::Sequence,
+        ] {
+            let arm = SizingArm(PhantomData);
+            assert!(SEQUENCE.replace(Some((mode, 0, 0))).is_none());
+            assert_eq!(artifact_meter(5), mode);
+            assert_eq!(artifact_meter(7), mode);
+            assert_eq!(SEQUENCE.get(), Some((mode, 2, 12)));
+            drop(arm);
+            assert_eq!(artifact_meter(8), ArtifactMeter::Groups);
+            assert!(SEQUENCE.get().is_none());
+        }
+    }
 
     #[test]
     fn artifact_replay_counts_only_traced_elements_and_resets() {
