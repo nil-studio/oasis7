@@ -119,7 +119,6 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
         serde_json::from_slice(&persisted.recovery_metadata).expect("decode generation");
     let persisted_outcome = persisted
         .world
-        .test_world()
         .rollback_nonce_outcome(rollback_nonce)
         .expect("persisted outcome");
     assert!(

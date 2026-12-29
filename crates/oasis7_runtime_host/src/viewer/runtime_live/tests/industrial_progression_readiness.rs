@@ -639,6 +639,7 @@ fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_moves() {
     let _guard = lock_test_llm_env();
     let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(77);
     let moved_location_id = "location-moved-for-recipe-schedule";
+    let effective_at = server.world.state().time;
     server
         .world
         .test_world_mut()
@@ -646,7 +647,7 @@ fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_moves() {
             location_id: moved_location_id.to_string(),
             active: true,
             authority_revision: 1,
-            effective_at: server.world.state().time,
+            effective_at,
         })
         .expect("register moved site location anchor");
     let mut site_authority = server

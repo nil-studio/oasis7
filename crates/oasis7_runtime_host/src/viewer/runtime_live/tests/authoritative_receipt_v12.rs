@@ -106,7 +106,6 @@ fn persisted_player_attribution_rejects_later_system_authored_resolution_atomica
         serde_json::from_slice(&restored.recovery_metadata).expect("decode generation");
     let persisted_outcome = restored
         .world
-        .test_world()
         .rollback_nonce_outcome("nonce-terminal-player-attribution")
         .expect("persisted outcome");
     let persisted = persisted_outcome

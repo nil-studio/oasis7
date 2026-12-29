@@ -144,7 +144,7 @@ fn committed_v2_exact_retry_rejects_mismatched_outer_request_reason_atomically()
         generation_before.generation_id,
         &generation_before.recovery_metadata,
         generation_before.world.snapshot(),
-        generation_before.world.test_world().journal(),
+        generation_before.world.journal(),
     ))
     .expect("encode persisted generation before retry");
 

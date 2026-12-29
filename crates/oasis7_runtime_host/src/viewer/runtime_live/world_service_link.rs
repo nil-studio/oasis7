@@ -16,9 +16,7 @@ mod formal_refresh;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod formal_tests;
 mod intent_disposition;
-pub(super) use intent_disposition::{
-    PublicIntentDisposition, classify_public_intent_outcome, world_service_error_kind_label,
-};
+pub(super) use intent_disposition::classify_public_intent_outcome;
 
 pub(super) fn coherence_trace_request_kind(request: &ViewerRequest) -> &'static str {
     match request {

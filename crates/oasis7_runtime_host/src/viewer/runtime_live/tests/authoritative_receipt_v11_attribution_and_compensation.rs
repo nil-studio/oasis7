@@ -330,7 +330,6 @@ fn authorized_rejected_compensation_transition_survives_restart() {
     assert!(
         restored
             .world
-            .test_world()
             .rollback_nonce_outcome("nonce-durable-compensation")
             .expect("restored outcome")
             .dispositions

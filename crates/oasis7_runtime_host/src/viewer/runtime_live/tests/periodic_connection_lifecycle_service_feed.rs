@@ -311,7 +311,6 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
             .version()
             .commit
             .world
-            .test_world()
             .clone();
         let mut projection =
             oasis7_world_service::projection::from_world(server.world.test_world(), None).unwrap();

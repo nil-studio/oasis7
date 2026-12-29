@@ -1,7 +1,7 @@
 //! Single source of truth for mapping [`oasis7_client_api::world_service::IntentOutcome`]
 //! into public-safe, anti-oracle Viewer stage, rejection code, reason, and hint fields.
 
-pub(in super::super) fn world_service_error_kind_label(
+fn world_service_error_kind_label(
     kind: &oasis7_client_api::world_service::WorldServiceErrorKind,
 ) -> &'static str {
     use oasis7_client_api::world_service::WorldServiceErrorKind;

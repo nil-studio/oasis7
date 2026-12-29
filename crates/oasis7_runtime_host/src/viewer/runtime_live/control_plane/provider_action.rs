@@ -392,12 +392,12 @@ impl ViewerRuntimeLiveServer {
                             .map(|cognition| &cognition.request.request_context),
                     )
                     .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
-                    let local_world = self.world.local_world_mut().ok_or_else(|| {
-                        self.wake_error_trace(
+                    let Some(local_world) = self.world.local_world_mut() else {
+                        return Err(self.wake_error_trace(
                             decision.agent_id.as_str(),
                             "local provider cognition turn failure is unavailable in WorldService mirror mode",
-                        )
-                    })?;
+                        ));
+                    };
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
                             local_world,
@@ -515,12 +515,12 @@ impl ViewerRuntimeLiveServer {
                         Some(&cognition.request.request_context),
                     )
                     .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
-                    let local_world = self.world.local_world_mut().ok_or_else(|| {
-                        self.wake_error_trace(
+                    let Some(local_world) = self.world.local_world_mut() else {
+                        return Err(self.wake_error_trace(
                             decision.agent_id.as_str(),
                             "local provider cognition turn failure is unavailable in WorldService mirror mode",
-                        )
-                    })?;
+                        ));
+                    };
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
                             local_world,
@@ -560,12 +560,12 @@ impl ViewerRuntimeLiveServer {
                         Some(&cognition.request.request_context),
                     )
                     .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
-                    let local_world = self.world.local_world_mut().ok_or_else(|| {
-                        self.wake_error_trace(
+                    let Some(local_world) = self.world.local_world_mut() else {
+                        return Err(self.wake_error_trace(
                             decision.agent_id.as_str(),
                             "local provider cognition turn failure is unavailable in WorldService mirror mode",
-                        )
-                    })?;
+                        ));
+                    };
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
                             local_world,

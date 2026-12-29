@@ -26,7 +26,7 @@ fn response(
     let cache = FormalReadVerifier::new(
         &InitialActivationTrustV1 {
             issuer_public_key: public(9),
-            world: anchor.authority().definition().world.test_world().clone(),
+            world: anchor.authority().definition().world.clone(),
             initial_state_root: anchor.initial_certificate().body.initial_state_root.clone(),
             governing_manifest_digest: anchor
                 .initial_certificate()
