@@ -853,5 +853,5 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
 }
 
 #[cfg(test)]
-#[path = "budgeted_cbor_tests.rs"]
+#[path = "../tests/unit/budgeted_cbor_tests.rs"]
 mod tests;

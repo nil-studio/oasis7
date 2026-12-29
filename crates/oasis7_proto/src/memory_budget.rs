@@ -451,5 +451,5 @@ impl Drop for MemoryReservation {
 }
 
 #[cfg(test)]
-#[path = "memory_budget_tests.rs"]
+#[path = "../tests/unit/memory_budget_tests.rs"]
 mod tests;
