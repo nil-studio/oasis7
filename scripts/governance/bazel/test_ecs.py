@@ -483,6 +483,7 @@ class ProductionGraph(unittest.TestCase):
             abi = "crates/oasis7_wasm_abi"
             helper = "crates/oasis7_meter_helper"
             nodes[helper] = dict(name="oasis7_meter_helper", local={})
+            nodes.setdefault(abi, dict(name="oasis7_wasm_abi", local={}))
             # A real consumer may share the pool. The protocol crate may
             # drop the ABI but must not acquire a reverse edge to policy.
             with mock.patch.dict(nodes[proto]["local"], clear=True):
@@ -499,14 +500,16 @@ class ProductionGraph(unittest.TestCase):
                 hosts.check(nodes)
             for caller in ("wasm_executor", "agent_harness", "simulator"):
                 with self.subTest(hosted=hosted, caller=caller):
-                    deps = nodes["crates/oasis7_" + caller]["local"]
+                    name = "oasis7_" + caller
+                    deps = nodes.setdefault("crates/" + name, dict(name=name, local={}))["local"]
                     with mock.patch.dict(deps, renamed=helper):
                         with self.assertRaisesRegex(AssertionError, f"#11244 .*{caller} -> meter_helper -> proto"):
                             hosts.check(nodes)
 
-    def test_build_script_packages_keep_unit_tests_outside_library_inputs(self):
+    def test_build_script_packages_stage_src_but_not_the_tests_directory(self):
         # Exercise the real macro with its build script present. The staged
-        # workspace must not link tests/ even if an input glob later expands.
+        # workspace must not link tests/. Test modules still under src/ remain
+        # inputs, including nested suites and files named *_tests.rs.
         for hosted, root in ((False, self.out), (True, self.hosted)):
             for name in ("proto", "runtime"):
                 with self.subTest(hosted=hosted, name=name):
