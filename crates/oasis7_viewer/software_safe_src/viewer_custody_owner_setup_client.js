@@ -106,7 +106,7 @@ export function createOwnerSetupClient({ fetch: fetchImpl = globalThis.fetch, cr
       const original = { api_version: 1, approval_request_id: `${prefix}-approval`, plan };
       // Freeze before any request: an unknown prepare reuses these exact IDs and bytes.
       pending = { parent: clone(parent), basis: clone(basis), plan, original, prepared: null, complete: null, approved: null,
-        completeUnknown: false, approveUnknown: false, cancelled: false, ceremonyExpiresAt: null, state: "prepare_unknown" };
+        completeUnknown: false, approveUnknown: false, cancelled: false, ceremonyExpiresAt: null, rejectedStatus: null, state: "prepare_unknown" };
       return prepareOriginal(revision);
     });
   }
@@ -125,10 +125,19 @@ export function createOwnerSetupClient({ fetch: fetchImpl = globalThis.fetch, cr
     pending.prepared = clone(prepared); pending.state = "prepared"; return summary();
   }
   function summary() { return pending ? clone({ parent: pending.parent, plan: pending.plan, prepared: pending.prepared, state: pending.state,
-    completeUnknown: pending.completeUnknown, approveUnknown: pending.approveUnknown, cancelled: pending.cancelled, ceremonyExpiresAt: pending.ceremonyExpiresAt }) : null; }
+    completeUnknown: pending.completeUnknown, approveUnknown: pending.approveUnknown, cancelled: pending.cancelled, ceremonyExpiresAt: pending.ceremonyExpiresAt,
+    rejectedStatus: pending.rejectedStatus }) : null; }
   async function completeOriginal(revision) {
-    pending.completeUnknown = true; pending.state = "complete_unknown";
-    const result = await request(CUSTODY_PATHS.complete_path, pending.complete, revision);
+    pending.completeUnknown = true; pending.rejectedStatus = null; pending.state = "complete_unknown";
+    let result;
+    try {
+      result = await request(CUSTODY_PATHS.complete_path, pending.complete, revision);
+    } catch (error) {
+      if (pending && error?.code === "custody_request_rejected" && [400, 401, 403, 409, 410].includes(error.status)) {
+        pending.rejectedStatus = error.status;
+      }
+      throw error;
+    }
     if (result.api_version !== 1 || result.phase !== "completed" || !result.approval?.proof || typeof result.approval.signature !== "string"
       || result.approval.proof.approval_id !== pending.complete.approval_id || result.approval.proof.intent_digest !== pending.complete.intent_digest
       || !same(result.approval.proof.context, pending.prepared.context)) throw fail("custody_approval_invalid");
@@ -151,10 +160,13 @@ export function createOwnerSetupClient({ fetch: fetchImpl = globalThis.fetch, cr
       if (started.api_version !== 1 || started.phase !== "pending" || !id(started.approval_id) || !id(started.ceremony_id) || !id(started.operation_id)
         || !/^[0-9a-f]{64}$/.test(started.intent_digest) || started.audience !== scope.capability.audience || !started.options
         || !expiryMillis(started.ceremony_expires_at) || BigInt(started.ceremony_expires_at) <= localMillis(now)) throw fail("custody_options_invalid");
+      let publicOptions;
+      try { publicOptions = browserPasskeyOptions(started.options); }
+      catch { throw fail("custody_options_invalid"); }
       pending.ceremonyExpiresAt = started.ceremony_expires_at;
       pending.state = "authenticator";
       let credential;
-      try { credential = await credentials.get(browserPasskeyOptions(started.options)); }
+      try { credential = await credentials.get(publicOptions); }
       catch { check(revision); pending.cancelled = true; pending.state = "cancelled"; throw fail("custody_authenticator_cancelled"); }
       check(revision);
       if (!credential) { pending.cancelled = true; pending.state = "cancelled"; throw fail("custody_authenticator_cancelled"); }
@@ -185,5 +197,16 @@ export function createOwnerSetupClient({ fetch: fetchImpl = globalThis.fetch, cr
     // Provision progress is not an OwnerSetup operation receipt; retain unknown.
     return { stage: typeof result.stage === "string" ? result.stage : "unknown", approval_confirmed: false };
   }); }
-  return { setSession, parents, prepare, approve, retry, progress, summary, discardCancelled, clear() { reset(); scope = null; } };
+  function resetLocal() { return oneFlight(async () => {
+    if (!pending) return null;
+    const terminalCompleteReject = pending.completeUnknown && !pending.approveUnknown
+      && [400, 401, 403, 409, 410].includes(pending.rejectedStatus);
+    const untouchedPrepared = pending.state === "prepared" && !pending.cancelled
+      && !pending.complete && !pending.approved && !pending.completeUnknown && !pending.approveUnknown;
+    const settledApproved = pending.state === "approved" && !pending.completeUnknown && !pending.approveUnknown;
+    if (!untouchedPrepared && !settledApproved && !terminalCompleteReject) throw fail("custody_original_pending");
+    reset();
+    return null;
+  }); }
+  return { setSession, parents, prepare, approve, retry, progress, summary, discardCancelled, resetLocal, clear() { reset(); scope = null; } };
 }

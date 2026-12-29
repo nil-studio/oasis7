@@ -17,6 +17,7 @@ export function DeviceControlPanel(props) {
     }
     void act(async () => {
       await api.showMap(() => {
+        if (!active()) return;
         setViewing(false);
         setNotice(t("地图已断开，请重新核对。", "Map disconnected. Refresh to check access."));
       });
@@ -61,11 +62,21 @@ export function DeviceControlPanel(props) {
         api = opened;
       }
       await work();
-    } catch {
+    } catch (error) {
+      if (!active()) return;
       setPreview();
       setResume();
-      try { if (api && active()) await refresh(); } catch { setState(); }
-      setNotice(t("未确认。请核对登录、设备授权和世界状态。结果未知时先查原单。", "Unconfirmed. Check login, device access and world state. Check the original request before retrying."));
+      try { if (api && active()) await refresh(); } catch { if (active()) setState(); }
+      if (!active()) return;
+      const status = error?.diagnostic?.httpStatus ?? error?.status;
+      const serverCode = error?.diagnostic?.serverCode ?? error?.code;
+      if (error?.code === "participant_account_changed" || status === 401 || ["session_expired", "authentication_failed"].includes(serverCode)) {
+        setNotice(t("登录会话已过期或已切换账号。请返回重新核对登录状态后再试。", "Sign-in session expired or account changed. Go back to verify your sign-in and try again."));
+      } else if (status === 403 || ["csrf_failed", "origin_rejected", "reauth_required"].includes(serverCode)) {
+        setNotice(t("请求被权限或安全校验拒绝（HTTP 403）。请刷新核对当前设备授权后再试。", "Request rejected by permission or security check (HTTP 403). Refresh and verify device authorization before retrying."));
+      } else {
+        setNotice(t("未确认。请核对登录、设备授权和世界状态。结果未知时先查原单。", "Unconfirmed. Check login, device access and world state. Check the original request before retrying."));
+      }
     } finally {
       if (active()) setBusy(false);
     }
@@ -75,8 +86,22 @@ export function DeviceControlPanel(props) {
     void act(async () => setPreview(await run({ kind: "preview", choice })));
   }
   function authorize(single) {
+    let device = {};
+    if (single) {
+      try {
+        const parsed = JSON.parse(code());
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+          || typeof parsed.handover_id !== "string" || !parsed.handover_id.trim()
+          || typeof parsed.device_fingerprint !== "string" || !parsed.device_fingerprint.trim()) {
+          throw new Error("invalid_handover_code");
+        }
+        device = parsed;
+      } catch {
+        setNotice(t("交接码格式无效。请粘贴新设备生成的完整交接码 JSON。", "Invalid handover code format. Paste the complete JSON code generated on the new device."));
+        return;
+      }
+    }
     void act(async () => {
-      const device = single ? JSON.parse(code()) : {};
       const choice = { kind: single ? "single" : "preauthorize", task_id: scope().task_id, max_batches: batches(),
         valid_until_tick: until(), ...(single ? { handover_id: device.handover_id, device_fingerprint: device.device_fingerprint } : {}) };
       setPreview(await run({ kind: "preview", choice }));

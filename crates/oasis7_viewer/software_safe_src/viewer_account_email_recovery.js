@@ -15,7 +15,9 @@ export function renderAccountEmailRecovery(root, { state, account, credentials, 
   function mode(value) { state.mode = value; state.code = ""; render(); }
   if (!account && capabilities.email?.available) button(t("使用邮箱登录", "Sign in with email"), () => mode("login_address"));
   if (account && capabilities.email?.available) button(t("绑定或替换恢复邮箱", "Link or replace recovery email"), () => mode("binding_address"));
-  if (account && !credentials.some((key) => key.state === "active" && ["passkey", "native_key"].includes(key.type))) {
+  const hasActiveStrongKey = credentials.some((key) => key.state === "active" && ["passkey", "native_key"].includes(key.type));
+  const hasActiveEmail = credentials.some((key) => key.state === "active" && key.type === "email");
+  if (account && capabilities.email?.available && capabilities.passkey?.available !== false && hasActiveEmail && !hasActiveStrongKey) {
     button(t("验证邮箱并添加首个通行密钥", "Verify email and add first passkey"), async () => { state.otp = await client.upgradeEmailOptions(); mode("upgrade_code"); });
   }
   if (capabilities.email_recovery?.available) {
@@ -111,7 +113,7 @@ export function renderAccountEmailRecovery(root, { state, account, credentials, 
       button(t("取消此固定候选的恢复申请", "Cancel recovery for this pinned candidate"), async () => {
         await client.recoveryDecision(recovery, "cancel", Boolean(account)); state.recovery = await client.recoveryStatus(recovery.recovery_id);
       });
-      if (account) button(t("用原通行密钥批准此固定候选", "Approve this pinned candidate with original passkey"), async () => {
+      if (account && hasActiveStrongKey) button(t("用原通行密钥批准此固定候选", "Approve this pinned candidate with original passkey"), async () => {
         await client.recoveryDecision(recovery, "approve", true); state.recovery = await client.recoveryStatus(recovery.recovery_id);
       });
       if (!account) button(t("请求最终验证码并验证候选通行密钥", "Request final code and verify candidate passkey"), async () => {
@@ -119,5 +121,5 @@ export function renderAccountEmailRecovery(root, { state, account, credentials, 
       });
     }
   }
-  if (state.mode) button(t("关闭此流程", "Close flow"), () => { state.otp = null; mode(null); });
+  if (state.mode) button(t("关闭此流程", "Close flow"), () => { state.otp = null; state.recovery = null; state.recoveryId = ""; mode(null); });
 }

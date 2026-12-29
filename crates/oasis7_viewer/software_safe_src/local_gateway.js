@@ -86,6 +86,18 @@ const STATUS_COPY = {
     "未能核实结果。请检查启动器连接，再恢复待确认操作。",
     "Could not verify the outcome. Check the Launcher connection, then resume pending actions.",
   ),
+  startup_read_unavailable: () => pickCopy(
+    "本地世界网关暂时不可达。请确认启动器仍在运行，然后点击“刷新资源”重试。",
+    "Local world gateway is temporarily unreachable. Confirm the Launcher is running, then click "Refresh Resources" to retry.",
+  ),
+  owner_key_missing: () => pickCopy(
+    "此浏览器配置中缺少原本地世界签名密钥。请使用绑定时的原浏览器配置从启动器重新打开。",
+    "Original local world signing key is missing in this browser profile. Reopen from the Launcher using the enrolled browser profile.",
+  ),
+  owner_key_mismatch: () => pickCopy(
+    "此浏览器的本地签名密钥与当前本地世界所有者不一致（可能世界已重建）。请从启动器重新打开或绑定。",
+    "This browser's local signing key does not match the current local world owner (the world may have been recreated). Reopen or enroll from the Launcher.",
+  ),
   startup_failed: () => pickCopy(
     "无法核实本地身份或世界配置。请从启动器使用原浏览器配置重新进入。",
     "Cannot verify local identity or world configuration. Re-enter from the Launcher using the original browser profile.",
@@ -320,6 +332,19 @@ async function start() {
   await perform("view");
 }
 
-start().catch(() => {
+start().catch(error => {
+  if (error?.code === "read_unavailable") {
+    setStatus("startup_read_unavailable", { error: true });
+    const refreshButton = byId("view");
+    if (refreshButton) {
+      refreshButton.disabled = false;
+      refreshButton.addEventListener("click", () => location.reload(), { once: true });
+    }
+    return;
+  }
+  if (error?.code === "owner_key_missing" || error?.code === "owner_key_mismatch") {
+    setStatus(error.code, { error: true });
+    return;
+  }
   setStatus("startup_failed", { error: true });
 });

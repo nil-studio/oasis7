@@ -49,7 +49,9 @@ export async function importAccountKey(publicHex, privateHex, crypto = globalThi
 
 export function renderImportedKey(root, { account, busy, client, locale, run, onAuthenticated, isActive = () => true, reuseDisclosure = null }) {
   const modeKey = account ? "account" : "login";
+  let activeLocale = locale;
   const applyLocale = (refs, nextLocale, nextBusy) => {
+    activeLocale = nextLocale;
     const en = String(nextLocale || "").trim().toLowerCase().startsWith("en");
     const t = (zh, enText) => (en ? enText : zh);
     refs.section.disabled = Boolean(nextBusy);
@@ -106,7 +108,10 @@ export function renderImportedKey(root, { account, busy, client, locale, run, on
       // Import starts only on the explicit click; do not retain plaintext in render state.
       const signer = importAccountKey(publicHex, privateHex); privateHex = "";
       run(async () => { let key;
-        try { key = await signer; } catch (error) { error.stage = "本地密钥导入"; throw error; }
+        try { key = await signer; } catch (error) {
+          error.stage = String(activeLocale || "").trim().toLowerCase().startsWith("en") ? "Local key import" : "本地密钥导入";
+          throw error;
+        }
         if (isActive()) await operation(key); });
     });
     buttons.push(button);

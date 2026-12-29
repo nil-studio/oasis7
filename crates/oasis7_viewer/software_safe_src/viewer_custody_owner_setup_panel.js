@@ -20,23 +20,57 @@ const noticesEn = {
 export function createOwnerSetupPanel({ client, browserPasskeyOptions, serializePasskey, locale } = {}) {
   client ||= createOwnerSetupClient({ browserPasskeyOptions, serializePasskey });
   let root = null, active = false, busy = false, page = null, notice = "", noticeBuilder = null, goal = "", accountKey = null, method = null;
+  let capabilitySnapshot = null;
   let currentLocale = locale;
   let uiGeneration = 0;
   const isEn = () => String(currentLocale || "").trim().toLowerCase().startsWith("en");
   const t = (zh, en) => (isEn() ? en : zh);
-  const noticeForCode = (code) => (isEn() ? noticesEn[code] : noticesZh[code]) || t(
-    "未完成该阶段。请核对当前账号与已冻结原件，不会自动批准或继续。",
-    "Stage incomplete. Verify the current account and frozen original payload; approval will not proceed automatically.",
-  );
+  const formatDeadlineMillis = (raw) => {
+    try {
+      const ms = BigInt(raw);
+      if (ms >= 0n && ms <= 8640000000000000n) return `${new Date(Number(ms)).toISOString()} (${raw})`;
+    } catch { /* Fall back to lossless raw string for u64 values outside Date bounds. */ }
+    return String(raw);
+  };
+  const noticeForCode = (code, status) => {
+    if (code === "custody_request_rejected") {
+      if (status === 401) {
+        return t(
+          "登录会话已过期或失效（HTTP 401）。请重新使用通行密钥登录后再核对或重新准备，不会自动重做强认证。",
+          "Sign-in session expired or became invalid (HTTP 401). Re-authenticate with a passkey before verifying or preparing again.",
+        );
+      }
+      if (status === 403) {
+        return t(
+          "请求被权限、安全校验（CSRF）或页面来源拒绝（HTTP 403）。请刷新会话状态并核对当前账号与来源。",
+          "Request rejected by permission, CSRF check, or page origin (HTTP 403). Refresh session status and verify the active account and origin.",
+        );
+      }
+      const base = isEn() ? noticesEn.custody_request_rejected : noticesZh.custody_request_rejected;
+      return Number.isInteger(status) ? `${base} [HTTP ${status}]` : base;
+    }
+    return (isEn() ? noticesEn[code] : noticesZh[code]) || t(
+      "未完成该阶段。请核对当前账号与已冻结原件，不会自动批准或继续。",
+      "Stage incomplete. Verify the current account and frozen original payload; approval will not proceed automatically.",
+    );
+  };
   const setNotice = (builder) => { noticeBuilder = builder; notice = builder ? builder() : ""; };
   const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (["p", "dd"].includes(tag)) node.style.overflowWrap = "anywhere"; return node; };
-  function clear() { uiGeneration += 1; client.clear(); page = null; goal = ""; setNotice(null); busy = false; active = false; accountKey = null; }
+  function clear() { uiGeneration += 1; client.clear(); page = null; goal = ""; setNotice(null); busy = false; active = false; accountKey = null; capabilitySnapshot = null; }
   function update(account, authentication, capability) {
     const key = account?.account_id || null;
-    if (key !== accountKey || authentication?.method !== method) { clear(); accountKey = key; }
+    const nextCapabilitySnapshot = custodyCapability(capability) ? JSON.stringify(capability) : null;
+    if (key !== accountKey || authentication?.method !== method || (capabilitySnapshot !== null && nextCapabilitySnapshot !== capabilitySnapshot)) {
+      clear();
+      accountKey = key;
+    } else {
+      accountKey = key;
+    }
+    capabilitySnapshot = nextCapabilitySnapshot;
     method = authentication?.method || null;
     active = client.setSession(account, authentication, capability);
     if (!custodyCapability(capability)) { active = false; page = null; }
+    if (root) render();
   }
   function action(label, work, disabled = false) {
     const button = el("button", label); button.type = "button"; button.disabled = busy || disabled;
@@ -44,7 +78,7 @@ export function createOwnerSetupPanel({ client, browserPasskeyOptions, serialize
       if (busy || !active) return;
       const revision = uiGeneration; busy = true; setNotice(null); render();
       try { await work(); }
-      catch (error) { if (revision === uiGeneration) setNotice(() => noticeForCode(error.code)); }
+      catch (error) { if (revision === uiGeneration) setNotice(() => noticeForCode(error.code, error.status)); }
       finally { if (revision === uiGeneration) { busy = false; render(); } }
     }); return button;
   }
@@ -85,10 +119,18 @@ export function createOwnerSetupPanel({ client, browserPasskeyOptions, serialize
       detail(list, t("批准请求 ID", "Approval request ID"), prepared.approval_request_id);
     }
     root.append(list);
-    if (summary.state === "prepared") root.append(action(t("确认摘要并使用通行密钥批准", "Confirm summary and approve with passkey"), async () => {
-      const result = await client.approve();
-      setNotice(() => t(`已保留批准。当前阶段：${result.stage}。本页未继续执行。`, `Approval retained. Current stage: ${result.stage}. Execution was not started here.`));
-    }));
+    if (summary.state === "prepared") {
+      root.append(action(t("确认摘要并使用通行密钥批准", "Confirm summary and approve with passkey"), async () => {
+        const result = await client.approve();
+        setNotice(() => t(`已保留批准。当前阶段：${result.stage}。本页未继续执行。`, `Approval retained. Current stage: ${result.stage}. Execution was not started here.`));
+      }));
+      if (typeof client.resetLocal === "function") {
+        root.append(action(t("返回父项列表（放弃本页未提交摘要）", "Back to parent list (discard unsubmitted summary)"), async () => {
+          await client.resetLocal();
+          setNotice(() => t("已清理本页尚未发起通行密钥挑战的准备摘要。", "Cleared the local summary before starting any passkey challenge."));
+        }));
+      }
+    }
     if (summary.completeUnknown || summary.approveUnknown || summary.state === "prepare_unknown") {
       root.append(el("p", t(
         "原请求仍在本页内存中；重送复用确切正文与 IDs，不重生 assertion 或 challenge。",
@@ -114,7 +156,7 @@ export function createOwnerSetupPanel({ client, browserPasskeyOptions, serialize
         "仅在原挑战到期且从未提交完整批准时，才能显式丢弃本页原件；另行准备必须重新完成通行密钥批准。",
         "Only after the original challenge expires without submitting a full approval can this payload be discarded; preparing again requires a fresh passkey approval.",
       )));
-      root.append(el("p", t(`原挑战截止时间（Unix 毫秒）：${summary.ceremonyExpiresAt}`, `Original challenge deadline (Unix ms): ${summary.ceremonyExpiresAt}`)));
+      root.append(el("p", t(`原挑战截止时间：${formatDeadlineMillis(summary.ceremonyExpiresAt)}`, `Original challenge deadline: ${formatDeadlineMillis(summary.ceremonyExpiresAt)}`)));
       root.append(action(t("挑战到期后丢弃未提交原件", "Discard unsubmitted payload after expiry"), async () => {
         await client.discardCancelled();
         setNotice(() => t(
@@ -123,10 +165,23 @@ export function createOwnerSetupPanel({ client, browserPasskeyOptions, serialize
         ));
       }));
     }
-    if (summary.state === "approved") root.append(el("p", t(
-      "OwnerSetup 已批准；Execution 仍关闭，本页没有 continue 操作。",
-      "OwnerSetup approved; execution remains closed and this view exposes no continue action.",
-    )));
+    if (summary.completeUnknown && !summary.approveUnknown && [400, 401, 403, 409, 410].includes(summary.rejectedStatus) && typeof client.resetLocal === "function") {
+      root.append(action(t("放弃已被服务端拒绝的批准并重新准备", "Abandon server-rejected approval and prepare again"), async () => {
+        await client.resetLocal();
+        setNotice(() => t("已清理被服务端明确拒绝的本地批准原件；如需继续，请重新选择父项并发起新的通行密钥批准。", "Cleared the server-rejected local approval payload; select a parent item to prepare a fresh passkey approval."));
+      }));
+    }
+    if (summary.state === "approved") {
+      root.append(el("p", t(
+        "OwnerSetup 已批准；Execution 仍关闭，本页没有 continue 操作。",
+        "OwnerSetup approved; execution remains closed and this view exposes no continue action.",
+      )));
+      if (typeof client.resetLocal === "function") {
+        root.append(action(t("返回父项列表", "Back to parent list"), async () => {
+          await client.resetLocal();
+        }));
+      }
+    }
   }
   function render() {
     if (!root) return;
@@ -171,7 +226,7 @@ export function createOwnerSetupPanel({ client, browserPasskeyOptions, serialize
     update,
     clear,
     setLocale(nextLocale) { currentLocale = nextLocale; if (noticeBuilder) notice = noticeBuilder(); render(); },
-    renderInto(parent) { root = el("section"); parent.append(root); render(); },
+    renderInto(parent) { if (!root || root.parentElement !== parent) { root?.remove(); root = el("section"); parent.append(root); } render(); },
     dispose() { clear(); root = null; },
   };
 }

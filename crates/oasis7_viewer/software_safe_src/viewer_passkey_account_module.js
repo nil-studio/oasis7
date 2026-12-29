@@ -46,9 +46,10 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   let csrf = null;
   let importedSigner = null;
   let signerGeneration = 0;
-  function clearImportedKey() { importedSigner = null; signerGeneration += 1; pendingActions.clear(); }
   let recoveryOperation = null;
   let recoveryCancelOperation = null;
+  function clearRecoveryCache() { recoveryOperation = null; recoveryCancelOperation = null; }
+  function clearImportedKey() { importedSigner = null; signerGeneration += 1; pendingActions.clear(); }
   const pendingCeremonies = new Map();
   const pendingActions = new Map();
   async function request(path, body, method = body === undefined ? "GET" : "POST", checkWrite, pinnedCsrf) {
@@ -260,6 +261,7 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   }
   return {
     clearImportedKey,
+    clearRecoveryCache,
     firstBind: createFirstBind({ request, credentials, browserPasskeyOptions, serializePasskey, localIdentity }),
     async capabilities() { const result = await request("/capabilities"); csrf = result.csrf_token; return result; },
     localOptions: (body, guard) => request("/local-identity/options", body, "POST", guard),
@@ -278,7 +280,7 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     credentials: () => listAll("/credentials", "credentials"),
     sessions: () => listAll("/sessions", "sessions"),
     register: () => ceremony("/passkeys/registration", { intent: "new_account" }, "create"),
-    login: () => { clearImportedKey(); pendingActions.clear(); return ceremony("/passkeys/authentication", {}, "get"); },
+    login: () => { clearImportedKey(); clearRecoveryCache(); pendingActions.clear(); return ceremony("/passkeys/authentication", {}, "get"); },
     async addCredential() { const actionId = await authorize("bind");
       const result = await ceremony("/passkeys/registration", { intent: "bind", action_id: actionId }, "create");
       forgetAction(actionId); return result; },
@@ -291,7 +293,7 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     async bindImportedKey(key) { const generation = signerGeneration; const action = await authorize("bind"); const result = await nativeCeremony(key, "bind", action); forgetAction(action); if (generation === signerGeneration) importedSigner = key; return result; },
     useImportedKey(key) { clearImportedKey(); importedSigner = key; },
     async logout(options = {}) {
-      clearImportedKey(); pendingActions.clear();
+      clearImportedKey(); clearRecoveryCache(); pendingActions.clear();
       const pinned = typeof options?.expectedCsrf === "string" && options.expectedCsrf ? options.expectedCsrf : undefined;
       return request("/logout", {}, "POST", undefined, pinned);
     },
@@ -326,7 +328,9 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
         if (typeof candidate.operation_id !== "string" || candidate.operation_id.length !== 43) throw new Error("invalid_recovery_operation");
         recoveryOperation = candidate.operation_id;
       }
-      return request("/recovery", { operation_id: recoveryOperation });
+      const created = await request("/recovery", { operation_id: recoveryOperation });
+      recoveryOperation = null;
+      return created;
     },
     recoveryStatus: (id) => request(`/recovery/${encodeURIComponent(id)}`),
     async recoveryDecision(recovery, decision, authenticated) {
@@ -554,10 +558,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
             return pendingOperation ? `${base} ${accountErrorNotice(error, undefined, currentLocale)}` : base;
           });
         } else {
-          setNotice(() => {
-            const base = accountErrorNotice(error, undefined, currentLocale);
-            return pendingOperation ? `${base} ${accountErrorNotice(error, undefined, currentLocale)}` : base;
-          });
+          setNotice(() => accountErrorNotice(error, undefined, currentLocale));
         }
       }
     }
@@ -672,8 +673,16 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         }
         await refresh(true);
       }, !capabilities.passkey?.available);
-      if (existingOnly && !loginCredentialMissing) root.append(loginButton);
-      else if (existingOnly || awaitingLogin) root.append(loginButton, registerButton);
+      if (existingOnly && !loginCredentialMissing) {
+        root.append(loginButton);
+        if (capabilities.registration_enabled && capabilities.passkey?.available) {
+          root.append(button(label("原通行密钥已丢失或节点已重建？显示创建新账号入口", "Lost passkey or server rebuilt? Show new account creation"), () => {
+            loginCredentialMissing = true;
+            render();
+            return "refreshed";
+          }));
+        }
+      } else if (existingOnly || awaitingLogin) root.append(loginButton, registerButton);
       else root.append(registerButton, loginButton);
       if (capabilities.native_key?.available) {
         if (importedKeyDisclosure && importedKeyDisclosure.dataset?.importedKeyMode !== "login") {
@@ -699,6 +708,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     async function performLogout() {
       importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
       custody.clear();
+      clearEmailRecoveryState();
+      client.clearRecoveryCache?.();
       await client.logout();
       staleSession = false; staleCsrf = null; sessionReverifyNeeded = false;
       loginCredentialMissing = false; pendingOperation = null; takeover = null;
@@ -755,12 +766,19 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     }
     root.append(button(label("退出登录", "Sign out"), performLogout));
   }
+  function clearEmailRecoveryState() {
+    for (const k of Object.keys(emailRecoveryState)) delete emailRecoveryState[k];
+  }
   function invalidate() {
     const hadAccount = account;
     importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
     custody.clear(); authentication = null; checkingProtection = false;
     account = null; credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false;
     client.clearImportedKey?.();
+    if (hadAccount) {
+      clearEmailRecoveryState();
+      client.clearRecoveryCache?.();
+    }
     onAccountState({ signedIn: false });
     if (hadAccount) onSessionInvalidated();
   }
@@ -802,6 +820,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (disposed || revision !== generation) return;
     if (nextAccount?.account_id !== account?.account_id) {
       checkingProtection = false;
+      clearEmailRecoveryState();
+      client.clearRecoveryCache?.();
       importedKeyDisclosure?.__clearImportedKeyInputs?.();
       importedKeyDisclosure = null;
     }
@@ -828,6 +848,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
           const rechecked = await client.session();
           if (disposed || revision !== generation) return;
           if (rechecked?.account) {
+            clearEmailRecoveryState();
+            client.clearRecoveryCache?.();
             account = rechecked.account;
             authentication = rechecked.authentication || null;
             staleSession = false;
