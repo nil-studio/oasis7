@@ -38,9 +38,26 @@ export function buildControlProofAgencyDisplayModel(proof = {}) {
       committedDigest: text(row.committed_request_digest),
       receipt: text(row.runtime_receipt_id), action: text(row.action_id),
     })) : [];
-  const rawRecent = !receipt && record(proof.recentReceipt) ? proof.recentReceipt : null;
+  const rawRecent = record(proof.recentReceipt) ? proof.recentReceipt : null;
   const recentStage = text(rawRecent?.stage)?.toLowerCase() || null;
-  const recentReceipt = rawRecent && recentStage ? {
+  const causalIdentitySet = new Set([
+    text(receipt?.intent_id),
+    text(receipt?.effect_intent_id),
+    text(receipt?.receipt_id),
+    text(receipt?.commit_id),
+    text(proof.intentId),
+  ].filter(Boolean));
+  const recentIsActiveOrFailure = ["rejected", "error", "expired", "pending", "received", "unknown", "sent", "queued", "submitted"].includes(recentStage || "");
+  const recentCoveredByCausalReceipt = Boolean(
+    receipt
+    && rawRecent
+    && !recentIsActiveOrFailure
+    && (
+      (text(rawRecent.requestId) && causalIdentitySet.has(text(rawRecent.requestId)))
+      || (text(rawRecent.correlation) && causalIdentitySet.has(text(rawRecent.correlation)))
+    ),
+  );
+  const recentReceipt = rawRecent && recentStage && !recentCoveredByCausalReceipt ? {
     action: text(rawRecent.action),
     targetAgentId: text(rawRecent.targetAgentId),
     requestId: text(rawRecent.requestId),
@@ -62,16 +79,29 @@ export function buildControlProofAgencyDisplayModel(proof = {}) {
           ? "committed_pending_sync"
           : "pending")
     : null;
+  const historicalStatus = applied ? "applied" : notApplied ? "not_applied" : null;
+  const resolvedStatus = recentStatus && ["rejected", "expired", "pending"].includes(recentStatus)
+    ? recentStatus
+    : (historicalStatus || recentStatus || "unavailable");
   return {
-    status: applied ? "applied" : notApplied ? "not_applied" : (recentStatus || "unavailable"),
+    status: resolvedStatus,
+    historicalStatus,
     unavailableReason: candidate && !receipt ? "receipt identity does not match the accepted intent"
       : pretty(agency.unavailable_reason) || "waiting for a committed runtime receipt",
     receiptId: text(receipt?.receipt_id), commitId: text(receipt?.commit_id),
     actionId: number(receipt?.action_id), actionKind: pretty(receipt?.action_kind) || recentReceipt?.action || null, events,
     intentId: text(proof.intentId) || recentReceipt?.requestId || recentReceipt?.correlation || null,
     effectIntentId: text(receipt?.effect_intent_id),
-    reason: text(receipt?.primary_reason) || recentReceipt?.reason || recentReceipt?.code || null,
-    nextStep: pretty(proof.primaryNextStep) || pretty(receipt?.next_step) || recentReceipt?.hint || text(proof.nextMove),
+    reason: (recentIsActiveOrFailure && (recentReceipt?.reason || recentReceipt?.code))
+      || text(receipt?.primary_reason)
+      || recentReceipt?.reason
+      || recentReceipt?.code
+      || null,
+    nextStep: (recentIsActiveOrFailure && recentReceipt?.hint)
+      || pretty(proof.primaryNextStep)
+      || pretty(receipt?.next_step)
+      || recentReceipt?.hint
+      || text(proof.nextMove),
     recentReceipt,
     prediction: unverified ? text(prediction.prediction) : null,
     stakes: receipt?.stakes?.provenance === "agent_explanation_unverified" ? text(receipt.stakes.summary) : null,
@@ -164,7 +194,7 @@ export function ControlProofPanel(props) {
         <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
           <Metric label={tr("玩家意图", "Player Intent")} value={value(proof().intent)} />
           <Metric label={tr("意图身份", "Intent identity")} value={value(model().intentId)} />
-          <Metric label={tr("世界结果", "Actual world result")} value={model().status === "applied" || model().status === "not_applied" ? joined(model().actual) : model().recentReceipt ? status() : unavailable()} />
+          <Metric label={tr("世界结果", "Actual world result")} value={model().historicalStatus ? joined(model().actual) : model().recentReceipt ? status() : unavailable()} />
           <Metric label={tr("记录的决定 / 约束原因", "Recorded decision / constraint reason")} value={value(model().reason)} />
           <Metric label={tr("恢复动作", "Recovery Move")} value={value(proof().recovery)} />
           <Metric label={tr("下一步", "Next Move")} value={value(model().nextStep)} />

@@ -406,4 +406,131 @@ describe("issue #11456 hosted canonical participant entry routing", () => {
       Object.assign(core.state.auth, prevAuth);
     }
   });
+
+  it("preserves runtime-advertised claim_first_agent in noncanonical local worlds even when starter-agent-0 exists", () => {
+    viewerRuntimeConfig.mockReturnValueOnce({
+      deploymentMode: "trusted_local_only",
+      browserGameClient: null,
+    });
+    const snapshot = makeHostedExistingStarterSnapshot(null);
+    const localState = {
+      uiLocale: "zh",
+      connectionStatus: "connected",
+      snapshot,
+      hostedAccess: { deployment_mode: "trusted_local_only" },
+      auth: {
+        available: true,
+        source: "local_test_api_ephemeral",
+        playerId: "local-player-1",
+        publicKey: "local-pk-1",
+        registrationStatus: "registered",
+        runtimeStatus: "registered_unbound",
+        boundAgentId: null,
+      },
+      lastGameplayActionFeedback: null,
+    };
+
+    const summary = makeFeedbackModule(localState).buildGameplaySummary("zh");
+    expect(summary.availableActions.some((a) => a.actionId === "claim_first_agent")).toBe(true);
+    expect(summary.recommendedAction?.actionId).toBe("claim_first_agent");
+    expect(summary.participantEntry?.active).toBe(false);
+  });
+
+  it.each([
+    {
+      stage: "rejected",
+      code: "agent_already_exists",
+      expectedStatus: "rejected",
+      expectedZhLabel: "目标 Agent 已存在",
+    },
+    {
+      stage: "expired",
+      code: "world_service_intent_expired",
+      expectedStatus: "expired",
+      expectedZhLabel: "意图已过期",
+    },
+  ])("retains historical causal receipt alongside newer $code request in ControlProofPanel", ({
+    stage,
+    code,
+    expectedStatus,
+    expectedZhLabel,
+  }) => {
+    const snapshot = makeHostedExistingStarterSnapshot({
+      action: "schedule_recipe_smelter_iron_ingot",
+      target_agent_id: "participant:p1",
+      request_id: "req-newer-999",
+      stage,
+      code,
+      reason: code,
+    });
+    snapshot.model.agents["participant:p1"] = { id: "participant:p1", name: "Pioneer P1", location_id: "loc-hub" };
+    snapshot.player_gameplay.primary_intent = {
+      intent_id: "intent-prior-100",
+      agent_id: "participant:p1",
+      status: "accepted",
+      message: "Move feedstock to smelter.",
+      agency_read_model: {
+        status: "available",
+        causal_receipt_status: "committed_receipt_available",
+        causal_receipt: {
+          intent_id: "intent-prior-100",
+          receipt_id: "receipt-prior-100",
+          commit_id: "commit-prior-100",
+          action_id: 19,
+          action_kind: "move_agent",
+          domain_event_refs: [42],
+          disposition: "applied",
+          primary_reason: "Prior move committed.",
+          next_step: "observe_domain_result",
+          actual_consequence: [{ type: "agent_moved" }],
+        },
+      },
+    };
+    const state = {
+      uiLocale: "zh",
+      connectionStatus: "connected",
+      snapshot,
+      hostedAccess: { deployment_mode: "hosted_public_join" },
+      auth: {
+        available: true,
+        source: "hosted_account_cookie",
+        playerId: "p1",
+        publicKey: "pk-p1",
+        registrationStatus: "registered",
+        runtimeStatus: "registered",
+        boundAgentId: "participant:p1",
+      },
+      lastGameplayActionFeedback: null,
+    };
+    const module = createViewerFeedbackModule({
+      clone: (value) => (value == null ? value : JSON.parse(JSON.stringify(value))),
+      feedbackBadgeClass: () => "badge badge--warn",
+      hostedActionPolicy: () => null,
+      isAgentVisibleToCurrentSession: (agentId) => agentId === "participant:p1",
+      isLocaleZh: (locale) => String(locale || "").startsWith("zh"),
+      localeText: tr,
+      state,
+    });
+    const summary = module.buildGameplaySummary("zh");
+    expect(summary.blockerLabel).toBe(expectedZhLabel);
+    expect(summary.controlProof.agency?.causal_receipt?.receipt_id).toBe("receipt-prior-100");
+    expect(summary.controlProof.recentReceipt).toMatchObject({
+      action: "schedule_recipe_smelter_iron_ingot",
+      requestId: "req-newer-999",
+      stage,
+      code,
+    });
+
+    render(() => <ControlProofPanel proof={summary.controlProof} locale="zh" tr={tr} />);
+    const panel = screen.getByTestId("control-proof-panel");
+    expect(panel).toHaveAttribute("data-proof-status", expectedStatus);
+    expect(panel.textContent).toContain(expectedZhLabel);
+    // Both historical causal receipt AND newer rejected/expired intent receipt are visible
+    expect(screen.getByTestId("control-proof-receipt").textContent).toContain("receipt-prior-100");
+    expect(screen.getByTestId("control-proof-receipt").textContent).toContain("commit-prior-100");
+    const newerReceipt = screen.getByTestId("control-proof-intent-receipt");
+    expect(newerReceipt.textContent).toContain("req-newer-999");
+    expect(newerReceipt.textContent).toContain(code);
+    expect(newerReceipt.textContent).toContain("schedule_recipe_smelter_iron_ingot");
+  });
 });

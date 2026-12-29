@@ -220,20 +220,23 @@ export function buildParticipantEntryRouting({
   locale,
   localeText,
 }) {
+  const canonicalEntryConfigured = Boolean(runtimeConfig?.browserGameClient);
   const canonicalParticipantMode = Boolean(
-    runtimeConfig?.browserGameClient
+    canonicalEntryConfigured
     || runtimeConfig?.deploymentMode === "hosted_public_join"
     || hostedAccess?.deployment_mode === "hosted_public_join"
     || auth?.source === "hosted_account_cookie",
   );
-  const starterAgentExists = Boolean(modelAgents?.["starter-agent-0"]);
+  const hostAdvertisesClaimFirstAgent = availableActions.some((action) => action.actionId === "claim_first_agent" && !action.disabledReason);
   const isAuthenticatedUnbound = Boolean(
     auth?.available
     && !auth?.boundAgentId
     && (auth?.runtimeStatus === "registered_unbound" || canonicalParticipantMode),
   );
+  // Only suppress legacy starter-agent-0 claim in canonical/hosted deployments.
+  // Noncanonical local worlds explicitly support binding an existing unclaimed starter-agent-0.
   const suppressLegacyStarterClaim = Boolean(
-    !auth?.boundAgentId && (canonicalParticipantMode || starterAgentExists),
+    !auth?.boundAgentId && canonicalParticipantMode,
   );
   const filteredActions = suppressLegacyStarterClaim
     ? availableActions.filter((action) => !(
@@ -241,7 +244,6 @@ export function buildParticipantEntryRouting({
       && (!action.targetAgentId || action.targetAgentId === "starter-agent-0")
     ))
     : availableActions;
-  const hasClaimFirstAgentAvailable = filteredActions.some((action) => action.actionId === "claim_first_agent" && !action.disabledReason);
   const participantEntryState = (() => {
     if (auth?.available && auth?.boundAgentId && auth?.runtimeStatus === "registered" && !auth?.controlLostAgentId && !auth?.revokeReason) {
       return "bound";
@@ -263,7 +265,7 @@ export function buildParticipantEntryRouting({
   const active = Boolean(
     participantEntryState
     && participantEntryState !== "bound"
-    && (canonicalParticipantMode || (isAuthenticatedUnbound && (starterAgentExists || !hasClaimFirstAgentAvailable))),
+    && (canonicalParticipantMode || (isAuthenticatedUnbound && !hostAdvertisesClaimFirstAgent)),
   );
   const participantEntry = participantEntryState
     ? {
@@ -370,17 +372,20 @@ export function resolveGameplayExecutionSummary(executionState, executionCauseKi
 }
 
 export function resolveControlProofSummary(matchingReceipt, receipt, recentIntentReceipt, locale, localeText) {
-  if (matchingReceipt && receipt.disposition === "applied" && Array.isArray(receipt.domain_event_refs) && receipt.domain_event_refs.some((ref) => Number.isSafeInteger(ref) && ref >= 0)) {
-    return localeText(locale, "权威回执已提交世界效果；Agent 预测仍需与实际结果核对。", "An authoritative receipt committed a world effect; compare the Agent prediction with the actual result.");
-  }
-  if (matchingReceipt && receipt.disposition === "not_applied") {
-    return localeText(locale, "权威回执记录世界效果未生效；请读取原因与下一步。", "An authoritative receipt records no applied world effect; read the reason and next step.");
-  }
   if (recentIntentReceipt && ["rejected", "error"].includes(recentIntentReceipt.stage)) {
     return recentIntentReceipt.reason || localeText(locale, "最近玩法意图在执行前被权威运行时拒绝；请核对拒绝原因与恢复路径。", "Latest gameplay intent was rejected by the authoritative runtime before execution; review the reason and recovery path.");
   }
   if (recentIntentReceipt && recentIntentReceipt.stage === "expired") {
     return recentIntentReceipt.reason || localeText(locale, "最近玩法意图已过期，未在有效期内提交生效。", "Latest gameplay intent expired before commit.");
+  }
+  if (recentIntentReceipt && ["pending", "received", "unknown", "sent", "queued", "submitted"].includes(recentIntentReceipt.stage)) {
+    return recentIntentReceipt.effect || localeText(locale, "已记录最近玩法意图，正在等待权威结果回执；请勿重复提交。", "Latest gameplay intent recorded and awaiting authoritative outcome; do not resubmit.");
+  }
+  if (matchingReceipt && receipt.disposition === "applied" && Array.isArray(receipt.domain_event_refs) && receipt.domain_event_refs.some((ref) => Number.isSafeInteger(ref) && ref >= 0)) {
+    return localeText(locale, "权威回执已提交世界效果；Agent 预测仍需与实际结果核对。", "An authoritative receipt committed a world effect; compare the Agent prediction with the actual result.");
+  }
+  if (matchingReceipt && receipt.disposition === "not_applied") {
+    return localeText(locale, "权威回执记录世界效果未生效；请读取原因与下一步。", "An authoritative receipt records no applied world effect; read the reason and next step.");
   }
   if (recentIntentReceipt) {
     return recentIntentReceipt.effect || localeText(locale, "已记录最近玩法意图，正在等待权威结果回执；请勿重复提交。", "Latest gameplay intent recorded and awaiting authoritative outcome; do not resubmit.");
