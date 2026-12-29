@@ -735,22 +735,13 @@ fn tactical_digest_cli_parses_since_tick_and_enforces_8kib_redacted_parity() {
     assert!(
         matches!(parse(&["tactical-digest", "--since-tick", "10", "--agent-id", "7", "--player-id", "owner", "--private-key-hex", sk]).unwrap().command, Command::TacticalDigest(ref o) if o.agent_id.as_deref() == Some("7") && o.player_id.as_deref() == Some("owner"))
     );
+    use oasis7_pure_api_client_support::extract_and_slice_tactical_digest_from_snapshot as ex_td;
     let snap: Value = serde_json::from_str(r#"{"time":600,"player_gameplay":{"tactical_digest":{"world_id":"live","source_cut_tick":600,"since_tick":0,"prior_outcome_unknown_count":1,"private_key":"scrub","recent_triplets":[{"receipt_id":"r1","settled_at_tick":400,"action_label":"a","outcome_label":"b","impact_label":"c"},{"receipt_id":"r2","settled_at_tick":520,"action_label":"a","outcome_label":"b","impact_label":"c"}],"pinned_dilemmas":[],"fleet_status":[],"active_countdowns":[],"truncated":false}}}"#).unwrap();
-    let sliced = oasis7_pure_api_client_support::extract_and_slice_tactical_digest_from_snapshot(
-        &snap,
-        Some(450),
-    )
-    .unwrap();
+    let s = ex_td(&snap, Some(450)).unwrap();
     assert!(
-        sliced.get("private_key").is_none()
-            && sliced["since_tick"] == 450
-            && sliced["recent_triplets"].as_array().unwrap().len() == 1
+        s.get("private_key").is_none()
+            && s["since_tick"] == 450
+            && s["recent_triplets"].as_array().unwrap().len() == 1
     );
-    assert!(
-        oasis7_pure_api_client_support::extract_and_slice_tactical_digest_from_snapshot(
-            &json!({"time": 600, "player_gameplay": {}}),
-            None
-        )
-        .is_err()
-    );
+    assert!(ex_td(&json!({"time": 600, "player_gameplay": {}}), None).is_err());
 }

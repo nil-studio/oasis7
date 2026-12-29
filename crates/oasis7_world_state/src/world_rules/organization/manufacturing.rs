@@ -257,9 +257,13 @@ impl Transition<'_> {
                     let g = auth_g(&state, &led, actor, &mut pay)?
                         .max(auth_g(base, &led, actor, &mut pay)?);
                     led.principal_tenure_generations.insert(actor.into(), g);
+                    let t = match *self.input.command {
+                        Cmd::ConfirmAgentOrder { quoted_at, .. } => quoted_at,
+                        _ => now,
+                    };
                     if let Ok(r) = led.evaluate_agent_acquisition_qualification_metered_v1(
                         actor,
-                        now.saturating_add(1),
+                        t.saturating_add(1),
                         None,
                         None,
                         &mut pay,
