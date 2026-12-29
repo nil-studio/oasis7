@@ -345,6 +345,28 @@ function extractLiteralChunks(exprSource, { includeTemplateExpressions = false }
       idx = cursor;
       continue;
     }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let endIdx = idx + 1;
+      while (endIdx < exprSource.length && isIdentChar(exprSource[endIdx])) {
+        endIdx += 1;
+      }
+      const ident = exprSource.slice(idx, endIdx);
+      if (BILINGUAL_HELPERS.has(ident)) {
+        let parenIdx = endIdx;
+        while (parenIdx < exprSource.length && /\s/.test(exprSource[parenIdx])) {
+          parenIdx += 1;
+        }
+        if (exprSource[parenIdx] === "(") {
+          const parsed = parseCallArguments(exprSource, parenIdx);
+          if (parsed) {
+            idx = parsed.endIdx;
+            continue;
+          }
+        }
+      }
+      idx = endIdx;
+      continue;
+    }
     if (ch === "/") {
       const regexEnd = trySkipRegexLiteral(exprSource, idx);
       if (regexEnd > idx) {
@@ -357,7 +379,30 @@ function extractLiteralChunks(exprSource, { includeTemplateExpressions = false }
   return chunks;
 }
 
-function extractBilingualCalls(content) {
+function extractBilingualCallsFromTemplate(content, startIdx, baseOffset, calls) {
+  let idx = startIdx + 1;
+  while (idx < content.length) {
+    const ch = content[idx];
+    if (ch === "\\") {
+      idx += 2;
+      continue;
+    }
+    if (ch === "`") {
+      return idx + 1;
+    }
+    if (ch === "$" && content[idx + 1] === "{") {
+      const exprEnd = skipTemplateExpression(content, idx + 1);
+      const innerSource = content.slice(idx + 2, exprEnd - 1);
+      calls.push(...extractBilingualCalls(innerSource, baseOffset + idx + 2));
+      idx = exprEnd;
+      continue;
+    }
+    idx += 1;
+  }
+  return content.length;
+}
+
+function extractBilingualCalls(content, baseOffset = 0) {
   const calls = [];
   let idx = 0;
   let lastWord = "";
@@ -386,7 +431,7 @@ function extractBilingualCalls(content) {
       continue;
     }
     if (ch === "`") {
-      idx = skipTemplateLiteral(content, idx);
+      idx = extractBilingualCallsFromTemplate(content, idx, baseOffset, calls);
       lastWord = "";
       continue;
     }
@@ -405,7 +450,8 @@ function extractBilingualCalls(content) {
         endIdx += 1;
       }
       const ident = content.slice(idx, endIdx);
-      if (BILINGUAL_HELPERS.has(ident) && prevChar !== "." && lastWord !== "function") {
+      const isDeclaration = prevChar !== "." && lastWord === "function";
+      if (BILINGUAL_HELPERS.has(ident) && !isDeclaration) {
         let parenIdx = endIdx;
         while (parenIdx < content.length && /\s/.test(content[parenIdx])) {
           parenIdx += 1;
@@ -431,7 +477,12 @@ function extractBilingualCalls(content) {
               }
             }
             if (zhArg && enArg) {
-              calls.push({ fnName: ident, callOffset: idx, zhArg, enArg });
+              calls.push({
+                fnName: prevChar === "." ? `.${ident}` : ident,
+                callOffset: baseOffset + idx,
+                zhArg: { raw: zhArg.raw, startOffset: baseOffset + zhArg.startOffset },
+                enArg: { raw: enArg.raw, startOffset: baseOffset + enArg.startOffset },
+              });
             }
           }
         }

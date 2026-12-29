@@ -59,3 +59,19 @@ test("catches English (s) pseudo-plurals inside bilingual literal slots", () => 
   assert.equal(violations.length, 1);
   assert.match(violations[0], /\[pseudo-plural-s\]/);
 });
+
+test("audits member-access translation helpers (props.tr, props.localeText) and template interpolations", () => {
+  const sample = [
+    'const ok = response.text();',
+    'const cleanNested = tr(locale(), `外层：${props.tr(locale(), "内层", "Inner")}`, `Outer: ${props.tr(locale(), "内层", "Inner")}`);',
+    'const viaProps = props.tr(locale(), "标题", "Title 标题");',
+    'const viaLocaleText = props.localeText(locale(), "等待服务器 hello", "Waiting for server hello");',
+    'const inTemplate = `status: ${tr(locale(), "状态", "Status 状态")} (${props.tr(locale(), "计数", "1 item(s)")})`;',
+  ].join("\n");
+  const violations = auditViewerI18nSourceText("sample.jsx", sample);
+  assert.equal(violations.length, 4);
+  assert.match(violations[0], /^sample\.jsx:3 \[en-cjk-leak\]/);
+  assert.match(violations[1], /^sample\.jsx:4 \[zh-banned-jargon:server-hello-jargon\]/);
+  assert.match(violations[2], /^sample\.jsx:5 \[en-cjk-leak\]/);
+  assert.match(violations[3], /^sample\.jsx:5 \[pseudo-plural-s\]/);
+});
