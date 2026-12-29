@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 import { MAX_CUSTOM_CALLSIGN_SCALARS, sanitizeCustomCallsign } from "./agent_service_record_model.js";
+import { tr } from "./viewer_i18n.js";
 
 const CALLSIGN_STYLE = {
   "max-width": "12rem",
@@ -14,7 +15,6 @@ const CALLSIGN_STYLE = {
 // Truncates long/CJK callsigns safely inside narrow drawers and falls back to
 // canonicalLabel when visibleCustomCallsign is absent.
 export function AgentServiceRecordBadges(props) {
-  const zh = () => String(props.locale || "en").startsWith("zh");
   return (
     <Show when={props.view}>
       {(record) => (
@@ -32,7 +32,7 @@ export function AgentServiceRecordBadges(props) {
               title={record().displayLabel}
             >
               {props.showSignature
-                ? `${zh() ? "签发" : "Signed"}: ${record().displayLabel}`
+                ? `${tr(props.locale, "签发", "Signed")}: ${record().displayLabel}`
                 : record().displayLabel}
             </span>
           </Show>
@@ -50,7 +50,6 @@ export function AgentServiceRecordBadges(props) {
 }
 
 export function AgentCallsignEditor(props) {
-  const zh = () => String(props.locale || "en").startsWith("zh");
   const [draft, setDraft] = createSignal(String(props.currentCallsign || ""));
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -74,19 +73,22 @@ export function AgentCallsignEditor(props) {
 
   return (
     <div class="agent-callsign-editor" data-callsign-editor data-callsign-agent={props.agentId}>
+      <span class="agent-callsign-editor__prefix" aria-hidden="true">
+        {tr(props.locale, "★ 代号", "★ Callsign")}
+      </span>
       <input
         type="text"
         maxLength={MAX_CUSTOM_CALLSIGN_SCALARS * 2}
         data-callsign-input
         value={draft()}
         disabled={busy()}
-        aria-label={zh() ? "私人代号（仅本人可见）" : "Private callsign (owner only)"}
-        placeholder={zh() ? "私人代号（≤24字）" : "Private callsign (≤24)"}
+        aria-label={tr(props.locale, "私人代号（仅本人可见）", "Private callsign (owner only)")}
+        placeholder={tr(props.locale, "私人代号（≤24字）", "Private callsign (≤24)")}
         onInput={(e) => setDraft(e.currentTarget.value)}
         onKeyDown={(e) => { if (!e.isComposing && e.keyCode !== 229 && e.key === "Enter") { e.preventDefault(); submit(draft()); } }}
       />
-      <button type="button" class="route-handoff-btn" data-callsign-save disabled={busy()} onClick={() => submit(draft())}>{zh() ? "保存" : "Save"}</button>
-      <button type="button" class="route-handoff-btn" data-callsign-clear disabled={busy()} onClick={() => submit("")}>{zh() ? "清除" : "Clear"}</button>
+      <button type="button" class="route-handoff-btn" data-callsign-save disabled={busy()} onClick={() => submit(draft())}>{tr(props.locale, "保存", "Save")}</button>
+      <button type="button" class="route-handoff-btn" data-callsign-clear disabled={busy()} onClick={() => submit("")}>{tr(props.locale, "清除", "Clear")}</button>
       <Show when={error()}><span class="badge badge--warn" data-callsign-error role="alert">{error()}</span></Show>
     </div>
   );

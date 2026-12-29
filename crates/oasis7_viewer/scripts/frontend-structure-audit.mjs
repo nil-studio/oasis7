@@ -1,5 +1,8 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
+import { auditViewerA11yDirectory } from "./viewer-a11y-contract-audit.mjs";
+import { auditViewerI18nDirectory } from "./viewer-i18n-audit.mjs";
+import { auditViewerLayerBoundaries } from "./viewer-layer-boundary-audit.mjs";
 
 const viewerRoot = resolve(new URL("..", import.meta.url).pathname);
 const repoRoot = resolve(viewerRoot, "..", "..");
@@ -248,14 +251,24 @@ async function validateViewerI18nContracts() {
   if (!appSource.includes("<GlobalViewerLocaleSwitch") || !appSource.includes("onToggleLocale=")) {
     failures.push("viewer_app.jsx must mount GlobalViewerLocaleSwitch with onToggleLocale in the fullscreen shell");
   }
+  failures.push(...await auditViewerI18nDirectory(sourceDir, repoRoot));
   return failures;
 }
 
 const lineAudit = await validateLineThresholds();
 const compatFailures = await validateCanonicalCompatContracts();
 const i18nFailures = await validateViewerI18nContracts();
+const layerBoundaryAudit = await auditViewerLayerBoundaries({ repoRoot });
+const a11yFailures = await auditViewerA11yDirectory(sourceDir, repoRoot);
 const generatedRuntimeFailures = await validateGeneratedRuntimeContracts();
-const failures = [...lineAudit.failures, ...compatFailures, ...i18nFailures, ...generatedRuntimeFailures];
+const failures = [
+  ...lineAudit.failures,
+  ...compatFailures,
+  ...i18nFailures,
+  ...layerBoundaryAudit.failures,
+  ...a11yFailures,
+  ...generatedRuntimeFailures,
+];
 
 if (failures.length > 0) {
   console.error("frontend structure audit failed:");

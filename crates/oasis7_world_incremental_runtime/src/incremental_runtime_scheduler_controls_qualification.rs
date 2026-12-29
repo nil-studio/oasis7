@@ -196,13 +196,7 @@ pub(super) fn routing_body<
                 .verify_closure(&entry.value, ctx.record_bytes, &mut || {
                     cancel.borrow_mut()()
                 })?;
-            let mut records = crate::incremental_inventory_value_read::InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut || cancel.borrow_mut()(),
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut || cancel.borrow_mut()());
             if index == 0 {
                 records.presence(&entry.value, &meta, 0)?;
             } else {

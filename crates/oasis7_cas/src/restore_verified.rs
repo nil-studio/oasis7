@@ -100,10 +100,13 @@ mod tests {
         let hash = store.put_bytes(bytes).unwrap();
         let path = store.blob_path(&hash).unwrap();
         fs::write(&path, b"").unwrap();
+        let mismatch_res = store.restore_verified_blob(&hash, b"replacement intent");
         assert!(
-            store
-                .restore_verified_blob(&hash, b"replacement intent")
-                .is_err()
+            matches!(
+                mismatch_res,
+                Err(WorldError::BlobHashMismatch { ref expected, .. }) if expected == &hash
+            ),
+            "expected BlobHashMismatch, got {mismatch_res:?}"
         );
         assert_eq!(fs::read(&path).unwrap(), b"");
         let evidence = store.restore_verified_blob(&hash, bytes).unwrap().unwrap();
@@ -112,7 +115,11 @@ mod tests {
         assert!(store.restore_verified_blob(&hash, bytes).unwrap().is_none());
         assert_eq!(fs::read_dir(root.join("quarantine")).unwrap().count(), 1);
         fs::remove_file(&path).unwrap();
-        assert!(store.restore_verified_blob(&hash, bytes).is_err());
+        let missing_res = store.restore_verified_blob(&hash, bytes);
+        assert!(
+            matches!(missing_res, Err(WorldError::Io(_))),
+            "expected Io error on missing member, got {missing_res:?}"
+        );
         assert!(!path.exists());
         fs::remove_dir_all(root).unwrap();
     }
@@ -145,7 +152,15 @@ mod tests {
         fs::write(&external, b"preserve").unwrap();
         fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&external, &path).unwrap();
-        assert!(store.restore_verified_blob(&hash, bytes).is_err());
+        let symlink_member = store.restore_verified_blob(&hash, bytes);
+        assert!(
+            matches!(
+                symlink_member,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "restore requires an existing regular CAS member"
+            ),
+            "unexpected symlink member error: {symlink_member:?}"
+        );
         assert_eq!(fs::read(&external).unwrap(), b"preserve");
         assert!(!root.join("quarantine").exists());
         fs::remove_file(&path).unwrap();
@@ -153,14 +168,30 @@ mod tests {
         let external_dir = root.join("external-dir");
         fs::create_dir(&external_dir).unwrap();
         std::os::unix::fs::symlink(&external_dir, root.join("quarantine")).unwrap();
-        assert!(store.restore_verified_blob(&hash, bytes).is_err());
+        let symlink_quarantine = store.restore_verified_blob(&hash, bytes);
+        assert!(
+            matches!(
+                symlink_quarantine,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "quarantine must be a regular directory"
+            ),
+            "unexpected symlink quarantine error: {symlink_quarantine:?}"
+        );
         assert_eq!(fs::read(&path).unwrap(), b"damaged");
         assert_eq!(fs::read_dir(&external_dir).unwrap().count(), 0);
         fs::remove_file(root.join("quarantine")).unwrap();
         fs::create_dir(root.join("quarantine")).unwrap();
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(root.join("quarantine"), fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(store.restore_verified_blob(&hash, bytes).is_err());
+        let mode_quarantine = store.restore_verified_blob(&hash, bytes);
+        assert!(
+            matches!(
+                mode_quarantine,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "quarantine must be private and owned by the CAS owner"
+            ),
+            "unexpected mode quarantine error: {mode_quarantine:?}"
+        );
         assert_eq!(fs::read(&path).unwrap(), b"damaged");
         assert_eq!(fs::read_dir(root.join("quarantine")).unwrap().count(), 0);
         assert_eq!(

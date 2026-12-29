@@ -1,6 +1,5 @@
 use crate::runtime::WorldState;
 #[cfg(test)]
-#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use crate::runtime::{
     MaterialLedgerId, STARTER_INDUSTRIAL_PROFILE_ID, STARTER_SMELTER_FACTORY_ID,
     STARTER_SMELTER_RECIPE_ID,
@@ -57,7 +56,7 @@ pub(super) fn player_starter_industrial_feasibility(
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime::{

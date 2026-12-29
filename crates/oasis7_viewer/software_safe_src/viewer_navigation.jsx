@@ -345,19 +345,38 @@ function GlobalViewerLocaleSwitch(props) {
   );
 }
 
+function resolveSecondaryNavOverlayTarget() {
+  if (typeof document === "undefined") {
+    return { open: false, controlsId: "viewer-diagnostics-panel" };
+  }
+  const gameplay = document.getElementById("viewer-gameplay-details");
+  const diagnostics = document.getElementById("viewer-diagnostics-panel");
+  const gameplayOpen = gameplay instanceof HTMLDetailsElement && gameplay.open;
+  const diagnosticsOpen = diagnostics instanceof HTMLDetailsElement && diagnostics.open;
+  return {
+    open: gameplayOpen || diagnosticsOpen,
+    controlsId: gameplayOpen && !diagnosticsOpen ? "viewer-gameplay-details" : "viewer-diagnostics-panel",
+  };
+}
+
 function SecondaryViewerNavigation(props) {
   const locale = () => props.locale();
   const translate = (zh, en) => props.tr(locale(), zh, en);
   const [diagnosticsOpen, setDiagnosticsOpen] = createSignal(false);
-  const syncOpenState = () => setDiagnosticsOpen(isWorldSummaryOverlayOpen());
+  const [controlledPanelId, setControlledPanelId] = createSignal("viewer-diagnostics-panel");
+  const syncOpenState = () => {
+    const next = resolveSecondaryNavOverlayTarget();
+    setDiagnosticsOpen(next.open);
+    setControlledPanelId(next.controlsId);
+  };
   const toggleDiagnostics = () => {
     if (isWorldSummaryOverlayOpen()) {
       closeWorldSummaryOverlay();
-      setDiagnosticsOpen(false);
+      syncOpenState();
       return;
     }
-    const target = focusViewerTarget("#viewer-diagnostics-panel");
-    setDiagnosticsOpen(Boolean(target?.open || isWorldSummaryOverlayOpen()));
+    focusViewerTarget("#viewer-diagnostics-panel");
+    syncOpenState();
   };
   onMount(() => {
     const diagnostics = document.getElementById("viewer-diagnostics-panel");
@@ -386,7 +405,7 @@ function SecondaryViewerNavigation(props) {
       <button
         type="button"
         class="secondary-viewer-nav__more"
-        aria-controls="viewer-diagnostics-panel"
+        aria-controls={controlledPanelId()}
         aria-expanded={diagnosticsOpen()}
         onClick={toggleDiagnostics}
       >

@@ -73,10 +73,11 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
         quote.upkeep_per_epoch,
     )
     .unwrap();
-    DomainEvent::AgentClaimed {
+    DomainEvent::new_agent_claimed(crate::events::AgentClaimedEventInput {
         acquisition_contract_version: version,
         claimer_agent_id: OWNER.into(),
         target_agent_id: TARGET.into(),
+        owner_account_id: None,
         reputation_tier: quote.reputation_tier,
         slot_index: quote.slot_index,
         activation_fee_amount: quote.activation_fee_amount,
@@ -99,7 +100,7 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
         idle_warning_epochs: quote.idle_warning_epochs,
         forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
         forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
-    }
+    })
 }
 
 #[test]

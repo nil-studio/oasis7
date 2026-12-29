@@ -578,15 +578,33 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       onEvent?.({ type: "hover_entity", selection: null });
     };
 
+    const safeReleaseCapture = (pointerId) => {
+      try {
+        if (!canvas.hasPointerCapture || canvas.hasPointerCapture(pointerId)) {
+          canvas.releasePointerCapture?.(pointerId);
+        }
+      } catch {}
+    };
+
     const onPointerUp = (event) => {
-      runtime.pointer_up(event.pointerId);
-      syncRuntime();
-      canvas.releasePointerCapture?.(event.pointerId);
-      canvas.style.cursor = "grab";
+      const moved = dragState?.pointerId === event.pointerId && dragState?.moved === true;
       // A cancelled pointer sequence cannot produce the compatibility click
       // emitted after a completed drag, so it must not suppress a later user click.
-      suppressNextClick = event.type === "pointerup" && dragState?.moved === true;
+      suppressNextClick = event.type === "pointerup" && moved;
       dragState = null;
+      canvas.style.cursor = "grab";
+      runtime.pointer_up(event.pointerId);
+      syncRuntime();
+      safeReleaseCapture(event.pointerId);
+    };
+
+    const onLostPointerCapture = (event) => {
+      if (!dragState || (event?.pointerId != null && dragState.pointerId !== event.pointerId)) return;
+      dragState = null;
+      suppressNextClick = false;
+      canvas.style.cursor = "grab";
+      runtime.pointer_up(event.pointerId);
+      syncRuntime();
     };
 
     const onWheel = (event) => {
@@ -630,6 +648,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     bind("pointerleave", onPointerLeave);
     bind("pointerup", onPointerUp);
     bind("pointercancel", onPointerUp);
+    bind("lostpointercapture", onLostPointerCapture);
     bind("wheel", onWheel, { passive: false });
     bind("click", onClick);
     bind("dblclick", onDblClick);

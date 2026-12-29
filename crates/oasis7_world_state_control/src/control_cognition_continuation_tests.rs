@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use crate::control_page_test_support::{work_budget, zero_io as io};
 use oasis7_proto::memory_budget::MemoryBudget;
 use serde_json::json;
 use std::cell::Cell;
@@ -36,22 +36,8 @@ fn projection() -> AgentContinuation {
     .unwrap()
 }
 
-fn io() -> ValueIoBudget {
-    ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    }
-}
-
 fn work(visits: u64) -> CanonicalCborWorkV1 {
-    CanonicalCborWorkV1 {
-        visits_remaining: visits,
-        bytes_remaining: 1 << 24,
-        max_depth: 32,
-        max_map_keys: 128,
-        max_key_bytes: 4096,
-    }
+    work_budget(visits, 1 << 24, 32, 128, 4096)
 }
 
 #[test]

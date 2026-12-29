@@ -171,7 +171,28 @@ fn rejected_outcome_rejection_code_wire_compatibility_and_anti_oracle_allowlist(
             "capacity_exceeded",
         ),
         (
+            "AgentAlreadyExists { agent_id: \"starter-agent-0\" }",
+            "agent_already_exists",
+        ),
+        ("agent_already_exists", "agent_already_exists"),
+        (
+            "InsufficientResource { agent_id: \"a\", kind: Data, requested: 8, available: 2 }",
+            "insufficient_resource",
+        ),
+        (
+            "InsufficientResources { agent_id: \"a\", kind: Compute, requested: 5, available: 1 }",
+            "insufficient_resource",
+        ),
+        ("insufficient_resource", "insufficient_resource"),
+        (
             "FactoryNotFound { factory_id: \"alice-private-factory\" }",
+            "factory_not_found",
+        ),
+        ("factory_not_found", "factory_not_found"),
+        ("InvalidAmount { amount: 0 }", "invalid_amount"),
+        ("invalid_amount", "invalid_amount"),
+        (
+            "AgentNotFound { agent_id: \"alice-private-agent\" }",
             "action_rejected",
         ),
     ] {

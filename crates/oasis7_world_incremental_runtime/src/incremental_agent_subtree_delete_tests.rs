@@ -87,12 +87,11 @@ fn deleted_actor_requires_every_required_and_optional_resource_leaf() {
             &mut crate::incremental_field_read::WorldFieldReadContextV1 {
                 root: &sealed.record.after.state[0],
                 state: &state,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io(),
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages,
+                    &memory,
+                    &mut io(),
+                ),
                 key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                     bytes_remaining: 1 << 20,
                 },
@@ -272,12 +271,11 @@ fn normal_whole_cell_delete_preserves_real_sparse_controls_and_current_expected_
         &mut crate::incremental_field_read::WorldFieldReadContextV1 {
             root: &sealed.record.after.state[0],
             state: &state,
-            values: ValueReadContext {
-                source: &values,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut io(),
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &values,
+                &memory,
+                &mut io(),
+            ),
             key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
             },

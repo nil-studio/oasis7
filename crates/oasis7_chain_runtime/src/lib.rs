@@ -322,9 +322,8 @@ pub(crate) use oasis7_chain_host_services::wasm_status;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/task_read.rs"]
 mod task_read;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/task_read_adapter.rs"]
-mod task_read_adapter;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+pub(crate) use oasis7_client_gateway::task_read as task_read_adapter;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
 #[path = "host/world_initialization.rs"]
 mod world_initialization;
@@ -337,7 +336,7 @@ mod world_service_task_scope;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use host::*;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-pub use host::{RuntimeConfig, RuntimePaths, run, run_cli};
+pub use host::{RuntimeConfig, RuntimePaths, run, run_cli_with_reads};
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub use local_server::run_local_server;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]

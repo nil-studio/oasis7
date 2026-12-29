@@ -221,6 +221,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'package': 20,
                 'await-preview-full': 190,
                 'publish-preview': 10,
+                'prepare-game-client-tag': 5,
                 'publish-game-client-github-release': 10,
             },
             '.github/workflows/hosted-login-linux-build.yml': {
@@ -279,6 +280,20 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                     if uses_match:
                         callee_rel = uses_match.group(1).removeprefix('./')
                         self.assertTrue((ROOT / callee_rel).is_file())
+                        continue
+                    if job_name == 'rule-plan-short':
+                        job = jobs[job_name]
+                        flag = "github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[run-committed-10000]')"
+                        timeout = "${{ " + flag + " && 240 || " + str(max_minutes) + " }}"
+                        self.assertEqual(re.findall(r'^    timeout-minutes: (.*)$', job, re.M), [timeout])
+                        self.assertIn("      COMMITTED_LONG: ${{ " + flag + " }}\n", job)
+                        long_step = "      - name: Verify uninterrupted committed ticks at and over the batch limit\n"
+                        long_step += "        if: env.COMMITTED_LONG == 'true'\n        timeout-minutes: 150\n"
+                        self.assertEqual(job.count(long_step), 1)
+                        for step in re.findall(r'^        timeout-minutes:[ \t]*(.*)$', job.replace(long_step, ''), re.M):
+                            self.assertRegex(step, r'^[1-9]\d*$')
+                            self.assertLess(int(step), max_minutes)
+                        resolved_actuals[rel_path][job_name] = 240
                         continue
                     if job_name == 'workspace-support-other':
                         contexts = workspace_support_timeout_cases(jobs[job_name])
@@ -1475,7 +1490,7 @@ class WindowsWalContract(unittest.TestCase):
                     self.assertFalse((root / 'output').exists())
 
 class WindowsClientQualification(unittest.TestCase):
-    packages = ('oasis7_client_storage', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_client_cli')
+    packages = ('oasis7_client_storage', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client_identity', 'oasis7_game_client', 'oasis7_client_cli')
 
     def setUp(self):
         self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
@@ -1521,12 +1536,14 @@ class WindowsClientQualification(unittest.TestCase):
             ('oasis7_client_storage', 'crates/oasis7_client_storage/src/lib.rs'),
             ('oasis7_game_client_formal_verifier', 'crates/oasis7_game_client_formal_verifier/src/lib.rs'),
             ('oasis7_game_client_formal', 'crates/oasis7_game_client_formal/src/lib.rs'),
+            ('oasis7_game_client_identity', 'crates/oasis7_game_client_identity/src/lib.rs'),
             ('oasis7_game_client', 'crates/oasis7_game_client/src/lib.rs'),
             ('oasis7_client_cli', 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'),
             ('oasis7_private_fs', 'crates/oasis7_private_fs/src/lib.rs'),
             ('oasis7_domain_types', 'crates/oasis7_domain_types/src/lib.rs'),
             ('oasis7_proto', 'crates/oasis7_proto/src/lib.rs'),
             ('oasis7_client_api', 'crates/oasis7_client_api/src/lib.rs'),
+            ('oasis7_task_read_api', 'crates/oasis7_task_read_api/src/wire.rs'),
             ('oasis7_formal_bft', 'crates/oasis7_formal_bft/src/lib.rs'),
             ('oasis7_formal_execution', 'crates/oasis7_formal_execution/src/lib.rs'),
             ('oasis7_formal_incremental', 'crates/oasis7_formal_incremental/src/lib.rs'),
@@ -1825,7 +1842,7 @@ class WindowsClientQualification(unittest.TestCase):
                     'tested-sha': 'a' * 40, 'cases': json.dumps(cases)}},
                 'unrelated-failure': {'result': 'failure'}}
         for damage in (None, 'route', 'missing', 'sha', 'missing-package', 'extra-package',
-                       'zero', 'short-cli', 'short-verifier', 'short-formal', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
+                       'zero', 'short-cli', 'short-verifier', 'short-formal', 'short-identity', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
             needs = json.loads(json.dumps(good))
             report = json.loads(needs['windows-client-libraries']['outputs']['cases'])
             if damage == 'route':
@@ -1848,6 +1865,8 @@ class WindowsClientQualification(unittest.TestCase):
                 report['oasis7_game_client_formal_verifier']['count'] = 26
             elif damage == 'short-formal':
                 report['oasis7_game_client_formal']['count'] = 34
+            elif damage == 'short-identity':
+                report['oasis7_game_client_identity']['count'] = 23
             elif damage == 'short-game':
                 report['oasis7_game_client']['count'] = 119
             elif damage in ('failure', 'skip', 'cancel'):
@@ -1906,13 +1925,13 @@ class WindowsClientQualification(unittest.TestCase):
         sdk_source = (ROOT / 'crates/oasis7_game_client/src/orthogonal_native_client_tests.rs').read_text()
         sdk = ['orthogonal_native_client::tests::' + name
                for name in re.findall(r'#\[test\]\s+fn (\w+)\(', sdk_source)]
-        deadline += sdk + ['device_client::outcomes::tests::' + name for name in (
+        game = sdk + ['device_client::outcomes::tests::' + name for name in (
             'unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome',
             'competing_original_action_blocks_retirement_without_network_or_new_outcome',
             'existing_outcome_cannot_be_replaced_with_a_different_reason',
             'lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome',
             'operation_storage_obeys_the_existing_platform_contract')]
-        deadline += ['feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts']
+        game += ['feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts']
         poll = []
         for filename, prefix, count in (
             ('device_client_poll_tests.rs', 'device_client::polling::tests::', 13),
@@ -1924,9 +1943,9 @@ class WindowsClientQualification(unittest.TestCase):
             names = [prefix + name for name in re.findall(r'#\[test\]\s+fn (\w+)\(', body)]
             self.assertEqual(len(names), count)
             poll += names
-        deadline += poll
+        game += poll
         build = 'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read'
-        deadline.append(build)
+        game.append(build)
         verifier = [
             'verified_world_view::tests::absent_scope_preserves_original_view_cbor_signing_bytes',
         ]
@@ -1942,7 +1961,7 @@ class WindowsClientQualification(unittest.TestCase):
             for damage in (None, 'empty', 'missing-core', 'missing-verifier', 'missing-formal', 'missing-deadline', 'missing-native', 'missing-sdk',
                            'missing-poll', 'missing-build', 'missing-cli', 'duplicate', 'unexecuted',
                            'unexecuted-extra', 'no-result', 'ignored', 'filtered', 'wrong-count'):
-                for package, original in zip(self.packages, (core, verifier, formal, deadline, cli)):
+                for package, original in zip(self.packages, (core, verifier, formal, deadline, game, cli)):
                     names = list(original)
                     if damage == 'missing-native' and package == 'oasis7_client_storage':
                         names.remove(native[0])
@@ -1960,7 +1979,7 @@ class WindowsClientQualification(unittest.TestCase):
                         names.remove(build)
                     if damage == 'missing-core' and package == 'oasis7_client_storage':
                         names.remove(required_core)
-                    if damage == 'missing-deadline' and package == 'oasis7_game_client':
+                    if damage == 'missing-deadline' and package == 'oasis7_game_client_identity':
                         names.remove(required_deadline)
                     if damage == 'empty':
                         names = []
@@ -1986,7 +2005,7 @@ class WindowsClientQualification(unittest.TestCase):
                         self.assertEqual(report, {package: {
                             'count': len(names),
                             'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
-                        } for package, names in zip(self.packages, (core, verifier, formal, deadline, cli))})
+                        } for package, names in zip(self.packages, (core, verifier, formal, deadline, game, cli))})
                         output.unlink()
                     else:
                         self.assertFalse(output.exists())
@@ -2015,7 +2034,7 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertIn('cargo test "${args[@]}" -- --list', native)
         self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
         self.assertIn(
-            'cargo clippy -p oasis7_client_storage -p oasis7_game_client_formal_verifier -p oasis7_game_client_formal -p oasis7_game_client --lib --tests --locked --no-deps -- -D warnings',
+            'cargo clippy -p oasis7_client_storage -p oasis7_game_client_formal_verifier -p oasis7_game_client_formal -p oasis7_game_client_identity -p oasis7_game_client --lib --tests --locked --no-deps -- -D warnings',
             native,
         )
         self.assertIn(

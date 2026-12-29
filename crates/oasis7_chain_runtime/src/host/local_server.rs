@@ -4,7 +4,12 @@ use std::path::{Path, PathBuf};
 
 /// Run an isolated, launcher-owned local world service. The caller must keep
 /// stdin open for the lifetime of its child process.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep trusted startup bindings separate from node configuration"
+)]
 pub fn run_local_server(
+    reads: crate::task_read::Decoders,
     world_dir: &Path,
     world_id: &str,
     node_id: &str,
@@ -38,5 +43,5 @@ pub fn run_local_server(
         reward_runtime_enabled: false,
         ..CliOptions::default()
     };
-    run_chain_runtime_mode(options, true, crate::task_read_adapter::DECODERS)
+    run_chain_runtime_mode(options, true, reads)
 }

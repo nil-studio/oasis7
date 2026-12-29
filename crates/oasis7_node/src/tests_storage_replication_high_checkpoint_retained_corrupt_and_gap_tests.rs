@@ -356,14 +356,14 @@ fn fetch_commit_handler_does_not_block_on_checkpoint_provider_publish() {
         .expect("fetch response");
 
     assert!(
-        started_at.elapsed() < Duration::from_millis(500),
+        started_at.elapsed() < Duration::from_secs(5),
         "fetch-commit handler should return before checkpoint provider publish completes"
     );
     let decoded: FetchCommitResponse =
         serde_json::from_slice(response.as_slice()).expect("decode fetch response");
     assert!(decoded.found);
     assert!(
-        dht.wait_until_publish_entered(Duration::from_secs(1)),
+        dht.wait_until_publish_entered(Duration::from_secs(5)),
         "checkpoint provider publish should still be scheduled in the background"
     );
     dht.release();

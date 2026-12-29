@@ -42,13 +42,11 @@ impl MembershipRevocationDeadLetterReplayPolicyStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayPolicyState, WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay policy state lock poisoned".into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
+        crate::util::load_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            "membership revocation dead-letter replay policy state lock poisoned",
+        )
     }
 
     fn save_policy_state(
@@ -57,14 +55,12 @@ impl MembershipRevocationDeadLetterReplayPolicyStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayPolicyState,
     ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay policy state lock poisoned".into(),
-            )
-        })?;
-        guard.insert(key, state.clone());
-        Ok(())
+        crate::util::save_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            state,
+            "membership revocation dead-letter replay policy state lock poisoned",
+        )
     }
 }
 
@@ -76,11 +72,11 @@ impl MembershipRevocationDeadLetterReplayStateStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayScheduleState, WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.states.lock().map_err(|_| {
-            WorldError::Io("membership revocation dead-letter replay state lock poisoned".into())
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
+        crate::util::load_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            "membership revocation dead-letter replay state lock poisoned",
+        )
     }
 
     fn save_state(
@@ -89,12 +85,12 @@ impl MembershipRevocationDeadLetterReplayStateStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayScheduleState,
     ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.states.lock().map_err(|_| {
-            WorldError::Io("membership revocation dead-letter replay state lock poisoned".into())
-        })?;
-        guard.insert(key, state.clone());
-        Ok(())
+        crate::util::save_scoped_state(
+            &self.states,
+            normalized_schedule_key(world_id, node_id)?,
+            state,
+            "membership revocation dead-letter replay state lock poisoned",
+        )
     }
 }
 
@@ -154,12 +150,7 @@ impl MembershipRevocationDeadLetterReplayStateStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayScheduleState, WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        if !path.exists() {
-            return Ok(MembershipRevocationDeadLetterReplayScheduleState::default());
-        }
-        let bytes = fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        crate::util::read_json_or_default(&self.state_path(world_id, node_id)?)
     }
 
     fn save_state(
@@ -168,15 +159,7 @@ impl MembershipRevocationDeadLetterReplayStateStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayScheduleState,
     ) -> Result<(), WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            fs::create_dir_all(parent)?;
-        }
-        crate::util::write_bytes_atomic(&path, &serde_json::to_vec(state)?)?;
-        Ok(())
+        crate::util::write_compact_json_to_path(state, &self.state_path(world_id, node_id)?)
     }
 }
 
@@ -188,12 +171,7 @@ impl MembershipRevocationDeadLetterReplayPolicyStore
         world_id: &str,
         node_id: &str,
     ) -> Result<MembershipRevocationDeadLetterReplayPolicyState, WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        if !path.exists() {
-            return Ok(MembershipRevocationDeadLetterReplayPolicyState::default());
-        }
-        let bytes = fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        crate::util::read_json_or_default(&self.state_path(world_id, node_id)?)
     }
 
     fn save_policy_state(
@@ -202,14 +180,6 @@ impl MembershipRevocationDeadLetterReplayPolicyStore
         node_id: &str,
         state: &MembershipRevocationDeadLetterReplayPolicyState,
     ) -> Result<(), WorldError> {
-        let path = self.state_path(world_id, node_id)?;
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            fs::create_dir_all(parent)?;
-        }
-        crate::util::write_bytes_atomic(&path, &serde_json::to_vec(state)?)?;
-        Ok(())
+        crate::util::write_compact_json_to_path(state, &self.state_path(world_id, node_id)?)
     }
 }

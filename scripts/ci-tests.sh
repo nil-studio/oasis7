@@ -252,7 +252,7 @@ build_oasis7_viewer_binary() {
   local features="$1"
   local viewer_manifest viewer_binary
   viewer_manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime -p oasis7_runtime_host --bin oasis7_session_worker \
+  if run_cargo build -p oasis7_chain_entry -p oasis7_runtime_host --bin oasis7_session_worker \
     --features "$features" --message-format=json > "$viewer_manifest"; then
     :
   else
@@ -345,7 +345,11 @@ PY_PACKAGES
             "$#" == 2 && "$1" == --lib && "$2" == --bins ) ) ]]; then
     cargo_jobs=(--jobs 1)
   fi
-  run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$features"
+  local effective_features="$features"
+  if [[ "$split_mode" == core-runtime && "$features" == test_tier_full,wasmtime,viewer_live_integration ]]; then
+    effective_features="test_tier_full,wasmtime"
+  fi
+  run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$effective_features"
 }
 
 run_oasis7_test_tier_with_viewer() {
@@ -502,7 +506,7 @@ run_oasis7_full_tier_tests() {
 run_oasis7_production_mock_guard() {
   local manifest
   manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime -p oasis7_launcher_backend --bin oasis7_chain_runtime --bin oasis7_game_launcher --features wasmtime --message-format=json > "$manifest"; then
+  if run_cargo build -p oasis7_chain_entry -p oasis7_launcher_backend --bin oasis7_chain_runtime --bin oasis7_game_launcher --features wasmtime --message-format=json > "$manifest"; then
     :
   else
     local status=$?
@@ -2432,7 +2436,7 @@ run_full_required_superset() {
   run_cargo check -p oasis7_launcher_backend --no-default-features --all-targets --locked
   run_oasis7_required_tier_tests
   run_cargo test -p oasis7_runtime_host --lib snapshot_progress::
-  run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
+  run_cargo test -p oasis7_runtime_agent_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
   run_scenario_regression_tests
   run_group consensus
   run_group distfs
@@ -2701,7 +2705,7 @@ run_group() {
           run_oasis7_required_tier_tests
           if [[ -z "${OASIS7_CI_TEST_BUNDLE:-}" && -z "${required_plan:-}" ]]; then
             run_cargo test -p oasis7_runtime_host --lib snapshot_progress::
-            run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
+            run_cargo test -p oasis7_runtime_agent_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
           fi
           ;;
       esac

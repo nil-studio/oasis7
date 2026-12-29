@@ -1,6 +1,7 @@
 import { InlineHelpTip } from "./viewer_ui_cards.jsx";
 import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo } from "solid-js";
+import { KEYED_ACTION_STATES, createKeyedActionStore } from "./domain_models/keyed_action_store.js";
 import {
   dispatchSubsurfaceSurvey,
   resolveSubsurfaceDiscoverySummary,
@@ -41,7 +42,7 @@ function resolveDefaultTargetFactoryId(model, siteId) {
 export function SubsurfaceDiscoverySurface(props) {
   const localeStr = () => (typeof props.locale === "function" ? props.locale() : props.locale || "en");
   const zh = () => String(localeStr()).toLowerCase().startsWith("zh");
-  const [surveyState, setSurveyState] = createSignal({});
+  const surveyStore = createKeyedActionStore();
 
   const snapshot = () => props.core?.state?.snapshot || {};
   const gp = () => snapshot()?.player_gameplay;
@@ -98,32 +99,35 @@ export function SubsurfaceDiscoverySurface(props) {
     }
   };
 
+  const resolveActiveAgentId = () => String(
+    props.agentId
+    || props.core?.state?.selectedId
+    || Object.keys(snapshot()?.model?.agents || {})[0]
+    || "agent-0",
+  ).trim();
+  const surveyKey = (agentId, siteId) => `${agentId}::${siteId}`;
+
   const handleDispatchSurvey = async (siteId) => {
     if (!siteId) return;
-    const activeAgentId = String(
-      props.agentId
-      || props.core?.state?.selectedId
-      || Object.keys(snapshot()?.model?.agents || {})[0]
-      || "agent-0",
-    ).trim();
-    const targetFactoryId = resolveDefaultTargetFactoryId(snapshot()?.model, siteId);
-    setSurveyState((prev) => ({ ...prev, [siteId]: { status: "pending", factoryId: targetFactoryId } }));
-    try {
-      const res = await dispatchSubsurfaceSurvey(props.core, activeAgentId, siteId, targetFactoryId, { awaitAck: true });
-      if (res && res.ok === false) {
-        setSurveyState((prev) => ({
-          ...prev,
-          [siteId]: { status: "error", message: String(res.reason || "survey_rejected") },
-        }));
-        return;
-      }
-      setSurveyState((prev) => ({ ...prev, [siteId]: { status: "dispatched", factoryId: targetFactoryId } }));
-    } catch (err) {
-      setSurveyState((prev) => ({
-        ...prev,
-        [siteId]: { status: "error", message: String(err?.message || err || "survey_failed") },
-      }));
+    const activeAgentId = resolveActiveAgentId();
+    const key = surveyKey(activeAgentId, siteId);
+    if (surveyStore.isBusy(key) || surveyStore.getStatus(key) === KEYED_ACTION_STATES.DISPATCHED) {
+      return;
     }
+    const targetFactoryId = resolveDefaultTargetFactoryId(snapshot()?.model, siteId);
+    await surveyStore.run(
+      key,
+      () => dispatchSubsurfaceSurvey(props.core, activeAgentId, siteId, targetFactoryId, { awaitAck: true }),
+      {
+        allowReplayWhenDispatched: false,
+        initialData: { factoryId: targetFactoryId },
+        terminalSuccessState: KEYED_ACTION_STATES.DISPATCHED,
+        classifyResult: (res) => (res && res.ok === false
+          ? { ok: false, status: KEYED_ACTION_STATES.FAILED, message: String(res.reason || "survey_rejected") }
+          : { ok: true }),
+        formatThrownError: (err) => String(err?.message || err || "survey_failed"),
+      },
+    );
   };
 
   return (
@@ -217,7 +221,7 @@ export function SubsurfaceDiscoverySurface(props) {
 
           <For each={summary().maskedSiteIds}>
             {(siteId) => {
-              const receipt = () => surveyState()?.[siteId] || null;
+              const receipt = () => surveyStore.getEntry(surveyKey(resolveActiveAgentId(), siteId));
               const siteName = () => resolveSiteLabel(locationsMap(), siteId, zh());
               return (
                 <div
@@ -244,23 +248,23 @@ export function SubsurfaceDiscoverySurface(props) {
                         type="button"
                         class="subsurface-action-btn subsurface-action-btn--survey"
                         data-subsurface-survey-btn={siteId}
-                        disabled={receipt()?.status === "pending"}
+                        disabled={receipt().busy || receipt().status === KEYED_ACTION_STATES.DISPATCHED}
                         onClick={() => void handleDispatchSurvey(siteId)}
                       >
-                        {receipt()?.status === "dispatched"
+                        {receipt().status === KEYED_ACTION_STATES.DISPATCHED
                           ? (zh() ? "✓ 已派发勘探" : "✓ Dispatched")
                           : (zh() ? "📡 派发深层勘探" : "📡 Dispatch Survey")}
                       </button>
                     </div>
                   </div>
-                  <Show when={receipt()?.status === "dispatched"}>
+                  <Show when={receipt().status === KEYED_ACTION_STATES.DISPATCHED}>
                     <div class="subsurface-survey-receipt" data-subsurface-survey-receipt={siteId}>
                       {zh()
                         ? `✓ 已向 ${siteName()} 下达 SensorPack 深层地震勘探指令`
                         : `✓ SensorPack subsurface survey dispatched for ${siteName()}`}
                     </div>
                   </Show>
-                  <Show when={receipt()?.status === "error"}>
+                  <Show when={receipt().status === KEYED_ACTION_STATES.FAILED}>
                     <div class="subsurface-survey-error" data-subsurface-survey-error={siteId}>
                       {zh()
                         ? `⚠ 勘探未提交：${receipt().message}`

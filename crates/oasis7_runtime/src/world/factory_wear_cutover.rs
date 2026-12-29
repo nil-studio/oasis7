@@ -57,10 +57,15 @@ pub(in crate::world) fn manifest_has_governed_rule_plan_carrier(manifest: &Manif
     let Some(obj) = manifest.content.as_object() else {
         return false;
     };
-    GOVERNED_EXECUTION_VERSION_SPECS_V1.iter().any(|spec| {
-        let RulePlanCarrierKindV1::ContentAddressedRefV1 = spec.carrier;
-        obj.contains_key(spec.manifest_field)
-    })
+    GOVERNED_EXECUTION_VERSION_SPECS_V1
+        .iter()
+        .chain(std::iter::once(
+            &oasis7_wasm_abi::rule_plan::RULE_PLAN_V2_EXECUTION_SPEC,
+        ))
+        .any(|spec| {
+            let RulePlanCarrierKindV1::ContentAddressedRefV1 = spec.carrier;
+            obj.contains_key(spec.manifest_field)
+        })
 }
 
 pub(in crate::world) fn default_cutover_cbor_work() -> CanonicalCborWorkV1 {

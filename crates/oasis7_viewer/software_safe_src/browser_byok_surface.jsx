@@ -86,7 +86,11 @@ export function BrowserByokSurface(props) {
     if (!alive || captured !== entryKey) return;
     if (value?.formalTask || entryState()?.formalTask) {
       setEntryConsent(false);
-      setGoal(value?.formalGoal && value.goal || "");
+      if (value?.formalGoal) {
+        if (value.goal) setGoal(value.goal);
+      } else {
+        setGoal("");
+      }
     }
     setEntryState(value);
     if (value?.state === "unsent" && value.goal) { setGoal(value.goal); setEntryConsent(false); }
@@ -177,7 +181,7 @@ export function BrowserByokSurface(props) {
     try { acceptEntry(await entry().publishFirstGoal({ approved, goal: goal().trim(), consent: true }), captured, "entry_prepare"); }
     catch (failure) {
       if (alive && captured === entryKey) {
-        setEntryState({ state: "failed", formalTask: true }); setGoal(""); showFailure(failure, "entry_prepare");
+        setEntryState({ state: "failed", formalTask: true }); showFailure(failure, "entry_prepare");
       }
     } finally { if (alive && captured === entryKey) setEntryBusy(false); }
   };

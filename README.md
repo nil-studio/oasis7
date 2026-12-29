@@ -129,7 +129,7 @@ cd oasis7
 <summary>查看资源、历史与扩展能力的实现依据</summary>
 
 - 资源约束：[交易规则实现](./crates/oasis7_simulator/src/kernel/actions_resolution.rs)。
-- 世界历史：[记忆实现](./crates/oasis7_simulator/src/agent_memory.rs) · [持久化测试源码](./crates/oasis7_runtime_host/src/tests/persist.rs)。记忆恢复不等于长期学习已验证。
+- 世界历史：[记忆实现](./crates/oasis7_simulator/src/agent_memory.rs) · [持久化测试源码](./crates/oasis7_runtime_agent_host/src/tests/persist.rs)。记忆恢复不等于长期学习已验证。
 - 可编程能力：[模块生命周期测试源码](./crates/oasis7_runtime/src/world/governed_module_lifecycle_transaction_regressions.rs)。部署与升级仍受资源、权限和治理约束。
 
 这些是实现与测试入口，具体能力仍须按版本验证。

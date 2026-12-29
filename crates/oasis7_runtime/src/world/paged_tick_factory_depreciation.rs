@@ -468,7 +468,7 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
 }
 
 /// Metered active-job collector over [`ControlPageContext`] for `factory-wear`
-/// rule-plan shadow freezing (#9175), preserving identical work and memory
+/// rule-plan shadow freezing, preserving identical work and memory
 /// accounting to [`prepare_batch`]'s `add_pending_workload` and
 /// `add_manufacturing_workload`.
 #[allow(dead_code)] // keep(dead_code): invoked by Linux wasmtime PagedFactoryWearRulePort cutover

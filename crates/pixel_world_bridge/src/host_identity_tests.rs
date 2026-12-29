@@ -263,3 +263,82 @@ fn commercial_surface_covers_all_industrial_goal_kinds_and_sub_goals_bilingually
         );
     }
 }
+
+#[test]
+fn shared_gameplay_i18n_catalog_localizes_all_actions_and_blockers_without_script_drift() {
+    let catalog = shared_gameplay_i18n_catalog();
+    assert!(!catalog.raw.goals_by_id.is_empty());
+    assert!(!catalog.raw.causality_labels.is_empty());
+
+    for (kind_token, target_goal_id) in &catalog.raw.goal_kind_aliases {
+        assert!(
+            catalog.raw.goals_by_id.contains_key(target_goal_id),
+            "goalKindAliases.{kind_token} must point to a valid goalsById entry"
+        );
+    }
+
+    for (blocker_kind, [expected_zh, expected_en]) in &catalog.raw.blocker_labels {
+        let zh = build_commercial_surface(
+            "zh",
+            &json!({ "blockerKind": blocker_kind, "blockerLabel": expected_en }),
+            &[],
+            &[],
+            &[],
+            &[],
+            &Value::Null,
+        );
+        let en = build_commercial_surface(
+            "en",
+            &json!({ "blockerKind": blocker_kind, "blockerLabel": expected_zh }),
+            &[],
+            &[],
+            &[],
+            &[],
+            &Value::Null,
+        );
+        assert_eq!(zh["blocker"]["label"], expected_zh.as_str());
+        assert_eq!(en["blocker"]["label"], expected_en.as_str());
+        assert!(contains_cjk(expected_zh));
+        assert!(!contains_cjk(expected_en));
+    }
+
+    for (action_id, [_, catalog_en]) in &catalog.raw.action_labels_by_id {
+        let token = normalize_gameplay_token(Some(action_id));
+        let expected_pair = catalog
+            .actions_by_token
+            .get(&token)
+            .expect("normalized action token must exist in bridge lookup table");
+        let zh = build_commercial_surface(
+            "zh",
+            &json!({
+                "recommendedAction": {
+                    "actionId": action_id,
+                    "label": catalog_en,
+                    "executeKind": "gameplay_action"
+                }
+            }),
+            &[],
+            &[],
+            &[],
+            &[],
+            &Value::Null,
+        );
+        let en = build_commercial_surface(
+            "en",
+            &json!({
+                "recommendedAction": {
+                    "actionId": action_id,
+                    "label": expected_pair[0],
+                    "executeKind": "gameplay_action"
+                }
+            }),
+            &[],
+            &[],
+            &[],
+            &[],
+            &Value::Null,
+        );
+        assert_eq!(zh["next_action"]["label"], expected_pair[0].as_str());
+        assert_eq!(en["next_action"]["label"], expected_pair[1].as_str());
+    }
+}

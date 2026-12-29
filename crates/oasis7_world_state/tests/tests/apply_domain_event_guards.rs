@@ -295,6 +295,7 @@ fn sample_claim(target_agent_id: &str, claimer_agent_id: &str) -> AgentClaimStat
         control_source: None,
         target_agent_id: target_agent_id.to_string(),
         claim_owner_id: claimer_agent_id.to_string(),
+        owner_account_id: None,
         reputation_tier: 0,
         slot_index: 1,
         activation_fee_amount: 10,

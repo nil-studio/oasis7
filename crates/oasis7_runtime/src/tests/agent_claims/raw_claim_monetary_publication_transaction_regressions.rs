@@ -3,10 +3,7 @@ use super::*;
 fn claim_fixture() -> (World, DomainEvent) {
     let base = setup_claim_world_with_balances(250 * OC, 75 * OC, 0);
     let mut action = base.clone();
-    action.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    action.submit_action(crate::new_claim_agent_action("alice", "bob"));
     action.step().expect("capture claim action");
     let event = action
         .journal()
@@ -24,10 +21,7 @@ fn claim_fixture() -> (World, DomainEvent) {
 fn auto_funded_claim_fixture() -> (World, DomainEvent) {
     let base = setup_claim_world_with_treasury(225 * OC, 100 * OC, 0);
     let mut action = base.clone();
-    action.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    action.submit_action(crate::new_claim_agent_action("alice", "bob"));
     action.step().expect("capture auto-funded claim");
     let event = action
         .journal()
@@ -44,10 +38,7 @@ fn auto_funded_claim_fixture() -> (World, DomainEvent) {
 
 fn upkeep_fixture() -> (World, DomainEvent) {
     let mut world = setup_claim_world_with_balances(1_000 * OC, 100 * OC, 0);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    world.submit_action(crate::new_claim_agent_action("alice", "bob"));
     world.step().expect("seed claim");
     let next_epoch = world.current_governance_epoch().saturating_add(1);
     let event = world
@@ -353,10 +344,7 @@ fn success_preserves_material_precedence_routes_owner_and_matches_action_or_tick
 
     let (base, claim) = claim_fixture();
     let mut action = base.clone();
-    action.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".into(),
-        target_agent_id: "bob".into(),
-    });
+    action.submit_action(crate::new_claim_agent_action("alice", "bob"));
     action.step().unwrap();
     let mut raw_state = base.state().clone();
     raw_state.time = action.state().time;

@@ -1,7 +1,9 @@
 //! Protect a caller-specified minimum for later work on this same context.
 //! The host owns the policy and the eventual consumer of the reservation.
 use super::{ControlPageContext, ControlPageError, Result, ValueTreeError};
-use oasis7_proto::memory_budget::{MemoryBudget, OrdinaryReservation, OrdinaryZeroHint};
+use oasis7_proto::memory_budget::{
+    BorrowedOrdinaryFrame, MemoryBudget, MemoryLimitExceeded, OrdinaryReservation, OrdinaryZeroHint,
+};
 use std::cell::RefCell;
 
 /// Aggregate lower bounds, never credit. IO and control operations are
@@ -44,7 +46,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
     }
 }
 
-impl<C: FnMut() -> bool> ProtectedWorkSequence<'_, '_, C> {
+impl<'io, C: FnMut() -> bool> ProtectedWorkSequence<'_, 'io, C> {
     #[inline]
     pub fn charge(&mut self, visits: u64, bytes: u64) -> Result<()> {
         if !self.admitted {
@@ -82,6 +84,35 @@ impl<C: FnMut() -> bool> ProtectedWorkSequence<'_, '_, C> {
             self.admitted = self.floor.ordinary_bytes == 0;
             return Ok(frame);
         }
+        self.charge_then_admit(bytes, MemoryBudget::reserve_ordinary)
+    }
+
+    /// For transient frames only. The guard borrows the pool, leaving the
+    /// sequence available for nested debits while the frame is live.
+    #[doc(hidden)]
+    #[inline]
+    pub fn charge_frame(&mut self, bytes: usize) -> Result<impl Sized + use<'io, C>> {
+        enum Frame<'a> {
+            Owned { _guard: OrdinaryReservation },
+            Scoped { _guard: BorrowedOrdinaryFrame<'a> },
+        }
+        // Preserve the original first admission and nonzero floor path.
+        if !self.admitted {
+            return Ok(Frame::Owned {
+                _guard: self.charge_and_reserve(bytes)?,
+            });
+        }
+        Ok(Frame::Scoped {
+            _guard: self.charge_then_admit(bytes, MemoryBudget::borrow_ordinary_frame)?,
+        })
+    }
+
+    #[inline]
+    fn charge_then_admit<T>(
+        &mut self,
+        bytes: usize,
+        admit: impl FnOnce(&'io MemoryBudget, usize) -> std::result::Result<T, MemoryLimitExceeded>,
+    ) -> Result<T> {
         self.charge(1, bytes as u64)?;
         // A successful debit still covers the floor. Acquire fresh pool
         // guards in the same order, including after a capacity-changing poll.
@@ -91,7 +122,7 @@ impl<C: FnMut() -> bool> ProtectedWorkSequence<'_, '_, C> {
         ControlPageContext::poll_cancelled(cancelled)?;
         let _held = ctx.memory.borrow_ordinary_zero()?;
         ControlPageContext::poll_cancelled(cancelled)?;
-        let frame = ctx.memory.reserve_ordinary(bytes)?;
+        let frame = admit(ctx.memory, bytes)?;
         ControlPageContext::poll_cancelled(cancelled)?;
         ControlPageContext::poll_cancelled(cancelled)?;
         ctx.poisoned = false;

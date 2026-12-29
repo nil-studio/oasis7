@@ -11,6 +11,7 @@
 //!   `MaterialTransitCompleted` event construction, `LogisticsSlaMetrics` updates, and
 //!   private candidate application before module subscription routing.
 
+use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::{
     ModuleSandbox,
     rule_plan::{
@@ -20,18 +21,66 @@ use oasis7_wasm_abi::{
 };
 use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort, SourcePort};
 use oasis7_world_state::state::MaterialTransitJobState;
+use sha2::{Digest, Sha256};
 
 use crate::{
     DomainEvent, World, WorldError, WorldEvent, WorldEventBody, WorldTime,
-    world::{
-        LogisticsSlaMetrics,
-        rule_plan_stage_dispatch::{
-            TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID,
-            transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
-            transit_loss_source_descriptor_v1,
-        },
-    },
+    world::LogisticsSlaMetrics,
 };
+
+pub(crate) const TRANSIT_LOSS_V1_GROUP_ID: &str = "group.industrial.transit_loss_v1";
+pub(crate) const TRANSIT_LOSS_V1_MODULE_ID: &str = "module.rule_plan.transit_loss_v1";
+pub(crate) const TRANSIT_LOSS_V1_SOURCE_ID: &str = "domain.industrial.transit_loss_source";
+pub(crate) const TRANSIT_LOSS_V1_SINK_ID: &str = "domain.industrial.transit_loss_sink";
+pub(crate) const TRANSIT_LOSS_V1_NODE_SCHEMA_ID: &str = "schema.industrial.transit_loss_amount";
+pub(crate) const TRANSIT_LOSS_V1_DESCRIPTOR_VERSION: &str = "v1";
+
+fn rule_descriptor_hash_v1(domain_tag: &str, id: &str, version: &str) -> RuleHashV1 {
+    let mut hasher = Sha256::new();
+    hasher.update(b"oasis7/rule-descriptor/v1\0");
+    hasher.update(domain_tag.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(id.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(version.as_bytes());
+    hasher.finalize().into()
+}
+
+pub(crate) fn transit_loss_source_descriptor_v1() -> RuleDescriptorRefV1 {
+    RuleDescriptorRefV1 {
+        id: TRANSIT_LOSS_V1_SOURCE_ID.to_owned(),
+        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
+        hash: rule_descriptor_hash_v1(
+            "source:[amount:0..=i64::MAX,distance_km:0..=i64::MAX,loss_bps:0..=10000]",
+            TRANSIT_LOSS_V1_SOURCE_ID,
+            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+        ),
+    }
+}
+
+pub(crate) fn transit_loss_sink_descriptor_v1() -> RuleDescriptorRefV1 {
+    RuleDescriptorRefV1 {
+        id: TRANSIT_LOSS_V1_SINK_ID.to_owned(),
+        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
+        hash: rule_descriptor_hash_v1(
+            "sink:[loss_amount:0..=i64::MAX]",
+            TRANSIT_LOSS_V1_SINK_ID,
+            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+        ),
+    }
+}
+
+pub(crate) fn transit_loss_node_schema_descriptor_v1() -> RuleDescriptorRefV1 {
+    RuleDescriptorRefV1 {
+        id: TRANSIT_LOSS_V1_NODE_SCHEMA_ID.to_owned(),
+        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
+        hash: rule_descriptor_hash_v1(
+            "node:[amount,distance_km,loss_bps]->[loss_amount]",
+            TRANSIT_LOSS_V1_NODE_SCHEMA_ID,
+            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+        ),
+    }
+}
 
 pub(crate) const TRANSIT_LOSS_V1_NODE_ID: &str = "transit_loss_v1";
 pub(crate) const TRANSIT_LOSS_V1_INTERFACE_VERSION: &str = "wasm-1";
@@ -170,12 +219,37 @@ impl StagedTransitLossPostFifo {
     }
 }
 
+/// Ordinary execution can borrow from the immutable World. The paged
+/// candidate is mutable between calls, so its paid snapshot owns each row.
+type PaidTransitJobs = ReservedValue<Vec<MaterialTransitJobState>>;
+
+enum FrozenTransitJobs<'a> {
+    Borrowed(Vec<&'a MaterialTransitJobState>),
+    Paid(PaidTransitJobs),
+}
+
+impl FrozenTransitJobs<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Borrowed(jobs) => jobs.len(),
+            Self::Paid(jobs) => jobs.len(),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &MaterialTransitJobState> {
+        (0..self.len()).map(move |i| match self {
+            Self::Borrowed(jobs) => jobs[i],
+            Self::Paid(jobs) => &jobs[i],
+        })
+    }
+}
+
 /// Host-owned `SourcePort` + `SinkPort` domain adapter for `transit_loss_v1`.
 pub(crate) struct TransitLossDomainAdapter<'a> {
     world: &'a World,
     tick_time: WorldTime,
     frozen_binding: Option<ExecutionBinding>,
-    frozen_jobs: Vec<&'a MaterialTransitJobState>,
+    frozen_jobs: FrozenTransitJobs<'a>,
     staged: bool,
     staged_event_bodies: Vec<WorldEventBody>,
     staged_sla_metrics: Option<LogisticsSlaMetrics>,
@@ -187,7 +261,7 @@ impl<'a> TransitLossDomainAdapter<'a> {
             world,
             tick_time,
             frozen_binding: None,
-            frozen_jobs: Vec::new(),
+            frozen_jobs: FrozenTransitJobs::Borrowed(Vec::new()),
             staged: false,
             staged_event_bodies: Vec::new(),
             staged_sla_metrics: None,
@@ -203,7 +277,7 @@ impl<'a> TransitLossDomainAdapter<'a> {
     }
 
     fn is_ready_to_apply(&self) -> bool {
-        self.staged || (self.frozen_binding.is_some() && self.frozen_jobs.is_empty())
+        self.staged || (self.frozen_binding.is_some() && self.frozen_jobs.len() == 0)
     }
 
     pub(crate) fn staged_event_bodies(&self) -> &[WorldEventBody] {
@@ -232,12 +306,7 @@ impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
         max_rows: usize,
         max_columns: usize,
     ) -> Result<FrozenRows, PortError> {
-        if self.frozen_binding.is_some() || *source != transit_loss_source_descriptor_v1() {
-            return Err(PortError::Refused);
-        }
-        if max_columns < TRANSIT_LOSS_SOURCE_COLUMNS {
-            return Err(PortError::Limit);
-        }
+        self.check_source(source, max_columns)?;
 
         // Keep only references into this immutable read point. Bound the
         // collection before each allocation, even for a huge pending set.
@@ -260,6 +329,54 @@ impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
         }
         // Job IDs break ties within an admitted read point. No sort scratch.
         due_jobs.sort_unstable_by_key(|job| (job.ready_at, job.priority, job.job_id));
+        self.freeze_ordered(
+            binding,
+            FrozenTransitJobs::Borrowed(due_jobs),
+            max_rows,
+            max_columns,
+        )
+    }
+}
+
+impl<'a> TransitLossDomainAdapter<'a> {
+    fn check_source(
+        &self,
+        source: &RuleDescriptorRefV1,
+        max_columns: usize,
+    ) -> Result<(), PortError> {
+        if self.frozen_binding.is_some() || *source != transit_loss_source_descriptor_v1() {
+            return Err(PortError::Refused);
+        }
+        if max_columns < TRANSIT_LOSS_SOURCE_COLUMNS {
+            return Err(PortError::Limit);
+        }
+        Ok(())
+    }
+
+    pub(in crate::world) fn freeze_paged(
+        &mut self,
+        binding: &ExecutionBinding,
+        source: &RuleDescriptorRefV1,
+        max_rows: usize,
+        max_columns: usize,
+        load: impl FnOnce() -> Result<PaidTransitJobs, PortError>,
+    ) -> Result<FrozenRows, PortError> {
+        self.check_source(source, max_columns)?;
+        self.freeze_ordered(
+            binding,
+            FrozenTransitJobs::Paid(load()?),
+            max_rows,
+            max_columns,
+        )
+    }
+
+    fn freeze_ordered(
+        &mut self,
+        binding: &ExecutionBinding,
+        due_jobs: FrozenTransitJobs<'a>,
+        max_rows: usize,
+        max_columns: usize,
+    ) -> Result<FrozenRows, PortError> {
         let row_count = due_jobs.len();
 
         let mut col_amount = Vec::new();
@@ -275,7 +392,7 @@ impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
             .try_reserve_exact(row_count)
             .map_err(|_| PortError::Limit)?;
 
-        for job in &due_jobs {
+        for job in due_jobs.iter() {
             if job.amount < 0
                 || job.distance_km < 0
                 || !(0..=TRANSIT_LOSS_BPS_MAX_U64 as i64).contains(&job.loss_bps)
@@ -378,5 +495,5 @@ impl SinkPort for TransitLossDomainAdapter<'_> {
 }
 
 #[cfg(test)]
-#[path = "transit_loss_rule_adapter_tests.rs"]
-mod tests;
+#[path = "../../tests/unit/transit_loss_rule_adapter_tests.rs"]
+pub(in crate::world) mod tests;

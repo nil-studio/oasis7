@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     incremental_expected_bytes::Compare,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_value_mutation::ValueMutationContextV1,
 };
 use oasis7_formal_protocol::{
@@ -115,13 +114,7 @@ pub fn change_agent_subtree_optional_v1<
         };
         {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             let resolved = point::resolve(
                 query(flag),
                 tx,

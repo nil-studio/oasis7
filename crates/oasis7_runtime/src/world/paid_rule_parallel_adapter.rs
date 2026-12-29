@@ -665,5 +665,5 @@ fn release_unconsumed_upper<B: PaidControlBacking>(
 }
 
 #[cfg(test)]
-#[path = "paid_rule_parallel_adapter_tests.rs"]
+#[path = "../../tests/unit/paid_rule_parallel_adapter_tests.rs"]
 mod tests;

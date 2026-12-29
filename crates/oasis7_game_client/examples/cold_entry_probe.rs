@@ -8,11 +8,8 @@ use oasis7_client_api::world_service::{
 };
 use oasis7_client_api::world_service_wire::WorldServicePayloadV1;
 use oasis7_client_storage::identity_store::OwnerControlStore;
-use oasis7_game_client::{
-    device_client::Client,
-    identity_client::{ParticipantClient, ParticipantClientConfig},
-    operation_store::ClientStateKind,
-};
+use oasis7_game_client::{device_client::Client, operation_store::ClientStateKind};
+use oasis7_game_client_identity::identity_client::{ParticipantClient, ParticipantClientConfig};
 use serde_json::{Value, json};
 use std::{
     io::Read,

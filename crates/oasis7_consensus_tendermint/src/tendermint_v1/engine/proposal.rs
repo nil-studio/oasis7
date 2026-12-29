@@ -233,8 +233,16 @@ mod tests {
 
         let mut changed = restored;
         changed.block.state_root = "99".repeat(32);
-        assert!(machine.sign_proposal_intent(&changed, &key).is_err());
+        assert_eq!(
+            machine.sign_proposal_intent(&changed, &key).unwrap_err(),
+            "BFT proposal intent differs from the current deterministic decision"
+        );
         let wrong_key = SigningKey::from_bytes(&[31; 32]);
-        assert!(machine.sign_proposal_intent(&intent, &wrong_key).is_err());
+        assert_eq!(
+            machine
+                .sign_proposal_intent(&intent, &wrong_key)
+                .unwrap_err(),
+            "local BFT proposal key does not match validator set"
+        );
     }
 }

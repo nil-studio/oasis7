@@ -198,10 +198,7 @@ fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
     let (manifest, output) = install_contract_module_fixture(&mut source);
     let treasury = source.state.resources.clone();
     let chosen_open = open(ResourceKind::Electricity);
-    let original = Action::ClaimAgent {
-        claimer_agent_id: CREATOR.into(),
-        target_agent_id: CREATOR.into(),
-    };
+    let original = crate::new_claim_agent_action(CREATOR, CREATOR);
     for action in [original, accept(), settle(), settle()] {
         source.submit_action(action);
     }

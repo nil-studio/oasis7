@@ -47,6 +47,33 @@
         "elapsed_ms": 5
       },
       {
+        "package": "oasis7_chain_entry",
+        "target_kind": "bin",
+        "target_name": "oasis7_chain_runtime",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 7
+      },
+      {
+        "package": "oasis7_chain_entry",
+        "target_kind": "bin",
+        "target_name": "oasis7_local_server",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 60
+      },
+      {
+        "package": "oasis7_chain_entry",
+        "target_kind": "test",
+        "target_name": "host_api",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 2833
+      },
+      {
         "package": "oasis7_chain_host_services",
         "target_kind": "lib",
         "target_name": "oasis7_chain_host_services",
@@ -75,39 +102,12 @@
       },
       {
         "package": "oasis7_chain_runtime",
-        "target_kind": "bin",
-        "target_name": "oasis7_chain_runtime",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 7
-      },
-      {
-        "package": "oasis7_chain_runtime",
-        "target_kind": "bin",
-        "target_name": "oasis7_local_server",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 60
-      },
-      {
-        "package": "oasis7_chain_runtime",
         "target_kind": "lib",
         "target_name": "oasis7_chain_runtime",
         "variant": "required",
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 339785
-      },
-      {
-        "package": "oasis7_chain_runtime",
-        "target_kind": "test",
-        "target_name": "host_api",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 2833
       },
       {
         "package": "oasis7_chain_runtime",
@@ -362,6 +362,15 @@
         "elapsed_ms": 42
       },
       {
+        "package": "oasis7_game_client_formal",
+        "target_kind": "lib",
+        "target_name": "oasis7_game_client_formal",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 5400
+      },
+      {
         "package": "oasis7_game_client_formal_verifier",
         "target_kind": "lib",
         "target_name": "oasis7_game_client_formal_verifier",
@@ -371,13 +380,13 @@
         "elapsed_ms": 2600
       },
       {
-        "package": "oasis7_game_client_formal",
+        "package": "oasis7_game_client_identity",
         "target_kind": "lib",
-        "target_name": "oasis7_game_client_formal",
+        "target_name": "oasis7_game_client_identity",
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 5400
+        "elapsed_ms": 6500
       },
       {
         "package": "oasis7_hosted_access",
@@ -895,6 +904,15 @@
       {
         "package": "oasis7_runtime",
         "target_kind": "test",
+        "target_name": "module_release_sla_triad",
+        "variant": "required-full",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8500
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "test",
         "target_name": "pr_fast_incremental",
         "variant": "required",
         "mode": "batch",
@@ -920,6 +938,33 @@
         "elapsed_ms": 121
       },
       {
+        "package": "oasis7_runtime",
+        "target_kind": "test",
+        "target_name": "wasm_executor",
+        "variant": "required-full",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 14000
+      },
+      {
+        "package": "oasis7_runtime_agent_host",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime_agent_host",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
+        "package": "oasis7_runtime_agent_host",
+        "target_kind": "test",
+        "target_name": "provider_loopback_http",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 1102
+      },
+      {
         "package": "oasis7_runtime_host",
         "target_kind": "lib",
         "target_name": "oasis7_runtime_host",
@@ -940,15 +985,6 @@
       {
         "package": "oasis7_runtime_host",
         "target_kind": "test",
-        "target_name": "provider_loopback_http",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 1102
-      },
-      {
-        "package": "oasis7_runtime_host",
-        "target_kind": "test",
         "target_name": "viewer_live_integration",
         "variant": "required-full",
         "mode": "batch",
@@ -963,6 +999,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 115
+      },
+      {
+        "package": "oasis7_runtime_host",
+        "target_kind": "test",
+        "target_name": "viewer_qa_conformance",
+        "variant": "required-full",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 18000
       },
       {
         "package": "oasis7_runtime_kernel",
@@ -1098,6 +1143,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 52000
+      },
+      {
+        "package": "oasis7_world_incremental",
+        "target_kind": "test",
+        "target_name": "incremental_world_suite",
+        "variant": "required-full",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 95000
       },
       {
         "package": "oasis7_world_incremental_core",

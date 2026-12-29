@@ -361,7 +361,7 @@ if [[ "$skip_runtime_unit" -eq 0 ]]; then
       viewer::runtime_live::tests::snapshot_progress::compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable \
       -- --nocapture
   run_rust_test_or_record_failure runtime_persist_backfill \
-    oasis7_cargo_dev test -p oasis7_runtime_host --features test_tier_required \
+    oasis7_cargo_dev test -p oasis7_runtime_agent_host --features test_tier_required \
       simulator_tests::persist::kernel_roundtrip::snapshot_player_gameplay_execution_state_backfills_from_legacy_fields \
       -- --nocapture
 else

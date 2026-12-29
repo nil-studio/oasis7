@@ -67,8 +67,8 @@ Primary implementation surfaces are `crates/oasis7_world_state_records/src/event
 Required targeted evidence (backend/chain scope; chain-side signature verification does not substitute for current client UI, public-network, or restart acceptance):
 
 ```bash
-env -u RUSTC_WRAPPER cargo check -p oasis7_chain_runtime --bin oasis7_chain_runtime -p oasis7_launcher_backend --bin oasis7_game_launcher
-env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime transfer_submit -- --nocapture
+env -u RUSTC_WRAPPER cargo check -p oasis7_chain_entry --bin oasis7_chain_runtime -p oasis7_launcher_backend --bin oasis7_game_launcher
+env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 cargo test -p oasis7_chain_runtime --lib --features test_tier_full transfer_submit_api -- --nocapture
 ```
 
 ## 5. Risks & Roadmap

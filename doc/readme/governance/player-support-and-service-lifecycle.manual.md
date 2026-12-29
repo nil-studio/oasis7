@@ -311,7 +311,7 @@
 ```bash
 rg -n '^(##|###)|<a id=|Trace refs:' doc/readme/governance/player-support-and-service-lifecycle.design.md doc/readme/governance/player-support-and-service-lifecycle.manual.md
 rg -n 'game_version|ChainFeedbackSubmitRequest' crates/oasis7_client_api/src/chain_transfer_wire.rs crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs
-rg -n 'FeedbackRootRecord|FeedbackPublicView|fn to_public_view|submit_ip' crates/oasis7_distfs_feedback/src/feedback.rs crates/oasis7_distfs_feedback/src/feedback/replication.rs
+rg -n 'FeedbackRootRecord|FeedbackPublicView|fn to_public_view|submit_ip' crates/oasis7_distfs_feedback/src/feedback.rs crates/oasis7_distfs_feedback/src/feedback/validation.rs crates/oasis7_distfs_feedback/src/feedback/replication.rs
 rg -n 'FEEDBACK_TTL_MS|expires_at_ms|peer_addr' crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs crates/oasis7_chain_runtime/src/host/status_server_support.rs
 ```
 

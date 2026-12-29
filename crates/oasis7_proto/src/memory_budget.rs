@@ -123,12 +123,41 @@ impl MemoryBudget {
         Ok(())
     }
 
+    /// Admit a transient frame against the live ordinary limit. The caller
+    /// keeps the pool alive. Buffers that escape still need an owned lease.
+    #[inline]
+    pub fn borrow_ordinary_frame(
+        &self,
+        bytes: usize,
+    ) -> Result<BorrowedOrdinaryFrame<'_>, MemoryLimitExceeded> {
+        self.admit(bytes, MemoryClass::Ordinary)?;
+        Ok(BorrowedOrdinaryFrame {
+            used: &self.0.used,
+            bytes,
+        })
+    }
+
     /// Admit an ordinary zero-byte floor for a borrowed scope. Recovery can
     /// already have taken the pool over the ordinary limit. Keep both atomic
     /// operations, without creating an owned or transferable reservation.
     pub fn borrow_ordinary_zero(&self) -> Result<BorrowedZeroFloor<'_>, MemoryLimitExceeded> {
         self.admit(0, MemoryClass::Ordinary)?;
         Ok(BorrowedZeroFloor(&self.0.used))
+    }
+}
+
+/// A scoped frame cannot split, retain an owner, or transfer its charge.
+/// Keep the guard alive until the frame is released.
+#[derive(Debug)]
+pub struct BorrowedOrdinaryFrame<'a> {
+    used: &'a AtomicUsize,
+    bytes: usize,
+}
+
+impl Drop for BorrowedOrdinaryFrame<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        self.used.fetch_sub(self.bytes, Ordering::AcqRel);
     }
 }
 
@@ -422,5 +451,5 @@ impl Drop for MemoryReservation {
 }
 
 #[cfg(test)]
-#[path = "memory_budget_tests.rs"]
+#[path = "../tests/unit/memory_budget_tests.rs"]
 mod tests;

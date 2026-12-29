@@ -24,7 +24,7 @@ const MAX_PAGE_ITEMS: usize = 1024;
 const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 
 pub type FormalHistoricalBusinessPublicationV1 =
-    oasis7_game_client_formal::formal_business::FormalHistoricalBusinessPublicationV1<
+    oasis7_game_client_formal_verifier::formal_business::FormalHistoricalBusinessPublicationV1<
         WorldServiceProjection,
     >;
 #[path = "formal_result_scope.rs"]

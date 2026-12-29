@@ -26,6 +26,7 @@ pub(crate) mod material_transfer_admission;
 mod ordinary_starter;
 mod participant_production_publication;
 mod phase4_wave1_cutover;
+pub mod phase4_wave2_adapter;
 mod product_validation_quote;
 mod recipe_quote;
 pub(crate) mod recipe_schedule_admission;

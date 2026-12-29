@@ -130,16 +130,20 @@ pub struct SelfOwnedState {
 impl SelfOwnedState {
     fn identity_config(&self, test_loopback: bool) -> IdentityClientConfig {
         let _ = test_loopback;
-        IdentityClientConfig {
-            endpoint: self.pin.endpoint.clone(),
-            identity_service_id: self.pin.identity_service_id.clone(),
-            environment_id: self.pin.environment_id.clone(),
-            audience: self.pin.audience.clone(),
-            state_directory: self.identity_directory.clone(),
-            connect_proxy: self.connect_proxy.clone(),
-            #[cfg(test)]
-            test_loopback,
+        let mut cfg = IdentityClientConfig::new(
+            self.pin.endpoint.clone(),
+            self.pin.identity_service_id.clone(),
+            self.pin.environment_id.clone(),
+            self.pin.audience.clone(),
+            self.identity_directory.clone(),
+            self.connect_proxy.clone(),
+        );
+        #[cfg(test)]
+        {
+            cfg.test_loopback = test_loopback;
         }
+        let _ = &mut cfg;
+        cfg
     }
 
     fn participant_config(&self, test_loopback: bool) -> ParticipantClientConfig {
@@ -416,15 +420,21 @@ fn self_entry_inner(
         let plan = ColdEntryPlan {
             owner_approved: true,
             entry: ParticipantClientConfig {
-                identity: IdentityClientConfig {
-                    endpoint: pin.endpoint.clone(),
-                    identity_service_id: pin.identity_service_id.clone(),
-                    environment_id: pin.environment_id.clone(),
-                    audience: pin.audience.clone(),
-                    state_directory: identity_dir.clone(),
-                    connect_proxy: connect_proxy.clone(),
+                identity: {
+                    let mut cfg = IdentityClientConfig::new(
+                        pin.endpoint.clone(),
+                        pin.identity_service_id.clone(),
+                        pin.environment_id.clone(),
+                        pin.audience.clone(),
+                        identity_dir.clone(),
+                        connect_proxy.clone(),
+                    );
                     #[cfg(test)]
-                    test_loopback,
+                    {
+                        cfg.test_loopback = test_loopback;
+                    }
+                    let _ = &mut cfg;
+                    cfg
                 },
                 identity_instance_epoch: pin.identity_instance_epoch,
                 world: pin.world.clone(),

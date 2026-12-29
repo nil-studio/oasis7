@@ -10,46 +10,52 @@ import {
 } from "./safe_alternative_display.js";
 import { safeAlternativeStyles } from "./safe_alternative_styles.js";
 import { For, Show, createSignal } from "solid-js";
+import { createKeyedActionStore } from "./domain_models/keyed_action_store.js";
+import {
+  selectSafeAlternativeDraft,
+  selectSafeAlternativeState,
+  updateSafeAlternativeDraftIntent,
+} from "./domain_models/viewer_state_selectors.js";
 
 
 export function hasActiveSafeAlternativeState(coreObj) {
   const ui = coreObj?.state?.safeAlternative;
   if (!ui) return false;
-  if (ui.record || ui.error) return true;
+  if (ui.record || ui.error || ui.outcome) return true;
   const st = String(ui.status || "").trim().toLowerCase();
-  return st === "pending" || st === "proposing" || st === "awaiting_confirmation";
+  return (
+    st === "pending"
+    || st === "proposing"
+    || st === "awaiting_confirmation"
+    || st === "rejected"
+    || st === "expired"
+    || st === "unknown"
+  );
 }
 
-function ensureSafeAltDraft(coreObj) {
-  const st = coreObj?.state;
-  if (!st || typeof st !== "object") return { goal: "", waypoints: "", arrival: "" };
-  if (!st.safeAlternativeDraft || typeof st.safeAlternativeDraft !== "object") {
-    st.safeAlternativeDraft = { goal: "", waypoints: "", arrival: "" };
-  }
-  return st.safeAlternativeDraft;
-}
+const SAFE_ALT_ACTION_KEY = "safe_alternative::command";
 
 export function SafeAlternativePanel(props) {
-  const initialDraft = ensureSafeAltDraft(props.core);
+  const initialDraft = selectSafeAlternativeDraft(props.core);
   const [goal, setGoalSignal] = createSignal(String(initialDraft.goal || ""));
   const [waypoints, setWaypointsSignal] = createSignal(String(initialDraft.waypoints || ""));
   const [arrival, setArrivalSignal] = createSignal(String(initialDraft.arrival || ""));
-  const setGoal = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).goal = s; setGoalSignal(s); };
-  const setWaypoints = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).waypoints = s; setWaypointsSignal(s); };
-  const setArrival = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).arrival = s; setArrivalSignal(s); };
-  const [error, setError] = createSignal("");
+  const setGoal = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ goal: s }, props.core); setGoalSignal(s); };
+  const setWaypoints = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ waypoints: s }, props.core); setWaypointsSignal(s); };
+  const setArrival = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ arrival: s }, props.core); setArrivalSignal(s); };
+  const actionStore = createKeyedActionStore();
+  const error = () => actionStore.lastError();
   const locale = () => {
     const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
     return String(raw || "en").trim().toLowerCase().startsWith("zh") ? "zh" : "en";
   };
-  const ui = () => props.core.state.safeAlternative;
-  const run = async (fn) => {
-    try {
-      setError("");
-      await fn();
-    } catch (e) {
-      setError(String(e));
-    }
+  const ui = () => selectSafeAlternativeState(props.core);
+  const isBusy = () => actionStore.isBusy(SAFE_ALT_ACTION_KEY) || Boolean(ui()?.busy);
+  const run = (fn) => {
+    if (isBusy()) return;
+    return actionStore.run(SAFE_ALT_ACTION_KEY, fn, {
+      formatThrownError: (e) => String(e),
+    });
   };
   const op = (operation, data) => props.core.safeAlternative.command({ operation, data });
   const expiry = () => Number(props.core.state.logicalTime) + 100;
@@ -107,19 +113,21 @@ export function SafeAlternativePanel(props) {
             type="button"
             class="safe-alternative-panel__btn--primary"
             onClick={() => run(propose)}
-            disabled={ui()?.status === "unknown"}
+            disabled={ui()?.status === "unknown" || isBusy()}
           >
             {tr(locale(), "比较替代方案", "Compare alternatives")}
           </button>
-          <button type="button" onClick={() => run(() => props.core.safeAlternative.recover())}>
+          <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover())}>
             {tr(locale(), "恢复原命令", "Recover original command")}
           </button>
-          <button type="button" onClick={() => run(() => props.core.safeAlternative.recover(true))}>
+          <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover(true))}>
             {tr(locale(), "重发原签名命令", "Retry exact original")}
           </button>
         </div>
         <p class="safe-alternative-panel__status" role="status">
-          {alternativeStatusLabel(ui()?.status, locale())} {error() || ui()?.error || ""}
+          {ui()?.outcome && !error()
+            ? `${alternativeOutcomeLabel(ui().outcome, locale())}${ui()?.error ? ` (${ui().error})` : ""}`
+            : `${alternativeStatusLabel(ui()?.status, locale())} ${error() || ui()?.error || ""}`.trim()}
         </p>
         <Show when={ui()?.record}>
           {(record) => (
@@ -157,7 +165,7 @@ export function SafeAlternativePanel(props) {
                       <button
                         type="button"
                         class="safe-alternative-panel__btn--primary"
-                        disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown"}
+                        disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown" || isBusy()}
                         onClick={() =>
                           run(() =>
                             op("confirm", {
@@ -181,7 +189,7 @@ export function SafeAlternativePanel(props) {
                 <button
                   type="button"
                   class="safe-alternative-panel__btn--primary"
-                  disabled={record().authorization?.state !== "available" || ui()?.status === "unknown"}
+                  disabled={record().authorization?.state !== "available" || ui()?.status === "unknown" || isBusy()}
                   onClick={() =>
                     run(() =>
                       op("execute", {
@@ -196,21 +204,21 @@ export function SafeAlternativePanel(props) {
                 </button>
                 <button
                   type="button"
-                  disabled={ui()?.status === "unknown"}
+                  disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("reevaluate", { request_id: record().request_id, valid_until_tick: expiry() }))}
                 >
                   {tr(locale(), "重新评估", "Reevaluate explicitly")}
                 </button>
                 <button
                   type="button"
-                  disabled={ui()?.status === "unknown"}
+                  disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("read", { request_id: record().request_id }))}
                 >
                   {tr(locale(), "刷新当前状态", "Read current state")}
                 </button>
                 <button
                   type="button"
-                  disabled={ui()?.status === "unknown"}
+                  disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("cancel", { request_id: record().request_id }))}
                 >
                   {tr(locale(), "拒绝或取消", "Decline or cancel")}

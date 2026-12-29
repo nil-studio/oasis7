@@ -33,6 +33,8 @@ pub fn main_token_action_auth_required(action: &Action) -> bool {
             | Action::DistributeMainTokenTreasury { .. }
             | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
             | Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
+            | Action::ClaimAgent { .. }
+            | Action::ReleaseAgentClaim { .. }
     )
 }
 

@@ -297,6 +297,36 @@ describe("browser participant entry", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     await expect(gateway.discover()).rejects.toMatchObject({ code: "participant_response_limit" });
   });
+  it("does not hang on stalled reader.cancel() when aborting an oversized participant response stream", async () => {
+    let cancelCalls = 0;
+    const oversizedChunk = new Uint8Array(70000);
+    const stalledResponse = {
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      body: {
+        getReader() {
+          return {
+            async read() {
+              return { done: false, value: oversizedChunk };
+            },
+            cancel() {
+              cancelCalls += 1;
+              return new Promise(() => {});
+            },
+          };
+        },
+      },
+    };
+    const fetchImpl = vi.fn(async () => stalledResponse);
+    const gateway = createBrowserParticipantGateway({ config, accountId: "account", fetchImpl });
+    const outcome = await Promise.race([
+      gateway.discover().then(() => "resolved", (err) => err?.code || "rejected"),
+      new Promise((resolve) => setTimeout(() => resolve("stalled_on_cancel"), 50)),
+    ]);
+    expect(outcome).toBe("participant_response_limit");
+    expect(cancelCalls).toBe(1);
+  });
   it("checks the mutation permit after CSRF and aborts its late callback before POST", async () => {
     const abort = new AbortController(); let release;
     const pending = new Promise((resolve) => { release = resolve; });

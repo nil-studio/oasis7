@@ -96,8 +96,6 @@ pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_sec
 pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
 pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
-pub(crate) use oasis7_chain_live_services::http_json::mark_ignored_field;
-
 pub use oasis7_chain_host_services::RuntimePaths;
 
 /// Parsed native host configuration. Parse once, inspect paths, then run.
@@ -117,8 +115,8 @@ impl RuntimeConfig {
 }
 
 /// Run a parsed host configuration, returning failures to the caller.
-pub fn run(config: RuntimeConfig) -> Result<(), String> {
-    run_chain_runtime(config.0)
+pub fn run(config: RuntimeConfig, reads: crate::task_read::Decoders) -> Result<(), String> {
+    run_configured(config.0, reads)
 }
 
 #[derive(Debug)]
@@ -197,14 +195,14 @@ pub(crate) fn stop_storage_metrics_worker(worker: &mut StorageMetricsWorker) {
     }
 }
 
-/// Dispatch command-line arguments without terminating the calling process.
-///
-/// The caller owns tracing initialization, argument collection, and exit status.
-pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
+#[cfg(all(test, unix))]
+pub(crate) fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
     run_cli_with_reads(raw_args, crate::task_read_adapter::DECODERS)
 }
 
-fn run_cli_with_reads(
+/// Dispatch arguments without terminating the calling process. The executable
+/// supplies trusted decoders once, before reading node or participant input.
+pub fn run_cli_with_reads(
     raw_args: Vec<String>,
     reads: crate::task_read::Decoders,
 ) -> Result<(), String> {
@@ -257,6 +255,7 @@ fn run_cli_with_reads(
     Ok(())
 }
 
+#[cfg(all(test, unix))]
 pub(crate) fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     run_configured(options, crate::task_read_adapter::DECODERS)
 }

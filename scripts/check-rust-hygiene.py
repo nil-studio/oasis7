@@ -842,6 +842,7 @@ TEST_TIER_FULL_HEAVY_MODULE_RATCHET: dict[str, int] = {
     "oasis7_runtime": 4,
     "oasis7_chain_runtime": 8,
     "oasis7_world_state": 0,
+    "oasis7_runtime_agent_host": 0,
     "oasis7_runtime_host": 0,
     "oasis7_world_service": 0,
 }

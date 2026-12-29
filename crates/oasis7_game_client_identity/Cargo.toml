@@ -1,0 +1,41 @@
+[package]
+name = "oasis7_game_client_identity"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oasis7_client_storage = { path = "../oasis7_client_storage" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
+oasis7_client_api = { package = "oasis7_client_gateway", path = "../oasis7_client_gateway" }
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+oasis7_proto = { path = "../oasis7_proto" }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+base64 = "0.22"
+getrandom = "0.4"
+ed25519-dalek = "3"
+reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
+zeroize = "1"
+blake3 = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+url = "2"
+
+[features]
+test-support = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rcgen = "0.13.2"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["game-client"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

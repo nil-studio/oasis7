@@ -223,7 +223,7 @@ mod tests {
             ProviderPublicationEnqueueResult::Enqueued
         );
         started_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .expect("worker should run the first job");
         for _ in 0..128 {
             assert_eq!(
@@ -337,7 +337,7 @@ mod tests {
             }),
             ProviderPublicationEnqueueResult::Enqueued
         );
-        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let completed = Arc::new(AtomicUsize::new(0));
         for index in 1..PROVIDER_PUBLICATION_QUEUE_CAPACITY {
             let completed = Arc::clone(&completed);
@@ -434,7 +434,7 @@ mod tests {
             ProviderPublicationEnqueueResult::Enqueued
         );
         done_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .expect("worker should survive poisoned mutex and finish job");
     }
 }

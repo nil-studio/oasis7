@@ -10,7 +10,7 @@ from graphlib import CycleError, TopologicalSorter
 
 # Stop at the first concrete client. Its internal dependency on the gateway
 # and the launcher's composition edges belong to the outer application.
-SDK = {"client_gateway", "game_client"}
+SDK = {"client_gateway", "game_client", "game_client_identity"}
 HOSTS = {"chain_runtime", "runtime_host", "world_service"}
 # Only current routes to the first SDK are reviewed. Empty entries
 # identify the issue responsible for a layer that has already cut over.
@@ -22,18 +22,26 @@ REVIEWED = {
     },
     "#11320": {"world_service": set()},
     "#11321": {
+        "runtime_agent_host": set(),
         "runtime_host": set(),
         "runtime_world_host": set(),
     },
     "#11322": {
-        "chain_runtime": {"client_gateway"},
+        "chain_runtime": set(),
         "chain_host_services": set(),
         "chain_live_services": set(),
     },
 }
+# Keep independent execution and authoring layers free of the shared
+# protocol/metering package. Follow helpers as well as direct crate aliases.
+PROTOCOL_FREE = {
+    "agent_api", "agent_harness", "model_provider", "simulator", "domain_types",
+    "wasm_build", "wasm_executor", "wasm_orchestrator", "wasm_router", "wasm_store",
+}
 ISOLATED = (
+    ({"task_read_api"}, SDK | {"chain_runtime", "runtime_host", "world_service"}, "#11322"),
     ({"provider_decision"}, {"agent_harness", "runtime", "runtime_kernel", "world_service", "world_state"}, "#11319"),
-    ({"runtime_world_host"}, {"agent_harness", "model_provider", "provider_decision"}, "#11321"),
+    ({"runtime_world_host"}, {"agent_harness", "model_provider", "provider_decision", "runtime_agent_host"}, "#11321"),
     ({"runtime", "world_gameplay_projection", "game_client_formal", "game_client_formal_verifier", "client_api"}, SDK, "#11319"),
 )
 
@@ -124,3 +132,14 @@ def check(nodes):
         issues = dict.fromkeys(owners.get(node, "#11317") for node in path[:-1])
         raise AssertionError(
             f"{', '.join(issues)} unreviewed SDK route: {' -> '.join(path)}")
+
+    # A new local dependency of proto would flow to every protocol reader.
+    # Permit removal of an existing edge and retirement of optional roots.
+    if "proto" not in edges:
+        raise AssertionError("#11244 missing ECS protocol root")
+    path = first_violation(edges, {"proto"}, edges.keys() - {"proto", "wasm_abi"})
+    if path:
+        raise AssertionError(f"#11244 unreviewed protocol dependency: {' -> '.join(path)}")
+    path = first_violation(edges, PROTOCOL_FREE & edges.keys(), {"proto"})
+    if path:
+        raise AssertionError(f"#11244 protocol reached independent component: {' -> '.join(path)}")

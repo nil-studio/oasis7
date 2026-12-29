@@ -14,6 +14,7 @@ pub(super) struct PreparedChainLinkedRuntimeUpdate {
     pub(super) service_events: Vec<RuntimeWorldEvent>,
     pub(super) intent_results:
         Vec<oasis7_client_api::world_service::IntentResponse<serde_json::Value>>,
+    pub(super) participant_admission_active: Option<bool>,
 }
 
 impl PreparedChainLinkedRuntimeUpdate {
@@ -37,7 +38,13 @@ impl PreparedChainLinkedRuntimeUpdate {
             verified_view,
             service_events,
             intent_results,
+            participant_admission_active: None,
         }
+    }
+
+    pub(super) fn with_participant_admission_active(mut self, active: Option<bool>) -> Self {
+        self.participant_admission_active = active;
+        self
     }
 }
 
@@ -335,6 +342,11 @@ impl ViewerRuntimeLiveServer {
         let state = &prepared.verified_view.projection().state;
         let checked_root = match self.inspect_service_refresh(&prepared)? {
             ServiceRefresh::Unchanged => {
+                if let Some(active) = prepared.participant_admission_active {
+                    self.world_service_participant_admission_active = Some(active);
+                    self.world_service_participant_policy_commit =
+                        Some(prepared.verified_view.version().commit.clone());
+                }
                 self.llm_sidecar.clear_stale_local_test_bindings(state);
                 self.verified_world_view = Some(prepared.verified_view);
                 return Ok(ChainLinkedRuntimeDispatch::default());
@@ -385,28 +397,77 @@ impl ViewerRuntimeLiveServer {
         {
             return Ok(ChainLinkedRuntimeDispatch::default());
         }
+        if let Some(active) = prepared.participant_admission_active {
+            self.world_service_participant_admission_active = Some(active);
+            self.world_service_participant_policy_commit =
+                Some(prepared.verified_view.version().commit.clone());
+        }
 
         for result in &prepared.intent_results {
-            use oasis7_client_api::world_service::IntentOutcome;
-            let stage = match &result.outcome {
-                IntentOutcome::Committed { .. } => Some("committed"),
-                IntentOutcome::Rejected { .. } => Some("rejected"),
-                IntentOutcome::Expired => Some("expired"),
+            use oasis7_client_api::world_service::{IntentOutcome, is_valid_intent_rejection_code};
+            let disposition = match &result.outcome {
+                IntentOutcome::Committed { .. } => Some((
+                    "committed",
+                    "original signed request has an authenticated canonical disposition",
+                    None,
+                    "inspect the committed view and receipt for actual effects",
+                )),
+                IntentOutcome::Rejected {
+                    reason,
+                    rejection_code,
+                } => {
+                    let public_reason = rejection_code
+                        .as_deref()
+                        .filter(|code| is_valid_intent_rejection_code(code))
+                        .unwrap_or_else(|| {
+                            super::world_service_link::world_service_error_kind_label(reason)
+                        })
+                        .to_owned();
+                    let hint = match public_reason.as_str() {
+                        "agent_already_exists" => {
+                            "target agent already exists; refresh the world view or enter via canonical participant admission"
+                        }
+                        "stale_base" => "refresh the world view and retry with the latest state",
+                        _ => {
+                            "inspect the rejection code and refresh the world view before retrying"
+                        }
+                    };
+                    Some((
+                        "rejected",
+                        "world service rejected the original signed request",
+                        Some(public_reason),
+                        hint,
+                    ))
+                }
+                IntentOutcome::Expired => Some((
+                    "expired",
+                    "world service expired the original signed request before commit",
+                    Some("world_service_intent_expired".to_owned()),
+                    "refresh the world view and submit a fresh signed request if still needed",
+                )),
                 _ => None,
             };
-            if let Some(stage) = stage {
+            if let Some((stage, effect, reason, hint)) = disposition {
+                let (action_id, target_agent_id) = self
+                    .pending_world_service_gameplay
+                    .iter()
+                    .find(|(correlation, _)| correlation == &result.correlation)
+                    .map(|(_, payload)| {
+                        super::world_service_link::extract_gameplay_payload_context(payload)
+                    })
+                    .unwrap_or((None, None));
                 self.pending_world_service_gameplay
                     .retain(|(correlation, _)| correlation != &result.correlation);
                 self.complete_pending_gameplay_feedback(
                     &result.correlation,
                     Self::make_player_gameplay_feedback(
-                        "world_service_intent",
+                        action_id.as_deref().unwrap_or("world_service_intent"),
                         stage,
-                        "original signed request has an authenticated canonical disposition",
+                        effect,
                         None,
-                        None,
-                        None,
-                        Some("inspect the committed view and receipt for actual effects".into()),
+                        target_agent_id,
+                        reason,
+                        Some(hint.into()),
                         0,
                         0,
                     ),

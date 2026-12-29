@@ -1142,16 +1142,16 @@ crate_to_ring_static() {
       echo 0
       ;;
     oasis7|oasis7_simulator|oasis7_runtime|oasis7_runtime_kernel|oasis7_runtime_paged_plan|oasis7_runtime_paged_domain_steps|oasis7_wasm_*|\
-    oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_provider_decision|oasis7_runtime_host|oasis7_runtime_world_host|\
+    oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_provider_decision|oasis7_runtime_agent_host|oasis7_runtime_host|oasis7_runtime_world_host|\
     scenario_test_runner|wasm_build_suite|wasm_module_observe)
       echo 1
       ;;
     oasis7_world_state|oasis7_world_state_control|oasis7_world_state_effects|oasis7_world_state_owned_graph|oasis7_world_state_records|oasis7_world_incremental|oasis7_world_incremental_core|oasis7_world_incremental_domains|oasis7_world_incremental_runtime|oasis7_world_gameplay_projection|oasis7_world_projection|oasis7_world_service|oasis7_world_service_orthogonal_blob|\
-    oasis7_chain_runtime|oasis7_chain_node_ops|oasis7_chain_host_services|oasis7_chain_live_services|oasis7_dev_test_worker|\
+    oasis7_chain_entry|oasis7_chain_runtime|oasis7_chain_node_ops|oasis7_chain_host_services|oasis7_chain_live_services|oasis7_dev_test_worker|\
     oasis7_hosted_access|oasis7_provider_local_bridge)
       echo 2
       ;;
-    oasis7_agent_*|oasis7_model_provider|oasis7_client_*|oasis7_game_client|oasis7_game_client_formal|oasis7_game_client_formal_verifier|\
+    oasis7_agent_*|oasis7_model_provider|oasis7_task_read_api|oasis7_client_*|oasis7_game_client|oasis7_game_client_formal|oasis7_game_client_formal_verifier|oasis7_game_client_identity|\
     oasis7_browser_game_client|oasis7_launcher_*|oasis7_ops_tools|\
     oasis7_protocol_tools|oasis7_provider_tools|oasis7_viewer*|pixel_world_bridge|\
     action_seed_codegen)

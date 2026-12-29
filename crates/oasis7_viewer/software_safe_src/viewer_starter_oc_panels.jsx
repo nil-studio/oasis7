@@ -1,6 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { keepFocusInDialog } from "./viewer_modal_focus.js";
@@ -223,32 +224,35 @@ export function StarterOcRequiredGate(props) {
   };
   let primaryButtonRef;
   let scheduledAutoConfirmAttempt = -1;
-  let autoConfirmTimer = null;
-  let autoCompleteTimer = null;
+  const timers = createScopedTimerRegistry();
+  const clearFocusTimer = () => timers.clearNamed("focus");
+  const clearAutoConfirmTimer = () => timers.clearNamed("autoConfirm");
   createEffect(() => {
+    clearFocusTimer();
     if (gateOpen()) {
-      window.setTimeout(() => primaryButtonRef?.focus(), 0);
+      timers.setNamedTimeout("focus", () => {
+        primaryButtonRef?.focus();
+      }, 0);
     }
   });
   createEffect(() => {
     if (creditConfirmed()) {
-      if (autoCompleteTimer == null) {
-        autoCompleteTimer = window.setTimeout(() => {
+      clearAutoConfirmTimer();
+      scheduledAutoConfirmAttempt = -1;
+      if (!timers.hasNamed("autoComplete")) {
+        timers.setNamedTimeout("autoComplete", () => {
           completeStarterOcOnboarding();
           setAutoConfirmAttempts(0);
           setManualConfirmAttempts(0);
           setLastConfirmMode("auto");
           core.requestRender();
-          autoCompleteTimer = null;
         }, 1200);
       }
       return;
     }
-    if (autoCompleteTimer != null) {
-      window.clearTimeout(autoCompleteTimer);
-      autoCompleteTimer = null;
-    }
+    timers.clearNamed("autoComplete");
     if (!pendingCredit() || creditConfirmed()) {
+      clearAutoConfirmTimer();
       scheduledAutoConfirmAttempt = -1;
       if (!pendingCredit()) {
         setAutoConfirmAttempts(0);
@@ -265,8 +269,10 @@ export function StarterOcRequiredGate(props) {
     if (gameplayActionButtonDisabled(nextAction, gameplay(), locale())) {
       return;
     }
+    clearAutoConfirmTimer();
     scheduledAutoConfirmAttempt = attempt;
-    autoConfirmTimer = window.setTimeout(() => {
+    timers.setNamedTimeout("autoConfirm", () => {
+      if (creditConfirmed() || !pendingCredit()) return;
       setLastConfirmMode("auto");
       renderGameplayAction(nextAction);
       setAutoConfirmAttempts((value) => value + 1);
@@ -274,12 +280,7 @@ export function StarterOcRequiredGate(props) {
   });
 
   onCleanup(() => {
-    if (autoConfirmTimer != null) {
-      window.clearTimeout(autoConfirmTimer);
-    }
-    if (autoCompleteTimer != null) {
-      window.clearTimeout(autoCompleteTimer);
-    }
+    timers.dispose();
   });
 
   return (

@@ -1,6 +1,8 @@
 import { tr } from "./viewer_i18n.js";
+import { normalizeFiniteCameraTelemetry } from "./runtime_primitives/viewport_geometry_primitive.js";
+import { localizeRendererFatalMessage } from "./viewer_auth_notice_i18n.js";
 import { Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
 
@@ -178,8 +180,12 @@ export function PixelWorldHostDiagnostics(props) {
             <Show when={rendererBackend()}>
               {(backend) => <span class="badge" data-testid="pixel-world-diagnostics-backend">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `backend=${backend()}`}</span>}
             </Show>
-            <Show when={cameraState()}><span class="badge">{isZh() ? `缩放 ${Math.round(cameraState().zoom * 100)}%` : `zoom=${cameraState().zoom.toFixed(2)}`}</span></Show>
-            <Show when={cameraState()}><span class="badge">{isZh() ? `平移 ${cameraState().pan_x_px}, ${cameraState().pan_y_px}` : `pan=${cameraState().pan_x_px},${cameraState().pan_y_px}`}</span></Show>
+            <Show when={normalizeFiniteCameraTelemetry(cameraState()).zoom !== null}>
+              <span class="badge">{isZh() ? `缩放 ${Math.round(normalizeFiniteCameraTelemetry(cameraState()).zoom * 100)}%` : `zoom=${normalizeFiniteCameraTelemetry(cameraState()).zoom.toFixed(2)}`}</span>
+            </Show>
+            <Show when={normalizeFiniteCameraTelemetry(cameraState()).panXPx !== null}>
+              <span class="badge">{isZh() ? `平移 ${normalizeFiniteCameraTelemetry(cameraState()).panXPx}, ${normalizeFiniteCameraTelemetry(cameraState()).panYPx}` : `pan=${normalizeFiniteCameraTelemetry(cameraState()).panXPx},${normalizeFiniteCameraTelemetry(cameraState()).panYPx}`}</span>
+            </Show>
             <Show when={hoverSelection()}><span class="badge">{isZh() ? `悬停 ${hoverSelection().kind}/${hoverSelection().id}` : `hover=${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
             <button type="button" onClick={props.requestReadyMode}>
               {rendererNeedsReload() ? props.rendererReloadLabel() : tr(locale(), "重新挂载嵌入式 Renderer", "Reattach Embedded Renderer")}
@@ -189,7 +195,7 @@ export function PixelWorldHostDiagnostics(props) {
               {tr(locale(), "当前世界舞台只依赖 wasm/Rust bridge、嵌入式 canvas、轻量拖拽缩放和事件回传。", "The world stage depends only on the wasm/Rust bridge, embedded canvas, light pan-zoom interaction, and event callbacks.")}
             </div>
             <Show when={rendererStatus() === "unavailable" && rendererFatal()}>
-              <div class="feedback-detail" data-renderer-fatal>{`${rendererFatal().code}: ${rendererFatal().message}`}</div>
+              <div class="feedback-detail" data-renderer-fatal>{localizeRendererFatalMessage(rendererFatal(), locale())}</div>
             </Show>
           </div>
         </details>

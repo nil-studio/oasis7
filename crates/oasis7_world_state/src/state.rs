@@ -898,6 +898,17 @@ impl WorldState {
         Ok(())
     }
 
+    // dark: #11199
+    pub fn resolve_bound_starter_owner_account_id(
+        &self,
+        agent_id: &str,
+    ) -> Result<Option<String>, String> {
+        let Some(starter) = self.starter_oc_claims.get(agent_id) else {
+            return Ok(None);
+        };
+        starter.canonical_owner_account_id()
+    }
+
     pub fn route_domain_event(&mut self, event: &DomainEvent) {
         match try_visit_domain_event_mailbox_recipients(
             event,

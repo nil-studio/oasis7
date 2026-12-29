@@ -3,7 +3,7 @@ use super::*;
 use oasis7_agent_api::world_action::ResourceKind;
 #[cfg(feature = "test_tier_full")]
 use oasis7_runtime::{EconomicContractStatus, GovernanceProposalStatus};
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
+use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;
 use oasis7_simulator::{Action, AgentDecision, AgentDecisionTrace, LlmStepTrace, WorldEventKind};
 
 #[cfg(feature = "test_tier_full")]

@@ -4,6 +4,7 @@
 pub(super) mod platform;
 mod policy;
 pub(super) mod projection;
+pub(in crate::account_service) mod replacement;
 pub(in crate::account_service) mod site;
 pub(in crate::account_service) use policy::Policy;
 #[cfg(test)]
@@ -78,7 +79,7 @@ pub(in crate::account_service) struct Command {
 
 impl Command {
     fn canonical(mut self) -> Result<Self> {
-        if !valid_operation(&self.operation_id) || !policy::new_id(&self.environment) {
+        if !valid_operation(&self.operation_id) || !super::valid_id(&self.environment) {
             return Err(Error::Invalid);
         }
         if let Action::Create { name, .. } = &mut self.action {
@@ -102,6 +103,8 @@ pub(in crate::account_service) struct Intent {
     pub slot: Slot,
     pub service_id: String,
     pub accepted_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retirement: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -276,6 +279,12 @@ impl Registry {
                 || intent.revision < revision
                 || intent.revision > journal.revision
                 || intent.service_id != source.service_id
+                || intent.retirement
+                    != source
+                        .replacement
+                        .as_ref()
+                        .map(replacement::Plan::retirement)
+                        .transpose()?
                 || intent.accepted_at == 0
                 || intent.accepted_at > now
                 || intent.slot.source.as_ref() != Some(&c.source)
@@ -377,6 +386,16 @@ impl Registry {
         command: &Command,
         now: u64,
     ) -> Result<()> {
+        if matches!(command.action, Action::Create { .. })
+            && replacement::reserved(&command.environment)
+            && self
+                .policy
+                .approval
+                .as_ref()
+                .is_none_or(|a| a.until <= now.saturating_add(30))
+        {
+            return Err(Error::Expired);
+        }
         if !matches!(command.action, Action::Stop {}) && self.limits(&command.environment)?.1 <= now
         {
             return Err(Error::Expired);
@@ -447,6 +466,28 @@ impl Registry {
         command: Command,
         now: u64,
     ) -> Result<Submission<'_>> {
+        if matches!(command.action, Action::Create { .. })
+            && replacement::reserved(&command.environment)
+        {
+            return Err(Error::Invalid);
+        }
+        self.reserve(actor, command, now)
+    }
+
+    pub(in crate::account_service) fn initialize(
+        &mut self,
+        actor: &Principal,
+        command: Command,
+        now: u64,
+    ) -> Result<Submission<'_>> {
+        let source = self.policy.authorize(actor, &command, now)?;
+        if self.policy.opening(source, actor, now).as_ref() != Some(&command) {
+            return Err(Error::Denied);
+        }
+        self.reserve(actor, command, now)
+    }
+
+    fn reserve(&mut self, actor: &Principal, command: Command, now: u64) -> Result<Submission<'_>> {
         let command = command.canonical()?;
         let source = self.policy.authorize(actor, &command, now)?;
         if let Some(i) = self
@@ -478,6 +519,13 @@ impl Registry {
                 if previous.is_some()
                     || command.expected_version != 0
                     || self.policy.reserved_names.contains(&canonical)
+                    || self.policy.sources().any(|other| {
+                        other.id != command.source
+                            && other
+                                .replacement
+                                .as_ref()
+                                .is_some_and(|p| p.environment == canonical)
+                    })
                     || occupied
                 {
                     return Err(Error::Taken);
@@ -528,6 +576,11 @@ impl Registry {
             subject: actor.subject.clone(),
             revision: actor.revision,
             service_id: source.service_id.clone(),
+            retirement: source
+                .replacement
+                .as_ref()
+                .map(replacement::Plan::retirement)
+                .transpose()?,
             slot: slot.clone(),
             accepted_at: now,
         };

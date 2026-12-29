@@ -38,6 +38,13 @@ export function touchStarterOcOnboardingState() {
   setStarterOcOnboardingRevision((value) => value + 1);
 }
 
+export function cancelStarterOcBackgroundConfirmation() {
+  if (starterOcBackgroundConfirmTimer != null) {
+    window.clearTimeout(starterOcBackgroundConfirmTimer);
+    starterOcBackgroundConfirmTimer = null;
+  }
+}
+
 export function markStarterOcClaimPending(action) {
   if (action?.actionId !== "claim_starter_oc") {
     return;
@@ -49,20 +56,31 @@ export function markStarterOcClaimPending(action) {
 }
 
 export function scheduleStarterOcBackgroundConfirmation() {
-  if (starterOcBackgroundConfirmTimer != null) {
-    window.clearTimeout(starterOcBackgroundConfirmTimer);
-  }
+  cancelStarterOcBackgroundConfirmation();
+  const expectedAgentId = normalizedId(starterOcOnboardingState.targetAgentId || core.state.auth.boundAgentId);
+  const expectedPlayerId = normalizedId(core.state.auth.playerId);
+  const expectedWorldId = normalizedId(core.state.worldId);
   starterOcBackgroundConfirmTimer = window.setTimeout(() => {
-    const refreshAction = (core.buildGameplaySummary(uiLocale()).availableActions || [])
+    starterOcBackgroundConfirmTimer = null;
+    if (
+      normalizedId(core.state.auth.playerId) !== expectedPlayerId
+      || normalizedId(core.state.worldId) !== expectedWorldId
+      || (expectedAgentId && normalizedId(core.state.auth.boundAgentId) && normalizedId(core.state.auth.boundAgentId) !== expectedAgentId)
+      || starterOcCreditVisibleForCurrentAgent()
+      || starterOcOnboardingCompletedForCurrentAgent()
+    ) {
+      return;
+    }
+    const refreshAction = (core.buildGameplaySummary(uiLocale())?.availableActions || [])
       .find((action) => action.executeKind === "request_snapshot");
     if (refreshAction) {
       core.sendGameplayAction(refreshAction);
     }
-    starterOcBackgroundConfirmTimer = null;
   }, 450);
 }
 
 export function clearStarterOcClaimPending() {
+  cancelStarterOcBackgroundConfirmation();
   starterOcOnboardingState.pending = false;
   starterOcOnboardingState.targetAgentId = null;
   touchStarterOcOnboardingState();
@@ -77,6 +95,7 @@ export function completeStarterOcOnboarding() {
 }
 
 export function __markStarterOcOnboardingCompleteForTest(agentId = core.state.auth.boundAgentId) {
+  cancelStarterOcBackgroundConfirmation();
   starterOcOnboardingState.pending = false;
   starterOcOnboardingState.targetAgentId = null;
   starterOcOnboardingState.completedTargetAgentId = normalizedId(agentId);

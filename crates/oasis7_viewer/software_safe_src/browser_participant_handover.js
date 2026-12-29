@@ -251,6 +251,7 @@ export function createParticipantHandover({ codec, fields, scopeKey, storage, cr
     if (cmd.kind === "preview") return prepare(seen, cmd.choice, this);
     if (cmd.kind !== "confirm") invalid();
     const body = await confirm(seen, cmd.view, this);
+    if (body.start && installed?.(seen) !== true) invalid();
     const request = body.signer.request;
     const operation = (request.control ?? request).operation_id;
     const original = { operation, body, pending: true };

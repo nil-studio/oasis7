@@ -247,6 +247,7 @@ pub(super) mod tests {
             verified_view: server.verified_world_view.as_ref().unwrap().clone(),
             service_events: Vec::new(),
             intent_results: Vec::new(),
+            participant_admission_active: None,
         };
         replace_session_view_from_provider_read(&mut server, "unpublished-continuation");
         assert!(server.published_verified_service_view().is_none());

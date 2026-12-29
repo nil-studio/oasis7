@@ -4,7 +4,6 @@ use super::*;
 use crate::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup,
 };
-use crate::incremental_inventory_value_read::InventoryValueReader;
 use oasis7_formal_protocol::incremental_execution::{ExecutionFence, PreparedGuard};
 #[allow(clippy::too_many_arguments)]
 pub fn open_current_chain_resource_manifest_v1<M, R, E, C>(
@@ -44,13 +43,7 @@ where
         parent.validate_binding(&tx.parent_fence().parent_roots, MemoryClass::Ordinary)?;
         let field = RuntimeArtifactFieldV1::ChainResourceManifest;
         let descriptor = field.descriptor();
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let metadata = WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)
             .map_err(ValueTreeError::Invalid)?;
         let value =

@@ -50,7 +50,6 @@ fn prepared_strict_rejects_envelope_and_weak_key_before_serializing() {
         "prepare_owner_signature_strict(\"d\", &Counted(&count), &hex::encode(...",
     );
     assert_eq!(count.get(), 0);
-    #[cfg(feature = "signature-metrics")]
     {
         signature_metrics::begin_scope();
         assert_strict_signature_err(

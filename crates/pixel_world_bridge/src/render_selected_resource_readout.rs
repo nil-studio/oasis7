@@ -1,6 +1,7 @@
 use super::*;
 
 const EMPTY_RESOURCE_READOUT: &str = "No resources reported";
+const EMPTY_RESOURCE_READOUT_ZH: &str = "暂无资源上报";
 const RESOURCE_READOUT_LAYER_Z: f32 = 5.0;
 const RESOURCE_READOUT_ABOVE_SELECTION_PX: f64 = 36.0;
 const RESOURCE_READOUT_MAX_CHARS: usize = 48;
@@ -8,6 +9,7 @@ const RESOURCE_READOUT_TOP_MARGIN_PX: f64 = 12.0;
 const RESOURCE_READOUT_BOTTOM_HUD_CLEARANCE_PX: f64 = 72.0;
 const RESOURCE_READOUT_HORIZONTAL_MARGIN_PX: f64 = 12.0;
 const RESOURCE_READOUT_GLYPH_ADVANCE_PX: f64 = 6.6;
+const RESOURCE_READOUT_WIDE_GLYPH_ADVANCE_PX: f64 = 11.0;
 const RESOURCE_READOUT_NARROW_VIEWPORT_MAX_WIDTH_PX: f64 = 390.0;
 const RESOURCE_READOUT_PRIORITY_CUE_LANE_OFFSET_PX: f64 = 28.0;
 const RESOURCE_READOUT_PRIORITY_CUE_LEFT_BAND_WIDTH: f64 = 0.44;
@@ -39,6 +41,7 @@ pub(super) fn reconcile_selected_resource_readout(
         });
     let selected = runtime.render_state.as_ref().and_then(|render_state| {
         let selection = render_state.selection.as_ref()?;
+        let locale = render_state.locale.as_str();
         match selection.kind.as_str() {
             "agent" => render_state
                 .agents
@@ -60,6 +63,7 @@ pub(super) fn reconcile_selected_resource_readout(
                         "agent",
                         agent.id.as_str(),
                         agent.resource_summary.as_str(),
+                        locale,
                         canvas_x,
                         canvas_y,
                     )
@@ -88,6 +92,7 @@ pub(super) fn reconcile_selected_resource_readout(
                         "location",
                         location.id.as_str(),
                         location.resource_summary.as_str(),
+                        locale,
                         canvas_x,
                         canvas_y,
                     )
@@ -96,13 +101,14 @@ pub(super) fn reconcile_selected_resource_readout(
         }
     });
 
-    let Some((_target_kind, _target_id, resource_summary, canvas_x, canvas_y)) = selected else {
+    let Some((_target_kind, _target_id, resource_summary, locale, canvas_x, canvas_y)) = selected
+    else {
         for (entity, _) in existing_readouts.iter() {
             commands.entity(entity).despawn();
         }
         return;
     };
-    let display = player_facing_resource_summary(resource_summary);
+    let display = player_facing_resource_summary(resource_summary, locale);
     let readout = PixelWorldSelectedResourceReadout {
         #[cfg(test)]
         target_kind: _target_kind.to_string(),
@@ -147,11 +153,19 @@ pub(super) fn despawn_selected_resource_readouts(
     }
 }
 
-fn player_facing_resource_summary(resource_summary: &str) -> String {
+fn is_zh_readout_locale(locale: &str) -> bool {
+    locale.trim().to_ascii_lowercase().starts_with("zh")
+}
+
+fn player_facing_resource_summary(resource_summary: &str, locale: &str) -> String {
     let trimmed = resource_summary.trim();
     if trimmed.is_empty() || trimmed == "-" || is_empty_amounts_container(trimmed) {
-        EMPTY_RESOURCE_READOUT.to_string()
-    } else if let Some(formatted) = format_structured_resource_summary(trimmed) {
+        if is_zh_readout_locale(locale) {
+            EMPTY_RESOURCE_READOUT_ZH.to_string()
+        } else {
+            EMPTY_RESOURCE_READOUT.to_string()
+        }
+    } else if let Some(formatted) = format_structured_resource_summary(trimmed, locale) {
         formatted
     } else {
         resource_summary.to_string()
@@ -161,14 +175,14 @@ fn player_facing_resource_summary(resource_summary: &str) -> String {
 /// Convert the structured host projection (`kind:{"amount":..,"unit":..}`)
 /// into a compact player label. Invalid or incomplete projections deliberately
 /// return `None` so the existing bounded text fallback remains unchanged.
-fn format_structured_resource_summary(resource_summary: &str) -> Option<String> {
+fn format_structured_resource_summary(resource_summary: &str, locale: &str) -> Option<String> {
     resource_summary
         .split(" · ")
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(|entry| {
             let (kind, payload) = entry.split_once(':')?;
-            let kind = title_case_resource_kind(kind.trim())?;
+            let kind = localized_resource_kind(kind.trim(), locale)?;
             let object = serde_json::from_str::<serde_json::Value>(payload.trim())
                 .ok()?
                 .as_object()?
@@ -199,6 +213,59 @@ fn scalar_resource_value(value: &serde_json::Value) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn localized_resource_kind(kind: &str, locale: &str) -> Option<String> {
+    let title_case = title_case_resource_kind(kind)?;
+    if !is_zh_readout_locale(locale) {
+        return Some(title_case);
+    }
+
+    let slug = kind
+        .trim()
+        .split(['-', '_', ' '])
+        .filter(|word| !word.is_empty())
+        .map(|word| word.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("_");
+    let zh = match slug.as_str() {
+        "energy" => "能量",
+        "electricity" | "power" => "电力",
+        "data" => "数据单元",
+        "ore" => "原矿",
+        "iron_ore" => "铁矿石",
+        "copper_ore" => "铜矿石",
+        "iron" => "铁材",
+        "iron_ingot" | "refined_iron" => "精炼铁锭",
+        "copper" => "铜材",
+        "copper_wire" => "铜导线",
+        "alloy" => "合金",
+        "alloy_plate" => "合金板",
+        "water" => "水",
+        "water_ice" => "水冰",
+        "carbon" => "碳",
+        "carbon_fuel" => "碳燃料",
+        "polymer_resin" => "聚合物树脂",
+        "rare_earth_oxide" => "稀土氧化物",
+        "sulfide_ore" => "硫化物矿",
+        "silicate_matrix" => "硅酸盐基质",
+        "hydrated_mineral" => "含水矿物",
+        "carbonaceous_organic" => "碳质有机矿",
+        "uranium_bearing_ore" => "含铀矿石",
+        "thorium_bearing_ore" => "含钍矿石",
+        "repair_kit" => "维修组件",
+        "hardware_part" => "五金构件",
+        "maintenance_part" => "维护备件",
+        "structural_frame" => "结构框架",
+        "module_rack" => "模块机架",
+        "factory_core" => "工厂核心",
+        "smelter_slag" | "slag" => "冶炼炉渣",
+        "oxygen" => "氧气",
+        "hydrogen" => "氢气",
+        "silicon" => "硅",
+        _ => return Some(title_case),
+    };
+    Some(zh.to_string())
 }
 
 fn title_case_resource_kind(kind: &str) -> Option<String> {
@@ -310,24 +377,60 @@ fn resource_readout_horizontal_bounds(
     (left, right)
 }
 
-fn resource_readout_text_width(display: &str) -> f64 {
-    display.chars().count() as f64 * RESOURCE_READOUT_GLYPH_ADVANCE_PX
+fn is_wide_readout_glyph(character: char) -> bool {
+    matches!(
+        character,
+        '\u{1100}'..='\u{115F}'
+            | '\u{2E80}'..='\u{303E}'
+            | '\u{3040}'..='\u{33BF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{A4CF}'
+            | '\u{AC00}'..='\u{D7A3}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE6F}'
+            | '\u{FF01}'..='\u{FF60}'
+            | '\u{FFE0}'..='\u{FFE6}'
+            | '\u{20000}'..='\u{2FFFD}'
+            | '\u{30000}'..='\u{3FFFD}'
+    )
+}
+
+fn resource_readout_char_advance(character: char) -> f64 {
+    if is_wide_readout_glyph(character) {
+        RESOURCE_READOUT_WIDE_GLYPH_ADVANCE_PX
+    } else {
+        RESOURCE_READOUT_GLYPH_ADVANCE_PX
+    }
+}
+
+pub(super) fn resource_readout_text_width(display: &str) -> f64 {
+    display.chars().map(resource_readout_char_advance).sum()
 }
 
 fn visible_resource_summary(display: &str, max_text_width: f64) -> String {
-    let characters = display.chars().collect::<Vec<_>>();
-    let max_visible_chars = (max_text_width / RESOURCE_READOUT_GLYPH_ADVANCE_PX)
-        .floor()
-        .max(1.0) as usize;
-    let payload_limit = RESOURCE_READOUT_MAX_CHARS.min(max_visible_chars);
-    if characters.len() <= payload_limit {
+    let char_count = display.chars().count();
+    let effective_budget = max_text_width.max(RESOURCE_READOUT_GLYPH_ADVANCE_PX);
+    if char_count <= RESOURCE_READOUT_MAX_CHARS
+        && resource_readout_text_width(display) <= effective_budget
+    {
         return display.to_string();
     }
 
-    let abbreviated = characters
-        .iter()
-        .take(RESOURCE_READOUT_MAX_CHARS.min(max_visible_chars.saturating_sub(1)))
-        .collect::<String>();
+    let ellipsis_advance = resource_readout_char_advance('…');
+    let available_width = (effective_budget - ellipsis_advance).max(0.0);
+    let mut abbreviated = String::new();
+    let mut used_width = 0.0;
+    for (index, character) in display.chars().enumerate() {
+        if index >= RESOURCE_READOUT_MAX_CHARS {
+            break;
+        }
+        let advance = resource_readout_char_advance(character);
+        if used_width + advance > available_width {
+            break;
+        }
+        abbreviated.push(character);
+        used_width += advance;
+    }
     format!("{abbreviated}…")
 }
 
@@ -358,7 +461,7 @@ mod tests {
     #[test]
     fn resource_readout_normalizes_empty_amounts_and_clamps_above_the_selection() {
         assert_eq!(
-            player_facing_resource_summary(" amounts : { } "),
+            player_facing_resource_summary(" amounts : { } ", "en"),
             EMPTY_RESOURCE_READOUT
         );
         assert_eq!(resource_readout_canvas_y(20.0, 390.0, false), 12.0);
@@ -368,7 +471,7 @@ mod tests {
 
     #[test]
     fn resource_readout_formats_structured_energy_without_exposing_raw_json() {
-        let display = player_facing_resource_summary(r#"energy:{"amount":72,"unit":"%"}"#);
+        let display = player_facing_resource_summary(r#"energy:{"amount":72,"unit":"%"}"#, "en");
 
         assert_eq!(display, "Energy 72%");
         assert!(!display.contains('{'));
@@ -379,12 +482,40 @@ mod tests {
     fn resource_readout_formats_each_structured_entry_without_raw_json() {
         let display = player_facing_resource_summary(
             r#"energy:{"amount":72,"unit":"%"} · ore:{"amount":5,"unit":"kg"}"#,
+            "en",
         );
 
         assert_eq!(display, "Energy 72% · Ore 5 kg");
         assert!(!display.contains('{'));
         assert!(!display.contains('}'));
         assert!(!display.contains('"'));
+    }
+
+    #[test]
+    fn resource_readout_localizes_empty_and_structured_entries_for_zh_locale() {
+        assert_eq!(
+            player_facing_resource_summary("", "zh-CN"),
+            EMPTY_RESOURCE_READOUT_ZH
+        );
+        assert_eq!(
+            player_facing_resource_summary("-", "zh"),
+            EMPTY_RESOURCE_READOUT_ZH
+        );
+        assert_eq!(
+            player_facing_resource_summary(" amounts : { } ", "zh-CN"),
+            EMPTY_RESOURCE_READOUT_ZH
+        );
+        assert_eq!(
+            player_facing_resource_summary(
+                r#"energy:{"amount":72,"unit":"%"} · iron_ore:{"amount":5,"unit":"kg"} · alloy-plate:{"amount":2,"unit":"pcs"}"#,
+                "zh-CN",
+            ),
+            "能量 72% · 铁矿石 5 kg · 合金板 2 pcs"
+        );
+        assert_eq!(
+            player_facing_resource_summary(r#"xenon_gas:{"amount":3,"unit":"L"}"#, "zh-CN"),
+            "Xenon Gas 3 L"
+        );
     }
 
     #[test]
@@ -431,6 +562,33 @@ mod tests {
             assert!(safe_x + half_width <= 390.0 - RESOURCE_READOUT_HORIZONTAL_MARGIN_PX);
         }
         assert_eq!(visible.chars().count(), RESOURCE_READOUT_MAX_CHARS + 1);
+    }
+
+    #[test]
+    fn chinese_readouts_respect_wide_glyph_advance_at_edges_and_narrow_lanes() {
+        assert_eq!(resource_readout_text_width(EMPTY_RESOURCE_READOUT_ZH), 66.0);
+        let (left, right) = resource_readout_horizontal_bounds(390.0, false);
+        let empty_half = resource_readout_text_width(EMPTY_RESOURCE_READOUT_ZH) / 2.0;
+        for selection_x in [0.0, 390.0] {
+            let safe_x =
+                resource_readout_canvas_x(selection_x, EMPTY_RESOURCE_READOUT_ZH, left, right);
+            assert!(safe_x - empty_half >= left);
+            assert!(safe_x + empty_half <= right);
+        }
+
+        let long_zh = player_facing_resource_summary(
+            r#"energy:{"amount":72,"unit":"%"} · iron_ore:{"amount":5,"unit":"kg"} · alloy_plate:{"amount":2,"unit":"pcs"} · rare_earth_oxide:{"amount":4,"unit":"kg"}"#,
+            "zh-CN",
+        );
+        let (lane_left, lane_right) = resource_readout_horizontal_bounds(318.0, true);
+        let visible = visible_resource_summary(&long_zh, lane_right - lane_left);
+        let half_width = resource_readout_text_width(&visible) / 2.0;
+        let center = resource_readout_canvas_x(318.0, &visible, lane_left, lane_right);
+
+        assert!(visible.ends_with('…'));
+        assert!(resource_readout_text_width(&visible) <= lane_right - lane_left);
+        assert!(center - half_width >= lane_left);
+        assert!(center + half_width <= lane_right);
     }
 }
 

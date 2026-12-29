@@ -80,14 +80,19 @@ export function ProductValidationQuotePanel(props) {
   const [amount, setAmount] = createSignal("1");
   const [requesting, setRequesting] = createSignal(false);
   const [localError, setLocalError] = createSignal("");
+  const [inputRevision, setInputRevision] = createSignal(0);
+  const [submittedRevision, setSubmittedRevision] = createSignal(0);
   const remote = () => props.requestState || {};
   const tr = props.tr;
   const locale = () => props.locale;
+  const pending = () => requesting() || remote().status === "pending";
+  const stale = () => Boolean(props.quote) && (inputRevision() !== submittedRevision() || (props.quote.product_id != null && String(props.quote.product_id).trim() !== productId().trim()));
+  const markDirty = () => setInputRevision((rev) => rev + 1);
   const error = () => remote().status === "error" || localError()
     ? tr(locale(), "无法获取产品验证预估。请检查连接、玩家会话和产品输入后重试。", "Could not get the product validation quote. Check the connection, player session, and product input, then retry.")
     : "";
   async function requestQuote(event) {
-    event.preventDefault(); setLocalError(""); setRequesting(true);
+    event.preventDefault(); setLocalError(""); setSubmittedRevision(inputRevision()); setRequesting(true);
     try {
       const result = await props.requestProductValidationQuote(productId(), amount());
       if (!result?.ok) setLocalError(result?.reason || "quote failed");
@@ -97,13 +102,15 @@ export function ProductValidationQuotePanel(props) {
     <div class="panel__header"><div class="stack stack--compact"><div class="panel__eyebrow">{tr(locale(), "提交前估价", "Before You Commit")}</div><div class="panel__title">{tr(locale(), "产品验证预估", "Product Validation Quote")}</div></div></div>
     <div class="panel__body stack">
       <form class="stack stack--compact" data-testid="product-validation-quote-request-form" onSubmit={requestQuote}>
-        <label><span>{tr(locale(), "产品 ID", "Product ID")}</span><input aria-label={tr(locale(), "产品 ID", "Product ID")} value={productId()} onInput={(event) => setProductId(event.currentTarget.value)} /></label>
-        <label><span>{tr(locale(), "数量", "Amount")}</span><input aria-label={tr(locale(), "数量", "Amount")} type="number" min="1" step="1" inputmode="numeric" value={amount()} onInput={(event) => setAmount(event.currentTarget.value)} /></label>
-        <button type="submit" class="button button--secondary" disabled={requesting()}>{requesting() ? tr(locale(), "正在请求预估…", "Requesting quote…") : tr(locale(), "请求预估", "Request quote")}</button>
+        <label><span>{tr(locale(), "产品 ID", "Product ID")}</span><input aria-label={tr(locale(), "产品 ID", "Product ID")} value={productId()} onInput={(event) => { setProductId(event.currentTarget.value); markDirty(); }} /></label>
+        <label><span>{tr(locale(), "数量", "Amount")}</span><input aria-label={tr(locale(), "数量", "Amount")} type="number" min="1" step="1" inputmode="numeric" value={amount()} onInput={(event) => { setAmount(event.currentTarget.value); markDirty(); }} /></label>
+        <button type="submit" class="button button--secondary" disabled={pending()}>{pending() ? tr(locale(), "正在请求预估…", "Requesting quote…") : tr(locale(), "请求预估", "Request quote")}</button>
       </form>
       {error() ? <div class="feedback-summary feedback-summary--error" role="alert">{error()}</div> : null}
-      {remote().status === "received" ? <div class="feedback-summary" role="status">{tr(locale(), "预估已返回；请在确认前查看建议。", "Quote received; review the guidance before confirmation.")}</div> : null}
-      {props.quote ? <ProductValidationQuoteCard quote={props.quote} locale={locale()} tr={tr} /> : null}
+      {remote().status === "pending" ? <div class="feedback-summary" role="status">{tr(locale(), "正在刷新预估；旧预估已失效。", "Refreshing the quote; the previous quote is no longer current.")}</div> : null}
+      {remote().status === "received" && !stale() ? <div class="feedback-summary" role="status">{tr(locale(), "预估已返回；请在确认前查看建议。", "Quote received; review the guidance before confirmation.")}</div> : null}
+      {stale() && remote().status !== "pending" ? <div class="feedback-summary feedback-summary--warn" role="status">{tr(locale(), "输入已变更；当前预估已过期。请重新请求预估后再继续。", "Inputs changed; this quote is stale. Request a new quote before proceeding.")}</div> : null}
+      {props.quote && remote().status !== "pending" ? <ProductValidationQuoteCard quote={props.quote} locale={locale()} tr={tr} /> : null}
     </div>
   </section>;
 }

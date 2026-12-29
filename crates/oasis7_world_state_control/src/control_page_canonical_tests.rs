@@ -1,13 +1,5 @@
 use super::*;
-fn work() -> CanonicalCborWorkV1 {
-    CanonicalCborWorkV1 {
-        visits_remaining: 10_000_000,
-        bytes_remaining: 128 << 20,
-        max_depth: 64,
-        max_map_keys: 256,
-        max_key_bytes: 4096,
-    }
-}
+use crate::control_page_test_support::{large_work as work, zero_io};
 
 #[test]
 fn canonical_erased_cancellation_keeps_exact_stream_compare_work_and_polls() {
@@ -62,11 +54,7 @@ fn canonical_erased_cancellation_keeps_exact_stream_compare_work_and_polls() {
             !mismatch
         );
         let new_polls = Cell::new(0usize);
-        let mut quota = ValueIoBudget {
-            nodes_remaining: 0,
-            read_bytes_remaining: 0,
-            write_bytes_remaining: 0,
-        };
+        let mut quota = zero_io();
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1000, || {
             new_polls.set(new_polls.get() + 1);
             false
@@ -105,11 +93,7 @@ fn canonical_erased_compare_restores_spent_work_on_cancel_but_never_after_panic(
     let bytes = oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap();
     for panic in [false, true] {
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
-        let mut quota = ValueIoBudget {
-            nodes_remaining: 0,
-            read_bytes_remaining: 0,
-            write_bytes_remaining: 0,
-        };
+        let mut quota = zero_io();
         let armed = Cell::new(false);
         let polls = Cell::new(0);
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1000, || {
@@ -160,11 +144,7 @@ fn required_canonical_cbor_rejects_changed_truncated_and_extended_originals() {
     bytes.push(0);
     for original in [changed, short, bytes] {
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
-        let mut quota = ValueIoBudget {
-            nodes_remaining: 0,
-            read_bytes_remaining: 0,
-            write_bytes_remaining: 0,
-        };
+        let mut quota = zero_io();
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 0, || false).unwrap();
         let baseline = memory.used();
         assert!(matches!(
@@ -187,11 +167,7 @@ fn required_canonical_cbor_shares_work_and_releases_scratch_on_final_cancel() {
     let mut final_poll = 0;
     for cancel in [false, true] {
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
-        let mut quota = ValueIoBudget {
-            nodes_remaining: 0,
-            read_bytes_remaining: 0,
-            write_bytes_remaining: 0,
-        };
+        let mut quota = zero_io();
         let polls = Cell::new(0);
         let stop = final_poll;
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 0, || {
@@ -233,11 +209,7 @@ fn definite_preflight_shares_work_across_originals_and_latches_exhaustion() {
     let bytes = [0x82, 1, 0x81, 2];
     for (visits, size, depth) in [(8, 8, 2), (7, 8, 2), (8, 7, 2), (8, 8, 1)] {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        let mut quota = ValueIoBudget {
-            nodes_remaining: 0,
-            read_bytes_remaining: 0,
-            write_bytes_remaining: 0,
-        };
+        let mut quota = zero_io();
         let mut budget = work();
         budget.visits_remaining = visits;
         budget.bytes_remaining = size;
@@ -270,11 +242,7 @@ fn definite_preflight_rejects_partial_extra_indefinite_and_interrupted_inputs() 
     use std::cell::Cell;
     for bytes in [&[0x62, b'a'][..], &[0, 1], &[0x9f, 1, 0xff], &[0x82, 1, 2]] {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        let mut quota = ValueIoBudget {
-            nodes_remaining: 0,
-            read_bytes_remaining: 0,
-            write_bytes_remaining: 0,
-        };
+        let mut quota = zero_io();
         let polls = Cell::new(0);
         let cancel = bytes[0] == 0x82;
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 0, || {

@@ -55,7 +55,7 @@ mod state {
 }
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod tests;
-#[cfg(all(not(target_arch = "wasm32"), test, feature = "test_tier_full"))]
+#[cfg(all(not(target_arch = "wasm32"), test))]
 pub(crate) use world::event_processing::MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod transaction;

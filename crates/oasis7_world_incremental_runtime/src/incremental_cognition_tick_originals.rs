@@ -107,13 +107,7 @@ where
                 MemoryClass::Ordinary,
             )
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: &mut context.cancelled,
-        };
+        let mut records = crate::inventory_reader!(context);
         let scheduler_field = CognitionJsonFieldV1::SchedulerState;
         let scheduler = read_original(
             scheduler_field,

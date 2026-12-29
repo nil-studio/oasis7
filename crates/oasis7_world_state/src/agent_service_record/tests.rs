@@ -21,6 +21,7 @@ fn claim_state(target_agent_id: &str, owner_id: &str, generation: u64) -> AgentC
         }),
         target_agent_id: target_agent_id.to_string(),
         claim_owner_id: owner_id.to_string(),
+        owner_account_id: None,
         reputation_tier: 0,
         slot_index: 1,
         activation_fee_amount: 0,

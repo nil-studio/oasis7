@@ -1,6 +1,7 @@
 //! Trusted platform grants and physical inventory. Browser commands carry no
 //! destination, binding, issuer, service identity, secrets or allocation hints.
 use super::super::{Catalog, bounded, https_origin, parse_bounded_json, valid_binding, valid_id};
+use super::replacement::{Approval, Plan, reserved};
 use super::{Command, Error, Principal, Result, Slot};
 use crate::account_service::config::key;
 use serde::Deserialize;
@@ -9,6 +10,8 @@ use std::collections::BTreeSet;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Source {
+    #[serde(default)]
+    pub replacement: Option<Plan>,
     pub id: String,
     pub service_id: String,
     pub environments: Vec<String>,
@@ -30,11 +33,12 @@ pub(in crate::account_service) struct Policy {
     pub(super) revision: u64,
     pub(super) fingerprint: String,
     inventory: Inventory,
+    pub(super) approval: Option<Approval>,
     pub(super) reserved_names: BTreeSet<String>,
 }
 
 pub(super) fn new_id(id: &str) -> bool {
-    valid_id(id) && !matches!(id, "production" | "test" | "technical-preview-b1")
+    valid_id(id) && !reserved(id)
 }
 
 fn unique(values: &[String], limit: usize, valid: impl Fn(&str) -> bool) -> bool {
@@ -68,7 +72,15 @@ impl Policy {
                 || !(1..=10000).contains(&source.max_calls)
                 || source.expires_at_unix == 0
                 || !unique(&source.operators, 16, |s| bounded(s, 128) && s.trim() == s)
-                || !unique(&source.environments, 64, new_id)
+                || !unique(
+                    &source.environments,
+                    64,
+                    if source.replacement.is_some() {
+                        valid_id
+                    } else {
+                        new_id
+                    },
+                )
                 || source
                     .environments
                     .iter()
@@ -110,13 +122,72 @@ impl Policy {
         if sites.iter().any(|e| !bindings.contains(&e.binding)) {
             return Err(Error::Configuration);
         }
+        let mut retired = BTreeSet::new();
+        let mut retired_workers = BTreeSet::new();
+        let mut retired_namespaces = BTreeSet::new();
+        let mut retired_origins = BTreeSet::new();
+        for source in &inventory.sources {
+            let Some(plan) = &source.replacement else {
+                continue;
+            };
+            let mut slots = inventory
+                .slots
+                .iter()
+                .filter(|s| s.source.as_ref() == Some(&source.id));
+            let slot = slots.next().ok_or(Error::Configuration)?;
+            if slots.next().is_some()
+                || !plan.valid(&source.environments, &source.service_id, slot)
+                || !retired.insert(&plan.retired_service_id)
+                || !retired_workers.insert(&plan.retired_worker)
+                || !retired_namespaces.insert(plan.retired_namespace.to_ascii_lowercase())
+                || !retired_origins.insert(&plan.retired_origin)
+                || plan.retired_origin == registry.origin
+                || inventory.slots.iter().any(|s| plan.overlaps(s))
+                || inventory.sources.iter().any(|s| {
+                    s.service_id == plan.retired_service_id
+                        || (s.id != source.id && s.service_id == source.service_id)
+                })
+                || sites.iter().any(|s| {
+                    s.service_id == plan.retired_service_id
+                        || s.service_id == source.service_id
+                        || s.name.to_lowercase() == plan.environment
+                })
+            {
+                return Err(Error::Configuration);
+            }
+        }
         Ok(Self {
+            approval: None,
             issuer: registry.issuer.clone(),
             revision: inventory.revision,
             fingerprint: blake3::hash(raw).to_hex().to_string(),
             reserved_names: sites.iter().map(|e| e.name.to_lowercase()).collect(),
             inventory,
         })
+    }
+
+    pub(in crate::account_service) fn set_approval(&mut self, raw: Option<String>) {
+        self.approval = Approval::read(raw);
+    }
+
+    pub(super) fn opening(&self, source: &Source, actor: &Principal, now: u64) -> Option<Command> {
+        let approval = self.approval.as_ref()?;
+        let slot = self
+            .slots()
+            .find(|s| s.source.as_ref() == Some(&source.id))?;
+        let command = source
+            .replacement
+            .as_ref()?
+            .command(actor, slot, &source.service_id, approval, now)
+            .ok()?;
+        if actor.expires_at_unix <= now.saturating_add(30)
+            || approval.until <= now.saturating_add(30)
+            || !matches!(command.action, super::Action::Create {max_calls, expires_at_unix,..}
+                if max_calls <= source.max_calls && expires_at_unix <= source.expires_at_unix)
+        {
+            return None;
+        }
+        Some(command)
     }
 
     pub(super) fn source(&self, command: &Command) -> Result<&Source> {

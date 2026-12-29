@@ -1170,6 +1170,33 @@ class Production(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'unsafe production path'):
             self.invoke('prepare')
 
+    def test_query_batch_phase_error_records_bounded_stderr_tail(self):
+        self.observation()
+        self.prepare_ok()
+        real_runner_factory = self.runner_factory
+        def failing_runner(args, terminal, end):
+            base = real_runner_factory(args, terminal, end)
+            class FailingRunner:
+                def __init__(self):
+                    self.end = base.end
+                    self.terminal = base.terminal
+                def __call__(self, argv, name, limit=None, **options):
+                    if name == 'default-query-batch':
+                        terminal['stage'] = name
+                        (args.output / (name + '.log.stderr')).write_bytes(b'x' * 2100 + b'FATAL_EVALUATOR_OOM\n')
+                        raise m.runtime.PhaseError({'stage': name, 'exit': 2, 'error': 'EXIT_2',
+                                                    'failure_kind': 'exit', 'cleanup_errors': []})
+                    return base(argv, name, limit, **options)
+            return FailingRunner()
+        with patch.object(m, 'Runner', side_effect=failing_runner):
+            self.assertEqual(self.invoke('run'), 1)
+        terminal = self.terminal('run')
+        self.assertEqual(terminal['queries_status'], 'INCOMPLETE')
+        self.assertEqual(terminal['primary_failure']['stage'], 'default-query-batch')
+        self.assertIn('PhaseError:', terminal['primary_failure']['error'])
+        self.assertEqual(len(terminal['primary_failure']['stderr_tail']), 2048)
+        self.assertTrue(terminal['primary_failure']['stderr_tail'].endswith('FATAL_EVALUATOR_OOM\n'))
+
 
 def validate_real_production_bindings(test, codeql, work, output, *, end, run):
     """The original 37 consumer; the caller owns the only deadline and evidence."""
@@ -1452,6 +1479,7 @@ class RealNegativeProjectionQL(unittest.TestCase):
             self.assertEqual(observed['v7'], observed['negative'])
             self.assertEqual(ql.read_text(), NEGATIVE_PROJECTION_QL)
             m.verify_negative_projection_identity(original, work, output, end)
+
 
 
 if __name__ == '__main__':

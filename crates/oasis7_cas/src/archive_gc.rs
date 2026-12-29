@@ -260,11 +260,29 @@ mod tests {
     use crate::BlobStore;
     use std::collections::BTreeSet;
 
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
+        }
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn archive_gc_prepays_scan_and_refuses_foreign_or_oversized_pins() {
-        let root = std::env::temp_dir().join(format!("o7-archive-gc-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
-        let store = LocalCasStore::new(&root);
+        let temp = TempDir::new("o7-archive-gc");
+        let root = temp.path();
+        fs::create_dir(root).unwrap();
+        let store = LocalCasStore::new(root);
         let first = store.put_bytes(b"manifest").unwrap();
         let second = store.put_bytes(b"chunk").unwrap();
         let orphan = store.put_bytes(b"unused").unwrap();
@@ -314,6 +332,5 @@ mod tests {
         assert_eq!(memory.used(), 0);
         assert!(store.has(&first).unwrap() && store.has(&second).unwrap());
         assert!(!store.has(&orphan).unwrap());
-        fs::remove_dir_all(root).unwrap();
     }
 }

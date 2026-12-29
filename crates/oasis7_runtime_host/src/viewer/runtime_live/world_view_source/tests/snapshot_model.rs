@@ -291,6 +291,7 @@ fn same_cursor_provider_read_cannot_transfer_publication_to_a_new_reader() {
         }),
         service_events: Vec::new(),
         intent_results: Vec::new(),
+        participant_admission_active: None,
     };
     let dispatch = server
         .apply_chain_linked_runtime_update(mismatched, &mut RuntimeLiveSession::new())
@@ -400,6 +401,7 @@ fn empty_same_height_candidate_cannot_replace_playable_installation() {
         }),
         service_events: Vec::new(),
         intent_results: Vec::new(),
+        participant_admission_active: None,
     };
     let mut session = RuntimeLiveSession::new();
     session.subscribed.insert(ViewerStream::Snapshot);

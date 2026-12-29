@@ -708,6 +708,17 @@ mod tests {
         assert_eq!(m.retain_uncommitted_pending(&queued).unwrap().len(), 3);
     }
 
+    #[track_caller]
+    fn assert_consensus_err<T: std::fmt::Debug>(res: Result<T, NodeError>, expected_reason: &str) {
+        assert!(
+            matches!(
+                res,
+                Err(NodeError::Consensus { ref reason }) if reason == expected_reason
+            ),
+            "expected Consensus({expected_reason:?}), got {res:?}"
+        );
+    }
+
     #[test]
     fn refuses_invalid_rotations_preserves_h_plus_two_and_verifies_cold_resume() {
         let src = source();
@@ -715,20 +726,29 @@ mod tests {
         let s2 = h("set", 2);
         let mut m =
             BftSuccessorRotationMachineV1::from_source(src.clone(), 1, s1.clone(), 5).unwrap();
-        assert!(
-            m.record_nonempty_commit(mk_step(102, 1, 1, &s1, None))
-                .is_err()
+        assert_consensus_err(
+            m.record_nonempty_commit(mk_step(102, 1, 1, &s1, None)),
+            "wire-3 committed step rejected",
         );
         let mut empty = mk_step(101, 1, 1, &s1, None);
         empty.actions.clear();
         empty.action_root = compute_consensus_action_root(&empty.actions).unwrap();
-        assert!(m.record_nonempty_commit(empty).is_err());
+        assert_consensus_err(
+            m.record_nonempty_commit(empty),
+            "wire-3 committed step rejected",
+        );
         commit_range(&mut m, 1..=31, &s1);
-        assert!(m.prepare_successor_window().is_err());
+        assert_consensus_err(
+            m.prepare_successor_window(),
+            "wire-3 prepare refused before offset 32",
+        );
         commit_range(&mut m, 32..=32, &s1);
         assert_eq!(m.prepare_successor_window().unwrap(), 1);
         let (c32, p32, e32, _) = artifacts(&m, 1, 5);
-        assert!(m.seal_window(c32, &p32, &e32).is_err());
+        assert_consensus_err(
+            m.seal_window(c32, &p32, &e32),
+            "wire-3 seal requires 64 unsealed commits",
+        );
         commit_range(&mut m, 33..=63, &s1);
         let mut pin = BftPendingTransitionWindowPinV1 {
             source_height: 164,
@@ -737,13 +757,16 @@ mod tests {
             target_authority_epoch: 2,
         };
         let invalid_epoch = mk_step(164, 64, 1, &s1, Some(pin.clone()));
-        assert!(m.record_nonempty_commit(invalid_epoch).is_err());
+        assert_consensus_err(
+            m.record_nonempty_commit(invalid_epoch),
+            "wire-3 new transition height/epoch invalid",
+        );
         pin.target_authority_epoch = 1;
         m.record_nonempty_commit(mk_step(164, 64, 1, &s1, Some(pin)))
             .unwrap();
-        assert!(
-            m.record_nonempty_commit(mk_step(165, 65, 1, &s1, None))
-                .is_err()
+        assert_consensus_err(
+            m.record_nonempty_commit(mk_step(165, 65, 1, &s1, None)),
+            "wire-3 committed step rejected",
         );
         let (cut, pm, em, inst) = artifacts(&m, 1, 8);
         m.seal_window(cut, &pm, &em).unwrap();
@@ -754,16 +777,25 @@ mod tests {
         s.cut.header_id = h("forged sealed head", 164);
         let minimum = &m.minimum_checkpoint_digest;
         let cold = tampered.verify_cold_resume(&src, 0, minimum, 5, m.last_head.as_ref());
-        assert!(cold.is_err());
+        assert_consensus_err(cold, "wire-3 cold resume sealed phase mismatch");
         let mut stale = inst.clone();
         stale.lease_generation = 4;
-        assert!(m.adopt_successor_window(&stale).is_err());
+        assert_consensus_err(
+            m.adopt_successor_window(&stale),
+            "wire-3 successor install unauthenticated or mismatched",
+        );
         let mut forged = inst.clone();
         forged.cut_head.header_id = h("forged", 9);
-        assert!(m.adopt_successor_window(&forged).is_err());
+        assert_consensus_err(
+            m.adopt_successor_window(&forged),
+            "wire-3 successor install unauthenticated or mismatched",
+        );
         let mut dropped = inst.clone();
         dropped.successor_schedule.pending_transition = None;
-        assert!(m.adopt_successor_window(&dropped).is_err());
+        assert_consensus_err(
+            m.adopt_successor_window(&dropped),
+            "wire-3 successor install unauthenticated or mismatched",
+        );
         m.adopt_successor_window(&inst).unwrap();
         commit_range(&mut m, 65..=65, &s1);
         assert_eq!(m.active_schedule.authority_epoch, 1);
@@ -771,11 +803,11 @@ mod tests {
         let saved = m.clone();
         let d_min = saved.minimum_checkpoint_digest.clone();
         let d_head = saved.last_head.clone();
-        assert!(
+        assert_consensus_err(
             saved
                 .clone()
-                .verify_cold_resume(&src, 1, &d_min, 7, d_head.as_ref())
-                .is_err()
+                .verify_cold_resume(&src, 1, &d_min, 7, d_head.as_ref()),
+            "wire-3 cold resume pins or window invariants rejected",
         );
         let mut resumed = saved
             .verify_cold_resume(&src, 1, &d_min, 9, d_head.as_ref())

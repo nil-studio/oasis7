@@ -1,73 +1,42 @@
-//! Native L4 process-local World construction and recovery; no lower-layer reverse dependency.
+//! Native L3 authenticated Viewer/session-worker host over world and agent runtime hosts.
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_provider_decision::agent;
+pub(crate) use oasis7_provider_decision::agent;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_provider_decision::agent_api_compat;
-pub use oasis7_provider_decision::async_agent_runner_retry;
+pub(crate) use oasis7_provider_decision::decision_provider;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime_world_host::bootstrap;
+pub(crate) use oasis7_provider_decision::provider_json_admission;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod cognition_policy;
-pub use oasis7_provider_decision::cognition_response_identity;
+pub(crate) use oasis7_provider_decision::provider_loopback_http;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_provider_decision::decision_provider;
+pub(crate) use oasis7_provider_decision::provider_material_capture;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod feedback;
+pub(crate) use oasis7_runtime_agent_host::agent_execution;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime_world_host::flywheel_projection;
+pub(crate) use oasis7_runtime_agent_host::cognition_policy;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime_world_host::gameplay_actions;
+pub(crate) use oasis7_runtime_agent_host::feedback;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime_world_host::gameplay_service;
+pub(crate) use oasis7_runtime_agent_host::harness_authority;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod harness_authority;
+pub(crate) use oasis7_runtime_agent_host::hosted_service_cognition_primitives;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod hosted_service_cognition_primitives;
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
-#[doc(hidden)]
-#[path = "hosted_service_probes_test_support.rs"]
-pub mod hosted_service_probes;
+pub(crate) use oasis7_runtime_agent_host::hosted_service_reconciliation;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod hosted_service_reconciliation;
-pub use oasis7_provider_decision::llm_prompt_profile;
-pub use oasis7_provider_decision::llm_request_budget;
+pub(crate) use oasis7_runtime_agent_host::provider_loopback_adapter;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_provider_decision::provider_json_admission;
-pub use oasis7_provider_decision::provider_json_shape;
+pub(crate) use oasis7_runtime_agent_host::runner;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod provider_loopback_adapter;
+pub(crate) use oasis7_runtime_world_host::bootstrap;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_provider_decision::provider_loopback_http;
+pub(crate) use oasis7_runtime_world_host::flywheel_projection;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_provider_decision::provider_material_capture;
-pub use oasis7_provider_decision::provider_transport_url;
+pub(crate) use oasis7_runtime_world_host::gameplay_actions;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use oasis7_runtime_world_host::gameplay_service;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod runner;
-pub use oasis7_runtime_world_host::simulator_archive;
+pub(crate) use oasis7_runtime_world_host::simulator_archive;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod world_service_feedback_host;
-
-pub mod agent_execution {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod agent_harness_adapter;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod async_agent_pilot;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod async_agent_runner;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod continuous_agent_harness;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod llm_agent;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod runner;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod turn_engine;
-}
-
-pub use oasis7_provider_decision::llm_decision_field_identity;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime_world_host::{install_runtime_capabilities, world};
+pub(crate) use oasis7_runtime_world_host::{install_runtime_capabilities, world};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod agent_chat_projection_tests;
@@ -75,13 +44,6 @@ mod agent_chat_projection_tests;
 mod game_task_projection_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod ordinary_starter_legacy_claim_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod source_compiler_tests;
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "tests/mod.rs"]
-mod simulator_tests;
-
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod world_view_spatial_tests;
 
@@ -106,7 +68,7 @@ pub(crate) mod simulator {
     pub use crate::cognition_policy::*;
     pub use crate::decision_provider::*;
     pub use crate::decision_provider::{DecisionResponse, FeedbackEnvelope, ProviderDecision};
-    pub use crate::provider_json_admission;
+    pub(crate) use crate::provider_json_admission;
     pub use crate::provider_loopback_adapter::ProviderLoopbackAdapter;
     pub use crate::provider_loopback_http::*;
     pub use crate::provider_material_capture::*;
@@ -124,7 +86,8 @@ pub(crate) mod simulator {
 pub(crate) use oasis7_runtime as runtime;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use oasis7_runtime::agent_state as models;
-pub use oasis7_simulator::GeoPos;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use oasis7_simulator::GeoPos;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_world_service as world_service;
 #[cfg(not(target_arch = "wasm32"))]
@@ -142,6 +105,8 @@ pub(crate) mod formal_read_fixtures;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod game_read_api;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod phase4_wave2_tactical_host;
 #[cfg(not(target_arch = "wasm32"))]
 mod web_session;
 #[cfg(all(test, not(target_arch = "wasm32")))]

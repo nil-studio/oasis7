@@ -2,12 +2,17 @@ import { normalizePhase4Wave1Surface } from "./phase4_wave1_surface.js";
 import { normalizeRecipeSubstitution } from "./recipe_substitution.js";
 import { feedbackForScope } from "./viewer_feedback_scope.js";
 import {
+  buildParticipantEntryRouting,
+  buildRecentIntentReceipt,
   projectGameplayReceiptFeedback,
   firstClaimAwaitingOutcome,
   gameplayExecutionStateLabel,
   isClaimAction,
   claimActionAwaitingSync,
   resolveGameplayExecutionCause,
+  resolveGameplayBlockerLabel,
+  resolveGameplayExecutionSummary,
+  resolveControlProofSummary,
 } from "./viewer_gameplay_receipt_feedback.js";
 import { normalizeIndustrialStarterProfile } from "./industrial_starter_outcome.js";
 import { normalizeViewerAvailableActions } from "./viewer_feedback_actions.js";
@@ -17,7 +22,12 @@ import { buildWaitResolutionQuoteDisplayModel } from "./viewer_wait_resolution_q
 import { normalizeFirstDeliveryPreview } from "./first_delivery_preview_display_model.js";
 import { normalizeFactoryProductionFailureDisposition } from "./viewer_factory_failure_disposition_display_model.js";
 import { createViewerPromptFeedbackModule } from "./viewer_prompt_feedback_module.js";
-import { localizeGameplaySnapshotProjection } from "./viewer_gameplay_snapshot_i18n.js";
+import {
+  localizeGameplaySnapshotProjection,
+  localizeStructuredGameplayReason,
+  normalizeStructuredGameplayCode,
+} from "./viewer_gameplay_snapshot_i18n.js";
+import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 const isByproductKind = (k) => ["slag", "waste_resin", "structural_waste", "scrap"].includes(k) || String(k).endsWith("_scrap"), isSettledOutputKind = (f, spec, k) => spec?.per_kind_capacity?.[k] != null || isByproductKind(k) ? true : f.input_ledger === f.output_ledger && ["structural_frame", "heat_coil", "refractory_brick", "circuit_board", "servo_motor"].includes(k) ? false : ["iron_ore", "copper_ore", "silicate_ore", "carbon_fuel"].includes(k) ? Boolean(f.spec?.tags?.includes("miner")) : !(f.input_ledger === f.output_ledger && ["iron_ingot", "copper_wire", "polymer_resin", "alloy_plate"].includes(k) && f.spec?.tags?.includes("assembler") && !f.spec?.tags?.includes("smelter"));
 export function deriveFactoryCapabilityBackpressureView(snapshot, gameplay) {
   const direct = gameplay?.factory_capability_backpressure ?? gameplay?.factoryCapabilityBackpressure, st = snapshot?.runtime_snapshot?.state, raw = st?.module_states?.["m4.capability_backpressure.v1"]; if (direct && typeof direct === "object") return direct; if (!st) return null;
@@ -73,11 +83,14 @@ export function createViewerFeedbackModule({
       kind: feedback.kind,
       action: feedback.action,
       agentId: feedback.agentId || null,
-      requestId: feedback.requestId || response?.request_id || null,
-      requestAuthNonce: feedback.requestAuthNonce ?? null,
+      targetAgentId: feedback.targetAgentId || feedback.agentId || response?.target_agent_id || null,
+      requestId: feedback.requestId || response?.request_id || feedback.correlation || response?.correlation || null,
+      correlation: feedback.correlation || response?.correlation || null,
+      requestAuthNonce: feedback.requestAuthNonce ?? response?.request_auth_nonce ?? null,
       accepted: feedback.accepted,
       stage: feedback.stage,
       ok: feedback.ok,
+      code: feedback.code || response?.reason_code || response?.code || normalizeStructuredGameplayCode(feedback.reason || response?.message) || null,
       reason: feedback.reason || null,
       effect: feedback.effect || null,
       response: clone(response) || null,
@@ -90,12 +103,16 @@ export function createViewerFeedbackModule({
         return resultCode;
       }
     }
-    if (feedback?.stage !== "error") {
+    if (!["error", "rejected", "expired", "blocked"].includes(feedback?.stage)) {
       return null;
     }
-    const responseCode = String(feedback?.response?.reason_code || feedback?.response?.code || "").trim();
-    if (responseCode) {
-      return responseCode;
+    const directCode = String(feedback?.code || feedback?.response?.reason_code || feedback?.response?.code || "").trim();
+    if (directCode) {
+      return normalizeStructuredGameplayCode(directCode) || directCode;
+    }
+    const inferred = normalizeStructuredGameplayCode(feedback?.reason || feedback?.response?.message || null);
+    if (inferred) {
+      return inferred;
     }
     const effectCode = String(feedback?.effect || "").trim();
     return effectCode || null;
@@ -198,6 +215,14 @@ export function createViewerFeedbackModule({
         return description;
       }
       if (feedback.kind === "gameplay_action") {
+        const structured = localizeStructuredGameplayReason(code, locale, diagnostics);
+        if (structured) {
+          description.code = structured.code;
+          description.label = structured.label;
+          description.summary = structured.message;
+          description.detail = structured.hint;
+          return description;
+        }
         description.label = isLocaleZh(locale) ? "玩法动作失败" : "Gameplay action failed";
         description.summary = rejectionSummary("正式玩法动作没有完成。", "The gameplay action did not complete.");
         description.detail = rejectionDetail(
@@ -274,6 +299,23 @@ export function createViewerFeedbackModule({
           : "Wait for snapshot update before proceeding.";
         return description;
       }
+      if (feedback.stage === "rejected" || feedback.stage === "expired") {
+        const fallbackCode = feedback.stage === "expired" ? "world_service_intent_expired" : "action_rejected";
+        const structured = localizeStructuredGameplayReason(code || fallbackCode, locale, diagnostics);
+        description.code = structured?.code || code || fallbackCode;
+        description.label = structured?.label
+          || (feedback.stage === "expired"
+            ? (isLocaleZh(locale) ? "玩法意图已过期" : "Gameplay intent expired")
+            : (isLocaleZh(locale) ? "玩法动作被拒绝" : "Gameplay action rejected"));
+        description.summary = structured?.message
+          || rejectionSummary("正式玩法动作在执行前被拒绝。", "The gameplay action was rejected before execution.");
+        description.detail = structured?.hint
+          || rejectionDetail(
+            "请核对原请求关联信息与刷新后的可用动作后再决定下一步。",
+            "Review the correlated request details and refreshed available actions before taking the next step.",
+          );
+        return description;
+      }
       if (feedback.stage === "ack") {
         const acceptedAtTick = Number(feedback?.response?.accepted_at_tick || 0);
         const message = String(feedback?.response?.message || "");
@@ -292,8 +334,10 @@ export function createViewerFeedbackModule({
               : "Watch gameplay feedback or the refreshed snapshot for the next world-state change.");
         return description;
       }
+      const zhEffects = { "queued for signing and send": "已入队等待签名与发送", "registering player session": "正在注册玩家会话", "building auth proof": "正在构建签名凭证", "original request context changed before send": "原始请求上下文在发送前已变更", "gameplay action sent; waiting for ack": "玩法动作已发送；正在等待受理回执", "request received; waiting for authoritative result and owner binding": "请求已接收；正在等待权威结果与归属绑定", "refreshing player session": "正在刷新玩家会话", "hosted authorization expired; reconciling authoritative result": "托管授权已过期；正在核对权威执行结果", "player session refresh blocked by current account Agent boundary": "当前账号的 Agent 边界阻止了玩家会话刷新" };
+      const localizedEffect = isLocaleZh(locale) && feedback.effect ? (zhEffects[feedback.effect] || feedback.effect.replace(/^gameplay action accepted at tick (\d+)$/, "玩法动作已在第 $1 步受理")) : feedback.effect;
       description.label = isLocaleZh(locale) ? "玩法动作进行中" : "Gameplay action in progress";
-      description.summary = feedback.effect || (isLocaleZh(locale) ? "玩法动作请求正在处理。" : "Gameplay action request is in flight.");
+      description.summary = localizedEffect || (isLocaleZh(locale) ? "玩法动作请求正在处理。" : "Gameplay action request is in flight.");
       description.detail = isLocaleZh(locale)
         ? "请等待受理回执或新的玩法快照更新。"
         : "Wait for ack/error or a new gameplay snapshot update.";
@@ -389,34 +433,80 @@ export function createViewerFeedbackModule({
       emptyEntityBlocker,
       firstAgentClaimSyncPending,
     });
+    const runtimeConfig = (() => { try { return viewerRuntimeConfig?.() || {}; } catch { return {}; } })();
     // A registered binding is only a pending display hint; it grants no command authority.
     // The private signed owner read and backend ownership checks remain authoritative.
-    if (boundOwnerSync) availableActions = availableActions.filter(action => action.actionId !== "claim_first_agent");
+    if (boundOwnerSync) {
+      availableActions = availableActions.filter(action => action.actionId !== "claim_first_agent");
+    }
     const {localGameplayFeedback,recentFeedback} = projectGameplayReceiptFeedback(gameplay,lastGameplayActionFeedback,intentTarget);
     const runtimeBlockerKind = gameplay.blocker_kind || null;
     const runtimeBlockerDetail = gameplay.blocker_detail || null;
     const runtimeAlreadyPublishedEmptyEntityBlocker = !boundOwnerSync
       && runtimeBlockerKind === "runtime_snapshot_empty_entities";
     const recentStage = String(recentFeedback?.stage || "").trim().toLowerCase();
+    const recentActionNorm = String(recentFeedback?.action || "").replace(/^gameplay_action:/, "").trim();
+    const isGoalAffectingRecentFeedback = Boolean(recentFeedback && recentActionNorm && recentActionNorm !== "request_snapshot");
+    const recentFeedbackRejectedOrExpired = isGoalAffectingRecentFeedback && ["rejected", "expired", "error"].includes(recentStage);
+    const recentFeedbackPendingOrUnknown = isGoalAffectingRecentFeedback && ["pending", "received", "unknown", "sent", "queued", "submitted"].includes(recentStage);
+    const recentStructuredReason = recentFeedback
+      ? localizeStructuredGameplayReason(recentFeedback.code, locale, recentFeedback.reason)
+      : null;
     const pendingEmptyWorldClaimSync = Boolean(
       emptyEntityBlocker
       && (claimActionAwaitingSync(recentFeedback) || claimActionAwaitingSync(pendingClaim))
     );
-    const resolvedStageStatus = pendingEmptyWorldClaimSync
-      ? gameplay.stage_status || "accepted"
-      : emptyEntityBlocker ? "blocked" : gameplay.stage_status || null;
-    const resolvedBlockerKind = runtimeAlreadyPublishedEmptyEntityBlocker
+    const participantRouting = buildParticipantEntryRouting({
+      auth: state.auth,
+      hostedAccess: state.hostedAccess,
+      runtimeConfig,
+      modelAgents,
+      availableActions,
+      recentFeedback,
+      recentStructuredReason,
+      recentStage,
+      recentFeedbackRejectedOrExpired,
+      recentFeedbackPendingOrUnknown,
+      locale,
+      localeText,
+    });
+    availableActions = participantRouting.availableActions;
+    const participantEntry = participantRouting.participantEntry;
+    const baseBlockerKind = runtimeAlreadyPublishedEmptyEntityBlocker
       ? runtimeBlockerKind
       : emptyEntityBlocker
         ? emptyEntityBlocker.blockerKind
         : runtimeBlockerKind;
-    const resolvedBlockerDetail = runtimeAlreadyPublishedEmptyEntityBlocker
+    const baseBlockerDetail = runtimeAlreadyPublishedEmptyEntityBlocker
       ? runtimeBlockerDetail || emptyEntityBlocker?.blockerDetail || null
       : emptyEntityBlocker
         ? emptyEntityBlocker.blockerDetail
         : runtimeBlockerDetail;
+    const resolvedBlockerKind = baseBlockerKind
+      || (recentFeedbackRejectedOrExpired
+        ? (recentStructuredReason?.code || recentFeedback.code || (recentStage === "expired" ? "world_service_intent_expired" : "action_rejected"))
+        : recentFeedbackPendingOrUnknown
+          ? (recentStage === "unknown" ? "outcome_unconfirmed" : "gameplay_request_pending")
+          : null);
+    const resolvedBlockerDetail = baseBlockerDetail
+      || (recentFeedbackRejectedOrExpired
+        ? (recentStructuredReason?.message || recentFeedback.reason || recentFeedback.effect || null)
+        : recentFeedbackPendingOrUnknown
+          ? (recentFeedback.effect || recentFeedback.hint || localeText(locale, "最新玩法请求正在等待权威结果，请勿重复提交。", "Latest gameplay request is awaiting authoritative outcome; do not resubmit."))
+          : null);
+    const resolvedStageStatus = pendingEmptyWorldClaimSync
+      ? gameplay.stage_status || "accepted"
+      : (emptyEntityBlocker || recentFeedbackRejectedOrExpired)
+        ? "blocked"
+        : recentFeedbackPendingOrUnknown && !gameplay.stage_status
+          ? "pending"
+          : gameplay.stage_status || null;
     const executionState = firstAgentClaimSyncPending && ["received", "pending", "unknown"].includes(pendingClaim.stage) ? pendingClaim.stage : pendingEmptyWorldClaimSync
       ? "accepted"
+      : recentFeedbackRejectedOrExpired
+      ? (recentStage === "expired" ? "expired" : "rejected")
+      : recentFeedbackPendingOrUnknown && ["received", "pending", "unknown"].includes(recentStage)
+      ? recentStage
       : emptyEntityBlocker
       ? "blocked"
       : gameplay.execution_state
@@ -426,6 +516,9 @@ export function createViewerFeedbackModule({
         }
         if (recentStage === "rejected") {
           return "rejected";
+        }
+        if (recentStage === "expired") {
+          return "expired";
         }
         if (["blocked", "completed_no_progress"].includes(recentStage)) {
           return "blocked";
@@ -449,9 +542,10 @@ export function createViewerFeedbackModule({
       { id: "blocked", label: localeText(locale, "已阻塞", "Blocked") },
       { id: "completed", label: localeText(locale, "已完成", "Completed") },
       { id: "rejected", label: localeText(locale, "已拒绝", "Rejected") },
+      { id: "expired", label: localeText(locale, "已过期", "Expired") },
     ];
     const { executionCauseKind, executionCauseLabel } = resolveGameplayExecutionCause(
-      executionState,
+      executionState === "expired" ? "rejected" : executionState,
       pendingEmptyWorldClaimSync,
       emptyEntityBlocker,
       gameplay,
@@ -460,6 +554,8 @@ export function createViewerFeedbackModule({
     );
     const executionCauseDetail = pendingEmptyWorldClaimSync
       ? recentFeedback?.hint || recentFeedback?.effect || resolvedBlockerDetail || null
+      : recentFeedbackRejectedOrExpired
+      ? recentStructuredReason?.message || recentFeedback?.reason || resolvedBlockerDetail || null
       : emptyEntityBlocker
       ? resolvedBlockerDetail || emptyEntityBlocker.blockerDetail || null
       : gameplay.causality_detail
@@ -473,85 +569,13 @@ export function createViewerFeedbackModule({
         if (executionState === "completed") {
           return recentFeedback?.effect || gameplay.progress_detail || null;
         }
-        if (executionState === "rejected") {
-          return recentFeedback?.reason || null;
+        if (executionState === "rejected" || executionState === "expired") {
+          return recentStructuredReason?.message || recentFeedback?.reason || null;
         }
         return null;
       })();
-    const executionSummary = (() => {
-      if (executionCauseKind === "agent_override") {
-        return localeText(
-          locale,
-          "本次目标已推动世界继续前进，但执行它的 Agent 最终采用了另一条被允许的计划。",
-          "This goal still advanced the world, but the acting agent finished it through a different allowed plan.",
-        );
-      }
-      switch (executionState) {
-        case "received":
-        case "pending":
-        case "unknown":
-          return localeText(locale, "请求结果尚未确认；请回读原请求的权威结果，不要重复提交。", "The original request outcome is unconfirmed; read its authoritative result before submitting again.");
-        case "accepted":
-          return localeText(
-            locale,
-            "最新一条目标相关指令已经入队，正在等待已确认世界变化或后续回执。",
-            "The latest goal-affecting command is queued and waiting for committed world delta or follow-up feedback.",
-          );
-        case "blocked":
-          return localeText(
-            locale,
-            "当前目标没有继续推进，主要原因已经被归入可修复的阻塞分类。",
-            "The current goal is not moving forward; the primary reason is now grouped into a repairable blocker taxonomy.",
-          );
-        case "completed":
-          return localeText(
-            locale,
-            "当前目标最近一次执行已经产生世界级结果，可以决定是继续放大、恢复，还是切到下一条主线。",
-            "The current goal's latest execution already produced a world-level result; you can now amplify it, recover it, or pivot to the next line.",
-          );
-        case "rejected":
-          return localeText(
-            locale,
-            "最新请求在执行前被拒绝，需要先修正请求本身或权限/模式前提。",
-            "The latest request was rejected before execution; fix the request itself or its permission/mode prerequisites first.",
-          );
-        default:
-          return localeText(
-            locale,
-            "当前目标正在执行中，先盯住状态机、主因果和下一步，再决定是否继续推进。",
-            "The current goal is executing; read the state machine, primary causality, and next step before pushing again.",
-          );
-      }
-    })();
-    const blockerLabel = (() => {
-      switch (resolvedBlockerKind) {
-        case "material_shortage":
-          return localeText(locale, "缺料", "Missing Material");
-        case "power_shortage":
-          return localeText(locale, "缺电", "Missing Power");
-        case "governance_gate":
-          return localeText(locale, "治理限制", "Governance Restriction");
-        case "no_progress":
-          return localeText(locale, "没有前进", "No Forward Progress");
-        case "llm_required":
-          return localeText(locale, "缺少玩法能力", "Missing Gameplay Capability");
-        case "runtime_sync_unavailable":
-          return localeText(locale, "运行时同步不可用", "Runtime Sync Unavailable");
-        case "execution_world_not_ready":
-          return localeText(locale, "执行世界未就绪", "Execution World Not Ready");
-        case "runtime_snapshot_empty_entities":
-          return localeText(locale, "认领第一个 Agent", "Claim the first Agent");
-        case "industrial_termination":
-          return localeText(locale, "工业作业已终止", "Industrial job terminated");
-        case "industrial_terminal":
-          return localeText(locale, "工业产出终端受阻", "Industrial output terminal blocked");
-        case "product_validation":
-        case "product_validation_rejected":
-          return localeText(locale, "产品验证失败", "Product validation failed");
-        default:
-          return resolvedBlockerKind ? localeText(locale, "当前阻塞", "Current blocker") : null;
-      }
-    })();
+    const executionSummary = resolveGameplayExecutionSummary(executionState, executionCauseKind, recentStructuredReason, locale, localeText);
+    const blockerLabel = resolveGameplayBlockerLabel(resolvedBlockerKind, locale, localeText, localizeStructuredGameplayReason);
     const factoryProductionFailureDisposition = normalizeFactoryProductionFailureDisposition(
       gameplay.factory_production_failure_disposition ?? gameplay.factoryProductionFailureDisposition,
       locale,
@@ -563,6 +587,10 @@ export function createViewerFeedbackModule({
         "认领动作已提交到本地世界，正在等待已确认世界同步；同步完成后 Agent 会出现在世界里。",
         "The claim has been submitted to the local world and is waiting for committed world sync; the Agent will appear after the synced snapshot lands.",
       )
+      : participantEntry?.active
+      ? participantEntry.nextStep
+      : recentFeedbackRejectedOrExpired && recentStructuredReason?.hint
+      ? recentStructuredReason.hint
       : emptyEntityBlocker
       ? emptyEntityBlocker.nextStepHint
       : gameplay.next_step_hint || resumeNextStep || null;
@@ -772,12 +800,15 @@ export function createViewerFeedbackModule({
       && primaryIntent.agent_id && isAgentVisibleToCurrentSession(primaryIntent.agent_id)
       && Number.isSafeInteger(receipt?.action_id) && receipt.action_id >= 0
       && displayableString(receipt.receipt_id) && displayableString(receipt.commit_id);
-    const controlProofSummary = matchingReceipt && receipt.disposition === "applied"
-      && Array.isArray(receipt.domain_event_refs) && receipt.domain_event_refs.some((ref) => Number.isSafeInteger(ref) && ref >= 0)
-      ? localeText(locale, "权威回执已提交世界效果；Agent 预测仍需与实际结果核对。", "An authoritative receipt committed a world effect; compare the Agent prediction with the actual result.")
-      : matchingReceipt && receipt.disposition === "not_applied"
-        ? localeText(locale, "权威回执记录世界效果未生效；请读取原因与下一步。", "An authoritative receipt records no applied world effect; read the reason and next step.")
-        : localeText(locale, "详细因果回执尚不可用；接受意图或 Agent 预测不证明世界效果。", "Detailed causal receipt unavailable; accepted intent or Agent prediction does not prove a world effect.");
+    const recentIntentReceipt = buildRecentIntentReceipt({
+      isGoalAffectingRecentFeedback,
+      recentFeedback,
+      recentStage,
+      recentFeedbackRejectedOrExpired,
+      recentFeedbackPendingOrUnknown,
+      recentStructuredReason,
+    });
+    const controlProofSummary = resolveControlProofSummary(matchingReceipt, receipt, recentIntentReceipt, locale, localeText);
     const controlProof = {
       intentId: displayableString(gameplay.primary_intent?.intent_id),
       agentId: displayableString(gameplay.primary_intent?.agent_id),
@@ -785,9 +816,10 @@ export function createViewerFeedbackModule({
       agency: gameplay.primary_intent?.intent_id && gameplay.primary_intent?.agent_id && isAgentVisibleToCurrentSession(gameplay.primary_intent.agent_id)
         ? clone(gameplay.primary_intent.agency_read_model || null)
         : null,
+      recentReceipt: recentIntentReceipt,
       intent: displayableString(primaryIntent.message) || acceptedIntentSummary,
       consequence: controlProofConsequence,
-      recovery: controlProofRecovery,
+      recovery: participantEntry?.active ? participantEntry.ctaLabel : controlProofRecovery,
       nextMove: narrativeNextStep,
       summary: controlProofSummary,
       state: executionState,
@@ -1110,11 +1142,14 @@ export function createViewerFeedbackModule({
       blockerSupplementalDetail: emptyEntityBlocker && runtimeBlockerDetail && !runtimeAlreadyPublishedEmptyEntityBlocker
         ? runtimeBlockerDetail
         : null,
-      nextStepHint: firstAgentClaimSyncPending ? emptyEntityBlocker.nextStepHint : runtimeAlreadyPublishedEmptyEntityBlocker
+      nextStepHint: firstAgentClaimSyncPending ? emptyEntityBlocker.nextStepHint : participantEntry?.active
+        ? participantEntry.nextStep
+        : runtimeAlreadyPublishedEmptyEntityBlocker
         ? gameplay.next_step_hint || emptyEntityBlocker?.nextStepHint || resumeNextStep || null
         : emptyEntityBlocker
           ? emptyEntityBlocker.nextStepHint
           : gameplay.next_step_hint || resumeNextStep || null,
+      participantEntry,
       branchHint: gameplay.branch_hint || null,
       branchRecommendations,
       microDepotFacilities,

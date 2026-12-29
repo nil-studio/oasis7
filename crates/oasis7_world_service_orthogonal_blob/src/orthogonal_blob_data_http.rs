@@ -814,7 +814,9 @@ pub(crate) mod stored_ack_probe {
     use ed25519_dalek::SigningKey;
     use oasis7_cas::{BlobStore, LocalCasStore};
     use oasis7_client_api::orthogonal_control::{PRESIGN_PATH, PresignRequest};
-    use oasis7_game_client::native_blob_upload::{UploadConfig, UploadSource, upload_blob};
+    use oasis7_game_client_identity::native_blob_upload::{
+        UploadConfig, UploadSource, upload_blob,
+    };
     use oasis7_proto::memory_budget::MemoryBudget;
     use std::net::TcpListener;
 

@@ -873,7 +873,7 @@ else
   if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
     SOURCE_SERVICE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_local_server"
     SOURCE_SERVICE_ENV="OASIS7_LOCAL_SERVER_BIN"
-    SOURCE_BUILD_ARGS+=(-p oasis7_chain_runtime --bin oasis7_local_server
+    SOURCE_BUILD_ARGS+=(-p oasis7_chain_entry --bin oasis7_local_server
       -p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
   else
     SOURCE_SERVICE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_session_worker"

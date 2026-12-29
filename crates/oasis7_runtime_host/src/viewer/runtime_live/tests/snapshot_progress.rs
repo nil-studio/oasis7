@@ -677,17 +677,17 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
     server.world.step().expect("register claim target");
     server
         .world
-        .submit_action(crate::runtime::Action::ClaimAgent {
-            claimer_agent_id: primary_agent_id.clone(),
-            target_agent_id: "agent-claim-target".to_string(),
-        });
+        .submit_action(oasis7_runtime::new_claim_agent_action(
+            primary_agent_id.clone(),
+            "agent-claim-target".to_string(),
+        ));
     server.world.step().expect("claim target");
     server
         .world
-        .submit_action(crate::runtime::Action::ReleaseAgentClaim {
-            claimer_agent_id: primary_agent_id.clone(),
-            target_agent_id: "agent-claim-target".to_string(),
-        });
+        .submit_action(oasis7_runtime::new_release_agent_claim_action(
+            primary_agent_id.clone(),
+            "agent-claim-target".to_string(),
+        ));
     server.world.step().expect("request release");
 
     let anonymous_snapshot = server.compat_snapshot(None);
@@ -791,10 +791,10 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
     server.world.step().expect("register claim targets");
     server
         .world
-        .submit_action(crate::runtime::Action::ClaimAgent {
-            claimer_agent_id: primary_agent_id.clone(),
-            target_agent_id: "agent-claim-slot2-target-a".to_string(),
-        });
+        .submit_action(oasis7_runtime::new_claim_agent_action(
+            primary_agent_id.clone(),
+            "agent-claim-slot2-target-a".to_string(),
+        ));
     server
         .world
         .step()

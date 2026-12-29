@@ -30,14 +30,14 @@ export function BrowserModelConnectionPanel(props) {
     const account = read(props.accountId);
     const enabled = ready();
     const external = read(props.session);
-    context++;
+    const expected = ++context;
     if (input) input.value = "";
     setConsent(false); setProbeConsent(false); setError(""); setBusy(false);
     unsubscribe?.();
     const old = session; session = null;
     if (old && !props.session) {
-      if (previousAccount !== account) void old.logout().catch((failure) => { if (alive) setError(notice(failure.code)); });
-      else void old.stop().catch((failure) => { if (alive) setError(notice(failure.code)); });
+      if (previousAccount !== account) void old.logout().catch((failure) => { if (alive && expected === context && !account) setError(notice(failure.code)); });
+      else void old.stop().catch((failure) => { if (alive && expected === context) setError(notice(failure.code)); });
       old.dispose();
     }
     previousAccount = account;
@@ -59,6 +59,15 @@ export function BrowserModelConnectionPanel(props) {
     try { await action(active); }
     catch (failure) { if (alive && current === context) setError(notice(failure.code)); }
     finally { if (alive && current === context) { setBusy(false); setProbeConsent(false); refresh(); } }
+  }
+  function stopDecisions() {
+    if (!session) return;
+    const current = context, active = session;
+    props.onStop?.();
+    setError("");
+    void active.stop()
+      .then(() => { if (alive && current === context) refresh(); })
+      .catch((failure) => { if (alive && current === context) setError(notice(failure.code)); });
   }
   onCleanup(() => {
     alive = false; context++; unsubscribe?.();
@@ -90,8 +99,8 @@ export function BrowserModelConnectionPanel(props) {
       <label class="model-connection-panel__check"><input type="checkbox" checked={probeConsent()} onChange={(event) => setProbeConsent(event.currentTarget.checked)} disabled={busy() || !snapshot()?.hasKey} />{tr("同意一次两请求的有限付费工具检查，不写游戏世界。", "Consent to one bounded, two-request, billable tool check; no world writes.")}</label>
       <div class="model-connection-panel__actions">
         <button type="button" disabled={busy() || !probeConsent() || !snapshot()?.hasKey} onClick={() => void act((active) => active.probe(snapshot().revision))}>{tr("测试连接", "Test connection")}</button>
-        <button type="button" disabled={!session} onClick={() => { props.onStop?.(); setError(""); void session.stop().then(refresh).catch((failure) => { if (alive) setError(notice(failure.code)); }); }}>{tr("停止新决策", "Stop new decisions")}</button>
-        <button type="button" disabled={!session} onClick={() => { props.onStop?.(); setError(""); void session.forget().then(refresh).catch((failure) => { if (alive) setError(notice(failure.code)); }); }}>{tr("断开并忘记", "Disconnect and forget")}</button>
+        <button type="button" disabled={!session} onClick={stopDecisions}>{tr("停止新决策", "Stop new decisions")}</button>
+        <button type="button" disabled={busy() || !session} onClick={() => void act(async (active) => { props.onStop?.(); await active.forget(); })}>{tr("断开并忘记", "Disconnect and forget")}</button>
       </div>
       <p>{tr("停止保留 Key；忘记删除本站保存的 Key。两者不撤销供应商 Key，不保证已发请求退款，也不取消已受理的世界作业。", "Stop retains the key; Forget removes it from site data. Neither revokes the provider key, guarantees refunds for sent requests, nor cancels accepted world jobs.")}</p>
     </Show>

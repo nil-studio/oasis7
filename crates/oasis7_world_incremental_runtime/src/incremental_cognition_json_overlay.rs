@@ -68,13 +68,7 @@ pub fn change_cognition_json_scalar_v1<
                 change.field,
                 change.qualification,
                 tx,
-                &mut InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut combined,
-                },
+                &mut crate::inventory_reader!(context, &mut combined),
                 error,
             )?
         };
@@ -83,13 +77,7 @@ pub fn change_cognition_json_scalar_v1<
             change.qualification.json(),
             change.path,
             change.change,
-            &mut InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: cancel,
-            },
+            &mut crate::inventory_reader!(context, cancel),
             write,
             &mut work.point,
         )?;
@@ -105,13 +93,7 @@ pub fn change_cognition_json_scalar_v1<
                 change.field.profile(),
                 change.qualification.json(),
                 prepared.after(),
-                &mut InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut combined,
-                },
+                &mut crate::inventory_reader!(context, &mut combined),
                 &mut work.changed,
                 change.field.scalar_constraint_depth(),
             )?
@@ -161,13 +143,7 @@ pub fn check_cognition_json_scalar_overlay_v1<
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: &mut context.cancelled,
-        };
+        let mut records = crate::inventory_reader!(context);
         current(
             request.field,
             request.qualification,
@@ -309,13 +285,7 @@ pub fn change_cognition_json_subtrees_v1<
                 batch.field,
                 batch.qualification,
                 tx,
-                &mut InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut combined,
-                },
+                &mut crate::inventory_reader!(context, &mut combined),
                 error,
             )?
         };
@@ -327,13 +297,7 @@ pub fn change_cognition_json_subtrees_v1<
                 prior,
                 edit.path,
                 edit.edit,
-                &mut InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: cancel,
-                },
+                &mut crate::inventory_reader!(context, cancel),
                 write,
                 &mut work.point,
             )?;
@@ -344,13 +308,7 @@ pub fn change_cognition_json_subtrees_v1<
                 continue;
             }
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             let body = crate::incremental_json_records::advance_json_subtree_records_v1(
                 batch.field.profile(),
                 prior,
@@ -415,13 +373,7 @@ pub fn qualify_cognition_json_path_overlay_v1<
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: &mut context.cancelled,
-        };
+        let mut records = crate::inventory_reader!(context);
         current(
             request.field,
             request.qualification,

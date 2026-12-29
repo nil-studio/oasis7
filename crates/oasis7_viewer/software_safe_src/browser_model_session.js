@@ -1,5 +1,6 @@
 import { createBrowserModelStore, BrowserModelStoreError } from "./browser_model_store.js";
 import { probeBrowserModel } from "./browser_model_provider.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 
 // A connection check never has a world port. Task execution is a separate gate.
 export function createBrowserModelSession({ accountId, storage, locks, fetchImpl,
@@ -35,7 +36,8 @@ export function createBrowserModelSession({ accountId, storage, locks, fetchImpl
   };
   const pagehide = () => { void stop().catch(() => notify()); };
   const wake = () => { sampleClock(); pagehide(); };
-  const clockTimer = setInterval(() => {
+  const timers = createScopedTimerRegistry();
+  timers.setNamedInterval("clock", () => {
     if (sampleClock() && checking) pagehide();
   }, 1000);
   const storageChanged = (event) => {
@@ -68,7 +70,11 @@ export function createBrowserModelSession({ accountId, storage, locks, fetchImpl
     async beginExecution(revision) {
       if (disposed || checking || documentRef?.visibilityState !== "visible" || navigatorRef?.onLine === false) throw new BrowserModelStoreError("page_inactive");
       cancel();
+      const currentGeneration = ++generation;
       const started = await store.beginProbe(revision);
+      if (disposed || currentGeneration !== generation || documentRef?.visibilityState !== "visible" || navigatorRef?.onLine === false) {
+        throw new BrowserModelStoreError("stopped");
+      }
       executionRevision = started.revision;
       return () => store.credential(started.revision);
     },
@@ -116,7 +122,7 @@ export function createBrowserModelSession({ accountId, storage, locks, fetchImpl
     },
     dispose() {
       disposed = true; cancel(); unsubscribe(); listeners.clear();
-      clearInterval(clockTimer);
+      timers.dispose();
       documentRef?.removeEventListener("visibilitychange", hidden);
       documentRef?.removeEventListener("freeze", wake);
       documentRef?.removeEventListener("resume", wake);

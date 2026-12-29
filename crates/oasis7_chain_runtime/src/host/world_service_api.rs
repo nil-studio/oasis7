@@ -5,7 +5,7 @@ use super::{
 use oasis7_node::NodeRuntime;
 use oasis7_runtime_world_host::gameplay_service as gameplay;
 use oasis7_world_service::*;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     net::TcpStream,
@@ -226,25 +226,9 @@ impl Service<'_> {
     }
 }
 
-const UNSUPPORTED_REQUEST_FIELD: &str = "unsupported service request field";
+use oasis7_task_read_api::wire::UNSUPPORTED_REQUEST_FIELD;
+pub(crate) use oasis7_task_read_api::wire::parse;
 const PUBLIC_SERVICE_UNAVAILABLE: &str = "service request cannot be served";
-
-pub(crate) fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
-    if body.len() > 256 * 1024 {
-        return Err("service request exceeds byte bound".into());
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(body);
-    let mut ignored = false;
-    let request = serde_ignored::deserialize(&mut decoder, super::mark_ignored_field(&mut ignored))
-        .map_err(|error| error.to_string())?;
-    decoder.end().map_err(|error| error.to_string())?;
-    if ignored {
-        // Bounded deterministic error: never echo untrusted field names or
-        // private payload material. Known null/default fields are not ignored.
-        return Err(UNSUPPORTED_REQUEST_FIELD.into());
-    }
-    Ok(request)
-}
 
 #[expect(
     clippy::too_many_arguments,

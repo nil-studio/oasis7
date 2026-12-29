@@ -130,15 +130,22 @@ export function createViewerAgentClaimDisplayModel({ state, tr }) {
     return rationaleMissing && choiceClass === "wait_or_fund_first";
   }
 
-  function buildAgentClaimAction(agentClaim, targetAgentId) {
+  function buildAgentClaimAction(agentClaim, targetAgentId, locale = state?.uiLocale) {
     const claimerAgentId = String(agentClaim?.claimer_agent_id || "").trim();
     const boundAgentId = normalizedId(state.auth.boundAgentId);
     const target = String(targetAgentId || "").trim();
     const blockedReason = String(agentClaim?.next_claim_quote?.blocked_reason || "").trim();
     if (!claimerAgentId || !target || blockedReason || !boundAgentId || claimerAgentId !== boundAgentId) return null;
-    const disabledReason = slot1ClaimChoiceNeedsDefer(agentClaim) ? "candidate_rationale_missing" : null;
+    const disabledReason = slot1ClaimChoiceNeedsDefer(agentClaim)
+      ? tr(
+          locale,
+          "候选 Agent 路线依据暂缺，请暂缓确认或先补足维持额度。",
+          "Candidate route rationale is not published yet; wait or fund upkeep runway first.",
+        )
+      : null;
+    const label = tr(locale, "认领 Agent", "Claim Agent");
     return {
-      actionId: "claim_agent", action_id: "claim_agent", label: "Claim Agent",
+      actionId: "claim_agent", action_id: "claim_agent", label,
       protocolAction: "gameplay_action.submit", protocol_action: "gameplay_action.submit",
       executeKind: "claim_agent", targetAgentId: target, target_agent_id: target,
       actorAgentId: claimerAgentId, actor_agent_id: claimerAgentId,

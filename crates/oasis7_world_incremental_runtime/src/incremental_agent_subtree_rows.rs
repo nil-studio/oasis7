@@ -175,13 +175,7 @@ pub fn verify_agent_subtree_row_expected_overlay_v1<
             &expected,
             query.expected.group(),
             tx,
-            &mut InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: cancel,
-            },
+            &mut crate::inventory_reader!(context, cancel),
             error,
         )?;
         if cancel() {
@@ -251,13 +245,7 @@ pub fn change_agent_subtree_row_v1<
         };
         {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             verify_expected(&change, &expected, kind, tx, &mut records, error)?;
         }
         if cancel() || (write.cancelled)() {

@@ -1,4 +1,5 @@
-import { localeCode, tr } from "./viewer_i18n.js";
+import { formatLocaleNumber, localeCode, tr, trPlural } from "./viewer_i18n.js";
+import { localizeAuthNoticeText, localizeAuthSurfaceReason } from "./viewer_auth_notice_i18n.js";
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import { AttractionAndProgressionProofSections, CapabilityEconomicsDisclosureSection, RuntimeTransportAndExecutionLanes } from "./viewer_summary_diagnostics_sections.jsx";
@@ -103,7 +104,7 @@ import { IndustrialStarterOutcomeCard } from "./industrial_starter_outcome_card.
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { render as mount } from "solid-js/web";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurface } from "./world_feed_integration.jsx";
 import { GlobalViewerLocaleSwitch, MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController, jumpToWorldSummarySection } from "./viewer_navigation.jsx";
@@ -471,38 +472,57 @@ function WorldSummaryPanel(props = {}) {
                 <ExpansionTradeoffCards gameplay={gameplay()} locale={locale()} />
               </Show>
               <Show when={gameplay().recentFeedback}>
-                {(feedback) => (
-                  <EventCard
-                    title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
-                    badge={tr(
-                      locale(),
-                      ({
-                        accepted: "已接受",
-                        submitted: "已提交",
-                        queued: "已入队",
-                        ack: "已受理",
-                        completed: "已完成",
-                        committed: "已生效",
-                        blocked: "受阻",
-                        rejected: "已拒绝",
-                        pending: "待确认",
-                        received: "已接收",
-                        sent: "已发送",
-                        error: "异常",
-                        unknown: "待确认",
-                      })[String(feedback().stage || "").trim().toLowerCase()] || feedback().stage || "-",
-                      feedback().stage || "-",
-                    )}
-                    badgeClass={feedback().stage === "blocked" ? "badge badge--warn" : "badge badge--good"}
-                    meta={feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback")}
-                  >
-                    <div class="feedback-summary">
-                      {feedback().effect || feedback().reason || tr(locale(), "最新回执已更新，但还没有新的世界级后果。", "The latest feedback is in, but there is no new world-level consequence yet.")}
-                    </div>
-                    <Show when={feedback().reason}><div class="feedback-detail">{feedback().reason}</div></Show>
-                    <Show when={feedback().hint}><div class="feedback-detail">{feedback().hint}</div></Show>
-                  </EventCard>
-                )}
+                {(feedback) => {
+                  const stageNorm = () => String(feedback().stage || "").trim().toLowerCase();
+                  const badgeTone = () => (
+                    ["blocked", "rejected", "expired", "error"].includes(stageNorm())
+                      ? "badge badge--warn"
+                      : ["pending", "received", "unknown", "sent", "queued", "submitted"].includes(stageNorm())
+                        ? "badge badge--accent"
+                        : "badge badge--good"
+                  );
+                  const metaParts = () => [
+                    feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback"),
+                    feedback().targetAgentId ? tr(locale(), `目标 ${feedback().targetAgentId}`, `target=${feedback().targetAgentId}`) : null,
+                    feedback().requestId ? tr(locale(), `请求 ${feedback().requestId}`, `request=${feedback().requestId}`) : null,
+                    feedback().code ? `code=${feedback().code}` : null,
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <EventCard
+                      title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
+                      badge={feedback().codeLabel || tr(
+                        locale(),
+                        ({
+                          accepted: "已接受",
+                          submitted: "已提交",
+                          queued: "已入队",
+                          ack: "已受理",
+                          completed: "已完成",
+                          committed: "已生效",
+                          blocked: "受阻",
+                          rejected: "已拒绝",
+                          expired: "已过期",
+                          pending: "待确认",
+                          received: "已接收",
+                          sent: "已发送",
+                          error: "异常",
+                          unknown: "待确认",
+                        })[stageNorm()] || feedback().stage || "-",
+                        feedback().stage || "-",
+                      )}
+                      badgeClass={badgeTone()}
+                      meta={metaParts()}
+                    >
+                      <div class="feedback-summary">
+                        {feedback().reason || feedback().effect || tr(locale(), "最新回执已更新，但还没有新的世界级后果。", "The latest feedback is in, but there is no new world-level consequence yet.")}
+                      </div>
+                      <Show when={feedback().reason && feedback().effect && feedback().reason !== feedback().effect}>
+                        <div class="feedback-detail">{feedback().effect}</div>
+                      </Show>
+                      <Show when={feedback().hint}><div class="feedback-detail">{feedback().hint}</div></Show>
+                    </EventCard>
+                  );
+                }}
               </Show>
               <Show when={!starterOcGateOpen() && gameplayActionFeedback()}>
                 {(feedback) => <FeedbackCard locale={locale()} feedback={feedback()} feedbackStage={feedback().stage} display={gameplayActionFeedbackDisplay()} liveRegion />}
@@ -680,9 +700,10 @@ function WorldSummaryPanel(props = {}) {
                       {(() => {
                         const list = gameplay().microDepotFacilities || [];
                         const deg = list.filter((d) => String(d?.status || "").toLowerCase() === "degraded" || d?.upkeepPaid === false || d?.upkeep_paid === false).length;
+                        const hubsLabel = trPlural(locale(), list.length, { zh: "# 处", one: "# hub", other: "# hubs" });
                         return deg > 0
-                          ? tr(locale(), `${list.length} 处 · ${deg} 处降级`, `${list.length} hubs · ${deg} degraded`)
-                          : tr(locale(), `${list.length} 处在线`, `${list.length} active`);
+                          ? tr(locale(), `${hubsLabel} · ${formatLocaleNumber(locale(), deg)} 处降级`, `${hubsLabel} · ${formatLocaleNumber(locale(), deg)} degraded`)
+                          : tr(locale(), `${formatLocaleNumber(locale(), list.length)} 处在线`, `${formatLocaleNumber(locale(), list.length)} active`);
                       })()}
                     </Badge>
                   </summary>
@@ -752,7 +773,9 @@ function WorldSummaryPanel(props = {}) {
             <Badge>{tr(locale(), `绑定行动体：${state.auth.boundAgentId || "未绑定"}`, `boundAgent=${state.auth.boundAgentId || "-"}`)}</Badge>
           </div>
           <EmptyState>
-            {hostedRecoveryHint()?.detail || state.auth.rebindNotice || authSurface().currentTierReason}
+            {hostedRecoveryHint()?.detail
+              || localizeAuthNoticeText(state.auth.rebindNotice, locale())
+              || localizeAuthSurfaceReason(authSurface().currentTierReason, locale())}
           </EmptyState>
           <Show when={hostedRecoveryHint()}>
             {(hint) => <EmptyState>{hint().detail}</EmptyState>}
@@ -763,7 +786,7 @@ function WorldSummaryPanel(props = {}) {
               && isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)
             }
           >
-            <HostedLoginForm locale={locale()} onAccountState={next => { if (core.state?.hostedLogin && typeof core.state.hostedLogin === "object") { core.state.hostedLogin.accountSignedIn = Boolean(next?.signedIn); core.state.hostedLogin.accountId = next?.accountId || null; } }} />
+            <HostedLoginForm locale={locale()} onAccountState={(next) => core.syncHostedAccountSignInIntent(next)} />
           </Show>
           <Show when={state.auth.available && state.auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE}>
             <div class="toolbar">

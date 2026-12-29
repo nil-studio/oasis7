@@ -597,3 +597,128 @@ fn rotation_pins_new_operations_and_preserves_original_receipts() {
     doc["slots"][2]["service_key_sha256"] = json!("bb".repeat(32));
     assert_eq!(reload(&r, &doc).err(), Some(Error::History));
 }
+
+fn replacement_inventory() -> Value {
+    let mut doc = inventory();
+    doc["slots"][2]["source"] = json!("replacement");
+    doc["sources"].as_array_mut().unwrap().push(json!({
+        "id":"replacement", "service_id":"new-test", "environments":["test"],
+        "operators":["amy","bob"], "max_calls":50, "expires_at_unix":700,
+        "replacement":{
+            "operator":"amy", "environment":"test", "retired_worker":"old-test",
+            "retired_namespace":"old-db", "retired_origin":"https://old.example.test",
+            "retired_service_id":"retired-test"
+        }
+    }));
+    doc
+}
+
+#[test]
+fn retirement_excludes_all_previous_resources_and_shared_sources() {
+    let doc = replacement_inventory();
+    assert!(policy(&doc).is_ok());
+    for (field, value) in [
+        ("environment", "production"),
+        ("operator", ""),
+        ("retired_worker", "two"),
+        ("retired_worker", "one"),
+        ("retired_namespace", "PROD-NS"),
+        ("retired_origin", "https://gateway.example.test"),
+        ("retired_origin", "https://one.example.test"),
+        ("retired_service_id", "service"),
+        ("retired_service_id", "legacy-service"),
+        ("retired_service_id", "new-test"),
+    ] {
+        let mut bad = doc.clone();
+        bad["sources"][1]["replacement"][field] = json!(value);
+        assert!(policy(&bad).is_err(), "{field}: {value}");
+    }
+    for (field, value) in [
+        ("service_id", json!("service")),
+        ("environments", json!(["test", "another"])),
+        ("environments", json!(["lab"])),
+        ("replacement", Value::Null),
+    ] {
+        let mut bad = doc.clone();
+        bad["sources"][1][field] = value;
+        assert!(policy(&bad).is_err());
+    }
+    let mut bad = doc.clone();
+    bad["slots"][1]["source"] = json!("replacement");
+    assert!(policy(&bad).is_err());
+    let mut book = Registry::provision(policy(&doc).unwrap());
+    assert!(
+        book.submit(&admin(), create(1, "east", "Test"), 100)
+            .is_err()
+    );
+}
+
+#[test]
+fn ordinary_creation_cannot_use_a_reserved_approval_or_revive_it_after_expiry() {
+    let doc = replacement_inventory();
+    let mut config = policy(&doc).unwrap();
+    config.set_approval(Some(
+        json!({"environment":"test","service_id":"new-test",
+        "receipt":"97".repeat(32),"retired_at":80,"approved_at":95,"until":160,
+        "max_calls":42,"expires_at_unix":590})
+        .to_string(),
+    ));
+    let mut r = Registry::provision(config);
+    let c = r
+        .scopes(&admin(), 100)
+        .unwrap()
+        .into_iter()
+        .find_map(|s| s.opening)
+        .unwrap();
+    assert!(r.submit(&admin(), c.clone(), 100).is_err());
+    let bob = Principal {
+        subject: "bob".into(),
+        ..admin()
+    };
+    assert!(r.initialize(&bob, c.clone(), 100).is_err());
+    let expiring = Principal {
+        expires_at_unix: 130,
+        ..admin()
+    };
+    assert!(r.initialize(&expiring, c.clone(), 100).is_err());
+    assert!(r.initialize(&admin(), c.clone(), 130).is_err());
+    let mut wrong = c.clone();
+    wrong.action = create(1, "test", "test").action;
+    assert!(r.initialize(&admin(), wrong, 100).is_err());
+    let Submission::Reserved(record) = r.initialize(&admin(), c.clone(), 100).unwrap() else {
+        panic!()
+    };
+    let reply = confirmed(&record.intent);
+    assert!(r.check_apply_lease(&c, 130).is_err());
+    r.reconcile(&admin(), reply, 100).unwrap();
+    let mut rotated = doc.clone();
+    rotated["revision"] = json!(2);
+    rotated["sources"][1]["operators"] = json!(["bob"]);
+    rotated["sources"][1]["replacement"]["operator"] = json!("bob");
+    assert!(reload(&r, &rotated).is_ok());
+    for (field, value) in [
+        ("retired_worker", "other-worker"),
+        ("retired_namespace", "other-db"),
+        ("retired_origin", "https://other.example.test"),
+        ("retired_service_id", "other-service"),
+    ] {
+        let mut changed = rotated.clone();
+        changed["sources"][1]["replacement"][field] = json!(value);
+        changed["slots"][1]["worker"] = json!("old-test");
+        assert!(reload(&r, &changed).is_err());
+        changed["slots"][1]["worker"] = json!("one");
+        assert!(reload(&r, &changed).is_err());
+    }
+    let mut current = reload(&r, &doc).unwrap();
+    assert!(
+        current
+            .lookup(&admin(), "test", &c.operation_id, 200)
+            .is_ok()
+    );
+    assert!(current.initialize(&admin(), c, 200).is_err());
+    let stop = Command {
+        source: "replacement".into(),
+        ..cmd(2, "test", 1, Action::Stop {})
+    };
+    assert!(current.submit(&bob, stop, 201).is_ok());
+}

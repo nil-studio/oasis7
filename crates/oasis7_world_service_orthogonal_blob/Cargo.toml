@@ -22,7 +22,7 @@ bounded_h2 = { package = "h2", path = "../../vendor/h2-0.4.15", default-features
 bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", default-features = false, features = ["std", "ring"] }
 
 [dev-dependencies]
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_runtime = { path = "../oasis7_runtime" }
 oasis7_world_state = { path = "../oasis7_world_state" }

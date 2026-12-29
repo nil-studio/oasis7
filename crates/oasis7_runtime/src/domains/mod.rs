@@ -9,3 +9,4 @@ pub mod industrial;
 pub mod institutions;
 pub mod module_lifecycle;
 pub(crate) mod monetary;
+pub mod peacetime_coordination_adapter;

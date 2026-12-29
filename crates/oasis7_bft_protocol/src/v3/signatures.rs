@@ -493,7 +493,10 @@ mod tests {
         .unwrap();
         let mut transplanted = cert.proposal.clone();
         transplanted.signature_hex = old.signature_hex;
-        assert!(transplanted.verify_signature().is_err());
+        assert_eq!(
+            transplanted.verify_signature().unwrap_err(),
+            "BFT V3 proposal signature verification failed"
+        );
         let old_vote = super::super::super::v2::BftVoteV2::sign(
             scope(),
             1,
@@ -510,16 +513,28 @@ mod tests {
         .unwrap();
         let mut transplanted_vote = cert.precommits[0].clone();
         transplanted_vote.signature_hex = old_vote.signature_hex;
-        assert!(transplanted_vote.verify_signature().is_err());
+        assert_eq!(
+            transplanted_vote.verify_signature().unwrap_err(),
+            "BFT V3 vote signature verification failed"
+        );
         let mut changed = cert.precommits[0].clone();
         changed.schedule_policy_hash = "55".repeat(32);
-        assert!(changed.verify_signature().is_err());
+        assert_eq!(
+            changed.verify_signature().unwrap_err(),
+            "BFT V3 vote signature verification failed"
+        );
         changed = cert.precommits[0].clone();
         changed.protocol_version = 2;
-        assert!(changed.verify_signature().is_err());
+        assert_eq!(
+            changed.verify_signature().unwrap_err(),
+            "unsupported BFT V3 vote version or height"
+        );
         let mut changed = cert.proposal.clone();
         changed.valid_round = None;
-        assert!(changed.verify_signature().is_err());
+        assert_eq!(
+            changed.verify_signature().unwrap_err(),
+            "BFT V3 proposal signature verification failed"
+        );
     }
     #[test]
     fn v3_certificate_canonical_and_nested_binding_bounds() {
@@ -531,34 +546,53 @@ mod tests {
         );
         let mut trailing = bytes.clone();
         trailing.push(0);
-        assert!(BftHeaderCommitCertificateV3::decode_canonical(&trailing).is_err());
-        assert!(
+        assert_eq!(
+            BftHeaderCommitCertificateV3::decode_canonical(&trailing).unwrap_err(),
+            "decode bounded BFT V3 certificate"
+        );
+        assert_eq!(
             BftHeaderCommitCertificateV3::decode_canonical(&vec![
                 0;
                 BFT_MAX_SIGNED_MATERIAL_BYTES_V3
                     + 1
             ])
-            .is_err()
+            .unwrap_err(),
+            "BFT V3 certificate exceeds encoded bound"
         );
         let mut bad = cert.clone();
         bad.valid_round_evidence = None;
-        assert!(bad.validate_wire_bounds().is_err());
+        assert_eq!(
+            bad.validate_wire_bounds().unwrap_err(),
+            "BFT V3 valid-round evidence presence mismatch"
+        );
         let mut bad = cert.clone();
         bad.valid_round_evidence
             .as_mut()
             .unwrap()
             .proposal
             .schedule_policy_hash = "55".repeat(32);
-        assert!(bad.validate_wire_bounds().is_err());
+        assert_eq!(
+            bad.validate_wire_bounds().unwrap_err(),
+            "BFT V3 valid-round proposal context mismatch"
+        );
         let mut bad = cert.clone();
         bad.valid_round_evidence.as_mut().unwrap().prevotes[0].phase = BftVotePhaseV3::Precommit;
-        assert!(bad.validate_wire_bounds().is_err());
+        assert_eq!(
+            bad.validate_wire_bounds().unwrap_err(),
+            "BFT V3 certificate vote context mismatch"
+        );
         let mut bad = cert.clone();
         bad.precommits[0].value = BftVoteValueV3::Nil;
-        assert!(bad.validate_wire_bounds().is_err());
+        assert_eq!(
+            bad.validate_wire_bounds().unwrap_err(),
+            "BFT V3 certificate vote context mismatch"
+        );
         let mut bad = cert.clone();
         bad.proposal.signature_hex = "A".repeat(128);
-        assert!(bad.validate_wire_bounds().is_err());
+        assert_eq!(
+            bad.validate_wire_bounds().unwrap_err(),
+            "BFT signature must be canonical lowercase hex64"
+        );
         let mut at_limit = cert.clone();
         at_limit.precommits = vec![cert.precommits[0].clone(); BFT_MAX_VALIDATORS_V3];
         at_limit.validate_wire_bounds().unwrap(); // Duplicates are rejected by quorum verification, not shape validation.
@@ -567,16 +601,26 @@ mod tests {
                 .is_ok()
         );
         at_limit.precommits.push(cert.precommits[0].clone());
-        assert!(at_limit.validate_wire_bounds().is_err());
+        assert_eq!(
+            at_limit.validate_wire_bounds().unwrap_err(),
+            "BFT V3 vote count exceeds bound"
+        );
+        let over_limit_err = serde_cbor::from_slice::<BftHeaderCommitCertificateV3>(
+            &serde_cbor::to_vec(&at_limit).unwrap(),
+        )
+        .unwrap_err();
         assert!(
-            serde_cbor::from_slice::<BftHeaderCommitCertificateV3>(
-                &serde_cbor::to_vec(&at_limit).unwrap()
-            )
-            .is_err()
+            over_limit_err
+                .to_string()
+                .contains("BFT V3 vote count exceeds bound"),
+            "unexpected CBOR vote bound error: {over_limit_err}"
         );
         let mut bad = cert;
         bad.proposal.proposer_id = "x".repeat(BFT_MAX_IDENTITY_TEXT_BYTES_V1 + 1);
-        assert!(bad.validate_wire_bounds().is_err());
+        assert_eq!(
+            bad.validate_wire_bounds().unwrap_err(),
+            format!("BFT proposer_id exceeds {BFT_MAX_IDENTITY_TEXT_BYTES_V1} bytes")
+        );
     }
     #[test]
     fn v3_vote_sequence_rejects_an_oversized_declared_array_before_elements() {

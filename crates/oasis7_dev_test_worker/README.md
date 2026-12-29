@@ -229,7 +229,7 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 
 ### 一次性退役旧账号站点
 
-此操作会中断该站全部服务，不能用作日常停用或重置。旧目录、授权、令牌、会话和未决操作作废，旧库封存，不删除数据或注销游戏身份。以下仅说明退役流程，保留 ID 的空站初始化还未开放。
+此操作会中断该站全部服务，不能用作日常停用或重置。旧目录、授权、令牌、会话和未决操作作废，旧库封存，不删除数据或注销游戏身份。新站须按[保留 ID 初始化步骤](#用保留-id-初始化空站)独立办理。
 
 1. 按测试、B1、正式逐站取得批准。核实 Worker、DO 和路由独占。默认入口还可能承载 `/mcp` 或其他业务，共用或归属不明时停止。列出域名、workers.dev、预览和版本地址、私有绑定、直连和自动发布来源。
 2. 先从部署之外阻断所有访问和旧版本回切，等待在途请求结束。移除旧网关路由和私有调用绑定，撤销旧站 Access 授权、消费和服务凭据。保持外部封锁，不把任何请求重定向到新站。
@@ -243,6 +243,80 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 node --test tests/account-retired.test.mjs
 npx --no-install wrangler deploy platform/account_retired.mjs --env test --dry-run --outdir build/dry-retired
 ```
+
+### 用保留 ID 初始化空站
+
+此操作仅适用于替换 `test`、`technical-preview-b1` 和 `production` 的旧账号站点。普通“新增环境”不能使用这三个 ID。请先在隔离部署验证，真实切换仍须按站批准。
+
+**预置新站。** 先在新网关同一版清单里为三个 ID 分别预留独立来源和资源。不要逐站修改全局权限版本。每个来源只列一个 ID，只关联一个空白目标，使用独立的新服务 ID、命名空间、Worker、密钥和 HTTPS 地址。不得把旧站再加入静态目录或空闲资源。按上面的步骤准备控制、目录和密封配置。
+
+在该来源以及目标 `ACCOUNT_SITE_AUTHORITY.authority` 内加入相同的 `replacement` 对象。示例中的值必须按实际站点替换。指定的 `operator` 需为受信 Access 发行方内的稳定主体 ID，也须在两端的 `operators` 中。目录维护者和其他平台管理员不能替代该主体初始化。
+
+```json
+{
+  "environment": "test",
+  "operator": "approved-access-subject",
+  "retired_worker": "previous-test-worker",
+  "retired_namespace": "previous-test-namespace",
+  "retired_origin": "https://previous-test.example.test",
+  "retired_service_id": "previous-test-service"
+}
+```
+
+**逐站批准。** 先按[旧站退役步骤](#一次性退役旧账号站点)封锁并核实所有旧入口，完成外部退役记录。新目标须有独立的未使用资源证明。运营者在新目标、再在统一网关配置相同的 `ACCOUNT_REPLACEMENT_APPROVAL` JSON，每次只办理一站。以下占位值不能直接使用。
+
+```json
+{
+  "environment": "test",
+  "service_id": "fresh-test-service",
+  "receipt": "REPLACE_WITH_RETIREMENT_RECORD_DIGEST",
+  "retired_at": 0,
+  "approved_at": 0,
+  "until": 0,
+  "max_calls": 0,
+  "expires_at_unix": 0
+}
+```
+
+- `receipt` 填外部退役记录的非零 64 位小写十六进制摘要。服务只校验两端配置一致性，无法自行证明 Cloudflare 已撤回旧版本。禁止将凭据和会话写入记录。
+- 时间均为 Unix 秒。退役后才可批准，窗口从 `approved_at` 到 `until` 最多 900 秒。登录、批准及目标空闲证明均预留超过 30 秒。每调用者次数和服务到期时间须另批并在两端上限内，到期时间不能早于批准窗口结束。
+- 在两端使用同一受控发布，核实旧实例退出。不得将旧配置、旧服务预算或旧受众复制到新站。不要在首次初始化前配置消费批次。
+
+**操作与核对。** 指定运营者从统一入口进入“环境管理”，选择“待初始化”的真实 ID。核对预算和到期时间，手动输入完整 ID，点击“初始化空目录”。服务在登记前向目标做签名预检。只有看到操作已确认、版本从 0 到 1、目录为空才能继续。此后按需登记账号、[发放消费凭据](#运营者如何发放和换发消费凭据)和单独授权。
+
+若结果未确认，只用“核对原操作”。预检通过仍可能发生传输故障，查不到回执不能认定未提交。长期未决时隔离该资源并按原操作号核查，不改投、不重发、不清库。撤下临时批准前先冻结新提交，等在途请求结束，再撤网关和目标配置并核对旧实例已退出。仅更改配置无法证明即时撤销。保留静态计划、控制证明、原账本及退役记录。撤下临时批准后仍可核对回执、停用和恢复。
+
+### 入口切换后如何重新接入
+
+每次只切一站，先隔离样板，再依次核验测试、B1、正式。每站先获得独立批准。沿用真实 ID `test`、`technical-preview-b1`、`production`。以下地址只是示例，实际新地址由运营者另行交付。
+
+1. **运营者**按[退役](#一次性退役旧账号站点)和[空站初始化](#用保留-id-初始化空站)步骤完成核验。确认新目录、授权和用量均为空，公开 `/SKILL.md`、统一后台与导出的环境 ID 一致。记录新旧版本和资源对应关系。撤下临时批准并验证原回执可查，再按[消费凭据发放流程](#运营者如何发放和换发消费凭据)单独发放新凭据。
+2. **管理员**舍弃旧书签和未提交的表单。从统一网关 `/accounts/admin` 重新登录 Access。按[管理员步骤](#管理员如何使用)选择环境、登记账号、发放限时授权。使用 `oasis7` 身份时，先在匹配的身份服务登录，用 `account-service-oasis7-enrollment` 核对账号 ID 和环境。登记已有游戏身份不会创建新游戏身份。只拿到令牌、尚无有效授权时，列举请求也会被拒绝。
+3. **消费者**为每站新建独立私有目录、配置和令牌文件。目录权限为 `0700`，文件为 `0600`。停用旧配置，删除本地旧令牌和会话副本，不复用授权引用。客户端的 `endpoint` 只填新消费站的 HTTPS 源地址。原生客户端自动追加 `/accounts/mcp`，通用 MCP 客户端填写带此路径的完整地址。不要把请求发给统一管理网关。
+
+示例 `service.json` 只引用本地文件，令牌通过私密渠道交付。
+
+```json
+{
+  "endpoint": "https://new-test.example.test",
+  "bearer_token_file": "/private/account-test/bearer"
+}
+```
+
+下面在可信终端演示测试环境的 A 账号。预先将 `cfg` 和 `identity` 设为配置文件绝对路径，`op` 为身份登录操作号，`session` 为私有目录中尚不存在的新文件路径。验证命令由本地密钥管理器通过非终端标准输入提供身份库解锁材料。
+
+```sh
+oasis7_game_client account-service-accounts --service-config "$cfg"
+oasis7_game_client account-service-open --service-config "$cfg" --grant-ref grant-a --ttl-secs 60 --out-session-file "$session"
+oasis7_game_client account-service-describe --service-config "$cfg" --session-file "$session"
+oasis7_game_client account-service-oasis7-verify --service-config "$cfg" --session-file "$session" \
+  --identity-config "$identity" --operation "$op" --expected-environment test
+oasis7_game_client account-service-close --service-config "$cfg" --session-file "$session"
+```
+
+双账号验收时，在关闭前另开 B 的独立会话，按 A → B → A 交替核验各自的身份配置、操作号与会话文件。完成后分别关闭并确认不能再查询，清除本地会话文件。按[逐站验收表](../../doc/testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)撤销本轮临时授权和凭据。
+
+任何一步失败就暂停该站接入，隔离入口，保留最新账本与未决操作记录。只在新站修复并核对原回执。不得通过旧版本、旧绑定、旧域名转发或备份恢复旧服务。其他站点保持不变。
 
 ## 测试与正式账号服务部署
 

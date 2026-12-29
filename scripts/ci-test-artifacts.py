@@ -2023,6 +2023,10 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             features.append(f'{formal_req_pkg}/ci_storage_acceptance')
         manifests = workspace_package_manifests()
         roots = ['-p', 'oasis7'] if 'oasis7' in manifests else []
+        # Keep the existing --bins harnesses when the runtime executable
+        # and the formal library are owned by different Cargo packages.
+        if runtime_spec['package'] != formal_req_pkg:
+            roots.extend(['-p', runtime_spec['package']])
         core = ('formal-required', ['test', *roots, '-p', formal_req_pkg,
                 '--lib', '--bins', '--features', ','.join(features), '--no-run'], features)
         result = [core, *(v for v in variants if v[0] in ('runtime', 'endpoint', 'distfs-tests'))]

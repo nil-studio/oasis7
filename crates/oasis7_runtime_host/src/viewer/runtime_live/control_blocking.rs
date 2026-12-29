@@ -319,6 +319,50 @@ impl ViewerRuntimeLiveServer {
         }
     }
 
+    pub(super) fn needs_world_service_participant_policy_refresh(&self) -> bool {
+        self.verified_world_view.as_ref().is_none_or(|view| {
+            self.world_service_participant_policy_commit.as_ref() != Some(&view.version().commit)
+        })
+    }
+
+    pub(super) fn canonical_participant_admission_active(&self) -> bool {
+        if self.config.uses_world_service() {
+            self.world_service_participant_admission_active
+                .unwrap_or(false)
+        } else {
+            self.world
+                .capability_revocation_state()
+                .participants
+                .policy
+                .as_ref()
+                .is_some_and(|policy| policy.enabled && policy.registry_complete)
+        }
+    }
+
+    pub(super) fn world_service_first_agent_claim_block_reason(
+        &self,
+        runtime_state: &WorldState,
+        target_agent_id: &str,
+    ) -> Option<(&'static str, &'static str)> {
+        if self.canonical_participant_admission_active() {
+            return Some((
+                "participant_entry_required",
+                "canonical participant admission is active; enter via participant registration instead of legacy claim_first_agent",
+            ));
+        }
+        if runtime_state.agents.contains_key(target_agent_id)
+            || runtime_state
+                .resolved_agent_owner(target_agent_id)
+                .is_some()
+        {
+            return Some((
+                "agent_already_exists",
+                "first agent claim target already exists or is already bound in this world",
+            ));
+        }
+        None
+    }
+
     pub(super) fn project_player_gameplay(
         &self,
         runtime_state: &WorldState,
@@ -381,11 +425,15 @@ impl ViewerRuntimeLiveServer {
             )
         });
         let first_agent_claim_target_bound = if self.config.world_service.is_some() {
-            // Claim availability is a public ownership fact, independent of
-            // the optional local sidecar and private owner-control readiness.
-            runtime_state
-                .resolved_agent_owner(crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID)
-                .is_some()
+            // Claim availability is a public ownership and existence fact,
+            // independent of the optional local sidecar and private owner-control
+            // readiness. When canonical participant admission is active or the
+            // legacy starter target already exists, RegisterAgent would fail.
+            self.world_service_first_agent_claim_block_reason(
+                runtime_state,
+                crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID,
+            )
+            .is_some()
         } else {
             runtime_state
                 .agents

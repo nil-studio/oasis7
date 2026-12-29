@@ -126,13 +126,7 @@ pub fn read_cognition_group_overlay_v1<
         let rows = current(
             group,
             tx,
-            &mut InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut context.cancelled,
-            },
+            &mut crate::inventory_reader!(context),
             &mut context.take_state_error,
         )?;
         let present = rows.iter().any(|row| row[0].is_some());
@@ -186,13 +180,7 @@ pub fn change_cognition_group_v1<
             current(
                 expected.group,
                 tx,
-                &mut InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut combined,
-                },
+                &mut crate::inventory_reader!(context, &mut combined),
                 &mut context.take_state_error,
             )?
         };
@@ -279,13 +267,7 @@ pub fn change_cognition_group_v1<
                             )
                             .map_err(ValueTreeError::Invalid)?
                         } else {
-                            let mut records = InventoryValueReader {
-                                values: &mut context.values,
-                                key_work: &mut *context.key_work,
-                                semantic_bytes: context.semantic_bytes,
-                                record_bytes: context.record_bytes,
-                                cancelled: &mut *cancel,
-                            };
+                            let mut records = crate::inventory_reader!(context, &mut *cancel);
                             records
                                 .key(descriptor(index), WorldFieldRecordKindV1::Entry, &())?
                                 .0
@@ -337,13 +319,7 @@ pub fn qualify_cognition_group_json_overlay_v1<
         if !expected.group.contains(10 + index) {
             return Err(invalid().into());
         }
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: &mut context.cancelled,
-        };
+        let mut records = crate::inventory_reader!(context);
         if current(
             expected.group,
             tx,

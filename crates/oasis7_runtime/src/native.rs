@@ -655,3 +655,33 @@ pub use world::{
     any(test, feature = "test-support")
 ))]
 pub use world::paged_actions::{RulePlanBenchRunConfig, run_full_tick_rule_plan_benchmark_to_json};
+
+pub fn new_claim_agent_action(
+    claimer_agent_id: impl Into<String>,
+    target_agent_id: impl Into<String>,
+) -> events::Action {
+    events::Action::ClaimAgent {
+        claimer_agent_id: claimer_agent_id.into(),
+        target_agent_id: target_agent_id.into(),
+        owner_account_id: None,
+        chain_id: None,
+        nonce: None,
+        public_key: None,
+        signature: None,
+    }
+}
+
+pub fn new_release_agent_claim_action(
+    claimer_agent_id: impl Into<String>,
+    target_agent_id: impl Into<String>,
+) -> events::Action {
+    events::Action::ReleaseAgentClaim {
+        claimer_agent_id: claimer_agent_id.into(),
+        target_agent_id: target_agent_id.into(),
+        owner_account_id: None,
+        chain_id: None,
+        nonce: None,
+        public_key: None,
+        signature: None,
+    }
+}

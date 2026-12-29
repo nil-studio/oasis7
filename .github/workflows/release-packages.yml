@@ -749,7 +749,7 @@ jobs:
           curl --version
           printf 'RUSTUP_AUTO_INSTALL=0\n' >> "$GITHUB_ENV"
       - name: Prewarm soak runtime binary
-        run: env -u RUSTC_WRAPPER cargo build -p oasis7_chain_runtime --bin oasis7_chain_runtime
+        run: env -u RUSTC_WRAPPER cargo build -p oasis7_chain_entry --bin oasis7_chain_runtime
       - name: Run soak release gate
         run: bash ./scripts/package-release-soak-gate.sh release
       - name: Upload soak gate summary

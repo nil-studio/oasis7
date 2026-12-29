@@ -245,9 +245,9 @@ class FormalBuildComponents(unittest.TestCase):
         required = ['test_tier_required']
         formal = ['test_tier_required', 'ci_formal_required_features']
         original = [
-            ('formal-required', ['test', '-p', 'oasis7_chain_runtime',
+            ('formal-required', ['test', '-p', 'oasis7_chain_entry', '-p', 'oasis7_chain_runtime',
                 '--lib', '--bins', '--features', ','.join(formal), '--no-run'], formal),
-            ('runtime', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_chain_runtime',
+            ('runtime', ['build', '-p', 'oasis7_chain_entry', '--bin', 'oasis7_chain_runtime',
                 '--features', 'test_tier_required'], required),
             ('endpoint', ['build', '-p', 'oasis7_distfs', '--bin', 'oasis7_durability_endpoint', '--release'], []),
             ('distfs-tests', ['test', '-p', 'oasis7_distfs', '--lib', '--no-run'], []),

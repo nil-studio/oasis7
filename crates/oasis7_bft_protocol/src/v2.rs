@@ -729,8 +729,9 @@ mod tests {
         scheduled.source_commit_ref = "99".repeat(32);
         assert!(scheduled.validate().is_ok());
         block.transition = Some(scheduled);
-        assert!(
-            block.validate().is_err(),
+        assert_eq!(
+            block.validate().unwrap_err(),
+            "BFT V2 candidate transition does not bind its parent and active set",
             "transition must name the parent CRef"
         );
 
@@ -741,7 +742,11 @@ mod tests {
             target_epoch: 1,
             ..transition()
         });
-        assert!(invalid.validate().is_err(), "genesis h=0 is unsupported");
+        assert_eq!(
+            invalid.validate().unwrap_err(),
+            "unsupported BFT V2 block version or height",
+            "genesis h=0 is unsupported"
+        );
     }
 
     #[test]
@@ -757,10 +762,16 @@ mod tests {
 
         let mut wrong_set = h_plus_one.clone();
         wrong_set.active_validator_set_hash = "66".repeat(32);
-        assert!(wrong_set.validate().is_err());
+        assert_eq!(
+            wrong_set.validate().unwrap_err(),
+            "BFT V2 transition reference does not bind the h+1 block"
+        );
         let mut wrong_parent = h_plus_one;
         wrong_parent.parent_commit_ref = "aa".repeat(32);
-        assert!(wrong_parent.validate().is_err());
+        assert_eq!(
+            wrong_parent.validate().unwrap_err(),
+            "BFT V2 transition reference does not bind the h+1 block"
+        );
     }
 
     #[test]
@@ -783,7 +794,10 @@ mod tests {
         vote.verify_signature().expect("valid V2 signature");
         let mut tampered = vote;
         tampered.active_validator_set_hash = "66".repeat(32);
-        assert!(tampered.verify_signature().is_err());
+        assert_eq!(
+            tampered.verify_signature().unwrap_err(),
+            "BFT V2 vote signature verification failed"
+        );
     }
 
     #[test]
@@ -809,13 +823,22 @@ mod tests {
             .insert("protocol_version".into(), serde_json::json!(1));
         let decoded = serde_json::from_value::<BftVoteV2>(value.clone())
             .expect("same-shape message can be parsed before version validation");
-        assert!(decoded.verify_signature().is_err());
+        assert_eq!(
+            decoded.verify_signature().unwrap_err(),
+            "unsupported BFT V2 vote version or height"
+        );
 
         let mut v1_shape = value;
         v1_shape
             .as_object_mut()
             .unwrap()
             .remove("schedule_policy_hash");
-        assert!(serde_json::from_value::<BftVoteV2>(v1_shape).is_err());
+        let v1_err = serde_json::from_value::<BftVoteV2>(v1_shape).unwrap_err();
+        assert!(
+            v1_err
+                .to_string()
+                .contains("missing field `schedule_policy_hash`"),
+            "unexpected V1 shape decode error: {v1_err}"
+        );
     }
 }

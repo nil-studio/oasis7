@@ -289,9 +289,13 @@ pub const INTENT_REJECTION_CODE_ALLOWLIST: &[&str] = &[
     "asset_source_unauthorized",
     "insufficient_material",
     "insufficient_electricity",
+    "insufficient_resource",
+    "factory_not_found",
+    "invalid_amount",
     "route_unavailable",
     "capacity_exceeded",
     "task_fenced",
+    "agent_already_exists",
     "action_rejected",
 ];
 
@@ -337,6 +341,15 @@ pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static
         || raw.contains("insufficient_electricity")
     {
         "insufficient_electricity"
+    } else if raw.contains("InsufficientResource")
+        || raw.contains("InsufficientResources")
+        || raw.contains("insufficient_resource")
+    {
+        "insufficient_resource"
+    } else if raw.contains("FactoryNotFound") || raw.contains("factory_not_found") {
+        "factory_not_found"
+    } else if raw.contains("InvalidAmount") || raw.contains("invalid_amount") {
+        "invalid_amount"
     } else if raw.contains("MaterialTransferDistanceExceeded")
         || raw.contains("AgentsNotCoLocated")
         || raw.contains("route_unavailable")
@@ -370,6 +383,8 @@ pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static
         || raw.contains("intent_authority_changed")
     {
         "task_fenced"
+    } else if raw.contains("AgentAlreadyExists") || raw.contains("agent_already_exists") {
+        "agent_already_exists"
     } else {
         "action_rejected"
     };

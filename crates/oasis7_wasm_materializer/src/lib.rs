@@ -536,7 +536,10 @@ fn is_expected_hash(expected_hashes: &[&str], actual_hash: &str) -> bool {
 }
 
 pub(crate) fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit())
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

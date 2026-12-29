@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { createSignal, For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
 import { AgentClaimChoiceCard } from "./agent_claim_choice_card.jsx";
 import { createViewerAgentClaimDisplayModel } from "./viewer_agent_claim_display_model.js";
@@ -37,27 +37,27 @@ export function AgentClaimSessionBoundaryCard(props) {
   return (
     <CalloutCard
       title={tr(locale(), "当前账号尚未绑定 Agent", "Current Account Has No Bound Agent")}
-      badge="observe"
+      badge={tr(locale(), "只读观察", "observe")}
       badgeClass="badge badge--accent"
     >
       <div class="feedback-summary">
         {tr(
           locale(),
-          "这个世界已经有 Agent，但当前账号还没有可作为 claimer 的绑定 Agent。",
+          "这个世界已经有 Agent，但当前账号还没有可作为认领主体的绑定 Agent。",
           "This world already has Agents, but the current account has no bound Agent that can act as the claimer.",
         )}
       </div>
       <div class="feedback-detail">
         {tr(
           locale(),
-          "可以先观察世界对象；认领入口必须来自当前会话绑定和 canonical slot-1 quote，不能从世界里的第一个 Agent 推断。",
+          "可以先观察世界对象；认领入口必须来自当前会话绑定与正式首槽位报价，不能从世界里的第一个 Agent 推断。",
           "You can observe world objects first; claim entry must come from the current session binding and canonical slot-1 quote, not from the first Agent in the world.",
         )}
       </div>
       <div class="badge-row">
-        <Badge>{`boundAgent=${core.state.auth.boundAgentId || "-"}`}</Badge>
-        <Badge>{`claimer=${agentClaim()?.claimer_agent_id || "-"}`}</Badge>
-        <Badge>{`owned=${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`}</Badge>
+        <Badge>{tr(locale(), `绑定行动体：${core.state.auth.boundAgentId || "未绑定"}`, `boundAgent=${core.state.auth.boundAgentId || "-"}`)}</Badge>
+        <Badge>{tr(locale(), `认领主体：${agentClaim()?.claimer_agent_id || "未指定"}`, `claimer=${agentClaim()?.claimer_agent_id || "-"}`)}</Badge>
+        <Badge>{tr(locale(), `已认领 ${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`, `owned=${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`)}</Badge>
       </div>
       <AgentClaimChoiceCard locale={locale} tr={tr} quote={() => agentClaim()?.next_claim_quote || agentClaim()?.nextClaimQuote} publishedCandidates={() => publishedClaimChoiceCandidates(core.state.snapshot, agentClaim())} choiceQuote={() => slot1ClaimChoiceQuote(agentClaim())} />
     </CalloutCard>
@@ -77,10 +77,10 @@ export function AgentClaimPanel(props) {
     }
     return targets()[0]?.id || "";
   };
-  const claimAction = () => buildAgentClaimAction(agentClaim(), selectedTarget());
+  const claimAction = () => buildAgentClaimAction(agentClaim(), selectedTarget(), locale());
   const disabledReason = () => {
     if (!agentClaim()) {
-      return tr(locale(), "当前快照没有发布 Agent claim 数据。", "The current snapshot has no Agent claim data.");
+      return tr(locale(), "当前快照没有发布 Agent 认领数据。", "The current snapshot has no Agent claim data.");
     }
     if (!selectedTarget()) {
       return tr(locale(), "当前没有可认领的 Agent。", "There is no claimable agent right now.");
@@ -91,7 +91,7 @@ export function AgentClaimPanel(props) {
   return (
     <CalloutCard
       title={tr(locale(), "认领 Agent", "Agent Claim")}
-      badge={quote() ? `slot=${quote().slot_index}` : "claim"}
+      badge={quote() ? tr(locale(), `槽位 ${quote().slot_index}`, `slot=${quote().slot_index}`) : tr(locale(), "可认领", "claim")}
       badgeClass={disabledReason() ? "badge badge--warn" : "badge badge--good"}
     >
       <div class="feedback-summary">
@@ -100,13 +100,13 @@ export function AgentClaimPanel(props) {
       </div>
       <div class="feedback-detail">
         {agentClaim()?.progress_detail
-          || tr(locale(), "首次 slot-1 认领可以使用专用 starter claim 额度补足前置费用。", "The first slot-1 claim can use the dedicated starter claim allowance for upfront costs.")}
+          || tr(locale(), "首次首槽位认领可使用专用新手认领额度补足前置费用。", "The first slot-1 claim can use the dedicated starter claim allowance for upfront costs.")}
       </div>
       <div class="badge-row">
-        <Badge>{`claimer=${agentClaim()?.claimer_agent_id || "-"}`}</Badge>
-        <Badge>{`owned=${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`}</Badge>
-        <Badge>{`eligible=${quote()?.eligible_claim_balance ?? agentClaim()?.slot_1_eligible_claim_balance ?? "-"}`}</Badge>
-        <Badge>{`upfront=${quote()?.total_upfront_amount ?? "-"}`}</Badge>
+        <Badge>{tr(locale(), `认领主体：${agentClaim()?.claimer_agent_id || "未指定"}`, `claimer=${agentClaim()?.claimer_agent_id || "-"}`)}</Badge>
+        <Badge>{tr(locale(), `已认领 ${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`, `owned=${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`)}</Badge>
+        <Badge>{tr(locale(), `可用认领余额：${quote()?.eligible_claim_balance ?? agentClaim()?.slot_1_eligible_claim_balance ?? "-"}`, `eligible=${quote()?.eligible_claim_balance ?? agentClaim()?.slot_1_eligible_claim_balance ?? "-"}`)}</Badge>
+        <Badge>{tr(locale(), `前置费用：${quote()?.total_upfront_amount ?? "-"}`, `upfront=${quote()?.total_upfront_amount ?? "-"}`)}</Badge>
       </div>
       <AgentClaimChoiceCard locale={locale} tr={tr} quote={quote} publishedCandidates={() => publishedClaimChoiceCandidates(core.state.snapshot, agentClaim())} choiceQuote={() => slot1ClaimChoiceQuote(agentClaim())} />
       <div class="control-grid">

@@ -380,7 +380,9 @@ fn data_http_header_eight_capacity_is_one_owner_for_all_methods() {
 }
 #[test]
 fn production_native_upload_consumes_real_shared_http_and_cas() {
-    use oasis7_game_client::native_blob_upload::{UploadConfig, UploadSource, upload_blob};
+    use oasis7_game_client_identity::native_blob_upload::{
+        UploadConfig, UploadSource, upload_blob,
+    };
     struct Source(std::io::Cursor<Vec<u8>>, Vec<Vec<[u8; 32]>>);
     impl Read for Source {
         fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
@@ -449,14 +451,14 @@ fn production_native_upload_consumes_real_shared_http_and_cas() {
         )
         .unwrap();
         assert!(matches!(stored.reply().result, StorageResult::Stored(_)));
-        let download = oasis7_game_client::native_blob_download::DownloadConfig {
+        let download = oasis7_game_client_identity::native_blob_download::DownloadConfig {
             endpoint: config.endpoint.clone(),
             world: config.world.clone(),
             service_public_key: config.service_public_key.clone(),
             timeout: config.timeout,
         };
         let mut downloaded = Vec::new();
-        oasis7_game_client::native_blob_download::download_blob(
+        oasis7_game_client_identity::native_blob_download::download_blob(
             &download,
             read_request,
             &cert,

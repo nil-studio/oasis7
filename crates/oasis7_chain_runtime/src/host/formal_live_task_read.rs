@@ -3,7 +3,7 @@
 //! The current executor also signs the context and every quote selection.
 use super::*;
 use crate::task_read::{
-    Delivery, Evidence,
+    Delivery, Evidence, PinnedQuery,
     formal::{Operation, Request},
 };
 use oasis7_agent_api::world_action::MaterialLedgerId;

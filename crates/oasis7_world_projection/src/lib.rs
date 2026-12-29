@@ -1,5 +1,4 @@
 //! Concrete observation codecs and client verification adapters; no live World.
-pub use oasis7_game_client_formal_verifier as verifier;
 
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_world_state::WorldState;

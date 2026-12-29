@@ -123,19 +123,6 @@
       {
         "fact": [
           "feature",
-          "oasis7_client_api",
-          "crates/oasis7_client_api/Cargo.toml",
-          "signature-metrics"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
           "test_tier_full"
@@ -1168,20 +1155,6 @@
       {
         "fact": [
           "feature-token",
-          "oasis7_launcher_backend",
-          "crates/oasis7_launcher_backend/Cargo.toml",
-          "hosted-custody",
-          "oasis7_game_client/hosted-custody"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature-token",
           "oasis7_net",
           "crates/oasis7_net/Cargo.toml",
           "default",
@@ -1479,20 +1452,6 @@
           "oasis7_provider_tools",
           "crates/oasis7_provider_tools/Cargo.toml",
           "test_tier_full",
-          "oasis7_runtime_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_provider_tools",
-          "crates/oasis7_provider_tools/Cargo.toml",
-          "test_tier_full",
           "oasis7_simulator/test_tier_full"
         ],
         "state": "active",
@@ -1508,20 +1467,6 @@
           "crates/oasis7_provider_tools/Cargo.toml",
           "test_tier_required",
           "oasis7_runtime/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_provider_tools",
-          "crates/oasis7_provider_tools/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime_host/test_tier_required"
         ],
         "state": "active",
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
@@ -2443,23 +2388,6 @@
       {
         "fact": [
           "internal-no-default",
-          "oasis7_launcher_backend",
-          "crates/oasis7_launcher_backend/Cargo.toml",
-          "oasis7_game_client",
-          "crates/oasis7_game_client/Cargo.toml",
-          "normal",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_game_client"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
           "oasis7_node",
           "crates/oasis7_node/Cargo.toml",
           "oasis7_net",
@@ -3025,7 +2953,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3038,7 +2966,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the chain command and local node profile tied to the native network host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3051,7 +2979,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the full process test tier inclusive of the required tier and forward it to the host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3064,7 +2992,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep local viewer test builds and their host fixtures on the same required tier.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3077,7 +3005,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward the executable engine selection and retain the provider restart fixture.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3091,7 +3019,7 @@
           "default",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3105,7 +3033,7 @@
           "default",
           "oasis7_chain_runtime/default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3119,7 +3047,7 @@
           "default",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3133,7 +3061,7 @@
           "node-libp2p",
           "oasis7_chain_runtime/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the chain command and local node profile tied to the native network host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3147,7 +3075,7 @@
           "test_tier_full",
           "oasis7_chain_runtime/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the full process test tier inclusive of the required tier and forward it to the host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3161,7 +3089,7 @@
           "test_tier_full",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the full process test tier inclusive of the required tier and forward it to the host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3175,7 +3103,7 @@
           "test_tier_required",
           "oasis7_chain_runtime/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep local viewer test builds and their host fixtures on the same required tier.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3189,7 +3117,7 @@
           "wasmtime",
           "oasis7_chain_runtime/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward the executable engine selection and retain the provider restart fixture.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3206,7 +3134,7 @@
           "<unconditional>",
           "oasis7_chain_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward node and engine capabilities from the executable without enabling them in minimal builds.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3223,7 +3151,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Use the node-selected transport in the host process test without enabling libp2p by default.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3240,7 +3168,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the provider restart fixture on the explicit runtime feature set.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3257,7 +3185,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_wasm_executor"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the executable provider restart fixture on the host-selected Wasm engine.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3274,11 +3202,485 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the local server TLS consumer from enabling the world service default feature.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
         "exit_condition": "Remove if the entry split is abandoned. Once activated, retire with the corresponding chain entry feature or dependency."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_provider_tools",
+          "crates/oasis7_provider_tools/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime_agent_host/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_provider_tools",
+          "crates/oasis7_provider_tools/Cargo.toml",
+          "test_tier_full",
+          "oasis7_runtime_agent_host/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime/test-support"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime_agent_host/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_runtime_agent_host/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_hosted_access",
+          "crates/oasis7_hosted_access/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_hosted_access",
+          "test-support"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime",
+          "test-support"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_agent_harness"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_agent_host",
+          "crates/oasis7_runtime_agent_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "active",
+        "reason": "Active L3 oasis7_runtime_agent_host headless Agent execution, cognition continuation, and test-tier isolation boundary split from oasis7_runtime_host (#11421).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11421,
+        "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "test-support"
+        ],
+        "state": "active",
+        "reason": "Active L1 oasis7_game_client_identity test-support clock and timing harness boundary split from oasis7_game_client (#11482).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11482,
+        "exit_condition": "Retain only for dev-dependency deterministic clock and timing assertions while keeping production request_deadline strictly bound to Instant::now() (#11482)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_game_client_identity",
+          "test-support"
+        ],
+        "state": "active",
+        "reason": "Active L1 oasis7_game_client_identity test-support clock and timing harness boundary split from oasis7_game_client (#11482).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11482,
+        "exit_condition": "Retain only for dev-dependency deterministic clock and timing assertions while keeping production request_deadline strictly bound to Instant::now() (#11482)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_game_client_sdk",
+          "crates/oasis7_game_client_sdk/Cargo.toml",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_game_client_identity",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Active zero-feature L1 oasis7_game_client_sdk native task SDK and test-support boundary split from oasis7_game_client (#11483).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11483,
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "native-task-sdk",
+          "dep:oasis7_game_client_sdk"
+        ],
+        "state": "pending",
+        "reason": "Active zero-feature L1 oasis7_game_client_sdk native task SDK and test-support boundary split from oasis7_game_client (#11483).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11483,
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "oasis7_game_client_sdk",
+          "crates/oasis7_game_client_sdk/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_game_client_sdk"
+        ],
+        "state": "pending",
+        "reason": "Active zero-feature L1 oasis7_game_client_sdk native task SDK and test-support boundary split from oasis7_game_client (#11483).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11483,
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "hosted-custody"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "default",
+          "hosted-custody"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "hosted-custody",
+          "dep:oasis7_custody_core"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "oasis7_custody_core",
+          "crates/oasis7_custody_core/Cargo.toml",
+          "normal",
+          "cfg(unix)",
+          "oasis7_custody_core"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "hosted-custody",
+          "oasis7_game_client_dev_test/hosted-custody"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_game_client_dev_test"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_game_client_identity",
+          "test-support"
+        ],
+        "state": "pending",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "reason": "Allow extracted oasis7_game_client_dev_test unit tests (account_service_identity_tests) to use oasis7_game_client_identity loopback session test helpers in dev-dependencies only.",
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
       }
     ]
   },
@@ -3299,6 +3701,11 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_game_client_identity",
           "source": null,
           "version": "0.1.0"
         }
@@ -3375,6 +3782,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -3526,6 +3936,12 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -3657,6 +4073,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -3824,6 +4243,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -4011,6 +4436,12 @@
         },
         {
           "name": "rustls"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -4171,6 +4602,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -4299,6 +4736,15 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -4388,6 +4834,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4514,6 +4963,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4699,6 +5151,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -4867,6 +5322,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -5176,6 +5634,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -5488,6 +5952,15 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_task_read_api"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -5815,6 +6288,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -5881,6 +6360,9 @@
         },
         {
           "name": "async-openai"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -5971,6 +6453,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6051,6 +6536,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6273,6 +6761,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -6551,6 +7042,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -7218,6 +7712,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -7939,6 +8439,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -8011,6 +8517,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8169,6 +8678,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -8270,6 +8785,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8331,6 +8849,12 @@
       ],
       "forbidden": [
         {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -8344,6 +8868,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -8638,6 +9165,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -8816,6 +9349,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -8991,6 +9530,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -9169,6 +9714,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -9371,6 +9922,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -9552,6 +10106,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -9668,6 +10228,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -9874,6 +10437,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -10046,6 +10615,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "allows": [
@@ -10220,6 +10795,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "allows": [
@@ -10376,6 +10954,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -10489,6 +11073,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -10698,6 +11285,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
         }
       ],
       "kinds": [
@@ -11023,6 +11613,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -11230,6 +11826,12 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -11429,6 +12031,12 @@
         },
         {
           "name": "libp2p"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
         }
       ],
       "kinds": [
@@ -11478,6 +12086,709 @@
         "default",
         "lightweight",
         "wasm32",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "task-read-api",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_task_read_api",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        },
+        {
+          "name": "action_seed_codegen"
+        },
+        {
+          "name": "oasis7_local_wal"
+        },
+        {
+          "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_transport_storage"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_cas"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_client_storage"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_context"
+        },
+        {
+          "name": "oasis7_custody_core"
+        },
+        {
+          "name": "oasis7_dev_test_worker"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_executable_image"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_hosted_access"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_local_signer"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_net_core"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_observability"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_provider_local_bridge"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_wasm_build"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "oasis7_wasm_materializer"
+        },
+        {
+          "name": "oasis7_wasm_orchestrator"
+        },
+        {
+          "name": "oasis7_wasm_rule_sdk"
+        },
+        {
+          "name": "oasis7_wasm_router"
+        },
+        {
+          "name": "oasis7_wasm_store"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_owned_graph"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "pixel_world_bridge"
+        },
+        {
+          "name": "reqwest"
+        },
+        {
+          "name": "scenario_test_runner"
+        },
+        {
+          "name": "tokio"
+        },
+        {
+          "name": "wasm_build_suite"
+        },
+        {
+          "name": "wasm_module_observe"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "host",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "Read-only bindings and bounded wire parsing over agent and client contracts, without the gateway, SDK or host capabilities."
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "host",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "runtime-agent-host-viewer-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_runtime_agent_host",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "tungstenite"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_chain_entry"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "test_tier_required",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_required"
+          ],
+          "mode": "test"
+        },
+        {
+          "id": "test_tier_full",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_full"
+          ],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L3 oasis7_runtime_agent_host isolates headless Agent execution, cognition continuation, harness authority, and hosted provider reconciliation completely free of oasis7_runtime_host Viewer/WebSocket session stack (tungstenite), full DistFS, P2P/Consensus engines, Chain hosts, CLI/Launcher tools, and wasmtime (#11421)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "test_tier_required",
+        "test_tier_full"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "game-client-identity-isolation",
+      "upstream": "doc/world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001",
+      "roots": [
+        {
+          "name": "oasis7_game_client_identity",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_custody_core"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_owned_graph"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_chain_entry"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "libp2p"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L1 oasis7_game_client_identity isolates scoped request deadlines, native CAS blob HTTP transport, and hosted identity/participant/entry-owner clients over oasis7_client_storage and oasis7_game_client_formal, completely free of oasis7_game_client CLI/SDK/dev-test shells, oasis7_custody_core, Agent/LLM harnesses, and World/Runtime/Chain hosts (#11482)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
         "unit-tests"
       ],
       "test_kinds": [

@@ -1536,7 +1536,7 @@ def publish_workflow_projection(
                             isinstance(target, dict)
                             and target.get("target_kind") == "test"
                             and (
-                                target.get("package") != "oasis7_chain_runtime"
+                                target.get("package") not in ("oasis7_chain_runtime", "oasis7_chain_entry")
                                 or plan.get("scope") not in ("full", "explicit-full")
                             )
                             for target in risk_targets

@@ -18,19 +18,14 @@ use oasis7_proto::distributed_dht as proto_dht;
 use oasis7_proto::world_error::WorldError as ProtoWorldError;
 
 mod consensus_progress_observer;
-pub use oasis7_node_network::feedback_runtime;
-#[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-pub use oasis7_node_network::libp2p_replication_network;
-#[cfg(all(feature = "libp2p", target_arch = "wasm32"))]
-pub use oasis7_node_network::libp2p_replication_network_wasm;
-pub use oasis7_node_network::network_bridge;
-pub use oasis7_node_network::network_bridge_gap_sync_budget;
-pub use oasis7_node_network::network_bridge_gap_sync_observability;
-pub use oasis7_node_network::network_error_classification;
-pub use oasis7_node_replication::consensus_support;
-pub use oasis7_node_replication::error;
-pub use oasis7_node_replication::execution_hook;
-pub use oasis7_node_replication::gossip_udp;
+pub(crate) use oasis7_node_network::feedback_runtime;
+pub(crate) use oasis7_node_network::network_bridge;
+pub(crate) use oasis7_node_network::network_bridge_gap_sync_observability;
+pub(crate) use oasis7_node_network::network_error_classification;
+pub(crate) use oasis7_node_replication::consensus_support;
+pub(crate) use oasis7_node_replication::error;
+pub(crate) use oasis7_node_replication::execution_hook;
+pub(crate) use oasis7_node_replication::gossip_udp;
 mod node_bft_exports;
 #[cfg(test)]
 mod node_bft_integration_tests;
@@ -38,11 +33,10 @@ mod node_bft_runtime;
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use node_bft_v3_peer_transport::NodeBftLibp2pPeerTransportV3;
 pub use node_bft_v3_peer_transport::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
-pub use oasis7_node_network::node_bft_v3_peer_transport;
-pub use oasis7_node_replication::node_bft_v2_transport;
-pub use oasis7_node_types::node_bft_v3_observation_validation;
+pub(crate) use oasis7_node_network::node_bft_v3_peer_transport;
+pub(crate) use oasis7_node_types::node_bft_v3_observation_validation;
 mod node_bft_v3_runtime;
-pub use oasis7_node_replication::node_bft_wal;
+pub(crate) use oasis7_node_replication::node_bft_wal;
 mod node_engine_core;
 use node_engine_core::{PendingProposal, PosDecision};
 mod node_engine_execution;
@@ -65,7 +59,7 @@ mod node_engine_replication_pending_checkpoint_receipt;
 mod node_engine_replication_provider_route;
 mod node_engine_slashing;
 mod node_engine_storage_challenge;
-pub use oasis7_node_replication::node_runtime_batch_retention;
+pub(crate) use oasis7_node_replication::node_runtime_batch_retention;
 use oasis7_node_types::node_engine_transfer_filter;
 mod node_runtime_core;
 #[cfg(not(target_arch = "wasm32"))]
@@ -77,12 +71,12 @@ mod node_runtime_state;
 mod pos_engine_gossip;
 mod pos_schedule;
 mod pos_state_store;
-pub use oasis7_node_network::replica_maintenance_support;
-pub use oasis7_node_replication::pos_validation;
-pub use oasis7_node_replication::provider_publication_queue;
-pub use oasis7_node_replication::replication;
-pub use oasis7_node_replication::replication_checkpoint_lineage;
-pub use oasis7_node_replication::replication_fetch_handler_support;
+pub(crate) use oasis7_node_network::replica_maintenance_support;
+pub(crate) use oasis7_node_replication::pos_validation;
+pub(crate) use oasis7_node_replication::provider_publication_queue;
+pub(crate) use oasis7_node_replication::replication;
+pub(crate) use oasis7_node_replication::replication_checkpoint_lineage;
+pub(crate) use oasis7_node_replication::replication_fetch_handler_support;
 mod replication_probe_gate;
 mod replication_state_reconcile;
 mod runtime_util;
@@ -121,10 +115,9 @@ pub use oasis7_net::{
     LiveTransportTransition, LiveTransportTransitionCounters,
 };
 #[cfg(feature = "libp2p")]
-pub use oasis7_node_network::libp2p_network_exports;
-pub use oasis7_node_replication::types;
-pub use oasis7_node_replication::types_action_budgets;
-pub use oasis7_node_replication::types_consensus;
+pub(crate) use oasis7_node_network::libp2p_network_exports;
+pub(crate) use oasis7_node_replication::types;
+pub(crate) use oasis7_node_replication::types_consensus;
 pub use replication::NodeReplicationConfig;
 pub use types::{
     NodeAutoNatStatus, NodeCommittedActionBatch, NodeConfig, NodeConsensusMode,
@@ -884,4 +877,4 @@ mod tests_local_commit_recovery;
 #[cfg(test)]
 mod tests_retained_commit_time;
 
-pub use oasis7_node_network::network_error_legacy;
+pub(crate) use oasis7_node_network::network_error_legacy;

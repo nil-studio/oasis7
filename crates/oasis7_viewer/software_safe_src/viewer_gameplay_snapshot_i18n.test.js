@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createViewerFeedbackModule } from "./viewer_feedback_module.js";
+import { normalizeFirstDeliveryPreview } from "./first_delivery_preview_display_model.js";
+import {
+  localizeAuthNoticeText,
+  localizeAuthReconnectCopy,
+  localizeAuthSurfaceReason,
+  localizeRendererFatalMessage,
+} from "./viewer_auth_notice_i18n.js";
 
 function createModule(state) {
   return createViewerFeedbackModule({
@@ -137,5 +144,177 @@ describe("bilingual gameplay snapshot projection (#11341)", () => {
       expect(en.goalTitle).not.toMatch(/[\u3400-\u9fff]/);
       expect(en.objective).not.toMatch(/[\u3400-\u9fff]/);
     }
+  });
+
+  it("formats structured { code, params } gameplay messages and typed numeric counts across zh and en (#11419)", async () => {
+    const { SHARED_GAMEPLAY_I18N_CATALOG } = await import("./shared_gameplay_i18n_catalog.js");
+    const {
+      formatStructuredGameplayMessage,
+      localizeGameplayActionCopy,
+      localizeSharedBlockerLabel,
+      localizeSharedCausalityLabel,
+    } = await import("./viewer_gameplay_snapshot_i18n.js");
+
+    for (const [actionId, [zhExpected, enExpected]] of Object.entries(SHARED_GAMEPLAY_I18N_CATALOG.actionLabelsById)) {
+      expect(localizeGameplayActionCopy({ actionId, label: enExpected }, "zh").label).toBe(zhExpected);
+      expect(localizeGameplayActionCopy({ actionId, label: zhExpected }, "en").label).toBe(enExpected);
+    }
+    expect(localizeSharedBlockerLabel("material_shortage", "zh")).toBe("物料不足");
+    expect(localizeSharedBlockerLabel("material_shortage", "en")).toBe("Missing Material");
+    expect(localizeSharedCausalityLabel("world_constraint", "zh")).toBe("世界约束");
+    expect(localizeSharedCausalityLabel("world_constraint", "en")).toBe("World Constraint");
+
+    expect(
+      formatStructuredGameplayMessage("zh", {
+        code: "commissioning_break_even_uses",
+        params: { uses: 1 },
+      }),
+    ).toBe("预计完成 1 次服务调用后收回投产成本");
+    expect(
+      formatStructuredGameplayMessage("en", {
+        code: "commissioning_break_even_uses",
+        params: { uses: 1 },
+      }),
+    ).toBe("Projected commissioning break-even after 1 service use");
+    expect(
+      formatStructuredGameplayMessage("en", {
+        projected_commissioning_service_uses: 4,
+      }),
+    ).toBe("Projected commissioning break-even after 4 service uses");
+
+    expect(
+      formatStructuredGameplayMessage("en", { wait_ticks: 1 }),
+    ).toBe("Wait 1 tick before retrying");
+    expect(
+      formatStructuredGameplayMessage("en", { wait_ticks: 3 }),
+    ).toBe("Wait 3 ticks before retrying");
+    expect(
+      formatStructuredGameplayMessage("zh", { wait_ticks: 3 }),
+    ).toBe("预计还需等待 3 个世界时刻");
+
+    const structuredActionZh = localizeGameplayActionCopy(
+      {
+        actionId: "schedule_recipe_smelter_iron_ingot",
+        label: "Queue iron ingot run",
+        estimated_data_cost: 12,
+        disabled_reason_payload: {
+          code: "electricity_shortage",
+          params: { need: 15, have: 4 },
+        },
+      },
+      "zh",
+    );
+    expect(structuredActionZh.label).toBe("排产铁锭冶炼批次（数据消耗预估（模拟器参考，非权威）：12）");
+    expect(structuredActionZh.disabledReason).toBe("电力不足：需要 15，当前可用 4");
+
+    const structuredActionEn = localizeGameplayActionCopy(
+      {
+        actionId: "schedule_recipe_smelter_iron_ingot",
+        label: "排产铁锭冶炼批次",
+        estimated_data_cost: 12,
+        disabled_reason_payload: {
+          code: "electricity_shortage",
+          params: { need: 15, have: 4 },
+        },
+      },
+      "en",
+    );
+    expect(structuredActionEn.label).toBe("Queue iron ingot run (Data estimate only (simulator advisory; non-authoritative): 12)");
+    expect(structuredActionEn.disabledReason).toBe("Insufficient electricity: need 15, have 4");
+  });
+
+  it("localizes expansion branch recommendations, first delivery preview materials/leverage class, and auth/recovery/fatal boundary notices (#11441)", () => {
+    const rawPreview = {
+      local_need: "Regional fabricators need a dependable alloy input for advanced components.",
+      expected_output: "Two alloy plates from the first smelter batch.",
+      required_inputs: ["iron_ingot × 2", "copper_wire × 2"],
+      value_timing: "After one smelter run completes.",
+      leverage_class_unlocked: "regional_material_supplier",
+      return_visit_hook:
+        "Return with the alloy plates to choose an assembler route or sustain local throughput.",
+    };
+    const enPreview = normalizeFirstDeliveryPreview(rawPreview, "en");
+    expect(enPreview.requiredInputs).toEqual(["Iron ingot × 2", "Copper wire × 2"]);
+    expect(enPreview.leverageClassUnlocked).toBe("Regional material supplier");
+
+    const state = {
+      uiLocale: "zh",
+      auth: { available: true, boundAgentId: "agent-0", registrationStatus: "registered" },
+      snapshot: {
+        model: { agents: { "agent-0": { id: "agent-0" } }, locations: {} },
+        player_gameplay: {
+          stage_status: "branch_ready",
+          branch_recommendations: [
+            {
+              action_id: "deepen_smelter",
+              route_label: "Deepen the smelter line",
+              immediate_gain: "Convert the stable line into higher-tier alloy output.",
+              future_beat_changed: "The next beat shifts from basic throughput to advanced inputs.",
+              risk_or_lockin: "Consumes line time that could have supplied basic materials.",
+              next_session_hook: "Return to turn the alloy output into the next production upgrade.",
+              first_delivery_preview: rawPreview,
+            },
+          ],
+          available_actions: [],
+        },
+      },
+    };
+    const mod = createModule(state);
+    const zhSummary = mod.buildGameplaySummary("zh");
+    expect(zhSummary.branchRecommendations[0].routeLabel).toBe("深化冶炼产线");
+    expect(zhSummary.branchRecommendations[0].immediateGain).toBe("将稳定产线升级为高阶合金产出。");
+    expect(zhSummary.branchRecommendations[0].firstDeliveryPreview).toEqual({
+      localNeed: "区域制造设施需要稳定的合金原料以生产高阶构件。",
+      expectedOutput: "首批冶炼产出 2 块合金板。",
+      requiredInputs: ["精炼铁锭 × 2", "铜导线 × 2"],
+      valueTiming: "一轮冶炼批次完成后生效。",
+      leverageClassUnlocked: "区域原料供应商",
+      returnVisitHook: "带着合金板回访，选择装配路线或继续巩固本地吞吐。",
+    });
+
+    const enSummary = mod.buildGameplaySummary("en");
+    expect(enSummary.branchRecommendations[0].routeLabel).toBe("Deepen the smelter line");
+    expect(enSummary.branchRecommendations[0].firstDeliveryPreview.requiredInputs).toEqual([
+      "Iron ingot × 2",
+      "Copper wire × 2",
+    ]);
+    expect(enSummary.branchRecommendations[0].firstDeliveryPreview.leverageClassUnlocked).toBe(
+      "Regional material supplier",
+    );
+
+    expect(
+      localizeAuthNoticeText("Player session switched to agent-7.", "zh"),
+    ).toBe("玩家会话已切换至 agent-7。");
+    expect(
+      localizeAuthNoticeText("Player session switched to agent-7.", "en"),
+    ).toBe("Player session switched to agent-7.");
+    expect(
+      localizeAuthSurfaceReason(
+        "prompt control is waiting for a current registered player session",
+        "zh",
+        "prompt_session_not_ready",
+      ),
+    ).toBe("提示词控制正在等待当前已注册的玩家会话就绪。");
+    expect(
+      localizeAuthSurfaceReason(
+        "agent_chat requires player_session; this browser is still guest_session only on the hosted public join path",
+        "zh",
+      ),
+    ).toBe("对话指令需要玩家会话；当前浏览器在公开托管入口下仍为只读访客。");
+    expect(
+      localizeAuthReconnectCopy("reconnect_sync", "zh"),
+    ).toBe("页面重载将复用托管设备会话、自动签发新的浏览器会话密钥并优先执行重连同步。");
+    expect(
+      localizeRendererFatalMessage(
+        { code: "pixel_world_context_lost", message: "WebGL context lost" },
+        "zh",
+      ),
+    ).toBe("pixel_world_context_lost：世界图形上下文已丢失，请重新加载页面以重建图形画面。");
+    expect(
+      localizeRendererFatalMessage(
+        { code: "pixel_world_context_lost", message: "WebGL context lost" },
+        "en",
+      ),
+    ).toBe("pixel_world_context_lost: WebGL context lost");
   });
 });

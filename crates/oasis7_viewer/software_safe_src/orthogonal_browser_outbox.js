@@ -1,5 +1,5 @@
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
-import { BrowserGameStorageError } from "./browser_game_identity.js";
+import { BrowserGameStorageError, openRetryableIndexedDB } from "./browser_game_identity.js";
 
 const MAX_FILE = 1048575, HEADER = 29, OVERHEAD = HEADER + 16;
 const encoder = new TextEncoder(), packets = new WeakSet();
@@ -46,25 +46,21 @@ async function unseal(scope, record) {
       additionalData: aad(scope, record.sealed) }, record.key, record.sealed.subarray(HEADER)));
   } catch { fail("outbox_recovery_required"); }
 }
-function database() {
-  let opening;
-  const open = () => {
-    if (!opening) opening = new Promise((resolve, reject) => {
-      let failed = false;
-      const request = indexedDB.open("oasis7-orthogonal-outbox-v1", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("records");
-      request.onerror = request.onblocked = () => { failed = true; reject(new BrowserGameStorageError("outbox_storage_unavailable")); };
-      request.onsuccess = () => {
-        const db = request.result;
-        if (failed || db.objectStoreNames.length !== 1 || !db.objectStoreNames.contains("records")) {
-          db.close(); reject(new BrowserGameStorageError("outbox_recovery_required")); return;
-        }
-        db.onversionchange = () => { db.close(); opening = undefined; };
-        resolve(db);
-      };
-    });
-    return opening;
-  };
+export function createOrthogonalOutboxDatabase(indexedDBRef) {
+  const handle = openRetryableIndexedDB({
+    ...(indexedDBRef !== undefined ? { indexedDBRef } : {}),
+    dbName: "oasis7-orthogonal-outbox-v1",
+    version: 1,
+    unavailableCode: "outbox_storage_unavailable",
+    blockedCode: "outbox_storage_unavailable",
+    onUpgrade: (db) => db.createObjectStore("records"),
+    validateDatabase: (db) => (
+      db.objectStoreNames.length !== 1 || !db.objectStoreNames.contains("records")
+        ? "outbox_recovery_required"
+        : null
+    ),
+  });
+  const open = handle.open;
   async function transaction(key, mutate) {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -95,7 +91,7 @@ function database() {
     });
   }
   return { read: (key) => transaction(key), write: transaction,
-    close: () => { opening?.then(db => db.close()).catch(() => {}); } };
+    close: handle.close };
 }
 function packet(scope, core, index, row) {
   const original = core.original(index), certificate = core.packet_certificate(index);
@@ -120,7 +116,7 @@ async function provider(partitionJson, initial) {
   if (typeof Core !== "function") fail("outbox_protocol_unavailable");
   let scope;
   try { scope = Core.canonical_partition(partitionJson); } catch (error) { throw mapped(error); }
-  const db = database(), key = `outbox:${scope}`;
+  const db = createOrthogonalOutboxDatabase(), key = `outbox:${scope}`;
   let stopped = false, active = false;
   async function run(action, publish) {
     if (stopped) fail("outbox_recovery_required");

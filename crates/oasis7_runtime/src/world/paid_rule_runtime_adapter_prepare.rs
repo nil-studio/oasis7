@@ -183,11 +183,13 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> super::super::PreparationArtifac
             .capture
             .expect("artifact replay requires request sampling");
         host::record_artifact_replay(traced, self.run.element_count());
-        if host::use_sequence_meter(self.run.element_count()) {
+        let mode = host::artifact_meter(self.run.element_count());
+        if mode != host::ArtifactMeter::Groups {
+            let owned = mode == host::ArtifactMeter::OwnedSequence;
             return if traced {
-                self.replay_sequence::<true, _>(page, floor, poisoned)
+                self.replay_sequence::<true, _>(page, floor, poisoned, owned)
             } else {
-                self.replay_sequence::<false, _>(page, floor, poisoned)
+                self.replay_sequence::<false, _>(page, floor, poisoned, owned)
             };
         }
         self.run.replay(
@@ -202,6 +204,7 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> super::super::PreparationArtifac
             |(page, poisoned), bytes| {
                 backing.replay_frame(traced, poisoned, || {
                     page.charge_and_reserve_protected_ordinary(&floor, bytes)
+                        .map(OrdinaryReservation::downgrade)
                 })
             },
         )
@@ -217,11 +220,26 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareArtifact<'_, '_, '_, B, P
         page: &mut ControlPageContext<'_, C>,
         floor: ControlBudgetFloor,
         poisoned: &mut bool,
+        owned: bool,
     ) -> Result<(), CanonicalCborStreamError> {
         let backing = self.backing;
         // One exclusive meter, including frames. Never reused by another
         // request, even when the immutable width stream is a cache hit.
         let mut meter = page.protected_work_sequence(floor);
+        // Select once per artifact so neither frame guard pays a per-byte
+        // mode check or carries storage for the other guard type.
+        if owned {
+            return self.run.replay(
+                &mut (&mut meter, poisoned),
+                |(meter, poisoned), run| {
+                    PrepareRun { backing, run }
+                        .replay_checked(TRACED, poisoned, |v, b| meter.charge(v, b))
+                },
+                |(meter, poisoned), bytes| {
+                    backing.replay_frame(TRACED, poisoned, || meter.charge_and_reserve(bytes))
+                },
+            );
+        }
         self.run.replay(
             &mut (&mut meter, poisoned),
             |(meter, poisoned), run| {
@@ -229,7 +247,7 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareArtifact<'_, '_, '_, B, P
                     .replay_checked(TRACED, poisoned, |v, b| meter.charge(v, b))
             },
             |(meter, poisoned), bytes| {
-                backing.replay_frame(TRACED, poisoned, || meter.charge_and_reserve(bytes))
+                backing.replay_frame(TRACED, poisoned, || meter.charge_frame(bytes))
             },
         )
     }
@@ -263,12 +281,12 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareRun<'_, '_, '_, B, P> {
 #[cfg(any(test, feature = "test-support"))]
 impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
     #[inline]
-    fn replay_frame(
+    fn replay_frame<T>(
         &self,
         traced: bool,
         poisoned: &mut bool,
-        admit: impl FnOnce() -> Result<OrdinaryReservation, ControlPageError>,
-    ) -> Result<host::MeteredFrame<MemoryReservation>, CanonicalCborStreamError> {
+        admit: impl FnOnce() -> Result<T, ControlPageError>,
+    ) -> Result<host::MeteredFrame<T>, CanonicalCborStreamError> {
         let backing = self;
         let reserve = || {
             if backing.is_stopped() {
@@ -285,9 +303,7 @@ impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
                 if *poisoned {
                     return Err(ControlPageError::Poisoned);
                 }
-                admit()
-                    .map(OrdinaryReservation::downgrade)
-                    .inspect_err(|_| *poisoned = true)
+                admit().inspect_err(|_| *poisoned = true)
             });
             backing
                 .record(result)

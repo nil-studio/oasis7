@@ -689,7 +689,7 @@ class BuildAndBundles(unittest.TestCase):
             expected_ordinary.add(artifacts.RUNTIME_WORKER_VARIANT)
         self.assertEqual({v[0] for v in ordinary}, expected_ordinary)
         args = next(args for name, args, _ in formal if name == 'formal-required')
-        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == '-p'], ['oasis7_chain_runtime'])
+        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == '-p'], ['oasis7_chain_entry', 'oasis7_chain_runtime'])
         self.assertIn('--bins', args)
         self.assertIn('--lib', args)
         self.assertNotIn('oasis7_viewer_runtime', args)
@@ -706,18 +706,18 @@ class BuildAndBundles(unittest.TestCase):
         scope_required_packages = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))['oasis7_required_packages']
         self.assertEqual(required_packages, scope_required_packages)
         self.assertCountEqual(required_packages, [
-            'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_kernel', 'oasis7_runtime_paged_plan', 'oasis7_runtime_paged_domain_steps', 'oasis7_provider_decision', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_owned_graph', 'oasis7_world_state_records', 'oasis7_world_incremental', 'oasis7_world_incremental_core', 'oasis7_world_incremental_domains', 'oasis7_world_incremental_runtime', 'oasis7_world_gameplay_projection', 'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_chain_node_ops', 'oasis7_chain_host_services',
+            'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_kernel', 'oasis7_runtime_paged_plan', 'oasis7_runtime_paged_domain_steps', 'oasis7_provider_decision', 'oasis7_runtime_agent_host', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_owned_graph', 'oasis7_world_state_records', 'oasis7_world_incremental', 'oasis7_world_incremental_core', 'oasis7_world_incremental_domains', 'oasis7_world_incremental_runtime', 'oasis7_world_gameplay_projection', 'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_chain_entry', 'oasis7_chain_node_ops', 'oasis7_chain_host_services',
             'oasis7_chain_live_services', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
             'oasis7_ops_tools', 'oasis7_provider_local_bridge',
             'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_formal_storage', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_observability',
             'oasis7_hosted_access',
-            'oasis7_wasm_materializer', 'oasis7_client_gateway', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_execution', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
+            'oasis7_wasm_materializer', 'oasis7_task_read_api', 'oasis7_client_gateway', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client_identity', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_execution', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
             'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_node', 'oasis7_node_network', 'oasis7_node_replication', 'oasis7_node_types', 'oasis7_net_core', 'oasis7_custody_core',
         ])
         self.assertIn('--tests', required)
         shell = (HERE / 'ci-tests.sh').read_text()
         self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_progress::', shell)
-        self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields', shell)
+        self.assertIn('run_cargo test -p oasis7_runtime_agent_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields', shell)
 
     def test_ordinary_reuses_only_the_required_viewer_library_with_snapshot_cases(self):
         package = 'oasis7_runtime_host'

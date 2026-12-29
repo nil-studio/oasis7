@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import {
   describeSiteBeaconSummary,
@@ -8,6 +8,7 @@ import {
 } from "./pixel_world_beacons_crises.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import { SelectableActionCard } from "./surfaces/selectable_action_card.jsx";
 
 
 function formatPositionTag(pos) {
@@ -59,29 +60,18 @@ export function TargetsBeaconsCrisesSection(props) {
                     const hostLabel = () => (crisis.location_id ? props.resolveLocationLabel(crisis.location_id) : "");
                     const selected = () => props.isSelectedTarget("spatial_crisis", crisis.id);
                     return (
-                      <button
-                        type="button"
-                        class="list-item"
-                        data-testid={`viewer-select-crisis-${crisis.id}`}
-                        data-select-kind="spatial_crisis"
-                        data-select-id={crisis.id}
-                        data-selected={selected()}
-                        aria-pressed={selected() ? "true" : "false"}
-                        onClick={() => core.applySelection({ kind: "spatial_crisis", id: crisis.id })}
-                        onDblClick={() => { core.applySelection({ kind: "spatial_crisis", id: crisis.id }); focusViewerPanel("viewer-details-panel"); }}
+                      <SelectableActionCard
+                        testId={`viewer-select-crisis-${crisis.id}`}
+                        selectKind="spatial_crisis"
+                        selectId={crisis.id}
+                        selected={selected()}
+                        title={meta().name}
+                        coords={coords()}
+                        selectedLabel={tr(locale(), "已选中", "Selected")}
+                        quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
+                        onSelect={() => core.applySelection({ kind: "spatial_crisis", id: crisis.id })}
+                        onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                       >
-                        <div class="list-item__header">
-                          <div class="list-item__title">{meta().name}</div>
-                          <div class="target-card__header-pills">
-                            <Show when={coords()}>
-                              <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
-                            </Show>
-                            <Show when={selected()}>
-                              <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                              <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
-                            </Show>
-                          </div>
-                        </div>
                         <div class="badge-row">
                           <span class={meta().name !== crisis.id ? "entity-id sr-only" : "entity-id"}>{crisis.id}</span>
                           <Badge class="badge badge--warn">{meta().chip}</Badge>
@@ -94,7 +84,7 @@ export function TargetsBeaconsCrisesSection(props) {
                             {tr(locale(), `关联扇区: ${hostLabel()}`, `Affected Sector: ${hostLabel()}`)}
                           </div>
                         </Show>
-                      </button>
+                      </SelectableActionCard>
                     );
                   }}
                 </For>
@@ -138,29 +128,18 @@ export function TargetsBeaconsCrisesSection(props) {
                       return summary().chip;
                     };
                     return (
-                      <button
-                        type="button"
-                        class="list-item"
-                        data-testid={`viewer-select-beacon-${bcn.id}`}
-                        data-select-kind="site_beacon"
-                        data-select-id={bcn.id}
-                        data-selected={selected()}
-                        aria-pressed={selected() ? "true" : "false"}
-                        onClick={() => core.applySelection({ kind: "site_beacon", id: bcn.id })}
-                        onDblClick={() => { core.applySelection({ kind: "site_beacon", id: bcn.id }); focusViewerPanel("viewer-details-panel"); }}
+                      <SelectableActionCard
+                        testId={`viewer-select-beacon-${bcn.id}`}
+                        selectKind="site_beacon"
+                        selectId={bcn.id}
+                        selected={selected()}
+                        title={title()}
+                        coords={coords()}
+                        selectedLabel={tr(locale(), "已选中", "Selected")}
+                        quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
+                        onSelect={() => core.applySelection({ kind: "site_beacon", id: bcn.id })}
+                        onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                       >
-                        <div class="list-item__header">
-                          <div class="list-item__title">{title()}</div>
-                          <div class="target-card__header-pills">
-                            <Show when={coords()}>
-                              <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
-                            </Show>
-                            <Show when={selected()}>
-                              <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                              <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
-                            </Show>
-                          </div>
-                        </div>
                         <div class="badge-row">
                           <span class={title() !== bcn.id ? "entity-id sr-only" : "entity-id"}>{bcn.id}</span>
                           <Badge class={summary().isBuy ? "badge badge--good" : "badge badge--warn"}>
@@ -178,7 +157,7 @@ export function TargetsBeaconsCrisesSection(props) {
                             summary().detail,
                           ].filter(Boolean).join(" · ")}
                         </div>
-                      </button>
+                      </SelectableActionCard>
                     );
                   }}
                 </For>

@@ -4,10 +4,10 @@ use super::*;
 fn first_agent_claim_is_non_free_and_locks_bond() {
     let mut world = setup_claim_world(1_000 * OC, 0);
 
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
+    world.submit_action(crate::new_claim_agent_action(
+        "alice".to_string(),
+        "bob".to_string(),
+    ));
     world.step().expect("claim first agent");
 
     let claim = world.agent_claim("bob").expect("claim persisted");

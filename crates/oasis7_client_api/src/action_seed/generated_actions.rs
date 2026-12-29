@@ -340,6 +340,11 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
     "ClaimAgent" => ClaimAgent {
         claimer_agent_id: ("claimer_agent_id", String, required),
         target_agent_id: ("target_agent_id", String, required),
+        owner_account_id: ("owner_account_id", Option<String>, default),
+        chain_id: ("chain_id", Option<String>, default),
+        nonce: ("nonce", Option<u64>, default),
+        public_key: ("public_key", Option<String>, default),
+        signature: ("signature", Option<String>, default),
     },
     "ClaimStarterOc" => ClaimStarterOc {
         agent_id: ("agent_id", String, required),
@@ -349,6 +354,11 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
     "ReleaseAgentClaim" => ReleaseAgentClaim {
         claimer_agent_id: ("claimer_agent_id", String, required),
         target_agent_id: ("target_agent_id", String, required),
+        owner_account_id: ("owner_account_id", Option<String>, default),
+        chain_id: ("chain_id", Option<String>, default),
+        nonce: ("nonce", Option<u64>, default),
+        public_key: ("public_key", Option<String>, default),
+        signature: ("signature", Option<String>, default),
     },
     "TransferMaterial" => TransferMaterial {
         requester_agent_id: ("requester_agent_id", String, required),

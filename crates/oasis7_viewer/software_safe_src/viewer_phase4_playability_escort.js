@@ -1,5 +1,6 @@
 import { normalizeIndustrialStarterProfile } from "./industrial_starter_outcome.js";
 import { createViewerUserPreferencesStore } from "./viewer_user_preferences_store.js";
+import { removeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 
 export const PHASE4_EXPERT_AUDIT_STORAGE_PREFIX = "oasis7.viewer.expert_full_audit";
 export const PHASE4_SOUND_CUES_STORAGE_PREFIX = "oasis7.viewer.sound_cues";
@@ -128,9 +129,7 @@ export function createExpertAuditPreferenceControl({ windowRef } = {}) {
     read: () => Boolean(store.read("expertFullAudit")),
     write: (enabled) => store.write("expertFullAudit", Boolean(enabled)),
     clear: () => {
-      try {
-        windowRef?.localStorage?.removeItem(store.storageKeyFor("expertFullAudit"));
-      } catch (_) {}
+      removeSafeStorageItem(windowRef, store.storageKeyFor("expertFullAudit"), "localStorage");
     },
   });
 }
@@ -398,9 +397,7 @@ export function createObservatoryAudioCueController({
     status = "off";
     emittedEventKeys.clear();
     recentPlayTimestampsMs.length = 0;
-    try {
-      windowRef?.localStorage?.removeItem(prefStore.storageKeyFor("soundCues"));
-    } catch (_) {}
+    removeSafeStorageItem(windowRef, prefStore.storageKeyFor("soundCues"), "localStorage");
     return getState();
   }
 

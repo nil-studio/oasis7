@@ -761,10 +761,7 @@ impl WorldState {
             PowerPlantTickSettlementOutcome as Out,
             plan_power_plant_periodic_settlement_from_parts as plan,
         };
-        use oasis7_agent_api::{
-            world_quote::power_plant_generation_profile_for_spec as prof,
-            world_resource::checked_resource_add_v1 as add,
-        };
+        use oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec as prof;
         let Some(f) = self.factories.get(fid) else {
             return Out::NotPowerPlant;
         };
@@ -774,26 +771,14 @@ impl WorldState {
         let fuel = fi.map_or(0, |x| {
             ledger_material_balance(self, &f.input_ledger, &x.kind)
         });
-        let Out::Credited(mut c) = plan(f, f.durability_ppm, prev, next, rsn, el.map(|_| 0), fuel)
+        let Out::Credited(c) = plan(f, f.durability_ppm, prev, next, rsn, el.map(|_| 0), fuel)
         else {
             return plan(f, f.durability_ppm, prev, next, rsn, el, fuel);
         };
         let before = el.unwrap_or(0);
         let cr = c.electricity_credited;
         let att = self.effective_power_output_with_spatial_crises(&f.site_id, cr, now);
-        match add(ResourceKind::Electricity, before, att) {
-            Ok(after) => {
-                c.electricity_before = before;
-                c.electricity_credited = att;
-                c.electricity_after = after;
-                Out::Credited(c)
-            }
-            Err(_) => Out::StalledElectricityOverflow {
-                owner_agent_id: c.owner_agent_id,
-                electricity_before: before,
-                attempted_credit: att,
-            },
-        }
+        c.settle_spatial_output(before, att)
     }
     pub fn active_mounted_logistics_drone_slot_ids(
         &self,

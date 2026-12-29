@@ -1,10 +1,10 @@
 use super::*;
+use crate::control_page_test_support::{io_budget, work_budget};
 use oasis7_cas::{CheckpointExport, CheckpointReadBudget, LocalCasStore, PinnedCheckpoint};
 use oasis7_formal_protocol::{
     incremental_state::{StateDeltaV1, StateWriteV1},
     incremental_value::write_value,
 };
-use oasis7_wasm_abi::CanonicalCborWorkV1;
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -108,11 +108,7 @@ fn work() -> CheckpointNamespacePrefixWork {
             leaves_remaining: 8,
             read_bytes_remaining: 1 << 20,
         },
-        values: ValueIoBudget {
-            nodes_remaining: 8,
-            read_bytes_remaining: 1 << 20,
-            write_bytes_remaining: 0,
-        },
+        values: io_budget(8, 1 << 20, 0),
         max_logical_value_bytes: 1 << 20,
         output_bytes_remaining: 1 << 20,
     }
@@ -125,13 +121,7 @@ fn control<'a>(
     ControlPageContext::new(
         memory,
         io,
-        CanonicalCborWorkV1 {
-            visits_remaining: 1_000_000,
-            bytes_remaining: 1 << 30,
-            max_depth: 64,
-            max_map_keys: 64,
-            max_key_bytes: 4096,
-        },
+        work_budget(1_000_000, 1 << 30, 64, 64, 4096),
         1000,
         || false,
     )
@@ -150,11 +140,7 @@ fn export(directory: &Directory, memory: &MemoryBudget) -> (CheckpointNamespaceP
         len,
         &mut pages,
         memory,
-        &mut ValueIoBudget {
-            nodes_remaining: 2,
-            read_bytes_remaining: 4096,
-            write_bytes_remaining: 4096,
-        },
+        &mut io_budget(2, 4096, 4096),
         || false,
     )
     .unwrap()

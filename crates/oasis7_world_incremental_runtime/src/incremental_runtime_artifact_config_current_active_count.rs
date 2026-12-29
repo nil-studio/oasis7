@@ -5,7 +5,6 @@ use crate::incremental_field_member::*;
 use crate::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup,
 };
-use crate::incremental_inventory_value_read::InventoryValueReader;
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
     incremental_state::{MerkleNodeReader, StateNamespaceV1},
@@ -81,13 +80,7 @@ where
                 Ok(())
             },
         )?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let metadata = WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)
             .map_err(ValueTreeError::Invalid)?;
         let id = lookup(tx, &metadata, &mut records, &mut ctx.take_state_error)?

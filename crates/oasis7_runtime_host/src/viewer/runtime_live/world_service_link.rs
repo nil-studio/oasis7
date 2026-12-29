@@ -385,27 +385,54 @@ impl ViewerRuntimeLiveServer {
                 }
                 _ => unreachable!("only signed mutation requests were prepared"),
             };
-            verified.and_then(|verified| {
-                server
-                    .session_policy
-                    .validate_known_session_key(&verified.player_id, &verified.public_key)
-                    .map(|_| ())?;
-                Ok(server.new_gameplay_feedback_origin(&verified))
-            })
+            verified
+                .and_then(|verified| {
+                    server
+                        .session_policy
+                        .validate_known_session_key(&verified.player_id, &verified.public_key)
+                        .map(|_| ())?;
+                    Ok(verified)
+                })
+                .map_err(|message| GameplayActionError {
+                    code: super::session_policy::map_session_policy_error_code(&message).into(),
+                    message,
+                    action_id: None,
+                    target_agent_id: None,
+                })
+                .and_then(|verified| {
+                    if let ViewerRequest::GameplayAction { request } = request
+                        && request.action_id == crate::viewer::ACTION_CLAIM_FIRST_AGENT
+                    {
+                        let runtime_state = server
+                            .verified_world_view
+                            .as_ref()
+                            .map(|view| &view.projection().state)
+                            .unwrap_or_else(|| server.world.state());
+                        if let Some((code, message)) = server
+                            .world_service_first_agent_claim_block_reason(
+                                runtime_state,
+                                request.target_agent_id.as_str(),
+                            )
+                        {
+                            return Err(GameplayActionError {
+                                code: code.into(),
+                                message: message.into(),
+                                action_id: Some(request.action_id.clone()),
+                                target_agent_id: Some(request.target_agent_id.clone()),
+                            });
+                        }
+                    }
+                    Ok(server.new_gameplay_feedback_origin(&verified))
+                })
         };
         let feedback_origin = match admission {
             Ok(origin) => origin,
-            Err(message) => {
+            Err(admission_error) => {
                 return Ok(Some(PreparedWorldServiceSubmission {
                     gameplay_original: None,
                     correlation,
                     outcome: Err("Viewer admission rejected before service submission".into()),
-                    admission_error: Some(GameplayActionError {
-                        code: super::session_policy::map_session_policy_error_code(&message).into(),
-                        message,
-                        action_id: None,
-                        target_agent_id: None,
-                    }),
+                    admission_error: Some(admission_error),
                     feedback_origin: None,
                 }));
             }
@@ -458,12 +485,19 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         original: &T,
     ) -> Result<WorldServiceGameplaySubmission, GameplayActionError> {
-        use oasis7_client_api::world_service::IntentOutcome;
+        use oasis7_client_api::world_service::{IntentOutcome, is_valid_intent_rejection_code};
+        let bytes = serde_json::to_vec(original).map_err(|e| GameplayActionError {
+            code: "world_service_invalid_request".into(),
+            message: e.to_string(),
+            action_id: None,
+            target_agent_id: None,
+        })?;
+        let (action_id, target_agent_id) = extract_gameplay_json_context(&bytes);
         let error = |code: &str, message: String| GameplayActionError {
             code: code.into(),
             message,
-            action_id: None,
-            target_agent_id: None,
+            action_id: action_id.clone(),
+            target_agent_id: target_agent_id.clone(),
         };
         let client = self
             .world_service_client()
@@ -474,8 +508,6 @@ impl ViewerRuntimeLiveServer {
                     "service is not configured".into(),
                 )
             })?;
-        let bytes = serde_json::to_vec(original)
-            .map_err(|e| error("world_service_invalid_request", e.to_string()))?;
         let payload = crate::world_service::WorldServicePayloadV1::GameplayJson(bytes);
         let correlation = crate::world_service::derive_correlation(
             client.config().expected_world.clone(),
@@ -513,12 +545,22 @@ impl ViewerRuntimeLiveServer {
             _ => (IntentOutcome::Unknown, None),
         };
         match observed {
-            (IntentOutcome::Rejected { .. } | IntentOutcome::Expired, _) => Err(error(
-                "world_service_intent_rejected",
-                "world service rejected or expired the original request".into(),
+            (IntentOutcome::Rejected { rejection_code, .. }, _) => {
+                let code = rejection_code
+                    .as_deref()
+                    .filter(|code| is_valid_intent_rejection_code(code))
+                    .unwrap_or("world_service_intent_rejected");
+                Err(error(
+                    code,
+                    "world service rejected the original request".into(),
+                ))
+            }
+            (IntentOutcome::Expired, _) => Err(error(
+                "world_service_intent_expired",
+                "world service expired the original request".into(),
             )),
             (IntentOutcome::Committed { receipt, .. }, Some(accepted_at_tick)) => {
-                let Some(action_id) = receipt
+                let Some(committed_action_id) = receipt
                     .get("action_id")
                     .and_then(serde_json::Value::as_u64)
                     .filter(|id| *id != 0)
@@ -538,11 +580,11 @@ impl ViewerRuntimeLiveServer {
                     self.set_request_gameplay_feedback(
                         origin,
                         Self::make_player_gameplay_feedback(
-                            "world_service_intent",
+                            action_id.as_deref().unwrap_or("world_service_intent"),
                             "committed",
                             "original signed request has an authenticated canonical disposition",
                             None,
-                            None,
+                            target_agent_id.clone(),
                             None,
                             Some(
                                 "inspect the committed view and receipt for actual effects".into(),
@@ -553,7 +595,7 @@ impl ViewerRuntimeLiveServer {
                     );
                 }
                 Ok(WorldServiceGameplaySubmission {
-                    runtime_action_id: action_id,
+                    runtime_action_id: committed_action_id,
                     consensus_action_payload_hash: payload_hash,
                     accepted_at_tick,
                     status: "committed",
@@ -572,11 +614,11 @@ impl ViewerRuntimeLiveServer {
                     self.set_request_gameplay_feedback(
                         origin,
                         Self::make_player_gameplay_feedback(
-                            "world_service_intent",
+                            action_id.as_deref().unwrap_or("world_service_intent"),
                             status,
                             "intent received; no committed world effect yet",
                             None,
-                            None,
+                            target_agent_id.clone(),
                             None,
                             Some("wait for the original request outcome".into()),
                             0,
@@ -606,6 +648,61 @@ impl ViewerRuntimeLiveServer {
     }
 }
 
+pub(super) fn extract_gameplay_json_context(bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return (None, None);
+    };
+    let action_id = value
+        .get("action_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            (value.get("mode").and_then(serde_json::Value::as_str) == Some("submit")
+                && value
+                    .get("request")
+                    .is_some_and(serde_json::Value::is_object))
+            .then(|| "collect_data".to_owned())
+        });
+    let target_agent_id = value
+        .get("target_agent_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    (action_id, target_agent_id)
+}
+
+pub(super) fn extract_gameplay_payload_context(
+    payload: &crate::world_service::WorldServicePayloadV1,
+) -> (Option<String>, Option<String>) {
+    match payload {
+        crate::world_service::WorldServicePayloadV1::GameplayJson(bytes) => {
+            extract_gameplay_json_context(bytes)
+        }
+        _ => (None, None),
+    }
+}
+
+pub(super) fn world_service_error_kind_label(
+    kind: &oasis7_client_api::world_service::WorldServiceErrorKind,
+) -> &'static str {
+    use oasis7_client_api::world_service::WorldServiceErrorKind;
+    match kind {
+        WorldServiceErrorKind::UnsupportedContract => "unsupported_contract",
+        WorldServiceErrorKind::UnsupportedCapability => "unsupported_capability",
+        WorldServiceErrorKind::Unauthorized => "unauthorized",
+        WorldServiceErrorKind::Conflict => "conflict",
+        WorldServiceErrorKind::Unavailable => "unavailable",
+        WorldServiceErrorKind::AssuranceUnavailable => "assurance_unavailable",
+        WorldServiceErrorKind::ReadNotCaughtUp => "read_not_caught_up",
+        WorldServiceErrorKind::HistoryUnavailable => "history_unavailable",
+        WorldServiceErrorKind::CursorExpired => "cursor_expired",
+        WorldServiceErrorKind::ResyncRequired => "resync_required",
+    }
+}
+
 pub(super) fn prepare_world_service_update(
     config: WorldServiceClientConfig,
     previous: Option<VerifiedWorldView>,
@@ -615,7 +712,7 @@ pub(super) fn prepare_world_service_update(
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
-    prepare_world_service_update_until(config, previous, pending, query_state, None)
+    prepare_world_service_update_until(config, previous, pending, query_state, None, true)
 }
 
 pub(super) fn prepare_world_service_update_for_shared_request(
@@ -626,6 +723,7 @@ pub(super) fn prepare_world_service_update_for_shared_request(
         crate::world_service::WorldServicePayloadV1,
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
+    retry_policy_on_unchanged: bool,
     context: WorldServiceCoherenceTraceContext,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
     prepare_world_service_update_with_trace_context(
@@ -634,6 +732,7 @@ pub(super) fn prepare_world_service_update_for_shared_request(
         pending,
         query_state,
         None,
+        retry_policy_on_unchanged,
         context,
     )
 }
@@ -647,6 +746,7 @@ pub(super) fn prepare_world_service_update_until(
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
     deadline: Option<Instant>,
+    retry_policy_on_unchanged: bool,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
     let context = WorldServiceCoherenceTraceContext {
         caller_phase: if deadline.is_some() {
@@ -671,6 +771,7 @@ pub(super) fn prepare_world_service_update_until(
         pending,
         query_state,
         deadline,
+        retry_policy_on_unchanged,
         context,
     )
 }
@@ -684,6 +785,7 @@ fn prepare_world_service_update_with_trace_context(
     )>,
     query_state: crate::world_service::client::WorldServiceQueryState,
     deadline: Option<Instant>,
+    retry_policy_on_unchanged: bool,
     trace_context: WorldServiceCoherenceTraceContext,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
     // The coherence diagnostic is test-tier only; keep its call context
@@ -925,13 +1027,100 @@ fn prepare_world_service_update_with_trace_context(
     } else {
         view.projection().events.clone()
     };
+    let commit_changed = previous
+        .as_ref()
+        .is_none_or(|old| old.version().commit != view.version().commit);
+    let participant_admission_active = if commit_changed || retry_policy_on_unchanged {
+        read_verified_participant_policy_available(&config, deadline)
+    } else {
+        None
+    };
     Ok(PreparedChainLinkedRuntimeUpdate::service_read(
         config.read_authority().ok(),
         previous.as_ref(),
         view,
         events,
         intent_results,
-    ))
+    )
+    .with_participant_admission_active(participant_admission_active))
+}
+
+pub(super) fn read_verified_participant_policy_available(
+    config: &WorldServiceClientConfig,
+    deadline: Option<Instant>,
+) -> Option<bool> {
+    use oasis7_client_api::world_service::{
+        SignedServiceResponse,
+        participant_discovery::{PARTICIPANT_POLICY_PATH, ParticipantPolicyRequestV1},
+    };
+    use std::io::Read as _;
+
+    let mut timeout = config.timeout;
+    if let Some(deadline) = deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        timeout = timeout.min(remaining);
+    }
+    let mut nonce_bytes = [0u8; 32];
+    getrandom::fill(&mut nonce_bytes).ok()?;
+    let request = crate::world_service::authority::sign_read_request(
+        PARTICIPANT_POLICY_PATH,
+        ParticipantPolicyRequestV1 {
+            contract_version: 1,
+            expected_world: config.expected_world.clone(),
+            trust_config_ref: config.trusted_service_public_key.clone(),
+            observation_nonce: hex::encode(nonce_bytes),
+        },
+        &config.read_private_key_hex,
+    )
+    .ok()?;
+    let digest =
+        crate::world_service::authority::request_digest(PARTICIPANT_POLICY_PATH, &request).ok()?;
+    let url = format!(
+        "{}{PARTICIPANT_POLICY_PATH}",
+        config.endpoint.trim_end_matches('/')
+    );
+    let http = oasis7_game_client_formal::formal_read_http_client(timeout).ok()?;
+    let response = http.post(url).json(&request).send().ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let max_bytes = config.max_response_bytes.clamp(1, 65_536);
+    let mut bytes = Vec::new();
+    response
+        .take((max_bytes + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > max_bytes {
+        return None;
+    }
+    let signed: SignedServiceResponse<serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+    crate::world_service::authority::verify_service_response(
+        PARTICIPANT_POLICY_PATH,
+        &digest,
+        &signed,
+        &config.trusted_service_public_key,
+    )
+    .ok()?;
+    if signed
+        .payload
+        .get("world_id")
+        .and_then(serde_json::Value::as_str)
+        != Some(config.expected_world.world_id.as_str())
+        || signed
+            .payload
+            .get("genesis_digest")
+            .and_then(serde_json::Value::as_str)
+            != Some(config.expected_world.genesis_digest.as_str())
+    {
+        return None;
+    }
+    signed
+        .payload
+        .get("available")
+        .and_then(serde_json::Value::as_bool)
 }
 
 #[cfg(any(test, feature = "test_tier_required"))]

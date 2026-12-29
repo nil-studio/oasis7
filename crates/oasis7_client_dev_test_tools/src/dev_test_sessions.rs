@@ -101,7 +101,7 @@ fn current_client(
     }
     let repeated: oasis7_game_client::device_client::ExecutorDeviceConfig =
         serde_json::from_slice(&executor_bytes).map_err(|_| "executor_configuration_invalid")?;
-    let identity = oasis7_game_client::identity_client::IdentityClient::new(
+    let identity = oasis7_game_client_identity::identity_client::IdentityClient::new(
         repeated.identity,
         unlock.as_slice(),
     )
@@ -248,7 +248,7 @@ pub fn handle(
     if std::time::Instant::now() >= deadline {
         return Err("downstream_deadline_unknown".into());
     }
-    let _deadline_scope = oasis7_game_client::request_deadline::Scope::enter(deadline);
+    let _deadline_scope = oasis7_game_client_identity::request_deadline::Scope::enter(deadline);
     let client = current_client(config, grant, unlocks, deadline)?;
     if std::time::Instant::now() >= deadline {
         return Err("downstream_deadline_unknown".into());

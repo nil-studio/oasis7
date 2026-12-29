@@ -4,9 +4,11 @@ use crate::remote_world_service::RemoteWorldServiceReader;
 pub use crate::remote_world_service::{
     FormalReadTrustConfigV1, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };
-use crate::verified_world_view::{ReadEvidencePolicy, VerifiedWorldView};
 use crate::{WorldServiceClientError, WorldServiceQueryState, authority};
 use oasis7_client_api::world_service::*;
+use oasis7_game_client_formal_verifier::verified_world_view::{
+    ReadEvidencePolicy, VerifiedWorldView,
+};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -206,8 +208,10 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     pub fn read_membership(
         &self,
         request: ReadMembershipRequest,
-    ) -> Result<crate::membership::AuthenticatedMembershipObservation, WorldServiceClientError>
-    {
+    ) -> Result<
+        oasis7_game_client_formal_verifier::membership::AuthenticatedMembershipObservation,
+        WorldServiceClientError,
+    > {
         if self.reader.formal_read.is_none() {
             request
                 .validate()
@@ -231,7 +235,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                 fixed_commit: request.fixed_commit.clone(),
                 deadline_unix_ms: None,
             })?;
-            return crate::membership::AuthenticatedMembershipObservation::from_formal_view(
+            return oasis7_game_client_formal_verifier::membership::AuthenticatedMembershipObservation::from_formal_view(
                 &view, &request,
             )
             .map_err(WorldServiceClientError::Assurance);
@@ -264,7 +268,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                 "membership scope differs from service description".into(),
             ));
         }
-        crate::membership::AuthenticatedMembershipObservation::from_signed_transport(
+        oasis7_game_client_formal_verifier::membership::AuthenticatedMembershipObservation::from_signed_transport(
             response,
             &request,
             self.reader.evidence_policy,

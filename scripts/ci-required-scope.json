@@ -180,6 +180,7 @@
   ],
   "targeted_policy_required_packages": {
     "runtime_host_packages": [
+      "oasis7_runtime_agent_host",
       "oasis7_runtime_host",
       "oasis7_runtime_world_host",
       "oasis7_provider_decision",
@@ -188,7 +189,7 @@
     "anchor_packages": [
       "oasis7_chain_runtime"
     ],
-    "viewer_runtime_package": "oasis7_chain_runtime"
+    "viewer_runtime_package": "oasis7_chain_entry"
   },
   "provider_artifact_checker": {
     "package": "oasis7_distfs",
@@ -203,11 +204,11 @@
   },
   "artifact_build_contracts": {
     "viewer_binary": {
-      "package": "oasis7_chain_runtime",
+      "package": "oasis7_chain_entry",
       "bin": "oasis7_local_server"
     },
     "runtime_binary": {
-      "package": "oasis7_chain_runtime",
+      "package": "oasis7_chain_entry",
       "bin": "oasis7_chain_runtime"
     },
     "endpoint_binary": {
@@ -230,7 +231,7 @@
     "distfs_formal_storage_lib_package": "oasis7_distfs_formal_storage"
   },
   "ordinary_required_companions": {
-    "oasis7_chain_runtime": {
+    "oasis7_chain_entry": {
       "host_api": [
         "oasis7_local_server"
       ]
@@ -291,6 +292,7 @@
   ],
   "workspace_support_partition_version": 1,
   "legacy_viewer_process_consumers": [
+    "oasis7_chain_entry",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
     "oasis7_runtime_host",
@@ -1191,6 +1193,7 @@
     "oasis7_runtime_kernel",
     "oasis7_runtime_paged_plan",
     "oasis7_runtime_paged_domain_steps",
+    "oasis7_runtime_agent_host",
     "oasis7_runtime_host",
     "oasis7_runtime_world_host",
     "oasis7_provider_decision",
@@ -1209,6 +1212,7 @@
     "oasis7_world_service_orthogonal_blob",
     "scenario_test_runner",
     "oasis7_chain_runtime",
+    "oasis7_chain_entry",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
     "oasis7_chain_live_services",
@@ -1229,9 +1233,11 @@
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
+    "oasis7_task_read_api",
     "oasis7_client_gateway",
     "oasis7_game_client_formal_verifier",
     "oasis7_game_client_formal",
+    "oasis7_game_client_identity",
     "oasis7_game_client",
     "oasis7_browser_game_client",
     "oasis7_cas",
@@ -2920,10 +2926,16 @@
         "universal_v2_anchor": true
       }
     },
+    "oasis7_chain_entry": {
+      "ordinary_package": true
+    },
     "oasis7_chain_node_ops": {
       "ordinary_package": true
     },
     "oasis7_chain_host_services": {
+      "ordinary_package": true
+    },
+    "oasis7_task_read_api": {
       "ordinary_package": true
     },
     "oasis7_client_gateway": {
@@ -3053,6 +3065,9 @@
     "oasis7_game_client_formal": {
       "ordinary_package": true
     },
+    "oasis7_game_client_identity": {
+      "ordinary_package": true
+    },
     "oasis7_game_client": {
       "ordinary_package": true,
       "no_default_features_production_check": true,
@@ -3180,6 +3195,9 @@
       "ordinary_package": true
     },
     "oasis7_runtime_paged_domain_steps": {
+      "ordinary_package": true
+    },
+    "oasis7_runtime_agent_host": {
       "ordinary_package": true
     },
     "oasis7_runtime_host": {
@@ -3485,6 +3503,9 @@
     "oasis7_runtime_paged_domain_steps": [
       "oasis7_required"
     ],
+    "oasis7_runtime_agent_host": [
+      "oasis7_required"
+    ],
     "oasis7_runtime_host": [
       "oasis7_required"
     ],
@@ -3582,6 +3603,9 @@
     "oasis7_wasm_executor": [
       "workspace_support"
     ],
+    "oasis7_task_read_api": [
+      "oasis7_required"
+    ],
     "oasis7_client_gateway": [
       "oasis7_required"
     ],
@@ -3595,6 +3619,9 @@
     "oasis7_game_client_formal": [
       "oasis7_required",
       "formal_process"
+    ],
+    "oasis7_game_client_identity": [
+      "oasis7_required"
     ],
     "oasis7_game_client": [
       "workspace_support"
@@ -3630,6 +3657,10 @@
       "oasis7_required"
     ],
     "oasis7_chain_runtime": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_chain_entry": [
       "oasis7_required",
       "formal_process"
     ],
@@ -3777,8 +3808,10 @@
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
       "fixtures/action_serde_v2/**"
     ],
+    "oasis7_game_client_identity": [
+      "fixtures/orthogonal-blob-download/**"
+    ],
     "oasis7_game_client": [
-      "fixtures/orthogonal-blob-download/**",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
     ],
     "oasis7_dev_test_worker": [

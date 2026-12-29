@@ -151,11 +151,12 @@ impl PreparedAgentClaimEconomic {
                 }
                 if *acquisition_contract_version == 1 && state.starter_oc_claims.contains_key(actor)
                 {
-                    crate::world_rules::manufacturing_capacity_guard(
+                    crate::world_rules::manufacturing_capacity_guard_at(
                         state,
                         actor,
                         Some(target_agent_id),
                         false,
+                        now,
                     )?;
                 }
                 if *acquisition_contract_version == 1 {
@@ -186,7 +187,11 @@ impl PreparedAgentClaimEconomic {
                         owned
                     };
                     agent_claim_quote(
-                        state.reputation_scores.get(actor).copied().unwrap_or(0),
+                        crate::merit_reputation_tracks::effective_claim_acquisition_reputation_score_at(
+                            state,
+                            actor,
+                            now,
+                        ),
                         scale,
                     )
                     .map_err(|reason| {
@@ -518,6 +523,7 @@ pub fn materialize_acquired_agent_claim(
         control_source,
         target_agent_id: target_agent_id.clone(),
         claim_owner_id: claimer_agent_id.clone(),
+        owner_account_id: None,
         reputation_tier: *reputation_tier,
         slot_index: *slot_index,
         activation_fee_amount: into_u128(*activation_fee_amount),

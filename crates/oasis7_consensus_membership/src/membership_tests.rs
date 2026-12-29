@@ -1,7 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use oasis7_proto::distributed_dht::{DistributedDht, MembershipDirectorySnapshot};
@@ -83,13 +81,7 @@ fn ed25519_signer(seed: u8) -> MembershipDirectorySigner {
         .expect("ed25519 signer")
 }
 
-fn temp_membership_dir(prefix: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
-    std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
-}
+use crate::test_support::temp_membership_dir;
 
 #[test]
 fn membership_snapshot_signer_round_trip() {

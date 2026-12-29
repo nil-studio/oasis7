@@ -92,11 +92,23 @@ impl<T: Scalar> Scalar for Option<T> {
 /// `visit == Err`) so they use the `OriginalArtifactRefV1` locator path without
 /// requiring manual edits to `oasis7_world_incremental`.
 macro_rules! schema {
-    (typed {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}) => {
+    (
+        typed {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
+        historical_restore_only {
+            $($h_tag:literal => $h_variant:ident {
+                required { $($req_field:ident),+ }
+                default_none { $($opt_field:ident),+ }
+            },)*
+        }
+    ) => {
         pub(super) fn restore(cells: &mut Cells, child: &mut dyn ReadChild) -> Result<Action, ValueTreeError> {
             let action = match u64::restore(take(cells, "tag")?)? {
                 $($tag => Action::$variant {
                     $($field: ActionField::read_field(take(cells, stringify!($field))?, child)?),+
+                },)*
+                $($h_tag => Action::$h_variant {
+                    $($req_field: ActionField::read_field(take(cells, stringify!($req_field))?, child)?,)+
+                    $($opt_field: None,)+
                 },)*
                 _ => return Err(invalid()),
             };
@@ -160,9 +172,7 @@ schema! {
         TopUpRestrictedStarterClaimLiveopsPool { controller_account_id, top_up_id, amount } = 49,
         IssueRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, amount, issuance_reason, expires_at_epoch } = 50,
         RevokeRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, revoke_reason } = 51,
-        ClaimAgent { claimer_agent_id, target_agent_id } = 52,
         ClaimStarterOc { agent_id, player_id, public_key } = 53,
-        ReleaseAgentClaim { claimer_agent_id, target_agent_id } = 54,
         SetLogisticsRouteAvailability { requester_agent_id, route_id, available } = 57,
         FormAlliance { proposer_agent_id, alliance_id, members, charter } = 58,
         JoinAlliance { operator_agent_id, alliance_id, member_agent_id } = 59,
@@ -187,6 +197,16 @@ schema! {
         ScheduleEssentialRecipe { requester_agent_id, factory_id, recipe_id, batches, obligation_id } = 81,
         PauseFactoryProduction { requester_agent_id, factory_id, reason } = 83,
         ScheduleRecipeWithModule { requester_agent_id, factory_id, recipe_id, module_id, desired_batches, deterministic_seed } = 84,
+    }
+    historical_restore_only {
+        52 => ClaimAgent {
+            required { claimer_agent_id, target_agent_id }
+            default_none { owner_account_id, chain_id, nonce, public_key, signature }
+        },
+        54 => ReleaseAgentClaim {
+            required { claimer_agent_id, target_agent_id }
+            default_none { owner_account_id, chain_id, nonce, public_key, signature }
+        },
     }
 }
 
@@ -242,5 +262,52 @@ mod tests {
         };
         assert!(!supported(&non_scalar_action));
         assert!(visit(&non_scalar_action, |_, _| Ok(())).is_err());
+    }
+
+    #[test]
+    fn historical_claim_tags_52_and_54_restore_while_new_writes_use_locator() {
+        for (tag_num, is_release) in [(52u64, false), (54u64, true)] {
+            let mut cells = Cells::from([
+                (ColumnKeyV1::Text("tag".into()), ColumnCellV1::U64(tag_num)),
+                (
+                    ColumnKeyV1::Text("claimer_agent_id".into()),
+                    ColumnCellV1::Text("claimer-1".into()),
+                ),
+                (
+                    ColumnKeyV1::Text("target_agent_id".into()),
+                    ColumnCellV1::Text("target-1".into()),
+                ),
+            ]);
+            let restored = restore(&mut cells).expect("historical scalar claim row must decode");
+            assert!(!supported(&restored));
+            assert!(visit(&restored, |_, _| Ok(())).is_err());
+            if is_release {
+                assert!(matches!(
+                    restored,
+                    Action::ReleaseAgentClaim {
+                        ref claimer_agent_id,
+                        ref target_agent_id,
+                        owner_account_id: None,
+                        chain_id: None,
+                        nonce: None,
+                        public_key: None,
+                        signature: None,
+                    } if claimer_agent_id == "claimer-1" && target_agent_id == "target-1"
+                ));
+            } else {
+                assert!(matches!(
+                    restored,
+                    Action::ClaimAgent {
+                        ref claimer_agent_id,
+                        ref target_agent_id,
+                        owner_account_id: None,
+                        chain_id: None,
+                        nonce: None,
+                        public_key: None,
+                        signature: None,
+                    } if claimer_agent_id == "claimer-1" && target_agent_id == "target-1"
+                ));
+            }
+        }
     }
 }

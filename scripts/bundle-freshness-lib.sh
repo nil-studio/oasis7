@@ -34,6 +34,8 @@ repo_root = Path(sys.argv[1]).resolve()
 base_scope = [
     "Cargo.toml",
     "Cargo.lock",
+    "crates/oasis7_chain_entry/Cargo.toml",
+    "crates/oasis7_chain_entry/src",
     "crates/oasis7_chain_runtime/Cargo.toml",
     "crates/oasis7_chain_runtime/src",
     "crates/oasis7_chain_node_ops/Cargo.toml",
@@ -95,6 +97,7 @@ base_scope = [
     "crates/oasis7_simulator/scenarios",
     "crates/oasis7_browser_game_client",
     "crates/oasis7_client_api",
+    "crates/oasis7_task_read_api",
     "crates/oasis7_client_gateway",
     "crates/oasis7_agent_api",
     "crates/oasis7_wasm_abi",
@@ -102,6 +105,8 @@ base_scope = [
     "crates/oasis7_game_client_formal_verifier/src",
     "crates/oasis7_game_client_formal/Cargo.toml",
     "crates/oasis7_game_client_formal/src",
+    "crates/oasis7_game_client_identity/Cargo.toml",
+    "crates/oasis7_game_client_identity/src",
     "crates/oasis7_game_client/Cargo.toml",
     "crates/oasis7_game_client/src",
     "crates/oasis7_wasm_materializer/Cargo.toml",
@@ -116,6 +121,8 @@ base_scope = [
     "crates/oasis7_provider_tools/src",
     "crates/oasis7_provider_decision/Cargo.toml",
     "crates/oasis7_provider_decision/src",
+    "crates/oasis7_runtime_agent_host/Cargo.toml",
+    "crates/oasis7_runtime_agent_host/src",
     "crates/oasis7_runtime_host/Cargo.toml",
     "crates/oasis7_runtime_host/src",
     "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs",
@@ -179,6 +186,7 @@ def discover_bundled_cargo_closure_scope(root: Path) -> list[str]:
                 pkg_by_dir[resolved_dir] = name
 
     bundled_roots = (
+        "oasis7_chain_entry",
         "oasis7_chain_runtime",
         "oasis7_launcher_backend",
         "oasis7_runtime_host",
@@ -187,6 +195,7 @@ def discover_bundled_cargo_closure_scope(root: Path) -> list[str]:
         "oasis7_viewer_runtime",
         "oasis7_game_client_formal_verifier",
         "oasis7_game_client_formal",
+        "oasis7_game_client_identity",
         "oasis7_game_client",
         "pixel_world_bridge",
         "oasis7_browser_game_client",

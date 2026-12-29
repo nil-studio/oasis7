@@ -15,19 +15,19 @@
 
 | 子系统 | 当前实现入口 | 设计要求 |
 | --- | --- | --- |
-| World 资源/规则 | `crates/oasis7_simulator/src/types.rs`、`runtime/world/resources.rs`、`runtime/world/step.rs`、`runtime/state/apply_domain_event_gameplay.rs` | 资源与规则聚合受检；事件 effect 预计算；失败转为拒绝且不部分提交。 |
+| World 资源/规则 | `crates/oasis7_simulator/src/types.rs`、`crates/oasis7_runtime/src/world/resources.rs`、`crates/oasis7_runtime/src/world/step.rs`、`crates/oasis7_world_state/src/state/apply_domain_event_gameplay.rs` | 资源与规则聚合受检；事件 effect 预计算；失败转为拒绝且不部分提交。 |
 | Node points | `crates/oasis7_world_state/src/lib.rs` (`node_points`) | award、cumulative、total 与 epoch successor 全部计算成功后一次提交。 |
 | PoS | `crates/oasis7_consensus/src/node_pos.rs` | stake/slot 越界返回错误；proposal/vote 状态保持不变。 |
 | Node engine/recovery | `crates/oasis7_node/src/pos_state_store.rs` 及 PosNodeEngine 路径 | height/slot/gap/snapshot 后继值受检；不可表示的 snapshot 拒绝启动。 |
 | Replication | `crates/oasis7_node_replication/src/replication.rs` | writer position 返回 `Result`；local commit 构造透传错误。 |
 | Sequencer/lease | `crates/oasis7_consensus/src/sequencer_mainloop.rs`、`crates/oasis7_consensus_membership/src/lease.rs` | slot/height/term/expiry 先计算，成功后才更新权威状态。 |
-| Membership/clock | `membership_reconciliation.rs`、`membership_recovery/stores.rs`、`dht.rs`、`crates/oasis7_node_types/src/runtime_util.rs`（`crates/oasis7_node/src/runtime_util.rs` 仅重导出并保留 `lock_state`）、`crates/oasis7_net_core/src/util.rs` | schedule expiry 在写前受检；Duration 窄化按接口选择失败或显式 clamp。net 时钟的边界与测试由下文 `numeric-clock-clamp` 条款维护。 |
+| Membership/clock | `crates/oasis7_consensus_membership/src/membership_reconciliation.rs`、`crates/oasis7_consensus_membership/src/membership_reconciliation/stores.rs`、`crates/oasis7_consensus_membership/src/membership_recovery/stores.rs`、`dht.rs`、`crates/oasis7_node_types/src/runtime_util.rs`（`crates/oasis7_node/src/runtime_util.rs` 仅重导出并保留 `lock_state`）、`crates/oasis7_net_core/src/util.rs` | schedule expiry 在写前受检；Duration 窄化按接口选择失败或显式 clamp。net 时钟的边界与测试由下文 `numeric-clock-clamp` 条款维护。 |
 | PoS ratio/required stake | `crates/oasis7_proto/src/distributed_pos.rs`、`crates/oasis7_consensus/src/pos.rs`、`crates/oasis7_node_replication/src/pos_validation.rs` | `> 1/2` 判定不通过可能溢出的乘法实现；required stake 以加宽计算和可失败窄化保持三层一致。 |
 | Membership retry/replay | `crates/oasis7_consensus_membership/src/membership_recovery/types.rs`、`mod.rs`、`replay.rs` | retry/backoff、调度/cooldown 与计数/容量后继值先受检；阈值/比率比较保持数学语义；失败不部分持久化。 |
 | Governance archive/audit | `membership_recovery/replay_archive.rs`、`replay_archive_tiered.rs`、`replay_audit.rs` | drill、retention、offload、rollback 与 alert window 的时间/计数异常在状态更新前显式失败。 |
-| Reconciliation/sync/mempool | `membership_reconciliation.rs`、`membership_recovery_support.rs`、`mempool.rs` | 时间差、report counter 与 payload aggregation 使用 checked helper；溢出返回 `WorldError::DistributedValidationFailed`，不得污染 schedule、dedup、report 或 batch。 |
+| Reconciliation/sync/mempool | `crates/oasis7_consensus_membership/src/membership_reconciliation.rs`、`crates/oasis7_consensus_membership/src/membership_reconciliation/stores.rs`、`crates/oasis7_consensus_membership/src/membership_recovery_support.rs`、`crates/oasis7_consensus/src/mempool.rs` | 时间差、report counter 与 payload aggregation 使用 checked helper；溢出返回 `WorldError::DistributedValidationFailed`，不得污染 schedule、dedup、report 或 batch。 |
 | Federated archive | `membership_recovery/replay_archive_federated.rs` | 聚合与 composite cursor 后继值先受检；失败保留 cursor/aggregate state。 |
-| Rolling IDs | `runtime/snapshot.rs`、`runtime/world/mod.rs`、`runtime/world/persistence.rs` | event/action/intent/proposal 的 `era + sequence` 一起持久化；`u64::MAX` 后分配 `(era + 1, 1)`，缺失 era 的旧 snapshot 按 `serde(default)` 读取为 0。 |
+| Rolling IDs | `crates/oasis7_world_state/src/snapshot.rs`、`crates/oasis7_runtime/src/world/mod.rs`、`crates/oasis7_runtime/src/world/persistence.rs`、`crates/oasis7_runtime/src/world/persistence_snapshot_recovery.rs` | event/action/intent/proposal 的 `era + sequence` 一起持久化；`u64::MAX` 后分配 `(era + 1, 1)`，缺失 era 的旧 snapshot 按 `serde(default)` 读取为 0。 |
 
 ### 2.1 需求承接与分配表
 
@@ -78,7 +78,7 @@ read current state
 
 ### Action allocator 的来源记录与恢复
 
-**现状与目标。** 当前 [`snapshot.rs`](../../../crates/oasis7_world_state/src/snapshot.rs) 保存 `next_action_id`、`action_id_era` 与 `pending_actions`；[`persistence.rs`](../../../crates/oasis7_runtime/src/world/persistence.rs) 在加载 checkpoint 时赋值。分配入口在 [`actions.rs`][r3] 与 [`world/mod.rs`](../../../crates/oasis7_runtime/src/world/mod.rs)，[`event_processing.rs`][r4] 的既有 suffix replay 尚未闭合 action allocator 的推进。下文是待实现的专业合同，已有 snapshot 字段、event/intent replay 或边界测试不证明本合同已完成。
+**现状与目标。** 当前 [`snapshot.rs`](../../../crates/oasis7_world_state/src/snapshot.rs) 保存 `next_action_id`、`action_id_era` 与 `pending_actions`；[`persistence_snapshot_recovery.rs`](../../../crates/oasis7_runtime/src/world/persistence_snapshot_recovery.rs) 在加载 checkpoint 时赋值（[`persistence.rs`](../../../crates/oasis7_runtime/src/world/persistence.rs) 负责序列化写出）。分配入口在 [`actions.rs`][r3] 与 [`world/mod.rs`](../../../crates/oasis7_runtime/src/world/mod.rs)，[`event_processing.rs`][r4] 的既有 suffix replay 尚未闭合 action allocator 的推进。下文是待实现的专业合同，已有 snapshot 字段、event/intent replay 或边界测试不证明本合同已完成。
 
 #### 分配记录的最小语义
 

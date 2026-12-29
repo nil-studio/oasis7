@@ -1,6 +1,7 @@
 import { tr } from "./viewer_i18n.js";
+import { localizeAuthSurfaceReason } from "./viewer_auth_notice_i18n.js";
 import { For, Show, createSignal } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatDeferredDossier, AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
@@ -334,14 +335,14 @@ export function InteractionPanel(props) {
       "当前 Agent 已绑定到你的本地玩家会话。可以直接发送第一条聊天指令；提示词和资产治理能力先收在后置区域。",
       "This Agent is bound to your local player session. Send the first chat command here; prompt and asset/governance controls stay in the deferred area.",
     );
-  const commandBoundaryCopy = () => canControlSelectedAgent() ? chatCapability().reason : selectedAgentControlReason();
+  const commandBoundaryCopy = () =>
+    canControlSelectedAgent()
+      ? localizeAuthSurfaceReason(chatCapability().reason, locale(), chatCapability().code)
+      : selectedAgentControlReason();
   const promptControlDisabledReason = () => {
     if (!canControlSelectedAgent()) return selectedAgentControlReason();
     const { code, reason } = promptCapability();
-    if (code === "prompt_protocol_negotiating") return tr(locale(), "正在确认当前连接是否支持提示词操作。", reason);
-    if (code === "prompt_protocol_unsupported") return tr(locale(), "当前连接未协商提示词结果，暂时无法预览、应用或回滚。", reason);
-    if (code === "prompt_authority_epoch_unavailable") return tr(locale(), "正在等待运行时确认当前授权版本。", reason);
-    return reason;
+    return localizeAuthSurfaceReason(reason, locale(), code);
   };
   const promptRecoveryRequired = () => {
     const feedback = promptFeedback();
@@ -355,8 +356,7 @@ export function InteractionPanel(props) {
     return String(core.state.chatDraft.message || "");
   };
   const updateChatDraft = (nextText) => {
-    core.state.chatDraft.message = String(nextText || "");
-    core.state.chatDraft.dirty = Boolean(core.state.chatDraft.message);
+    core.updateChatDraftIntent({ message: nextText });
     setDraftRevision((n) => n + 1);
   };
   const quickChatPrompts = () => [
@@ -492,13 +492,33 @@ export function InteractionPanel(props) {
                 </Show>
               }
             >
-              <EmptyState>
-                {tr(
-                  locale(),
-                  "当前账号还没有可操作的 Agent。请先认领你的第一个 Agent，或等待绑定同步完成。",
-                  "This account has no controllable Agent yet. Claim your first Agent, or wait for binding sync to complete.",
-                )}
-              </EmptyState>
+              <div class="stack" data-testid="interaction-unbound-guidance">
+                <EmptyState>
+                  {gameplaySummary()?.participantEntry?.active
+                    ? gameplaySummary().participantEntry.summary
+                    : tr(
+                      locale(),
+                      "当前账号还没有可操作的 Agent。请先认领你的第一个 Agent，或等待绑定同步完成。",
+                      "This account has no controllable Agent yet. Claim your first Agent, or wait for binding sync to complete.",
+                    )}
+                </EmptyState>
+                <Show when={(() => {
+                  const fb = gameplaySummary()?.recentFeedback;
+                  const stage = String(fb?.stage || "").trim().toLowerCase();
+                  const action = String(fb?.action || "").replace(/^gameplay_action:/, "").trim();
+                  return fb && action && action !== "request_snapshot" && ["rejected", "expired", "error", "pending", "received", "unknown"].includes(stage) ? fb : null;
+                })()}>
+                  {(fb) => (
+                    <div class="feedback-detail" data-testid="interaction-gameplay-receipt-feedback" data-receipt-code={fb().code || ""}>
+                      {[
+                        fb().action ? `${tr(locale(), "动作", "action")}: ${fb().action}` : null,
+                        fb().code ? `code=${fb().code}` : null,
+                        fb().reason || fb().effect || null,
+                      ].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                </Show>
+              </div>
             </Show>
           )
       }
@@ -653,8 +673,10 @@ export function InteractionPanel(props) {
             compactCallsign={true}
             deferSecondary={true}
             onPostureChange={(next) => {
-              core.state.chatDraft.riskPosture = next.posture;
-              core.state.chatDraft.candidateGuardrails = next.guardrails || null;
+              core.updateChatDraftIntent({
+                riskPosture: next.posture,
+                candidateGuardrails: next.guardrails || null,
+              });
             }}
           />
         </PanelSection>
@@ -717,13 +739,21 @@ export function InteractionPanel(props) {
               <Badge class="badge badge--diagnostic">{`boundKey=${binding().publicKey.slice(0, 10)}…`}</Badge>
             </Show>
             <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
+              {tr(
+                locale(),
+                `提示词控制：${promptControlsEnabled() ? "已启用" : promptCapability().code || "未绑定"}`,
+                `prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`,
+              )}
             </Badge>
             <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`}
+              {tr(
+                locale(),
+                `对话通道：${chatControlsEnabled() ? "已启用" : chatCapability().code || "未绑定"}`,
+                `chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`,
+              )}
             </Badge>
             <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
-              {`mainToken=${assetLaneStatusText()}`}
+              {tr(locale(), `主代币通道：${assetLaneStatusText()}`, `mainToken=${assetLaneStatusText()}`)}
             </Badge>
           </div>
         </details>

@@ -205,6 +205,11 @@ export function importSigningIdentity(publicKeyHex, privateKeyHex) {
 let identityLookup = () => null;
 let signingGeneration = () => 0;
 export function setSigningIdentityLookup(lookup, generation) { identityLookup = lookup; signingGeneration = generation; }
+export function hasInstalledSigningIdentity(auth) {
+  if (!auth) return false;
+  const installed = identityLookup(auth);
+  return Boolean(installed && (!installed.publicKey || !auth.publicKey || installed.publicKey === auth.publicKey));
+}
 export async function signAuthPayload(signingPayloadBytes, auth) {
   const generation = signingGeneration();
   const installed = identityLookup(auth);

@@ -333,8 +333,16 @@ export function createPixelWorldHostRuntimeController({
     if (pending.mountEpoch != null && event?.mount_epoch != null && event.mount_epoch < pending.mountEpoch) {
       return;
     }
-    if (!isActiveRuntimeCanvasConnected(pending.canvas) || !(pending.canvas.width > 0) || !(pending.canvas.height > 0)) {
+    if (!isActiveRuntimeCanvasConnected(pending.canvas)) {
       onCanvasDetach(pending.canvas);
+      return;
+    }
+    if (!(pending.canvas.width > 0) || !(pending.canvas.height > 0)) {
+      if (firstFrameTimer !== null) {
+        clearTimeout(firstFrameTimer);
+        firstFrameTimer = null;
+      }
+      pending.pausedWhileHidden = true;
       return;
     }
     clearFirstFrameWatch();
@@ -360,7 +368,7 @@ export function createPixelWorldHostRuntimeController({
       if (!hostActive || pendingFirstFrame?.generation !== generation || !rendererAttemptIsCurrent(canvas, generation)) {
         return;
       }
-      if (!isCanvasVisiblyRenderable(canvas)) {
+      if (!isCanvasVisiblyRenderable(canvas) || !(canvas.width > 0) || !(canvas.height > 0)) {
         if (firstFrameTimer !== null) {
           clearTimeout(firstFrameTimer);
           firstFrameTimer = null;
@@ -381,7 +389,7 @@ export function createPixelWorldHostRuntimeController({
           if (!hostActive || pendingFirstFrame?.generation !== generation || !rendererAttemptIsCurrent(canvas, generation)) {
             return;
           }
-          if (!isCanvasVisiblyRenderable(canvas)) {
+          if (!isCanvasVisiblyRenderable(canvas) || !(canvas.width > 0) || !(canvas.height > 0)) {
             pendingFirstFrame.pausedWhileHidden = true;
             return;
           }
@@ -689,7 +697,7 @@ export function createPixelWorldHostRuntimeController({
       if (invalidation?.pixelWorldChanged === false) return;
       scheduleRendererUpdate();
     });
-    registerCleanup(unsubscribeRenderHook);
+    if (typeof unsubscribeRenderHook === "function") registerCleanup(unsubscribeRenderHook);
     if (pixelWorldTestApiEnabled()) {
       registerCleanup(installPixelWorldHotspotPointerProbe({
         fixtureName: visualFixtureName,
@@ -732,6 +740,7 @@ export function createPixelWorldHostRuntimeController({
     onCanvasCleanup,
     onCanvasDetach,
     onFirstFramePresented,
+    isFirstFramePausedWhileHidden: () => Boolean(pendingFirstFrame?.pausedWhileHidden),
     mountRuntimeLifecycle,
     dispose,
     scheduleIfMountedReady,

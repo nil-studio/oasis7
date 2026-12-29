@@ -3461,6 +3461,26 @@
       "value": ""
     },
     {
+      "op": "skip_field",
+      "name": "owner_account_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "chain_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "nonce"
+    },
+    {
+      "op": "skip_field",
+      "name": "public_key"
+    },
+    {
+      "op": "skip_field",
+      "name": "signature"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -3557,6 +3577,26 @@
       "op": "field",
       "name": "target_agent_id",
       "value": ""
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_account_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "chain_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "nonce"
+    },
+    {
+      "op": "skip_field",
+      "name": "public_key"
+    },
+    {
+      "op": "skip_field",
+      "name": "signature"
     },
     {
       "op": "struct_end"

@@ -223,3 +223,52 @@ fn selected_resource_readout_yields_a_narrow_lane_to_blocker_and_goal_cues() {
         .collect::<Vec<_>>();
     assert_eq!(priority_agent_regions, ordinary_agent_regions);
 }
+
+#[test]
+fn selected_chinese_resource_readout_clamps_within_narrow_canvas_edges_and_priority_lane() {
+    let mut right_edge_zh = sample_render_state(12_000.0);
+    right_edge_zh.locale = "zh-CN".to_string();
+    right_edge_zh.agents[0].pos = Some(sample_position(3_000_000.0, 1_015_000.0));
+    right_edge_zh.agents[0].resource_summary = "-".to_string();
+
+    let mut app_390 =
+        render_resource_readout_test_app_at_viewport(right_edge_zh.clone(), 390.0, 844.0);
+    {
+        let world = app_390.world_mut();
+        let mut query = world.query::<(&PixelWorldSelectedResourceReadout, &Text2d, &Transform)>();
+        let (readout, text, transform) = query.iter(world).next().expect("zh readout at 390px");
+        assert_eq!(readout.display, "暂无资源上报");
+        assert_eq!(text.0, "暂无资源上报");
+        let center_x = f64::from(transform.translation.x) + (390.0 / 2.0);
+        let half_width = resource_readout_text_width(&text.0) / 2.0;
+        assert!(center_x - half_width >= 12.0 - 0.01);
+        assert!(center_x + half_width <= 390.0 - 12.0 + 0.01);
+    }
+
+    let mut priority_zh = right_edge_zh;
+    priority_zh.agents[0].resource_summary =
+        r#"energy:{"amount":72,"unit":"%"} · iron_ore:{"amount":5,"unit":"kg"} · alloy_plate:{"amount":2,"unit":"pcs"} · rare_earth_oxide:{"amount":4,"unit":"kg"}"#
+            .to_string();
+    priority_zh.visual_hotspots.push(VisualHotspot {
+        id: "blocker-highlight".to_string(),
+        label: "物料不足".to_string(),
+        kind: "blocker".to_string(),
+        pos: sample_position(2_900_000.0, 950_000.0),
+        emphasis: Some(1.0),
+        size_hint_px: Some(16.0),
+    });
+    let mut app_318 = render_resource_readout_test_app_at_viewport(priority_zh, 318.0, 844.0);
+    {
+        let world = app_318.world_mut();
+        let mut query = world.query::<(&PixelWorldSelectedResourceReadout, &Text2d, &Transform)>();
+        let (_readout, text, transform) = query
+            .iter(world)
+            .next()
+            .expect("zh priority lane readout at 318px");
+        assert!(text.0.ends_with('…'));
+        let center_x = f64::from(transform.translation.x) + (318.0 / 2.0);
+        let half_width = resource_readout_text_width(&text.0) / 2.0;
+        assert!(center_x - half_width >= 12.0 - 0.01);
+        assert!(center_x + half_width <= (318.0 * 0.44) + 0.01);
+    }
+}

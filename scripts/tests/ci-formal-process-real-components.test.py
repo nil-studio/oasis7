@@ -56,7 +56,7 @@ class RealFormalComponents(unittest.TestCase):
         cls.root = cls.base / 'checkout'
         cls.root.mkdir()
         (cls.root / 'Cargo.toml').write_text(
-            '[workspace]\nmembers=["world","runtime","distfs"]\nresolver="2"\n')
+            '[workspace]\nmembers=["world","runtime","entry","distfs"]\nresolver="2"\n')
         common = '''
 #[cfg(all(test, not(debug_assertions)))] compile_error!("test assertions were disabled");
 pub fn value() -> u8 { 7 }
@@ -86,15 +86,17 @@ fn rendezvous(name: &str, peer: &str) {
 #[test] fn formal_parallel_b() { rendezvous("b", "a"); }
 '''
         for directory, package in (('world', 'oasis7'), ('runtime', 'oasis7_chain_runtime'),
-                                   ('distfs', 'oasis7_distfs')):
+                                   ('entry', 'oasis7_chain_entry'), ('distfs', 'oasis7_distfs')):
             member = cls.root / directory
             (member / 'src').mkdir(parents=True)
             features = '[features]\ndefault=[]\ntest_tier_required=[]\nci_formal_required_features=[]\n'
             (member / 'Cargo.toml').write_text('[package]\nname="' + package +
                 '"\nversion="0.1.0"\nedition="2021"\n' + features)
+            if directory == 'entry':
+                (member / 'src/bin').mkdir()
+                (member / 'src/bin/oasis7_chain_runtime.rs').write_text('fn main() { println!("fixture runtime"); }\n')
+                continue
             (member / 'src/lib.rs').write_text(common + (paired if directory == 'runtime' else ''))
-            if directory == 'runtime':
-                (member / 'src/main.rs').write_text('fn main() { println!("fixture runtime"); }\n')
             if directory == 'distfs':
                 (member / 'src/bin').mkdir()
                 (member / 'src/bin/oasis7_durability_endpoint.rs').write_text(
@@ -552,7 +554,7 @@ fn rendezvous(name: &str, peer: &str) {
             'host-linker': lambda m: m['compiler_environment'].update(
                 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER='/changed/linker'),
             'scope': lambda m: m.update(scope='formal-endpoint'),
-            'missing-bin': lambda m: m['binaries'].pop('required-test-oasis7_chain_runtime-bin-oasis7_chain_runtime'),
+            'missing-bin': lambda m: m['binaries'].pop('required-test-oasis7_chain_entry-bin-oasis7_chain_runtime'),
             'features': lambda m: m['binaries']['runtime-tests'].update(requested_features=[]),
             'profile': lambda m: m['binaries']['runtime-tests']['profile'].update(overflow_checks=False),
             'alias': lambda m: m['binaries'].update(alias=copy.deepcopy(m['binaries']['runtime-tests'])),

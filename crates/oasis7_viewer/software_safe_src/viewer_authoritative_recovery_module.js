@@ -2,6 +2,7 @@ import { requestGameplayResult } from "./viewer_gameplay_result_recovery.js";
 import { getGameplayRecoveryScope } from "./viewer_gameplay_recovery_scope.js";
 import { authConnectionGeneration, installSession, clearSession, updateRegistrationGrant, isSessionContextCurrent } from "./viewer_auth_session_module.js";
 import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
+import { trySendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 export function createViewerAuthoritativeRecoveryModule({
   state, getPendingSessionRegisterWaiter, getViewerControlLossModule, hostedWorldAccount,
@@ -30,8 +31,8 @@ export function createViewerAuthoritativeRecoveryModule({
       runtimeStatus: "guest", boundAgentId: null, controlLostAgentId: null,
       pendingRequestedAgentId: null, pendingForceRebind: false, rebindNotice: null,
     });
-    if (bootstrap.available) void installSession(state, bootstrap).then(() => render());
-    void refreshHostedAdmissionState().then(() => render());
+    if (bootstrap.available) void installSession(state, bootstrap).then(() => render()).catch(() => {});
+    void refreshHostedAdmissionState().then(() => render()).catch(() => {});
   }
 
   async function logoutHostedPlayerSession() {
@@ -42,11 +43,11 @@ export function createViewerAuthoritativeRecoveryModule({
       player_id: state.auth.playerId, session_pubkey: state.auth.publicKey,
       revoke_reason: "player_logout", revoked_by: state.auth.playerId,
     };
-    try {
-      if (state.connectionStatus === "connected") {
-        sendJson({ type: "authoritative_recovery", command: { mode: "revoke_session", request: revokeRequest } });
-      }
-    } catch (_) {}
+    trySendGuardedJson(
+      sendJson,
+      { type: "authoritative_recovery", command: { mode: "revoke_session", request: revokeRequest } },
+      { when: () => state.connectionStatus === "connected" },
+    );
     try {
       await releaseHostedPlayerSlot();
     } finally {
@@ -109,7 +110,7 @@ export function createViewerAuthoritativeRecoveryModule({
       }
     } else if (!usesLegacyPreviewBootstrap) {
       persistHostedPlayerSession(state.auth);
-      void refreshHostedPlayerLease();
+      void refreshHostedPlayerLease().catch(() => {});
       syncHostedSessionRefreshLoop();
     }
     if (ack.status === "session_registered") resolvePendingSessionRegisterWaiterAfterRuntimeAck(ack);
@@ -204,7 +205,11 @@ export function createViewerAuthoritativeRecoveryModule({
     if (!recoveryErrorRequiresExplicitRebind(error) && !isHostedAuthExpired(error)) state.auth.boundAgentId = null;
     clearPendingSessionRegisterWaiter(error?.message || error?.code || "authoritative recovery failed");
     syncHostedSessionRefreshLoop();
-    void recoverHostedSessionFromError(error);
+    void recoverHostedSessionFromError(error).catch((recoveryFailure) => {
+      state.auth.error ||= String(recoveryFailure?.message || recoveryFailure);
+      state.auth.recoveryErrorMessage ||= state.auth.error;
+      render();
+    });
   }
 
   return {

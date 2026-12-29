@@ -31,6 +31,8 @@ pub(in crate::account_service) struct Authority {
     pub max_calls: u64,
     pub expires_at_unix: u64,
     pub keys_ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<super::replacement::Plan>,
 }
 
 /// Obtained from the authenticated registry for this transaction, never from
@@ -45,6 +47,7 @@ pub(in crate::account_service) struct Reservation<'a> {
 /// storage (including credential records and prior occupancy markers). Neither
 /// an empty policy string nor a missing key alone establishes virgin storage.
 pub(in crate::account_service) struct Fresh<'a> {
+    pub approval: Option<super::replacement::Approval>,
     pub unused_slot: &'a Slot,
     pub attested_revision: u64,
     pub expires_at_unix: u64,
@@ -151,7 +154,10 @@ impl Authority {
                 .iter()
                 .any(|s| !bounded(s, 128) || s.trim() != s)
             || self.environments.len() > 64
-            || self.environments.iter().any(|s| !new_id(s))
+            || match &self.replacement {
+                None => self.environments.iter().any(|s| !new_id(s)),
+                Some(plan) => !plan.valid(&self.environments, &self.service_id, slot),
+            }
         {
             return Err(Error::Configuration);
         }
@@ -168,6 +174,12 @@ impl Authority {
             || !bounded(&i.subject, 128)
             || i.subject.trim() != i.subject
             || i.service_id != self.service_id
+            || i.retirement
+                != self
+                    .replacement
+                    .as_ref()
+                    .map(super::replacement::Plan::retirement)
+                    .transpose()?
             || i.slot.source.as_ref() != Some(&c.source)
             || !same_resource(&self.slot, &i.slot)
             || !key(&i.slot.service_key_sha256)
@@ -238,6 +250,20 @@ impl Authority {
     ) -> Result<Proposal> {
         self.pending(actor, intent, proof, now)?;
         self.check_lease(intent, now)?;
+        if let Some(plan) = &self.replacement {
+            let approval = fresh.approval.as_ref().ok_or(Error::Denied)?;
+            if plan.command(
+                actor,
+                &self.slot,
+                &self.service_id,
+                approval,
+                intent.accepted_at,
+            )? != intent.command
+                || now >= approval.until
+            {
+                return Err(Error::Denied);
+            }
+        }
         // Prior evidence of occupancy or missing history cannot be superseded
         // by observing zero rows after a deletion or an incomplete restore.
         if proof.record.initialization_blocked()

@@ -1,4 +1,5 @@
 import { cborCanonicalEncode } from "./viewer_auth_crypto.js";
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 const DOMAIN = "/v1/world/view";
 const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -77,7 +78,15 @@ export function createCanonicalOwnerReadModule({ state, sendJson, signAuthPayloa
     let resolve; let reject;
     const promise = new Promise((ok, error) => { resolve = ok; reject = error; });
     pending = { id, promise, resolve, reject, timer: setTimeout(() => fail("canonical owner read timed out"), 10000) };
-    sendJson({ type: "request_canonical_agent_owner_read_context", agent_id: agentId });
+    try {
+      sendGuardedJson(
+        sendJson,
+        { type: "request_canonical_agent_owner_read_context", agent_id: agentId },
+        { onRollback: (error) => fail(String(error)) },
+      );
+    } catch {
+      return promise;
+    }
     return promise;
   }
   async function handleContext(context) {
@@ -104,7 +113,7 @@ export function createCanonicalOwnerReadModule({ state, sendJson, signAuthPayloa
       active.fence = fence == null ? null : structuredClone(fence);
       active.expected = structuredClone(expected);
       active.signed = { request: structuredClone(request), subject_public_key: active.id.publicKey, signature_hex: signature.slice("awviewauth:v1:".length) };
-      sendJson({ type: "canonical_agent_owner_read", request: active.signed });
+      sendGuardedJson(sendJson, { type: "canonical_agent_owner_read", request: active.signed });
     } catch (error) { if (pending === active) fail(String(error)); }
   }
   function handleView(message) {

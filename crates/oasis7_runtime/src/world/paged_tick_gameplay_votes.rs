@@ -7,6 +7,7 @@ use super::{
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
 };
+use crate::domains::institutions::gameplay_tally::TallyChoice;
 use crate::world::{
     effect_event_stage::StageError,
     gameplay_vote_admission::{PaidVoteAdmissionRows, VoteRequest, prepare_vote_admission},
@@ -533,7 +534,7 @@ where
             }
             let (choice, total_weight) = self.gameplay_votes.current_tallies(proposal_key, ctx)?;
             ctx.charge_work(4, 0)?;
-            let (winning_option, winning_weight, passed) = choice.finish(proposal, total_weight);
+            let (winning_option, winning_weight, passed) = choice.finish(proposal.quorum_weight, proposal.pass_threshold_bps, total_weight);
             Ok(Some(ctx.construct_tick_domain_event_body(
                 oasis7_world_state::control_page_cbor::DomainEventParts::GovernanceProposalFinalized {
                     proposal_key,
@@ -692,43 +693,6 @@ fn prepare_vote_writes<C: FnMut() -> bool>(
         .agents
         .prepare_build_actor(input.voter, None, now, ctx)?;
     Ok(Some(PreparedVoteWrites { votes, activity }))
-}
-
-// dark: #8600 selects a winner across borrowed retained and staged rows.
-#[derive(Default)]
-struct TallyChoice<'a>(Option<(&'a str, u64)>);
-
-impl<'a> TallyChoice<'a> {
-    fn observe(&mut self, option: &'a str, weight: u64) {
-        if self.0.is_none_or(|(previous, highest)| {
-            weight > highest || (weight == highest && option < previous)
-        }) {
-            self.0 = Some((option, weight));
-        }
-    }
-
-    fn comparison_bytes(&self, option: &str) -> u64 {
-        let compared = option
-            .len()
-            .min(self.0.map_or(0, |(current, _)| current.len()));
-        (compared as u64).saturating_mul(2)
-    }
-
-    fn finish(
-        self,
-        proposal: &GovernanceProposalState,
-        total_weight: u64,
-    ) -> (Option<&'a str>, u64, bool) {
-        let winner = self
-            .0
-            .map_or((None, 0), |(option, weight)| (Some(option), weight));
-        let passed = winner.0.is_some()
-            && total_weight >= proposal.quorum_weight
-            && total_weight != 0
-            && u128::from(winner.1) * 10_000
-                >= u128::from(total_weight) * u128::from(proposal.pass_threshold_bps);
-        (winner.0, winner.1, passed)
-    }
 }
 
 #[cfg(all(test, feature = "test_tier_full"))]

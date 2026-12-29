@@ -10,12 +10,9 @@ fn authenticated_control_pages_transfer_hashes_and_refuse_missing_state_or_zero_
     let mut ctx = WorldFieldReadContextV1 {
         root: &roots.state[0],
         state: &pages,
-        values: ValueReadContext {
-            source: &pages,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut reads,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &pages, &memory, &mut reads,
+        ),
         key_work: &mut keys,
         semantic_bytes: 1024,
         record_bytes: 2 << 20,

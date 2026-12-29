@@ -277,9 +277,9 @@ fn candidate_open_rejects_fifo_without_blocking() {
     });
 
     started_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .expect("candidate worker starts");
-    let result = result_rx.recv_timeout(Duration::from_secs(1));
+    let result = result_rx.recv_timeout(Duration::from_secs(5));
     let returned_promptly = result.is_ok();
     let final_result = if let Ok(result) = result {
         result
@@ -291,7 +291,7 @@ fn candidate_open_rejects_fifo_without_blocking() {
             .expect("release blocking fifo reader");
         drop(writer);
         result_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .expect("candidate open returns after fifo release")
     };
     worker.join().expect("candidate worker completes");

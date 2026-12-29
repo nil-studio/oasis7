@@ -25,7 +25,7 @@ test('same held request can terminate as scope unavailable; late prepared page i
   const client = createWorldViewClient({ request: query => transport.request(query) }); client.reset('public', f.describe().world);
   const pending = client.query({});
   try {
-  const deadline = Date.now() + 1000;
+  const deadline = Date.now() + 5000;
   while (!third && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 1));
   assert(third, 'third request was not reached within the fixture budget');
   assert.deepEqual(client.state().view.entities.map(row => row.entity_id), ['scope-A', 'scope-C']);

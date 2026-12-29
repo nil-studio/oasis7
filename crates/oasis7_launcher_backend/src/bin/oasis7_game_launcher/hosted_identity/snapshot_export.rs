@@ -114,14 +114,14 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
     }
     let bytes =
         serde_json::to_vec_pretty(&snapshot).map_err(|_| "snapshot serialization failed")?;
-    let directory = oasis7_game_client::private_storage::open_root(
+    let directory = oasis7_client_storage::private_storage::open_root(
         output.parent().ok_or("output parent unavailable")?,
     )?;
     let name = output
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or("invalid output name")?;
-    if !oasis7_game_client::private_storage::publish_immutable(&directory, name, &bytes)? {
+    if !oasis7_client_storage::private_storage::publish_immutable(&directory, name, &bytes)? {
         return Err("output must be new; existing evidence retained".into());
     }
     println!(

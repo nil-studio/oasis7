@@ -1,0 +1,25 @@
+[package]
+name = "oasis7_task_read_api"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Read-only task bindings, evidence and bounded decoding shared by native gateways and hosts"
+
+[dependencies]
+erased-serde = "0.4"
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+oasis7_client_api = { path = "../oasis7_client_api" }
+serde.workspace = true
+serde_ignored = "0.1"
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["client-api"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+split_from = "oasis7_chain_runtime"
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

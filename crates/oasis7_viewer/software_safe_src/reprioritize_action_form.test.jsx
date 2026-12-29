@@ -12,6 +12,7 @@ const core = vi.hoisted(() => ({
 vi.mock("./legacy_core.js", () => core);
 
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
+import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
 
 const action = { actionId: "reprioritize", label: "Replace this Agent's short-term goal", targetAgentId: "agent-0" };
 const tr = (_locale, _zh, en) => en;
@@ -27,8 +28,10 @@ describe("ReprioritizeActionForm", () => {
   });
 
   it("opens, rejects whitespace locally, and applies only a short-term goal through prompt control", () => {
-    render(() => <ReprioritizeActionForm action={action} locale="en" tr={tr} observeState={() => {}} />);
+    const { container } = render(() => <ReprioritizeActionForm action={action} locale="en" tr={tr} observeState={() => {}} />);
+    assertSurfaceInvariants(container, { locale: "en-US" });
     fireEvent.click(screen.getByTestId("viewer-available-action-reprioritize"));
+    assertSurfaceInvariants(container, { locale: "en-US" });
     const goal = screen.getByLabelText("Replacement short-term goal");
     fireEvent.input(goal, { target: { value: "  " } });
     fireEvent.submit(goal.closest("form"));

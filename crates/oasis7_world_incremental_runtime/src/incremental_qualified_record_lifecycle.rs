@@ -81,13 +81,7 @@ macro_rules! define_qualified_record_lifecycle_v1 {
                 }
                 let outer = {
                     let mut combined = || cancel() || (write.cancelled)();
-                    let mut records = InventoryValueReader {
-                        values: &mut context.values,
-                        key_work: &mut *context.key_work,
-                        semantic_bytes: context.semantic_bytes,
-                        record_bytes: context.record_bytes,
-                        cancelled: &mut combined,
-                    };
+                    let mut records = $crate::inventory_reader!(context, &mut combined);
                     point::metadata(request.key, tx, &mut records, error)?;
                     let key = read::outer_key(request.key, &mut records)?;
                     if lookup(tx, &key.0, &mut records, error)?.is_some() {
@@ -147,13 +141,7 @@ macro_rules! define_qualified_record_lifecycle_v1 {
                     .memory
                     .reserve(16 << 10, context.values.class)
                     .map_err(ValueTreeError::Memory)?;
-                let mut records = InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut context.cancelled,
-                };
+                let mut records = $crate::inventory_reader!(context);
                 let (outer, _) = point::current(
                     request.key,
                     request.qualification,
@@ -322,13 +310,7 @@ macro_rules! define_nullable_cell_overlay_read_v1 {
                     .memory
                     .reserve(32 << 10, MemoryClass::Ordinary)
                     .map_err(ValueTreeError::Memory)?;
-                let mut records = InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut context.cancelled,
-                };
+                let mut records = $crate::inventory_reader!(context);
                 let result = resolve(
                     request,
                     tx,

@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { BoundedProgress } from "./surfaces/bounded_progress.jsx";
 
 // Read-only NextDispatchCliffhangerViewV1 progress bar rendered strictly inside
 // the 70%..=95% committed progress window (logical ticks/units only).
@@ -22,7 +23,7 @@ export function NextDispatchCliffhangerBar(props) {
               {`${c().completedUnits} / ${c().targetUnits}`}
             </span>
           </div>
-          <progress max={10000} value={c().progressBps} aria-valuenow={c().progressPct} />
+          <BoundedProgress max={10000} value={c().progressBps} ariaLabel={zh() ? "下一步触发进度" : "Next move progress"} />
           <p data-cliffhanger-headline>
             {c().headline || (zh()
               ? `${c().milestoneSummary} · 距触发还差 ${c().remainingTicksOrUnits}`

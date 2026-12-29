@@ -10,7 +10,7 @@ use crate::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
-use oasis7_formal_protocol::{incremental_execution::*, incremental_value::*};
+use oasis7_formal_protocol::incremental_execution::*;
 use support::*;
 
 #[test]
@@ -58,12 +58,9 @@ fn current_manifest_opener_preserves_original_field_and_rejects_deleted_current_
     let guard = {
         let mut overlay = WorldFieldOverlayContextV1 {
             transaction: &mut tx,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut vi,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut vi,
+            ),
             key_work: &mut kw,
             semantic_bytes: 2 << 20,
             record_bytes: 4 << 20,
@@ -84,12 +81,11 @@ fn current_manifest_opener_preserves_original_field_and_rejects_deleted_current_
         let mut read = WorldFieldReadContextV1 {
             root: &roots.state[5],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut read_io,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut read_io,
+            ),
             key_work: &mut read_keys,
             semantic_bytes: 2 << 20,
             record_bytes: 4 << 20,

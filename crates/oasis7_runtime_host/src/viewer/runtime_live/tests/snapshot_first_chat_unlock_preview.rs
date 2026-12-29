@@ -177,10 +177,10 @@ fn first_chat_unlock_preview_distinguishes_registration_from_economic_claims() {
     world
         .set_main_token_account_balance_with_restricted(agent_id, 0, 0, 1_000_000_000_000)
         .expect("fund economic claim without unlocking liquid-OC gate");
-    world.submit_action(crate::runtime::Action::ClaimAgent {
-        claimer_agent_id: agent_id.to_string(),
-        target_agent_id: "first-chat-claim-target".to_string(),
-    });
+    world.submit_action(oasis7_runtime::new_claim_agent_action(
+        agent_id.to_string(),
+        "first-chat-claim-target".to_string(),
+    ));
     world.step().expect("apply economic claim");
     let actual_claim = world
         .agent_claim("first-chat-claim-target")

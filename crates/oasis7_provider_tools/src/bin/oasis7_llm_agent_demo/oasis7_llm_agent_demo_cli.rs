@@ -5,18 +5,20 @@ pub(crate) use std::process;
 pub(crate) use std::time::Instant;
 
 pub(crate) use oasis7_agent_api::{ActionCatalogEntry, ProviderExecutionMode};
-pub(crate) use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-pub(crate) use oasis7_runtime_host::simulator_archive::kernel_host::{
-    WorldKernel, initialize_kernel,
-};
-pub(crate) use oasis7_runtime_host::{
+pub(crate) use oasis7_provider_decision::{
     agent::{ActionResult, AgentBehavior},
+    decision_provider::ProviderBackedAgentBehavior,
+};
+pub(crate) use oasis7_runtime_agent_host::{
     agent_execution::{
         llm_agent::{LlmAgentBehavior, OpenAiChatCompletionClient},
         runner::AgentRunner,
     },
-    decision_provider::ProviderBackedAgentBehavior,
     provider_loopback_adapter::ProviderLoopbackAdapter,
+};
+pub(crate) use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;
+pub(crate) use oasis7_runtime_world_host::simulator_archive::kernel_host::{
+    WorldKernel, initialize_kernel,
 };
 pub(crate) use oasis7_simulator::{
     Action as SimulatorAction, AgentDecision, AgentDecisionTrace, RejectReason,

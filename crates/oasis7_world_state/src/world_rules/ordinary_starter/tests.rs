@@ -679,10 +679,11 @@ fn ordinary_starter_supplier_rejects_both_raw_personal_acquisition_reducers() {
     };
     reject_unchanged(&mut state, &starter, "ordinary_starter_supplier_reserved");
     for acquisition_contract_version in [0, 1] {
-        let economic = DomainEvent::AgentClaimed {
+        let economic = DomainEvent::new_agent_claimed(crate::events::AgentClaimedEventInput {
             acquisition_contract_version,
             claimer_agent_id: "alice".into(),
             target_agent_id: SUPPLIER.into(),
+            owner_account_id: None,
             reputation_tier: 0,
             slot_index: 1,
             activation_fee_amount: 100,
@@ -703,7 +704,7 @@ fn ordinary_starter_supplier_rejects_both_raw_personal_acquisition_reducers() {
             idle_warning_epochs: 7,
             forced_idle_reclaim_epochs: 10,
             forced_reclaim_penalty_bps: 2_000,
-        };
+        });
         reject_unchanged(&mut state, &economic, "ordinary_starter_supplier_reserved");
     }
 }

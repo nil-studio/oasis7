@@ -81,12 +81,9 @@ fn expected_and_post_publication_failures_abort_the_successful_transaction_prefi
         {
             let mut read = WorldFieldOverlayContextV1 {
                 transaction: &mut tx,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &values, &memory, &mut reads,
+                ),
                 key_work: &mut read_keys,
                 semantic_bytes: 1024,
                 record_bytes: 2 << 20,

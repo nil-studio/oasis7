@@ -515,3 +515,4 @@ echo "ok: homepage claim/parity, metadata, and no-js navigation markers are pres
 
 python3 "${REPO_ROOT}/scripts/site-discovery-check.py"
 python3 "${REPO_ROOT}/scripts/tests/site-discovery-check.test.py"
+python3 "${REPO_ROOT}/scripts/site-html-hygiene-check.py"

@@ -38,14 +38,71 @@ export function buildControlProofAgencyDisplayModel(proof = {}) {
       committedDigest: text(row.committed_request_digest),
       receipt: text(row.runtime_receipt_id), action: text(row.action_id),
     })) : [];
+  const rawRecent = record(proof.recentReceipt) ? proof.recentReceipt : null;
+  const recentStage = text(rawRecent?.stage)?.toLowerCase() || null;
+  const causalIdentitySet = new Set([
+    text(receipt?.intent_id),
+    text(receipt?.effect_intent_id),
+    text(receipt?.receipt_id),
+    text(receipt?.commit_id),
+    text(proof.intentId),
+  ].filter(Boolean));
+  const recentIsActiveOrFailure = ["rejected", "error", "expired", "pending", "received", "unknown", "sent", "queued", "submitted"].includes(recentStage || "");
+  const recentCoveredByCausalReceipt = Boolean(
+    receipt
+    && rawRecent
+    && !recentIsActiveOrFailure
+    && (
+      (text(rawRecent.requestId) && causalIdentitySet.has(text(rawRecent.requestId)))
+      || (text(rawRecent.correlation) && causalIdentitySet.has(text(rawRecent.correlation)))
+    ),
+  );
+  const recentReceipt = rawRecent && recentStage && !recentCoveredByCausalReceipt ? {
+    action: text(rawRecent.action),
+    targetAgentId: text(rawRecent.targetAgentId),
+    requestId: text(rawRecent.requestId),
+    correlation: text(rawRecent.correlation),
+    requestAuthNonce: number(rawRecent.requestAuthNonce),
+    stage: recentStage,
+    code: text(rawRecent.code),
+    codeLabel: text(rawRecent.codeLabel),
+    reason: text(rawRecent.reason),
+    effect: text(rawRecent.effect),
+    hint: text(rawRecent.hint),
+  } : null;
+  const recentStatus = recentReceipt
+    ? (["rejected", "error"].includes(recentReceipt.stage)
+      ? "rejected"
+      : recentReceipt.stage === "expired"
+        ? "expired"
+        : recentReceipt.stage === "committed"
+          ? "committed_pending_sync"
+          : "pending")
+    : null;
+  const historicalStatus = applied ? "applied" : notApplied ? "not_applied" : null;
+  const resolvedStatus = recentStatus && ["rejected", "expired", "pending"].includes(recentStatus)
+    ? recentStatus
+    : (historicalStatus || recentStatus || "unavailable");
   return {
-    status: applied ? "applied" : notApplied ? "not_applied" : "unavailable",
+    status: resolvedStatus,
+    historicalStatus,
     unavailableReason: candidate && !receipt ? "receipt identity does not match the accepted intent"
       : pretty(agency.unavailable_reason) || "waiting for a committed runtime receipt",
     receiptId: text(receipt?.receipt_id), commitId: text(receipt?.commit_id),
-    actionId: number(receipt?.action_id), actionKind: pretty(receipt?.action_kind), events,
-    intentId: text(proof.intentId), effectIntentId: text(receipt?.effect_intent_id),
-    reason: text(receipt?.primary_reason), nextStep: pretty(proof.primaryNextStep) || pretty(receipt?.next_step) || text(proof.nextMove),
+    actionId: number(receipt?.action_id), actionKind: pretty(receipt?.action_kind) || recentReceipt?.action || null, events,
+    intentId: text(proof.intentId) || recentReceipt?.requestId || recentReceipt?.correlation || null,
+    effectIntentId: text(receipt?.effect_intent_id),
+    reason: (recentIsActiveOrFailure && (recentReceipt?.reason || recentReceipt?.code))
+      || text(receipt?.primary_reason)
+      || recentReceipt?.reason
+      || recentReceipt?.code
+      || null,
+    nextStep: (recentIsActiveOrFailure && recentReceipt?.hint)
+      || pretty(proof.primaryNextStep)
+      || pretty(receipt?.next_step)
+      || recentReceipt?.hint
+      || text(proof.nextMove),
+    recentReceipt,
     prediction: unverified ? text(prediction.prediction) : null,
     stakes: receipt?.stakes?.provenance === "agent_explanation_unverified" ? text(receipt.stakes.summary) : null,
     alternatives: receipt?.alternative?.provenance === "agent_explanation_unverified" ? strings(receipt.alternative.alternatives) : [],
@@ -85,18 +142,35 @@ export function ControlProofPanel(props) {
     : item === null || item === undefined || item === "" ? unavailable() : item;
   const joined = (items) => items?.length ? items.join(" · ") : unavailable();
   const budgetUnit = (kind) => kind === "electricity" ? tr("电力额度", "electricity units") : unavailable();
-  const status = () => model().status === "applied" ? tr("世界效果已提交", "World effect committed")
-    : model().status === "not_applied" ? tr("世界效果未生效", "World effect not applied")
-      : tr("等待权威回执", "Awaiting authoritative receipt");
+  const status = () => {
+    switch (model().status) {
+      case "applied": return tr("世界效果已提交", "World effect committed");
+      case "not_applied": return tr("世界效果未生效", "World effect not applied");
+      case "rejected": return model().recentReceipt?.codeLabel || tr("请求已拒绝", "Request rejected");
+      case "expired": return model().recentReceipt?.codeLabel || tr("意图已过期", "Intent expired");
+      case "committed_pending_sync": return tr("已提交待同步", "Committed, awaiting sync");
+      case "pending": return tr("等待权威结果", "Pending authoritative result");
+      default: return tr("等待权威回执", "Awaiting authoritative receipt");
+    }
+  };
+  const summaryText = () => {
+    if (model().status === "unavailable") {
+      return tr("详细因果证明尚不可用；请读取运行时下一步。", "Detailed causal proof is unavailable; read the runtime next step.");
+    }
+    if (model().recentReceipt) {
+      return model().recentReceipt.reason || model().recentReceipt.effect || text(proof().summary) || status();
+    }
+    return status();
+  };
   const unavailableReasonText = () => {
     const raw = model().unavailableReason;
     if (raw === "waiting for a committed runtime receipt") return tr("正在等待运行时提交权威回执。", raw);
     if (raw === "receipt identity does not match the accepted intent") return tr("回执身份与已受理的玩家意图不匹配。", raw);
     return raw;
   };
-  const hasPrimaryIntentEvidence = () => Boolean(model().intentId || model().status !== "unavailable" || model().reason);
+  const hasPrimaryIntentEvidence = () => Boolean(model().intentId || model().status !== "unavailable" || model().reason || model().recentReceipt);
   const hasSecondaryEvidence = () => model().status !== "unavailable"
-    || Boolean(model().receiptId || model().prediction || model().stakes || model().alternatives.length
+    || Boolean(model().receiptId || model().recentReceipt || model().prediction || model().stakes || model().alternatives.length
       || model().evidence.length || model().correctionRefs.length || model().interruptionRefs.length
       || model().ownerControlRefs.length || model().authorizations.length || model().receiptAuthorization
       || model().dissent || model().overrideActor || model().hardBoundary || model().memory || model().corrections.length);
@@ -110,7 +184,7 @@ export function ControlProofPanel(props) {
     <div class="event-card__title"><span>{tr("控制证明", "Control Proof")}</span><span class="badge">{status()}</span></div>
     <div class="event-card__meta">{tr("玩家意图、Agent 预测与运行时世界结果分别展示。", "Player intent, Agent predictions and runtime world results are shown separately.")}</div>
     <Show when={props.fixture}><div class="feedback-detail">{tr("展示测试样本：不代表真实运行时执行。", "Display fixture: no runtime execution evidence.")}</div></Show>
-    <div class="feedback-summary">{model().status === "unavailable" ? tr("详细因果证明尚不可用；请读取运行时下一步。", "Detailed causal proof is unavailable; read the runtime next step.") : status()}</div>
+    <div class="feedback-summary">{summaryText()}</div>
     <details class="diagnostic control-proof__primary-details" data-testid="control-proof-primary-details" open={hasPrimaryIntentEvidence()}>
       <summary class="control-proof__audit-summary">
         <span>{tr("意图与世界回执核心槽位", "Primary intent & world receipt slots")}</span>
@@ -120,7 +194,7 @@ export function ControlProofPanel(props) {
         <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
           <Metric label={tr("玩家意图", "Player Intent")} value={value(proof().intent)} />
           <Metric label={tr("意图身份", "Intent identity")} value={value(model().intentId)} />
-          <Metric label={tr("世界结果", "Actual world result")} value={model().status === "unavailable" ? unavailable() : joined(model().actual)} />
+          <Metric label={tr("世界结果", "Actual world result")} value={model().historicalStatus ? joined(model().actual) : model().recentReceipt ? status() : unavailable()} />
           <Metric label={tr("记录的决定 / 约束原因", "Recorded decision / constraint reason")} value={value(model().reason)} />
           <Metric label={tr("恢复动作", "Recovery Move")} value={value(proof().recovery)} />
           <Metric label={tr("下一步", "Next Move")} value={value(model().nextStep)} />
@@ -134,6 +208,18 @@ export function ControlProofPanel(props) {
         <span class="badge">{hasSecondaryEvidence() ? tr("含运行时记录", "Records present") : tr("暂无回执明细", "No receipt records yet")}</span>
       </summary>
       <div class="control-proof__audit-body stack">
+        <Show when={model().recentReceipt}>
+          {(recent) => (
+            <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }} data-testid="control-proof-intent-receipt">
+              <Metric label={tr("关联动作", "Correlated action")} value={value(recent().action)} />
+              <Metric label={tr("目标行动体", "Target Agent")} value={value(recent().targetAgentId)} />
+              <Metric label={tr("请求关联标识", "Request correlation")} value={value(recent().requestId || recent().correlation)} />
+              <Metric label={tr("回执阶段", "Receipt stage")} value={value(recent().stage)} />
+              <Metric label={tr("结构化原因码", "Structured reason code")} value={value(recent().code)} />
+              <Metric label={tr("原因明细", "Reason detail")} value={value(recent().reason || recent().effect)} />
+            </div>
+          )}
+        </Show>
         <Show when={model().receiptId}><div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }} data-testid="control-proof-receipt">
           <Metric label={tr("提交回执", "Committed receipt")} value={value(model().receiptId)} />
           <Metric label={tr("提交身份", "Commit identity")} value={value(model().commitId)} />

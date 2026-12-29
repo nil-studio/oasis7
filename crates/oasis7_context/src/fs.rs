@@ -13,7 +13,12 @@ use std::{
     time::{Duration, Instant},
 };
 fn name(s: &str) -> Result<CString> {
-    if s.is_empty() || s == "." || s == ".." || s.contains('/') {
+    if s.is_empty()
+        || s == "."
+        || s == ".."
+        || s.contains(['/', '\\'])
+        || s.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
         return Err(ContextError::new("UNSAFE_PATH", "invalid relative path"));
     }
     CString::new(s).map_err(|_| ContextError::new("UNSAFE_PATH", "invalid path"))
@@ -722,5 +727,21 @@ mod tests {
         );
         assert!(dir.child("stage").is_ok());
         assert!(dir.child("target").is_ok());
+    }
+    #[test]
+    fn name_rejects_backslashes_and_control_bytes() {
+        for bad in [
+            r"..\escape",
+            r"nested\entry.md",
+            "bad\nfile",
+            "bad\rfile",
+            "bad\tfile",
+            "bad\x1bfile",
+            "bad\x7ffile",
+        ] {
+            let err = name(bad).expect_err("expected unsafe relative path");
+            assert_eq!(err.code, "UNSAFE_PATH", "unexpected acceptance for {bad:?}");
+        }
+        assert!(name("entry-01.md").is_ok());
     }
 }
