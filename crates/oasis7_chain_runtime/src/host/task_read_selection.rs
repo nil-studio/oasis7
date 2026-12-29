@@ -1,73 +1,49 @@
 //! Pinned industry queries. The same target supplies the grant key, claim
 //! constraints and query arguments. The protocol adapter never borrows a World.
 use crate::world_service_task_scope::is_active_object_delegation;
-use oasis7_agent_api::world_quote::{NativeBuiltinFactoryQuote, NativeBuiltinRecipeQuote};
-use oasis7_client_api::world_service::private_task_routes::{
-    TASK_FACTORY_QUOTE_PATH, TASK_RECIPE_QUOTE_PATH,
-};
 use oasis7_runtime::World;
+use oasis7_task_read_api::{Outcome, Target};
 
-#[derive(Clone, Copy)]
-pub(crate) enum Target<'a> {
-    Factory {
-        id: &'a str,
-        site: &'a str,
-        kind: &'a str,
-    },
-    Recipe {
-        id: &'a str,
-        recipe: &'a str,
-        batches: u32,
-    },
+pub(crate) trait PinnedQuery: Sized {
+    fn ordinary(self, world: &World, agent: &str) -> Result<Outcome, &'static str>;
+    #[cfg(unix)]
+    fn formal(self, world: &World, agent: &str) -> Result<Outcome, &'static str>;
 }
 
-pub(crate) enum Outcome {
-    Factory(Box<NativeBuiltinFactoryQuote>),
-    Recipe(Box<NativeBuiltinRecipeQuote>),
-    Denied,
+fn authorized(target: Target<'_>, world: &World, agent: &str) -> Result<bool, &'static str> {
+    let (object, action) = match target {
+        Target::Factory { id, .. } => (id, "BuildFactory"),
+        Target::Recipe { id, .. } => (id, "ScheduleRecipe"),
+    };
+    Ok(world
+        .agent_delegation_authorizations(agent)
+        .map_err(|_| "missing grant")?
+        .iter()
+        .any(|entry| is_active_object_delegation(entry, object, action)))
 }
 
-impl Target<'_> {
-    pub(crate) fn path(self) -> &'static str {
-        match self {
-            Self::Factory { .. } => TASK_FACTORY_QUOTE_PATH,
-            Self::Recipe { .. } => TASK_RECIPE_QUOTE_PATH,
-        }
-    }
-
-    fn authorized(self, world: &World, agent: &str) -> Result<bool, &'static str> {
-        let (object, action) = match self {
-            Self::Factory { id, .. } => (id, "BuildFactory"),
-            Self::Recipe { id, .. } => (id, "ScheduleRecipe"),
-        };
-        Ok(world
-            .agent_delegation_authorizations(agent)
-            .map_err(|_| "missing grant")?
-            .iter()
-            .any(|entry| is_active_object_delegation(entry, object, action)))
-    }
-
-    pub(crate) fn ordinary(self, world: &World, agent: &str) -> Result<Outcome, &'static str> {
+impl PinnedQuery for Target<'_> {
+    fn ordinary(self, world: &World, agent: &str) -> Result<Outcome, &'static str> {
         let supported = match self {
-            Self::Factory { id, kind, .. } => {
+            Target::Factory { id, kind, .. } => {
                 oasis7_runtime::builtin_or_progression_factory_spec(kind, id).is_some()
             }
-            Self::Recipe {
+            Target::Recipe {
                 recipe, batches, ..
             } => oasis7_runtime::builtin_or_progression_recipe_plan(recipe, batches).is_some(),
         };
         if !supported {
             return Err("unsupported selection");
         }
-        if !self.authorized(world, agent)? {
+        if !authorized(self, world, agent)? {
             return Ok(Outcome::Denied);
         }
         match self {
-            Self::Factory { site, kind, id } => world
+            Target::Factory { site, kind, id } => world
                 .builtin_factory_quote(agent, site, kind, id)
                 .map(|value| Outcome::Factory(Box::new(value)))
                 .map_err(|_| "factory quote unavailable"),
-            Self::Recipe {
+            Target::Recipe {
                 id,
                 recipe,
                 batches,
@@ -80,10 +56,10 @@ impl Target<'_> {
     }
 
     #[cfg(unix)]
-    pub(crate) fn formal(self, world: &World, agent: &str) -> Result<Outcome, &'static str> {
+    fn formal(self, world: &World, agent: &str) -> Result<Outcome, &'static str> {
         use crate::world_service_task_scope::formal::ClaimTarget;
 
-        if !self.authorized(world, agent)? {
+        if !authorized(self, world, agent)? {
             return Err("missing object authorization");
         }
         let claim = world
@@ -92,11 +68,11 @@ impl Target<'_> {
             .ok_or("no claim")?;
         let target = ClaimTarget::from(&claim);
         match self {
-            Self::Factory { site, kind, id } if target.factory_read(site, id, kind) => world
+            Target::Factory { site, kind, id } if target.factory_read(site, id, kind) => world
                 .builtin_factory_quote(agent, site, kind, id)
                 .map(|value| Outcome::Factory(Box::new(value)))
                 .map_err(|_| "factory quote unavailable"),
-            Self::Recipe {
+            Target::Recipe {
                 id,
                 recipe,
                 batches,

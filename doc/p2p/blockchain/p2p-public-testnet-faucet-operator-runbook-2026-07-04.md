@@ -69,6 +69,8 @@ OASIS7_PUBLIC_TESTNET_FAUCET_REQUEST_TIMEOUT_SECS=10
 
 Note on `decimals = 9` (`u128`) amount units: `oasis7_testnet_faucet` parses `--amount` / `OASIS7_PUBLIC_TESTNET_FAUCET_AMOUNT` in `u128` atomic units (`1 OC = 1_000_000_000` atomic units; human-readable `<number>OC` input such as `1OC` or `0.1OC` is also accepted by CLI parsers). The historical `1000000` value above equals `0.001 OC`; set `1000000000` (or `1OC`) when configuring a `1 OC` per-claim guarded testnet faucet drip.
 
+Note on mandatory `chain_id` and `controller_nonce` signing (`#11198`): `oasis7_testnet_faucet serve` reads `OASIS7_CHAIN_ID` from the process environment (defaulting to `oasis7-testnet-1` when unset; it does not auto-discover the upstream chain ID, so set `OASIS7_CHAIN_ID` explicitly in the service environment whenever targeting another chain domain) to sign `octransferauth:v2:` `/claim` transfers (`octransferauth:v1:` and `chain_id: None` are rejected). Operator `submit-genesis` binds `--chain-id` (defaulting to `OASIS7_CHAIN_ID` or `oasis7-testnet-1`) and strictly positive `--controller-nonce` (`> 0`, shared per `mtctrl:<controller_account_id>`) into `MainTokenActionAuthProof`, while `claim-vesting` binds `--chain-id` with `controller_nonce: None` and continues to use the beneficiary's action `--nonce`.
+
 ## Start Or Restart
 Install and start the systemd service:
 

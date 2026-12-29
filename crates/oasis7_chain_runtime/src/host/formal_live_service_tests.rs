@@ -371,13 +371,39 @@ fn strict_json_rejects_unknown_fields_and_formal_reads_reject_private_scopes() {
     let node = live_node(&anchor.head().record().world.world_id);
     let published = published(world.clone(), anchor.clone());
     let resolver = Arc::new(CurrentOnlyResolver::new(world.clone(), anchor.clone()));
-    let (service, _, _) = live_service(
+    let (service, _, signer) = live_service(
         world,
         anchor.clone(),
         trust,
         resolver,
         node.clone(),
         published,
+    );
+    // The outer decoder can only reject. The service must still sign the
+    // original bytes (including whitespace) with its own node key.
+    let path = participant_owner::FORMAL_TASK_READ_PATH;
+    let body = b"{} ".as_slice();
+    let reply = service.handle("POST", path, body);
+    assert_eq!(reply.status, 400);
+    let rejected: SignedServiceResponse<FormalServiceErrorV1> =
+        serde_json::from_slice(&reply.body).unwrap();
+    assert_eq!(rejected.payload.code, "invalid_request");
+    let key = hex::encode(signer.verifying_key().to_bytes());
+    verify_service_response(
+        path,
+        &authority::request_digest(path, &body).unwrap(),
+        &rejected,
+        &key,
+    )
+    .unwrap();
+    assert!(
+        verify_service_response(
+            path,
+            &authority::request_digest(path, &b"{}".as_slice()).unwrap(),
+            &rejected,
+            &key,
+        )
+        .is_err()
     );
     let reader_private = hex::encode(fixtures::key(92).to_bytes());
     let mut request = read_request(&anchor, &reader_private, None);

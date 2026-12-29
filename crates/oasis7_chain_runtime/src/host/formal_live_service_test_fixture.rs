@@ -170,6 +170,7 @@ pub(super) fn live_service(
         history,
         state.clone(),
         admission_gate,
+        crate::task_read_adapter::DECODERS.formal,
     );
     let _ = world;
     (service, state, node_signer)

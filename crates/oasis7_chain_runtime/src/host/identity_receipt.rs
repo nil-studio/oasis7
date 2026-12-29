@@ -8,7 +8,15 @@ use sha2::{Digest, Sha256};
 use super::derive_node_libp2p_identity_keypair_config;
 use super::node_keypair_config;
 
-pub(super) fn dispatch<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<Result<(), String>> {
+#[cfg(test)]
+pub(super) fn dispatch<'a>(args: impl Iterator<Item = &'a str>) -> Option<Result<(), String>> {
+    dispatch_with_reads(args, crate::task_read_adapter::DECODERS)
+}
+
+pub(super) fn dispatch_with_reads<'a>(
+    mut args: impl Iterator<Item = &'a str>,
+    reads: crate::task_read::Decoders,
+) -> Option<Result<(), String>> {
     let command = args.next()?;
     if command == "devlocal-participant" {
         return Some(super::devlocal_participant_cli::run(args));
@@ -25,12 +33,12 @@ pub(super) fn dispatch<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<Re
     use super::cli::cli_contract::{CommandKind, offline_command};
     match offline_command(command)? {
         CommandKind::Inspect => Some(super::inspect_cli::run(args)),
-        CommandKind::Dev => Some(super::dev_cli::run(args)),
+        CommandKind::Dev => Some(super::dev_cli::run_with_reads(args, reads)),
         CommandKind::ProvisionIdentity => Some(super::identity_provision::run(args)),
         CommandKind::IdentityReceipt => Some(run(args)),
         CommandKind::ValidatorMembership => Some(super::membership_cli::run(args)),
         CommandKind::NodeLifecycle => Some(super::node_lifecycle::run(args)),
-        CommandKind::Operation => Some(super::node_operations::run(args)),
+        CommandKind::Operation => Some(super::node_operations::run_with_reads(args, reads)),
         CommandKind::DurableSetControl => Some(super::formal_durable_set_cli::run(args)),
         CommandKind::BftHeader => {
             #[cfg(unix)]
