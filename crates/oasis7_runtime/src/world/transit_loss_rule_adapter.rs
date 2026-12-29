@@ -379,4 +379,4 @@ impl SinkPort for TransitLossDomainAdapter<'_> {
 
 #[cfg(test)]
 #[path = "../../tests/unit/transit_loss_rule_adapter_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;

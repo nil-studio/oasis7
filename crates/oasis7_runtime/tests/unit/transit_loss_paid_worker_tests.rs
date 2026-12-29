@@ -6,17 +6,15 @@ use crate::world::{
         raw_command_worker_tests::{binary, install},
         tests::{quota, work},
     },
-    paid_rule_budget_scope::{
-        PaidRuleBudgetScope,
-        runtime_adapter::{PaidRuleFailureKind, PaidSerialRuleRunner},
-    },
+    paid_rule_budget_scope::runtime_adapter::{PaidRuleFailureKind, PaidSerialRuleRunner},
+    rule_plan_stage_dispatch::StageLogicalLedger,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::rule_plan::RuleWireBoundsV1;
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_wasm_orchestrator::{
-    BatchRange, CancellationPort, LogicalUsage, ReservedTerminalGroup, SerialCallSite,
-    SerialNodeRunner, TerminalColumn, TerminalGroupLimits, TerminalSpec,
+    BatchRange, CancellationPort, LogicalBudgetArithmetic, LogicalUsage, ReservedTerminalGroup,
+    SerialCallSite, SerialNodeRunner, TerminalColumn, TerminalGroupLimits, TerminalSpec,
 };
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use sha2::{Digest, Sha256};
@@ -38,7 +36,9 @@ fn shadow(
     memory: &MemoryBudget,
     batch_size: usize,
     call_rate: u32,
-) {
+    prefix: Option<StageLogicalLedger>,
+    failure: Option<PaidRuleFailureKind>,
+) -> LogicalBudgetArithmetic {
     let mut cfg = sample_node_config();
     cfg.wasm_hash = Sha256::digest(WASM).into();
     cfg.max_rows = 3;
@@ -58,8 +58,8 @@ fn shadow(
         binding: binding(),
         group_id: &group.group_id,
         node,
-        time: 10,
-        journal_height: 0,
+        time: world.state.time,
+        journal_height: world.journal.events.len() as u64,
         world_config_hash: [9; 32],
         wasm: Arc::from(WASM),
         module_limits: &limits,
@@ -70,14 +70,13 @@ fn shadow(
             max_items: 32_768,
         },
     };
-    let mut adapter = TransitLossDomainAdapter::new(world, 10);
+    let mut adapter = TransitLossDomainAdapter::new(world, world.state.time);
     let frozen = adapter.freeze(&site.binding, &group.source, 3, 3).unwrap();
     assert_eq!(frozen.row_count(), 3);
     let mut io = quota();
     let mut ctx = ControlPageContext::new(memory, &mut io, work(), 2_000_000, || false).unwrap();
-    let mut scope = PaidRuleBudgetScope::new(
-        &mut ctx,
-        LogicalUsage {
+    let stage = prefix.unwrap_or_else(|| {
+        StageLogicalLedger::new(LogicalUsage {
             calls: 2,
             fuel: 2 * limits.max_gas,
             input_bytes: 2 * site.effective.input_bytes,
@@ -85,12 +84,13 @@ fn shadow(
             output_bytes: 2 * limits.max_output_bytes,
             live_bytes: 256,
             ..Default::default()
-        },
-    )
-    .unwrap();
+        })
+    });
+    let before = stage.accounting();
+    let mut scope = stage.into_paid_scope(&mut ctx).unwrap();
     let mut runner = PaidSerialRuleRunner::new(worker, work()).unwrap();
     let mut verified = 0usize;
-    let mut expected = LogicalUsage::default();
+    let mut expected = before.used();
     let result = runner.stage_with_scope(&mut scope, worker.cancelled, |runner, budget| {
         let columns = ranges.map(|(min, max)| TerminalColumn { min, max });
         let specs = [TerminalSpec {
@@ -144,17 +144,14 @@ fn shadow(
     let batches = frozen.row_count().div_ceil(batch_size);
     let ledger = scope.into_ledger();
     assert_eq!(ledger.outstanding(), LogicalUsage::default());
-    if batches > call_rate as usize {
+    if let Some(kind) = failure {
         // A poisoned runner must not expose any of the provisional receipts.
-        assert_eq!(
-            result.unwrap_err().kind,
-            PaidRuleFailureKind::CallRateExceeded
-        );
-        assert_eq!(verified, call_rate as usize);
+        assert_eq!(result.unwrap_err().kind, kind);
+        assert_eq!(verified, 1);
         assert!(runner.is_poisoned() && ctx.is_poisoned());
         assert!(runner.receipts().is_empty());
         assert!(runner.into_receipts().is_empty());
-        assert_eq!(ledger.used(), LogicalUsage::default());
+        assert_eq!(ledger, before);
         assert!(!adapter.is_staged() && adapter.staged_event_bodies().is_empty());
         assert!(adapter.into_staged().is_err());
     } else {
@@ -165,6 +162,32 @@ fn shadow(
         assert_eq!(ledger.used(), expected);
         assert_native_settlement(world, adapter.into_staged().unwrap());
     }
+    ledger
+}
+
+pub(in crate::world) fn install_due_jobs(world: &mut World) {
+    let sample = sample_due_world();
+    assert_eq!(world.state.time, sample.state.time);
+    assert!(world.state.pending_material_transits.is_empty());
+    world
+        .state
+        .pending_material_transits
+        .clone_from(&sample.state.pending_material_transits);
+}
+
+// The test binding is independent of the governed prefix. No new plan authority.
+pub(in crate::world) fn run_tail(
+    world: &World,
+    worker: &RawCommandWorker<'_>,
+    memory: &MemoryBudget,
+    ledger: StageLogicalLedger,
+    remaining_calls: u64,
+) -> LogicalBudgetArithmetic {
+    let baseline = memory.used();
+    let failure = (remaining_calls == 1).then_some(PaidRuleFailureKind::Logical(PortError::Limit));
+    let result = shadow(world, worker, memory, 2, 2, Some(ledger), failure);
+    assert_eq!(memory.used(), baseline);
+    result
 }
 
 #[test]
@@ -188,7 +211,8 @@ fn sealed_worker_single_split_and_failed_tail_preserve_shadow_boundaries() {
     let world = sample_due_world();
     let before = world.prepare_due_material_transits_at(10);
     for (size, rate) in [(3, 2), (2, 1), (2, 2)] {
-        shadow(&world, &worker, &memory, size, rate);
+        let failure = (rate == 1).then_some(PaidRuleFailureKind::CallRateExceeded);
+        shadow(&world, &worker, &memory, size, rate, None, failure);
         assert_eq!(memory.used(), baseline);
         let after = world.prepare_due_material_transits_at(10);
         assert_eq!(after.bodies, before.bodies);

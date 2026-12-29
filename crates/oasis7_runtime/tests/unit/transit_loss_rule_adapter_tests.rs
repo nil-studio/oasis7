@@ -207,4 +207,4 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
     feature = "wasmtime"
 ))]
 #[path = "transit_loss_paid_worker_tests.rs"]
-mod paid_worker;
+pub(in crate::world) mod paid_worker;
