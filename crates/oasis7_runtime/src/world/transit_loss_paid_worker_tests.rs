@@ -89,6 +89,8 @@ fn shadow(
     )
     .unwrap();
     let mut runner = PaidSerialRuleRunner::new(worker, work()).unwrap();
+    let mut verified = 0usize;
+    let mut expected = LogicalUsage::default();
     let result = runner.stage_with_scope(&mut scope, worker.cancelled, |runner, budget| {
         let columns = ranges.map(|(min, max)| TerminalColumn { min, max });
         let specs = [TerminalSpec {
@@ -117,6 +119,22 @@ fn shadow(
             let inputs = [0, 1, 2].map(|c| &frozen.column(c).unwrap()[first..end]);
             let retained = staging
                 .with_budget(|paid| runner.run_node(paid, &site, batch, &inputs, &mut Running))?;
+            // Observe each paid prefix before a later failure revokes it.
+            assert_eq!(runner.receipts().len(), verified + 1);
+            let receipt = &runner.receipts()[verified];
+            assert_eq!(receipt.batch.first, first as u64);
+            assert_eq!(receipt.batch.rows, batch_size.min(3 - first) as u64);
+            let usage = receipt.logical;
+            assert_eq!(usage.calls, 1);
+            assert_eq!(usage.fuel, receipt.delivery.usage.fuel_used);
+            assert_eq!(usage.output_bytes, receipt.delivery.usage.output_bytes);
+            assert!(usage.fuel > 0 && usage.request_bytes > WASM.len() as u64);
+            expected.calls += usage.calls;
+            expected.fuel += usage.fuel;
+            expected.input_bytes += usage.input_bytes;
+            expected.request_bytes += usage.request_bytes;
+            expected.output_bytes += usage.output_bytes;
+            verified += 1;
             let rows: &FrozenRows = retained.borrow();
             staging.append(0, batch, &[rows.column(0).unwrap()], &mut Running)?;
         }
@@ -126,36 +144,23 @@ fn shadow(
     let batches = frozen.row_count().div_ceil(batch_size);
     let ledger = scope.into_ledger();
     assert_eq!(ledger.outstanding(), LogicalUsage::default());
-    let receipts = runner.receipts();
-    assert_eq!(receipts.len(), batches.min(call_rate as usize));
-    let mut expected = LogicalUsage::default();
-    for (index, receipt) in receipts.iter().enumerate() {
-        let first = index * batch_size;
-        assert_eq!(receipt.batch.first, first as u64);
-        assert_eq!(receipt.batch.rows, batch_size.min(3 - first) as u64);
-        let usage = receipt.logical;
-        assert_eq!(usage.calls, 1);
-        assert_eq!(usage.fuel, receipt.delivery.usage.fuel_used);
-        assert_eq!(usage.output_bytes, receipt.delivery.usage.output_bytes);
-        assert!(usage.fuel > 0 && usage.request_bytes > WASM.len() as u64);
-        expected.calls += usage.calls;
-        expected.fuel += usage.fuel;
-        expected.input_bytes += usage.input_bytes;
-        expected.request_bytes += usage.request_bytes;
-        expected.output_bytes += usage.output_bytes;
-    }
     if batches > call_rate as usize {
-        // The first receipt survives for diagnostics. No partial ledger or sink can escape.
+        // A poisoned runner must not expose any of the provisional receipts.
         assert_eq!(
             result.unwrap_err().kind,
             PaidRuleFailureKind::CallRateExceeded
         );
+        assert_eq!(verified, call_rate as usize);
         assert!(runner.is_poisoned() && ctx.is_poisoned());
+        assert!(runner.receipts().is_empty());
+        assert!(runner.into_receipts().is_empty());
         assert_eq!(ledger.used(), LogicalUsage::default());
         assert!(!adapter.is_staged() && adapter.staged_event_bodies().is_empty());
         assert!(adapter.into_staged().is_err());
     } else {
-        result.unwrap();
+        result.expect("paid shadow batches");
+        assert_eq!(verified, batches);
+        assert_eq!(runner.receipts().len(), batches);
         assert!(!runner.is_poisoned() && !ctx.is_poisoned());
         assert_eq!(ledger.used(), expected);
         assert_native_settlement(world, adapter.into_staged().unwrap());
