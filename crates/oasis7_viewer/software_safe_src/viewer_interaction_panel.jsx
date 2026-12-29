@@ -717,13 +717,21 @@ export function InteractionPanel(props) {
               <Badge class="badge badge--diagnostic">{`boundKey=${binding().publicKey.slice(0, 10)}…`}</Badge>
             </Show>
             <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
+              {tr(
+                locale(),
+                `提示词控制：${promptControlsEnabled() ? "已启用" : promptCapability().code || "未绑定"}`,
+                `prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`,
+              )}
             </Badge>
             <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`}
+              {tr(
+                locale(),
+                `对话通道：${chatControlsEnabled() ? "已启用" : chatCapability().code || "未绑定"}`,
+                `chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`,
+              )}
             </Badge>
             <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
-              {`mainToken=${assetLaneStatusText()}`}
+              {tr(locale(), `主代币通道：${assetLaneStatusText()}`, `mainToken=${assetLaneStatusText()}`)}
             </Badge>
           </div>
         </details>

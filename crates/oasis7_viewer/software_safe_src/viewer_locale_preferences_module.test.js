@@ -208,6 +208,34 @@ describe("viewer locale preferences module", () => {
     expect(i18n.localeCode("en")).toBe("en");
     expect(i18n.tr("zh-CN", "中文", "English")).toBe("中文");
     expect(i18n.tr("en-US", "中文", "English")).toBe("English");
+    expect(i18n.formatLocaleNumber("en", 12345)).toBe("12,345");
+    expect(i18n.formatLocaleNumber("zh", 12345)).toBe("12,345");
+    expect(i18n.formatLocaleNumber("en", null)).toBe("—");
+    expect(i18n.formatLocaleNumber("en", Number.NaN)).toBe("—");
+    expect(i18n.trPlural("en", 1, { zh: "# 处", one: "# hub", other: "# hubs" })).toBe("1 hub");
+    expect(i18n.trPlural("en", 3, { zh: "# 处", one: "# hub", other: "# hubs" })).toBe("3 hubs");
+    expect(i18n.trPlural("zh", 1, { zh: "{count} 处", one: "{count} hub", other: "{count} hubs" })).toBe("1 处");
+    expect(
+      i18n.trPlural("en", 0, {
+        zh: "# 处",
+        zeroZh: "暂无微仓",
+        zero: "No hubs",
+        one: "# hub",
+        other: "# hubs",
+      }),
+    ).toBe("No hubs");
+    expect(
+      i18n.trPlural("zh", 0, {
+        zh: "# 处",
+        zeroZh: "暂无微仓",
+        zero: "No hubs",
+        one: "# hub",
+        other: "# hubs",
+      }),
+    ).toBe("暂无微仓");
+    expect(i18n.formatLocaleList("en", ["Electricity", "Data", "Materials"])).toBe("Electricity, Data, and Materials");
+    expect(i18n.formatLocaleList("zh", ["电力", "数据", "材料"])).toBe("电力、数据和材料");
+    expect(i18n.formatLocaleList("en", ["", null])).toBe("");
 
     const store = createViewerUserPreferencesStore({
       windowRef: window,

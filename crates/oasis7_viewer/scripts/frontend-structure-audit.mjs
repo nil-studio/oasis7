@@ -1,5 +1,6 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
+import { auditViewerI18nDirectory } from "./viewer-i18n-audit.mjs";
 
 const viewerRoot = resolve(new URL("..", import.meta.url).pathname);
 const repoRoot = resolve(viewerRoot, "..", "..");
@@ -248,6 +249,7 @@ async function validateViewerI18nContracts() {
   if (!appSource.includes("<GlobalViewerLocaleSwitch") || !appSource.includes("onToggleLocale=")) {
     failures.push("viewer_app.jsx must mount GlobalViewerLocaleSwitch with onToggleLocale in the fullscreen shell");
   }
+  failures.push(...await auditViewerI18nDirectory(sourceDir, repoRoot));
   return failures;
 }
 
