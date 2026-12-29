@@ -636,13 +636,134 @@ async function listNonTestSourceFiles(dirPath) {
   return files;
 }
 
+const SHARED_CATALOG_FILE_NAME = "shared_gameplay_i18n_catalog.js";
+const SHARED_CATALOG_PREFIX = "export const SHARED_GAMEPLAY_I18N_CATALOG = ";
+
+function auditCatalogPair(relPath, keyPath, pair, violations) {
+  if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || typeof pair[1] !== "string") {
+    violations.push(`${relPath} [shared-catalog-pair] ${keyPath} must be a 2-string [zh, en] array`);
+    return;
+  }
+  const zh = pair[0].trim();
+  const en = pair[1].trim();
+  if (!zh || !en) {
+    violations.push(`${relPath} [shared-catalog-pair] ${keyPath} must contain non-empty zh and en strings`);
+    return;
+  }
+  if (!CJK_CHAR_RE.test(zh)) {
+    violations.push(`${relPath} [shared-catalog-zh-missing-cjk] ${keyPath}.zh must contain Chinese text: "${summarizeSnippet(zh)}"`);
+  }
+  if (CJK_CHAR_RE.test(en)) {
+    violations.push(`${relPath} [en-cjk-leak] ${keyPath}.en contains CJK characters: "${summarizeSnippet(en)}"`);
+  }
+  for (const rule of BANNED_ZH_JARGON_PATTERNS) {
+    if (rule.pattern.test(zh)) {
+      violations.push(`${relPath} [zh-banned-jargon:${rule.id}] ${keyPath}.zh leaks mixed developer jargon: "${summarizeSnippet(zh)}"`);
+      break;
+    }
+  }
+  if (PSEUDO_PLURAL_RE.test(zh) || PSEUDO_PLURAL_RE.test(en)) {
+    violations.push(`${relPath} [pseudo-plural-s] ${keyPath} uses "(s)" pseudo-plural`);
+  }
+}
+
+export function auditSharedGameplayI18nCatalogText(relPath, content) {
+  const violations = [];
+  const trimmed = String(content || "").trim();
+  if (!trimmed.startsWith(SHARED_CATALOG_PREFIX) || !trimmed.endsWith(";")) {
+    violations.push(
+      `${relPath} [shared-catalog-format] must start with "${SHARED_CATALOG_PREFIX}" and end with ";" for Rust serde_json interop`,
+    );
+    return violations;
+  }
+  const jsonBody = trimmed.slice(SHARED_CATALOG_PREFIX.length, -1);
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonBody);
+  } catch (error) {
+    violations.push(`${relPath} [shared-catalog-json] body must be strict RFC 8259 JSON: ${error.message}`);
+    return violations;
+  }
+  if (!parsed || typeof parsed !== "object" || parsed.schemaVersion !== 1) {
+    violations.push(`${relPath} [shared-catalog-schema] schemaVersion must equal 1`);
+    return violations;
+  }
+
+  for (const requiredMap of [
+    "goalsById",
+    "goalKindAliases",
+    "bridgeGoalsByKind",
+    "blockerLabels",
+    "causalityLabels",
+    "actionLabelsById",
+    "bridgeActionOverridesByToken",
+  ]) {
+    const section = parsed[requiredMap];
+    if (!section || typeof section !== "object" || Array.isArray(section) || Object.keys(section).length === 0) {
+      violations.push(`${relPath} [shared-catalog-schema] ${requiredMap} must be a non-empty object`);
+    }
+  }
+  if (!Array.isArray(parsed.bridgeSubGoalIds) || parsed.bridgeSubGoalIds.length === 0) {
+    violations.push(`${relPath} [shared-catalog-schema] bridgeSubGoalIds must be a non-empty array`);
+  }
+  if (!parsed.bridgeDefaultGoal || typeof parsed.bridgeDefaultGoal !== "object") {
+    violations.push(`${relPath} [shared-catalog-schema] bridgeDefaultGoal must be an object`);
+  }
+  if (violations.length > 0) {
+    return violations;
+  }
+
+  for (const [goalId, entry] of Object.entries(parsed.goalsById)) {
+    auditCatalogPair(relPath, `goalsById.${goalId}.title`, entry?.title, violations);
+    auditCatalogPair(relPath, `goalsById.${goalId}.objective`, entry?.objective, violations);
+  }
+  for (const [kindToken, targetGoalId] of Object.entries(parsed.goalKindAliases)) {
+    if (!Object.hasOwn(parsed.goalsById, targetGoalId)) {
+      violations.push(
+        `${relPath} [shared-catalog-ref] goalKindAliases.${kindToken} references missing goalId "${targetGoalId}"`,
+      );
+    }
+  }
+  for (const subGoalId of parsed.bridgeSubGoalIds) {
+    if (!Object.hasOwn(parsed.goalsById, subGoalId)) {
+      violations.push(
+        `${relPath} [shared-catalog-ref] bridgeSubGoalIds references missing goalId "${subGoalId}"`,
+      );
+    }
+  }
+  for (const [kindToken, entry] of Object.entries(parsed.bridgeGoalsByKind)) {
+    auditCatalogPair(relPath, `bridgeGoalsByKind.${kindToken}.title`, entry?.title, violations);
+    auditCatalogPair(relPath, `bridgeGoalsByKind.${kindToken}.objective`, entry?.objective, violations);
+  }
+  auditCatalogPair(relPath, "bridgeDefaultGoal.title", parsed.bridgeDefaultGoal.title, violations);
+  auditCatalogPair(relPath, "bridgeDefaultGoal.objective", parsed.bridgeDefaultGoal.objective, violations);
+
+  for (const sectionName of ["blockerLabels", "causalityLabels", "actionLabelsById", "bridgeActionOverridesByToken"]) {
+    for (const [entryKey, pair] of Object.entries(parsed[sectionName])) {
+      auditCatalogPair(relPath, `${sectionName}.${entryKey}`, pair, violations);
+    }
+  }
+
+  return violations;
+}
+
 export async function auditViewerI18nDirectory(sourceDir, repoRoot = sourceDir) {
   const files = await listNonTestSourceFiles(sourceDir);
   const violations = [];
+  let sawSharedCatalog = false;
   for (const filePath of files) {
     const relPath = relative(repoRoot, filePath).replaceAll("\\", "/");
     const content = await readFile(filePath, "utf8");
     violations.push(...auditViewerI18nSourceText(relPath, content));
+    if (basename(filePath) === SHARED_CATALOG_FILE_NAME) {
+      sawSharedCatalog = true;
+      violations.push(...auditSharedGameplayI18nCatalogText(relPath, content));
+    }
+  }
+  if (!sawSharedCatalog) {
+    violations.push(
+      `${relative(repoRoot, join(sourceDir, SHARED_CATALOG_FILE_NAME)).replaceAll("\\", "/")} [shared-catalog-missing] shared cross-layer gameplay i18n catalog must exist`,
+    );
   }
   return violations;
 }

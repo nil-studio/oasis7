@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
-import { auditViewerI18nDirectory, auditViewerI18nSourceText } from "./viewer-i18n-audit.mjs";
+import {
+  auditSharedGameplayI18nCatalogText,
+  auditViewerI18nDirectory,
+  auditViewerI18nSourceText,
+} from "./viewer-i18n-audit.mjs";
 
 const viewerRoot = resolve(new URL("..", import.meta.url).pathname);
 const repoRoot = resolve(viewerRoot, "..", "..");
@@ -74,4 +78,45 @@ test("audits member-access translation helpers (props.tr, props.localeText) and 
   assert.match(violations[1], /^sample\.jsx:4 \[zh-banned-jargon:server-hello-jargon\]/);
   assert.match(violations[2], /^sample\.jsx:5 \[en-cjk-leak\]/);
   assert.match(violations[3], /^sample\.jsx:5 \[pseudo-plural-s\]/);
+});
+
+test("validates shared_gameplay_i18n_catalog.js strict JSON format, alias references, and bilingual purity", () => {
+  const trailingComma = 'export const SHARED_GAMEPLAY_I18N_CATALOG = { "schemaVersion": 1, };';
+  assert.match(auditSharedGameplayI18nCatalogText("catalog.js", trailingComma)[0], /\[shared-catalog-json\]/);
+
+  const brokenPayload = {
+    schemaVersion: 1,
+    goalsById: {
+      "goal.one": {
+        title: ["目标一", "Goal 1 汉字"],
+        objective: ["推进一步。", "Advance 1 step."],
+      },
+    },
+    goalKindAliases: {
+      missingkind: "goal.nonexistent",
+    },
+    bridgeSubGoalIds: ["goal.one"],
+    bridgeGoalsByKind: {
+      missingkind: {
+        title: ["目标一", "Goal 1"],
+        objective: ["推进一步。", "Advance 1 step."],
+      },
+    },
+    bridgeDefaultGoal: {
+      title: ["默认目标", "Default goal"],
+      objective: ["默认说明。", "Default objective."],
+    },
+    blockerLabels: { material_shortage: ["物料不足", "Missing Material"] },
+    causalityLabels: { world_constraint: ["世界约束", "World Constraint"] },
+    actionLabelsById: { advance_step: ["推进 1 步", "Advance 1 step(s)"] },
+    bridgeActionOverridesByToken: { advancestep: ["推进世界一步", "Advance 1 step"] },
+  };
+  const violations = auditSharedGameplayI18nCatalogText(
+    "catalog.js",
+    `export const SHARED_GAMEPLAY_I18N_CATALOG = ${JSON.stringify(brokenPayload, null, 2)};`,
+  );
+  assert.equal(violations.length, 3);
+  assert.ok(violations.some((item) => item.includes("[en-cjk-leak]")));
+  assert.ok(violations.some((item) => item.includes("[shared-catalog-ref]")));
+  assert.ok(violations.some((item) => item.includes("[pseudo-plural-s]")));
 });

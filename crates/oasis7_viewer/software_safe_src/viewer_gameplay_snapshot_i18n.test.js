@@ -138,4 +138,81 @@ describe("bilingual gameplay snapshot projection (#11341)", () => {
       expect(en.objective).not.toMatch(/[\u3400-\u9fff]/);
     }
   });
+
+  it("formats structured { code, params } gameplay messages and typed numeric counts across zh and en (#11419)", async () => {
+    const { SHARED_GAMEPLAY_I18N_CATALOG } = await import("./shared_gameplay_i18n_catalog.js");
+    const {
+      formatStructuredGameplayMessage,
+      localizeGameplayActionCopy,
+      localizeSharedBlockerLabel,
+      localizeSharedCausalityLabel,
+    } = await import("./viewer_gameplay_snapshot_i18n.js");
+
+    for (const [actionId, [zhExpected, enExpected]] of Object.entries(SHARED_GAMEPLAY_I18N_CATALOG.actionLabelsById)) {
+      expect(localizeGameplayActionCopy({ actionId, label: enExpected }, "zh").label).toBe(zhExpected);
+      expect(localizeGameplayActionCopy({ actionId, label: zhExpected }, "en").label).toBe(enExpected);
+    }
+    expect(localizeSharedBlockerLabel("material_shortage", "zh")).toBe("物料不足");
+    expect(localizeSharedBlockerLabel("material_shortage", "en")).toBe("Missing Material");
+    expect(localizeSharedCausalityLabel("world_constraint", "zh")).toBe("世界约束");
+    expect(localizeSharedCausalityLabel("world_constraint", "en")).toBe("World Constraint");
+
+    expect(
+      formatStructuredGameplayMessage("zh", {
+        code: "commissioning_break_even_uses",
+        params: { uses: 1 },
+      }),
+    ).toBe("预计完成 1 次服务调用后收回投产成本");
+    expect(
+      formatStructuredGameplayMessage("en", {
+        code: "commissioning_break_even_uses",
+        params: { uses: 1 },
+      }),
+    ).toBe("Projected commissioning break-even after 1 service use");
+    expect(
+      formatStructuredGameplayMessage("en", {
+        projected_commissioning_service_uses: 4,
+      }),
+    ).toBe("Projected commissioning break-even after 4 service uses");
+
+    expect(
+      formatStructuredGameplayMessage("en", { wait_ticks: 1 }),
+    ).toBe("Wait 1 tick before retrying");
+    expect(
+      formatStructuredGameplayMessage("en", { wait_ticks: 3 }),
+    ).toBe("Wait 3 ticks before retrying");
+    expect(
+      formatStructuredGameplayMessage("zh", { wait_ticks: 3 }),
+    ).toBe("预计还需等待 3 个世界时刻");
+
+    const structuredActionZh = localizeGameplayActionCopy(
+      {
+        actionId: "schedule_recipe_smelter_iron_ingot",
+        label: "Queue iron ingot run",
+        estimated_data_cost: 12,
+        disabled_reason_payload: {
+          code: "electricity_shortage",
+          params: { need: 15, have: 4 },
+        },
+      },
+      "zh",
+    );
+    expect(structuredActionZh.label).toBe("排产铁锭冶炼批次（数据消耗预估（模拟器参考，非权威）：12）");
+    expect(structuredActionZh.disabledReason).toBe("电力不足：需要 15，当前可用 4");
+
+    const structuredActionEn = localizeGameplayActionCopy(
+      {
+        actionId: "schedule_recipe_smelter_iron_ingot",
+        label: "排产铁锭冶炼批次",
+        estimated_data_cost: 12,
+        disabled_reason_payload: {
+          code: "electricity_shortage",
+          params: { need: 15, have: 4 },
+        },
+      },
+      "en",
+    );
+    expect(structuredActionEn.label).toBe("Queue iron ingot run (Data estimate only (simulator advisory; non-authoritative): 12)");
+    expect(structuredActionEn.disabledReason).toBe("Insufficient electricity: need 15, have 4");
+  });
 });

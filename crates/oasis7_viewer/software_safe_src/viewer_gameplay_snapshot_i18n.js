@@ -1,4 +1,5 @@
-import { isZhLocale as isLocaleZh, tr } from "./viewer_i18n.js";
+import { SHARED_GAMEPLAY_I18N_CATALOG } from "./shared_gameplay_i18n_catalog.js";
+import { formatLocaleNumber, isZhLocale as isLocaleZh, tr, trPlural } from "./viewer_i18n.js";
 
 const CJK_RE = /[\u3400-\u9fff]/;
 
@@ -19,96 +20,40 @@ function normalizeToken(value) {
     .replace(/[\s_.-]+/g, "");
 }
 
-const GOAL_BY_ID = {
-  "first_session_loop.configure_llm_access": {
-    title: ["执行玩法前请先配置模型访问", "Configure LLM access before gameplay execution"],
-    objective: [
-      "当前世界需要激活可用的模型提供方后，才能执行玩法控制。",
-      "This world requires an active LLM provider before gameplay controls are allowed.",
-    ],
-  },
-  "first_session_loop.recover_runtime_sync": {
-    title: ["恢复已确认运行时同步", "Recover committed runtime sync"],
-    objective: [
-      "重试首轮世界反馈循环前，请先恢复已确认的运行时数据流。",
-      "Repair the committed runtime feed before retrying the first world-feedback loop.",
-    ],
-  },
-  "first_session_loop.create_first_world_feedback": {
-    title: ["创造第一条可见世界反馈", "Create the first visible world feedback"],
-    objective: [
-      "推进世界一步，确认你的操作产生了可见的状态或事件变化。",
-      "Advance the world once and confirm that your action produces a visible state or event delta.",
-    ],
-  },
-  "post_onboarding.recover_capability": {
-    title: ["恢复可持续能力", "Recover sustainable capability"],
-    objective: [
-      "优先恢复受阻产线或能力链，而不是重复一次性操作。",
-      "Recover the blocked line or capability chain instead of repeating one-off actions.",
-    ],
-  },
-  "post_onboarding.stabilize_first_line_after_output": {
-    title: ["将首次产出巩固为韧性产线", "Harden your first output into resilient production"],
-    objective: [
-      "仅有一次可见产出还不够；保持首条产线持续运转，直到能从中断中恢复为可重复能力。",
-      "One visible output is not enough. Keep the first line alive until it survives interruption and resumes as a repeatable capability.",
-    ],
-  },
-  "post_onboarding.choose_first_expansion_tradeoff": {
-    title: ["选择首次扩张取舍", "Choose the first expansion tradeoff"],
-    objective: [
-      "首条产线已足够稳定；决定下一笔投入优先换取更高产能、更强原料韧性，还是更广物流覆盖。",
-      "The first line is stable enough to grow. Pick whether the next investment should buy more throughput, stronger resilience, or wider logistics reach.",
-    ],
-  },
-  "post_onboarding.choose_midloop_path": {
-    title: ["选择中期专业化路线", "Choose your mid-loop path"],
-    objective: [
-      "第一项可持续工业能力已上线；将其扩展为稳定的区域组织协同势能。",
-      "Your first sustainable industrial capability is online. Expand it into stable organizational momentum.",
-    ],
-  },
-  "post_onboarding.stabilize_first_line": {
-    title: ["稳定第一条生产线", "Stabilize your first line"],
-    objective: [
-      "保持第一条生产线持续运转，直到稳定产出或暴露明确的受阻原因。",
-      "Keep the first production line moving until it yields stable output or exposes a clear blocker.",
-    ],
-  },
-  "post_onboarding.start_factory_run": {
-    title: ["启动首次工厂生产", "Start your first factory run"],
-    objective: [
-      "将已建成的工厂投入运转，转化为可重复的工业能力。",
-      "Turn the factory you built into a running, repeatable capability.",
-    ],
-  },
-  "post_onboarding.turn_material_flow_into_output": {
-    title: ["将物料流转化为实际产出", "Turn material flow into output"],
-    objective: [
-      "不要停留在单次采集；把资源流推进为可见的工业产出。",
-      "Do not stop at one-off harvesting; push the resource flow into visible output.",
-    ],
-  },
-  "post_onboarding.establish_first_capability": {
-    title: ["建立第一项可持续工业能力", "Establish your first sustainable capability"],
-    objective: [
-      "首局引导循环已完成；建立第一项可持续工业成果，而非重复新手引导。",
-      "The first-session action loop is complete. Create your first sustainable industrial result instead of repeating the tutorial.",
-    ],
-  },
-};
+const GOAL_BY_ID = SHARED_GAMEPLAY_I18N_CATALOG.goalsById;
+const GOAL_KIND_ALIASES = SHARED_GAMEPLAY_I18N_CATALOG.goalKindAliases;
+const ACTION_LABELS = SHARED_GAMEPLAY_I18N_CATALOG.actionLabelsById;
+const BLOCKER_LABELS = SHARED_GAMEPLAY_I18N_CATALOG.blockerLabels;
+const CAUSALITY_LABELS = SHARED_GAMEPLAY_I18N_CATALOG.causalityLabels;
 
-const GOAL_BY_KIND = {
-  createfirstworldfeedback: GOAL_BY_ID["first_session_loop.create_first_world_feedback"],
-  establishfirstcapability: GOAL_BY_ID["post_onboarding.establish_first_capability"],
-  turnmaterialflowintooutput: GOAL_BY_ID["post_onboarding.turn_material_flow_into_output"],
-  startfactoryrun: GOAL_BY_ID["post_onboarding.start_factory_run"],
-  stabilizefirstline: GOAL_BY_ID["post_onboarding.stabilize_first_line"],
-  recovercapability: GOAL_BY_ID["post_onboarding.recover_capability"],
-  choosefirstexpansiontradeoff: GOAL_BY_ID["post_onboarding.choose_first_expansion_tradeoff"],
-  choosemidlooppath: GOAL_BY_ID["post_onboarding.choose_midloop_path"],
-};
+export function lookupSharedGoalCopy({ goalId = null, goalKind = null, blockerKind = null } = {}) {
+  if (goalId && GOAL_BY_ID[goalId]) {
+    return GOAL_BY_ID[goalId];
+  }
+  const normalizedKind = normalizeToken(goalKind);
+  if (blockerKind === "llm_required" && normalizedKind === "createfirstworldfeedback") {
+    return GOAL_BY_ID["first_session_loop.configure_llm_access"] || null;
+  }
+  if (blockerKind === "runtime_sync_unavailable" && normalizedKind === "createfirstworldfeedback") {
+    return GOAL_BY_ID["first_session_loop.recover_runtime_sync"] || null;
+  }
+  const aliasedGoalId = GOAL_KIND_ALIASES[normalizedKind];
+  return (aliasedGoalId && GOAL_BY_ID[aliasedGoalId]) || null;
+}
+
+export function localizeSharedBlockerLabel(blockerKind, locale) {
+  const key = String(blockerKind || "").trim();
+  if (!key) return null;
+  const pair = BLOCKER_LABELS[key];
+  return pair ? tr(locale, pair[0], pair[1]) : key;
+}
+
+export function localizeSharedCausalityLabel(causalityKind, locale) {
+  const key = String(causalityKind || "").trim();
+  if (!key) return null;
+  const pair = CAUSALITY_LABELS[key];
+  return pair ? tr(locale, pair[0], pair[1]) : null;
+}
 
 const KNOWN_PROSE_ZH = new Map([
   ["claim your first agent slot", "认领第一个 Agent 席位"],
@@ -155,38 +100,146 @@ const KNOWN_PROSE_ZH = new Map([
   ["reprioritize requires an llm-capable agent with prompt-control support", "重设短期目标需要支持提示词控制的模型驱动 Agent"],
 ]);
 
-const ACTION_LABELS = {
-  request_snapshot: ["刷新玩法快照", "Refresh gameplay snapshot"],
-  advance_step: ["推进 1 步", "Advance 1 step"],
-  resume_play: ["恢复实时推进", "Resume live play"],
-  pause_play: ["暂停实时推进", "Pause live play"],
-  chat_first_agent: ["向首个可用 Agent 发送对话或指令", "Send one chat/command to the first available agent"],
-  reprioritize: ["调整该 Agent 的短期目标", "Replace this Agent's short-term goal"],
-  claim_first_agent: ["认领第一个 Agent", "Claim first Agent"],
-  claim_starter_oc: ["领取初始 OC", "Claim starter OC"],
-  release_agent_claim: ["释放 Agent 认领控制权", "Release Agent claim"],
-  build_factory_smelter_mk1: ["排队建造一型冶炼炉", "Queue Smelter MK1 construction"],
-  build_factory_assembler_mk1: ["排队建造一型装配机", "Queue Assembler MK1 construction"],
-  build_factory_miner_mk1: ["排队建造一型采矿机", "Queue Miner MK1 construction"],
-  build_factory_radiation_power_mk1: ["排队建造一型辐射电站", "Queue Radiation Power Plant MK1 construction"],
-  build_factory_thermal_power_mk1: ["排队建造一型碳热电站", "Queue Carbon Thermal Power Plant MK1 construction"],
-  schedule_recipe_smelter_iron_ingot: ["排产铁锭冶炼批次", "Queue iron ingot run"],
-  schedule_recipe_smelter_copper_wire: ["排产铜线冶炼批次", "Queue copper wire run"],
-  schedule_recipe_smelter_polymer_resin: ["排产聚合物树脂冶炼批次", "Queue polymer resin run"],
-  schedule_recipe_smelter_alloy_plate: ["排产合金板冶炼批次", "Queue alloy plate run"],
-  schedule_recipe_assembler_gear: ["排产齿轮装配批次", "Queue gear run"],
-  schedule_recipe_assembler_control_chip: ["排产控制芯片装配批次", "Queue control chip run"],
-  schedule_recipe_assembler_motor_mk1: ["排产一型电机装配批次", "Queue motor MK1 run"],
-  schedule_recipe_assembler_logistics_drone: ["排产物流无人机装配批次", "Queue logistics drone run"],
-  schedule_recipe_assembler_sensor_pack: ["排产传感器组件装配批次", "Queue sensor pack run"],
-  schedule_recipe_assembler_module_rack: ["排产模块机架装配批次", "Queue module rack run"],
-  schedule_recipe_assembler_factory_core: ["排产工厂核心装配批次", "Queue factory core run"],
-  schedule_miner_extract_iron_ore: ["排产一型采矿机开采铁矿石", "Queue Miner MK1 iron ore extraction"],
-  schedule_miner_extract_copper_ore: ["排产一型采矿机开采铜矿石", "Queue Miner MK1 copper ore extraction"],
-  schedule_miner_extract_carbon_fuel: ["排产一型采矿机开采碳燃料", "Queue Miner MK1 carbon fuel extraction"],
-};
+function readFiniteNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+export function formatStructuredGameplayMessage(locale, payload, fallbackText = null) {
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const code = String(payload.code || payload.messageCode || payload.message_code || "").trim();
+    const params = (payload.params && typeof payload.params === "object") ? payload.params : payload;
+
+    switch (code) {
+      case "electricity_shortage": {
+        const need = formatLocaleNumber(locale, params.need);
+        const have = formatLocaleNumber(locale, params.have);
+        return tr(
+          locale,
+          `电力不足：需要 ${need}，当前可用 ${have}`,
+          `Insufficient electricity: need ${need}, have ${have}`,
+        );
+      }
+      case "factory_owner_electricity_shortage": {
+        const need = formatLocaleNumber(locale, params.need);
+        const have = formatLocaleNumber(locale, params.have);
+        return tr(
+          locale,
+          `工厂归属 Agent 电力不足：需要 ${need}，当前可用 ${have}；排产前请先补充电力`,
+          `Insufficient factory-owner electricity: need ${need}, have ${have}; replenish electricity before scheduling this run`,
+        );
+      }
+      case "ledger_material_shortage": {
+        const material = String(params.material ?? params.resource ?? "material").trim();
+        const ledger = String(params.ledger ?? params.ledgerId ?? "default").trim();
+        const need = formatLocaleNumber(locale, params.need);
+        const have = formatLocaleNumber(locale, params.have);
+        return tr(
+          locale,
+          `账本 ${ledger} 中 ${material} 不足：需要 ${need}，当前可用 ${have}；排产前请先补充原料`,
+          `Insufficient ${material} in ${ledger} ledger: need ${need}, have ${have}; replenish materials before scheduling this run`,
+        );
+      }
+      case "factory_no_free_slot": {
+        const factoryId = String(params.factoryId ?? params.factory_id ?? "factory").trim();
+        const activeJobs = formatLocaleNumber(locale, params.activeJobs ?? params.active_jobs ?? 0);
+        const recipeSlots = formatLocaleNumber(locale, params.recipeSlots ?? params.recipe_slots ?? 0);
+        return tr(
+          locale,
+          `设施 ${factoryId} 当前无空闲执行槽位；请等待在途配方完成（运行中 ${activeJobs} / 槽位上限 ${recipeSlots}）`,
+          `Factory ${factoryId} has no free execution slot; wait for a committed recipe completion (active_jobs=${activeJobs} recipe_slots=${recipeSlots})`,
+        );
+      }
+      case "data_cost_advisory": {
+        const cost = formatLocaleNumber(locale, params.estimatedDataCost ?? params.estimated_data_cost ?? params.cost);
+        return tr(
+          locale,
+          `数据消耗预估（模拟器参考，非权威）：${cost}`,
+          `Data estimate only (simulator advisory; non-authoritative): ${cost}`,
+        );
+      }
+      case "commissioning_break_even_uses": {
+        const uses = readFiniteNumber(
+          params.uses ?? params.projectedCommissioningServiceUses ?? params.projected_commissioning_service_uses ?? params.breakEvenUses ?? params.break_even_uses,
+        );
+        if (uses !== null) {
+          return trPlural(locale, uses, {
+            zh: "预计完成 # 次服务调用后收回投产成本",
+            one: "Projected commissioning break-even after # service use",
+            other: "Projected commissioning break-even after # service uses",
+          });
+        }
+        break;
+      }
+      case "wait_ticks_remaining": {
+        const ticks = readFiniteNumber(params.ticks ?? params.waitTicks ?? params.wait_ticks);
+        if (ticks !== null) {
+          return trPlural(locale, ticks, {
+            zh: "预计还需等待 # 个世界时刻",
+            one: "Wait # tick before retrying",
+            other: "Wait # ticks before retrying",
+          });
+        }
+        break;
+      }
+      case "goal_blocked_by": {
+        const blockerKind = String(params.blockerKind ?? params.blocker_kind ?? "unknown").trim();
+        return tr(
+          locale,
+          `当前目标因 ${blockerKind} 受阻`,
+          `Current goal is blocked by ${blockerKind}`,
+        );
+      }
+      default:
+        break;
+    }
+
+    const breakEvenUses = readFiniteNumber(
+      payload.projectedCommissioningServiceUses
+        ?? payload.projected_commissioning_service_uses
+        ?? payload.breakEvenUses
+        ?? payload.break_even_uses,
+    );
+    if (breakEvenUses !== null) {
+      return trPlural(locale, breakEvenUses, {
+        zh: "预计完成 # 次服务调用后收回投产成本",
+        one: "Projected commissioning break-even after # service use",
+        other: "Projected commissioning break-even after # service uses",
+      });
+    }
+
+    const estimatedDataCost = readFiniteNumber(payload.estimatedDataCost ?? payload.estimated_data_cost);
+    if (estimatedDataCost !== null) {
+      const formattedCost = formatLocaleNumber(locale, estimatedDataCost);
+      return tr(
+        locale,
+        `数据消耗预估（模拟器参考，非权威）：${formattedCost}`,
+        `Data estimate only (simulator advisory; non-authoritative): ${formattedCost}`,
+      );
+    }
+
+    const waitTicks = readFiniteNumber(payload.waitTicks ?? payload.wait_ticks);
+    if (waitTicks !== null) {
+      return trPlural(locale, waitTicks, {
+        zh: "预计还需等待 # 个世界时刻",
+        one: "Wait # tick before retrying",
+        other: "Wait # ticks before retrying",
+      });
+    }
+
+    const candidateText = fallbackText ?? payload.message ?? payload.detail ?? payload.reason ?? null;
+    return candidateText != null ? localizeGameplayProseText(candidateText, locale) : null;
+  }
+
+  const candidate = fallbackText ?? payload;
+  return candidate != null ? localizeGameplayProseText(candidate, locale) : null;
+}
 
 export function localizeGameplayProseText(value, locale) {
+  if (value && typeof value === "object") {
+    return formatStructuredGameplayMessage(locale, value);
+  }
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return value ?? null;
   if (matchesViewerLocaleScript(locale, raw)) return raw;
@@ -267,15 +320,30 @@ export function localizeGameplayActionCopy(action, locale) {
   const rawLabel = typeof action.label === "string" ? action.label.trim() : "";
   let label = action.label || null;
 
-  if (rawLabel && matchesViewerLocaleScript(locale, rawLabel)) {
+  const structuredAdvisory = (action.advisory && typeof action.advisory === "object")
+    ? formatStructuredGameplayMessage(locale, action.advisory)
+    : readFiniteNumber(action.estimatedDataCost ?? action.estimated_data_cost) !== null
+      ? formatStructuredGameplayMessage(locale, {
+        code: "data_cost_advisory",
+        params: { estimatedDataCost: action.estimatedDataCost ?? action.estimated_data_cost },
+      })
+      : null;
+
+  if (rawLabel && matchesViewerLocaleScript(locale, rawLabel) && !structuredAdvisory) {
     label = rawLabel;
   } else if (rawLabel.toLowerCase() === "advance 1 step to create the first world feedback") {
     label = tr(locale, "推进 1 步以创造第一条世界反馈", "Advance 1 step to create the first world feedback");
   } else if (ACTION_LABELS[actionId]) {
     const [zhLabel, enLabel] = ACTION_LABELS[actionId];
-    const advisory = isLocaleZh(locale) ? extractBalancedOuterAdvisory(rawLabel, enLabel) : null;
     const base = tr(locale, zhLabel, enLabel);
-    label = advisory ? `${base}（${localizeActionAdvisory(advisory, locale)}）` : base;
+    if (structuredAdvisory) {
+      label = isLocaleZh(locale) ? `${base}（${structuredAdvisory}）` : `${base} (${structuredAdvisory})`;
+    } else {
+      const advisory = extractBalancedOuterAdvisory(rawLabel, enLabel);
+      label = advisory
+        ? (isLocaleZh(locale) ? `${base}（${localizeActionAdvisory(advisory, locale)}）` : `${base} (${advisory})`)
+        : base;
+    }
   } else if (actionId.startsWith("m4_site_escrow_beacon:") && isLocaleZh(locale)) {
     const beaconMatch = rawLabel.match(/^post escrow beacon at\s+(.+)$/i);
     label = beaconMatch ? `在 ${beaconMatch[1]} 部署托管信标` : (rawLabel || actionId);
@@ -283,9 +351,12 @@ export function localizeGameplayActionCopy(action, locale) {
     label = actionId;
   }
 
-  const disabledReason = action.disabledReason
-    ? localizeGameplayProseText(action.disabledReason, locale)
-    : action.disabledReason;
+  const structuredDisabledPayload = action.disabledReasonPayload ?? action.disabled_reason_payload ?? null;
+  const disabledReason = structuredDisabledPayload
+    ? formatStructuredGameplayMessage(locale, structuredDisabledPayload, action.disabledReason ?? action.disabled_reason ?? null)
+    : action.disabledReason
+      ? formatStructuredGameplayMessage(locale, action.disabledReason)
+      : action.disabledReason;
 
   return {
     ...action,
@@ -296,15 +367,11 @@ export function localizeGameplayActionCopy(action, locale) {
 
 export function localizeGameplaySnapshotProjection(summary, locale) {
   if (!summary || typeof summary !== "object") return summary;
-  const goalEntry = (summary.goalId && GOAL_BY_ID[summary.goalId])
-    || (summary.blockerKind === "llm_required" && normalizeToken(summary.goalKind) === "createfirstworldfeedback"
-      ? GOAL_BY_ID["first_session_loop.configure_llm_access"]
-      : null)
-    || (summary.blockerKind === "runtime_sync_unavailable" && normalizeToken(summary.goalKind) === "createfirstworldfeedback"
-      ? GOAL_BY_ID["first_session_loop.recover_runtime_sync"]
-      : null)
-    || GOAL_BY_KIND[normalizeToken(summary.goalKind)]
-    || null;
+  const goalEntry = lookupSharedGoalCopy({
+    goalId: summary.goalId,
+    goalKind: summary.goalKind,
+    blockerKind: summary.blockerKind,
+  });
 
   const resolveGoalField = (published, pair) => {
     const trimmed = typeof published === "string" ? published.trim() : "";
@@ -319,15 +386,15 @@ export function localizeGameplaySnapshotProjection(summary, locale) {
 
   const goalTitle = resolveGoalField(summary.goalTitle, goalEntry?.title);
   const objective = resolveGoalField(summary.objective, goalEntry?.objective);
-  const progressDetail = localizeGameplayProseText(summary.progressDetail, locale);
-  const blockerDetail = localizeGameplayProseText(summary.blockerDetail, locale);
-  const blockerSupplementalDetail = localizeGameplayProseText(summary.blockerSupplementalDetail, locale);
-  const narrativeBlockerDetail = localizeGameplayProseText(summary.narrativeBlockerDetail, locale);
-  const nextStepHint = localizeGameplayProseText(summary.nextStepHint, locale);
-  const narrativeNextStep = localizeGameplayProseText(summary.narrativeNextStep, locale);
-  const branchHint = localizeGameplayProseText(summary.branchHint, locale);
-  const executionCauseDetail = localizeGameplayProseText(summary.executionCauseDetail, locale);
-  const resumeNextStep = localizeGameplayProseText(summary.resumeNextStep, locale);
+  const progressDetail = formatStructuredGameplayMessage(locale, summary.progressDetailPayload ?? summary.progressDetail);
+  const blockerDetail = formatStructuredGameplayMessage(locale, summary.blockerDetailPayload ?? summary.blockerDetail);
+  const blockerSupplementalDetail = formatStructuredGameplayMessage(locale, summary.blockerSupplementalDetail);
+  const narrativeBlockerDetail = formatStructuredGameplayMessage(locale, summary.narrativeBlockerDetail);
+  const nextStepHint = formatStructuredGameplayMessage(locale, summary.nextStepHintPayload ?? summary.nextStepHint);
+  const narrativeNextStep = formatStructuredGameplayMessage(locale, summary.narrativeNextStep);
+  const branchHint = formatStructuredGameplayMessage(locale, summary.branchHint);
+  const executionCauseDetail = formatStructuredGameplayMessage(locale, summary.executionCauseDetailPayload ?? summary.executionCauseDetail);
+  const resumeNextStep = formatStructuredGameplayMessage(locale, summary.resumeNextStep);
   const resumeAnchor = (() => {
     const raw = typeof summary.resumeAnchor === "string" ? summary.resumeAnchor.trim() : "";
     if (!raw || matchesViewerLocaleScript(locale, raw)) return summary.resumeAnchor;
@@ -351,9 +418,9 @@ export function localizeGameplaySnapshotProjection(summary, locale) {
   const recentFeedback = summary.recentFeedback
     ? {
       ...summary.recentFeedback,
-      effect: localizeGameplayProseText(summary.recentFeedback.effect, locale),
-      reason: localizeGameplayProseText(summary.recentFeedback.reason, locale),
-      hint: localizeGameplayProseText(summary.recentFeedback.hint, locale),
+      effect: formatStructuredGameplayMessage(locale, summary.recentFeedback.effect),
+      reason: formatStructuredGameplayMessage(locale, summary.recentFeedback.reason),
+      hint: formatStructuredGameplayMessage(locale, summary.recentFeedback.hint),
     }
     : null;
 
@@ -362,9 +429,9 @@ export function localizeGameplaySnapshotProjection(summary, locale) {
       ...summary.controlProof,
       consequence: summary.executionCauseLabel && executionCauseDetail
         ? `${summary.executionCauseLabel}：${executionCauseDetail}`
-        : localizeGameplayProseText(summary.controlProof.consequence, locale),
-      recovery: recommendedAction?.label || localizeGameplayProseText(summary.controlProof.recovery, locale),
-      nextMove: narrativeNextStep || localizeGameplayProseText(summary.controlProof.nextMove, locale),
+        : formatStructuredGameplayMessage(locale, summary.controlProof.consequence),
+      recovery: recommendedAction?.label || formatStructuredGameplayMessage(locale, summary.controlProof.recovery),
+      nextMove: narrativeNextStep || formatStructuredGameplayMessage(locale, summary.controlProof.nextMove),
     }
     : summary.controlProof;
 
