@@ -36,6 +36,8 @@ function buildDefaultAuthState(overrides = {}) {
   };
 }
 
+import { readSafeStorageItem, removeSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
+
 export function createViewerHostedAuthStateModule({
   deploymentMode,
   initialWsUrl,
@@ -94,31 +96,25 @@ export function createViewerHostedAuthStateModule({
       || !["hosted_test_login", "hosted_browser_storage"].includes(auth.source)) return;
     const { releaseToken, registrationGrant } = authCredentials(auth);
     if (!auth.playerId || !auth.deviceSessionId || !releaseToken) return;
-    try {
-      windowRef.localStorage?.setItem(hostedPlayerSessionStorageKey(), JSON.stringify({
-        playerId: auth.playerId,
-        loginChannel: "test",
-        deviceSessionId: auth.deviceSessionId,
-        releaseToken,
-        registrationGrant: registrationGrant || null,
-        issuedAtUnixMs: auth.issuedAtUnixMs ?? null,
-        sessionEpoch: auth.sessionEpoch ?? null,
-      }));
-    } catch (_) {
-    }
+    writeSafeStorageItem(windowRef, hostedPlayerSessionStorageKey(), JSON.stringify({
+      playerId: auth.playerId,
+      loginChannel: "test",
+      deviceSessionId: auth.deviceSessionId,
+      releaseToken,
+      registrationGrant: registrationGrant || null,
+      issuedAtUnixMs: auth.issuedAtUnixMs ?? null,
+      sessionEpoch: auth.sessionEpoch ?? null,
+    }), "localStorage");
   }
 
   function clearHostedPlayerSession() {
     if (!isHostedQaSessionEnabled()) return;
-    try {
-      windowRef.localStorage?.removeItem(hostedPlayerSessionStorageKey());
-    } catch (_) {
-    }
+    removeSafeStorageItem(windowRef, hostedPlayerSessionStorageKey(), "localStorage");
   }
 
   function resolveStoredHostedPlayerSession() {
     try {
-      const raw = windowRef.localStorage?.getItem(hostedPlayerSessionStorageKey());
+      const raw = readSafeStorageItem(windowRef, hostedPlayerSessionStorageKey(), "localStorage");
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       const text = value => typeof value === "string" ? value.trim() : "";

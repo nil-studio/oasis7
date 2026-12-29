@@ -3,41 +3,104 @@ export class BrowserGameStorageError extends Error {
 }
 export const gameStorageFail = (code) => { throw new BrowserGameStorageError(code); };
 
-// A transaction only runs synchronous local mutations. No network or crypto await
-// is allowed inside it; IDB commit must succeed before its result is published.
-export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { strict = false } = {}) {
+export function openRetryableIndexedDB(options = {}) {
+  const hasExplicitRef = Object.hasOwn(options, "indexedDBRef");
+  const resolveIndexedDB = () => hasExplicitRef ? options.indexedDBRef : globalThis.indexedDB;
+  const {
+    dbName,
+    version = 1,
+    onUpgrade,
+    validateDatabase,
+    createError = (code) => new BrowserGameStorageError(code),
+    unavailableCode = "indexeddb_unavailable",
+    blockedCode = unavailableCode,
+  } = options;
   let opening;
   const open = () => {
-    if (!indexedDB?.open) return Promise.reject(new BrowserGameStorageError("indexeddb_unavailable"));
+    const idb = resolveIndexedDB();
+    if (!idb?.open) return Promise.reject(createError(unavailableCode));
     if (!opening) {
       let attempt;
-      let syncFailed = false;
+      let failed = false;
       attempt = new Promise((resolve, reject) => {
         const failOpen = (code) => {
-          syncFailed = true;
+          failed = true;
           if (attempt !== undefined && opening === attempt) opening = undefined;
-          reject(new BrowserGameStorageError(code));
+          reject(createError(code));
         };
         let request;
-        try { request = indexedDB.open("oasis7-browser-game-v1", 1); }
-        catch { failOpen("indexeddb_unavailable"); return; }
+        try {
+          request = idb.open(dbName, version);
+        } catch {
+          failOpen(unavailableCode);
+          return;
+        }
         request.onupgradeneeded = () => {
-          if (!request.result.objectStoreNames.contains("records")) request.result.createObjectStore("records");
+          try {
+            onUpgrade?.(request.result, request);
+          } catch {
+            failOpen(unavailableCode);
+          }
         };
-        request.onsuccess = () => { const db = request.result;
-          db.onversionchange = () => { db.close(); if (opening === attempt) opening = undefined; };
+        request.onerror = () => failOpen(unavailableCode);
+        request.onblocked = () => failOpen(blockedCode);
+        request.onsuccess = () => {
+          const db = request.result;
+          let invalidCode = null;
+          if (!failed && typeof validateDatabase === "function") {
+            try {
+              invalidCode = validateDatabase(db) || null;
+            } catch (error) {
+              invalidCode = typeof error?.code === "string" ? error.code : unavailableCode;
+            }
+          }
+          if (failed || invalidCode) {
+            try { db?.close?.(); } catch {}
+            if (!failed) failOpen(invalidCode || unavailableCode);
+            return;
+          }
+          if (db && typeof db === "object") {
+            db.onversionchange = () => {
+              try { db.close?.(); } catch {}
+              if (opening === attempt) opening = undefined;
+            };
+            db.onclose = () => {
+              if (opening === attempt) opening = undefined;
+            };
+          }
           resolve(db);
         };
-        request.onerror = () => failOpen("indexeddb_unavailable");
-        request.onblocked = () => failOpen("indexeddb_blocked");
       });
-      if (!syncFailed) opening = attempt;
+      if (!failed) opening = attempt;
       return attempt;
     }
     return opening;
   };
+  const close = () => {
+    const pending = opening;
+    opening = undefined;
+    pending?.then((db) => {
+      try { db?.close?.(); } catch {}
+    }).catch(() => {});
+  };
+  return { open, close };
+}
+
+// A transaction only runs synchronous local mutations. No network or crypto await
+// is allowed inside it; IDB commit must succeed before its result is published.
+export function createBrowserGameDatabase(indexedDB, { strict = false } = {}) {
+  const handle = openRetryableIndexedDB({
+    ...(indexedDB !== undefined ? { indexedDBRef: indexedDB } : {}),
+    dbName: "oasis7-browser-game-v1",
+    version: 1,
+    unavailableCode: "indexeddb_unavailable",
+    blockedCode: "indexeddb_blocked",
+    onUpgrade: (db) => {
+      if (!db.objectStoreNames.contains("records")) db.createObjectStore("records");
+    },
+  });
   const transaction = async (key, mutate) => {
-    const db = await open();
+    const db = await handle.open();
     return new Promise((resolve, reject) => {
       let tx; let result; let failure;
       try {
@@ -61,8 +124,11 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { st
       } catch (error) { reject(error instanceof BrowserGameStorageError ? error : new BrowserGameStorageError("indexeddb_transaction_failed")); }
     });
   };
-  return { get: (key) => transaction(key), update: (key, mutate) => transaction(key, mutate),
-    close() { const pending = opening; opening = undefined; pending?.then(db => db.close()).catch(() => {}); } };
+  return {
+    get: (key) => transaction(key),
+    update: (key, mutate) => transaction(key, mutate),
+    close: handle.close,
+  };
 }
 
 export function browserIdentityScope(scope) {

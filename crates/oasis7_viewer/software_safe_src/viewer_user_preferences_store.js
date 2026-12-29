@@ -1,3 +1,5 @@
+import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
+
 const CANONICAL_VIEWER_ENTRY_SEGMENTS = new Set(["/viewer.html", "/"]);
 
 export function resolveViewerPreferenceStorageSegment(windowRef) {
@@ -25,8 +27,7 @@ export function createViewerUserPreferencesStore({ windowRef, definitions }) {
   function read(name) {
     const def = definitionFor(name);
     try {
-      const raw = windowRef?.localStorage?.getItem(storageKeyFor(name));
-      return def.deserialize(raw);
+      return def.deserialize(readSafeStorageItem(windowRef, storageKeyFor(name), "localStorage"));
     } catch (_) {
       return def.fallbackValue;
     }
@@ -38,12 +39,7 @@ export function createViewerUserPreferencesStore({ windowRef, definitions }) {
     if (serialized === null || serialized === undefined) {
       return false;
     }
-    try {
-      windowRef?.localStorage?.setItem(storageKeyFor(name), String(serialized));
-      return true;
-    } catch (_) {
-      return false;
-    }
+    return writeSafeStorageItem(windowRef, storageKeyFor(name), String(serialized), "localStorage");
   }
 
   return Object.freeze({

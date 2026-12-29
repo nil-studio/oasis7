@@ -2,6 +2,7 @@ import { createPasskeyAccountClient, encodePasskeyBytes, isInvalidAccountSession
 import { installSession, updateRegistrationGrant, clearSession, authCredentials } from "./viewer_auth_session_module.js";
 
 import { createHostedWorldRecovery } from "./viewer_hosted_world_recovery.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import { gameplayRecoveryScopeFingerprint, durableGameplayRecoveryScopeFingerprint } from "./viewer_gameplay_recovery_scope.js";
 
 export function createHostedWorldAccount({ state, generateKeypair, register, render, clearLegacy, recovery = createHostedWorldRecovery(), getGameplayScope = () => null }) {
@@ -159,15 +160,16 @@ export function createHostedWorldAccount({ state, generateKeypair, register, ren
     } finally { current.settlingGameplay = false; }
     return true;
   }
+  const renewalTimers = createScopedTimerRegistry();
   function startRenewal() {
-    if (timer) clearInterval(timer);
+    renewalTimers.clearNamed("renewal");
     const expectedActive = active;
     const expectedAuth = active?.auth;
     const expectedGeneration = generation;
-    const interval = setInterval(() => {
+    timer = renewalTimers.setNamedInterval("renewal", () => {
       if (generation !== expectedGeneration || !expectedActive || active !== expectedActive || state.auth !== expectedAuth) {
-        clearInterval(interval);
-        if (timer === interval) timer = null;
+        renewalTimers.clearNamed("renewal");
+        timer = null;
         return;
       }
       void renew().catch(error => {
@@ -177,7 +179,6 @@ export function createHostedWorldAccount({ state, generateKeypair, register, ren
         }
       });
     }, 10_000);
-    timer = interval;
   }
   function renew() {
     if (renewal) return renewal;
@@ -204,7 +205,7 @@ export function createHostedWorldAccount({ state, generateKeypair, register, ren
   async function release() {
     const revision=++generation;inFlight=null;renewal=null;currentAccount=null;
     const current = active;
-    if (timer) clearInterval(timer); timer = null;
+    renewalTimers.clearNamed("renewal"); timer = null;
     let releaseError = null;
     try {
       if (current) {
@@ -230,7 +231,7 @@ export function createHostedWorldAccount({ state, generateKeypair, register, ren
   function invalidate() {
     generation++;inFlight=null;renewal=null;recoveryLoaded=false;currentAccount=null;
     void recovery.clear().catch(()=>{});
-    if (timer) clearInterval(timer);timer=null;active=pending=null;
+    renewalTimers.clearNamed("renewal");timer=null;active=pending=null;
     if (state.auth.source === "hosted_account_cookie") state.lastGameplayActionFeedback = null;
     clearSession(state,{source:"guest_only",registrationStatus:"guest",runtimeStatus:"guest"});render();
   }

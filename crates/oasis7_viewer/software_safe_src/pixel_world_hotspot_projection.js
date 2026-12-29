@@ -1,3 +1,5 @@
+import { hasPositiveViewportBox, normalizeFiniteCameraTelemetry } from "./runtime_primitives/viewport_geometry_primitive.js";
+
 const PIXEL_WORLD_CANVAS_WIDTH = 960;
 const PIXEL_WORLD_CANVAS_HEIGHT = 540;
 export const PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX = 44;
@@ -23,10 +25,10 @@ export function toCanvasPoint(position, worldBounds, width, height, cameraState)
   if (!position || !worldBounds) return null;
   const x = clampRatio(safeNumber(position.x_cm ?? position.xCm) / Math.max(1, safeNumber(worldBounds.width_cm ?? worldBounds.widthCm, 1)));
   const y = clampRatio(safeNumber(position.y_cm ?? position.yCm) / Math.max(1, safeNumber(worldBounds.depth_cm ?? worldBounds.depthCm, 1)));
-  const zoom = Math.max(0.5, Number(cameraState?.zoom) || 1);
+  const camera = normalizeFiniteCameraTelemetry(cameraState);
   return {
-    x: width / 2 + (20 + x * Math.max(1, width - 40) - width / 2) * zoom + (Number(cameraState?.pan_x_px ?? cameraState?.panX) || 0),
-    y: height / 2 + (20 + y * Math.max(1, height - 40) - height / 2) * zoom + (Number(cameraState?.pan_y_px ?? cameraState?.panY) || 0),
+    x: width / 2 + (20 + x * Math.max(1, width - 40) - width / 2) * camera.effectiveZoom + camera.effectivePanXPx,
+    y: height / 2 + (20 + y * Math.max(1, height - 40) - height / 2) * camera.effectiveZoom + camera.effectivePanYPx,
   };
 }
 
@@ -51,7 +53,7 @@ export function pixelWorldHotspotStyle(
   const position = hotspot?.pos;
   const stageWidth = Number(stageSize?.width);
   const stageHeight = Number(stageSize?.height);
-  if (!position || !worldBounds || !(stageWidth > 0 && stageHeight > 0)) {
+  if (!position || !worldBounds || !hasPositiveViewportBox(stageSize, Number.EPSILON)) {
     return {
       ...fallback,
       width: `${PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX}px`,

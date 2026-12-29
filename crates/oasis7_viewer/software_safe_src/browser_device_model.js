@@ -7,6 +7,7 @@ const languageOptions = () => ({
   expectedInputs: [{ type: "text", languages: ["en"] }],
   expectedOutputs: [{ type: "text", languages: ["en"] }],
 });
+import { readBoundedStringStream } from "./runtime_primitives/bounded_stream_primitive.js";
 export class BrowserDeviceModelError extends Error {
   constructor(code) { super(code); this.name = "BrowserDeviceModelError"; this.code = code; }
 }
@@ -81,34 +82,33 @@ export async function openBrowserDeviceModel({ languageModel = globalThis.Langua
       if (typeof input !== "string" || !input.trim() || bytes(input) > INPUT_LIMIT) fail("input_limit");
       if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > OUTPUT_LIMIT) fail("output_limit");
       used = true;
-      let timer, reader;
+      let timer, onStop;
       try {
         const deadline = new Promise((_, reject) => {
           timer = setTimeout(() => reject(new BrowserDeviceModelError("timeout")), TIMEOUT_MS);
         });
         const stopped = new Promise((_, reject) => {
-          aborter.signal.addEventListener("abort", () => reject(new BrowserDeviceModelError("cancelled")), { once: true });
+          onStop = () => reject(new BrowserDeviceModelError("cancelled"));
+          aborter.signal.addEventListener("abort", onStop, { once: true });
         });
-        const collect = async () => {
-          reader = session.promptStreaming(input, { signal: aborter.signal, ...(responseConstraint ? { responseConstraint } : {}) }).getReader();
-          let result = "";
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (aborter.signal.aborted) fail("cancelled");
-            if (done) break;
-            if (typeof value !== "string") fail("device_model_failed");
-            if (value.length > maxOutputBytes || bytes(result + value) > maxOutputBytes) fail("output_limit");
-            result += value;
-          }
-          return result;
-        };
+        const collect = async () => readBoundedStringStream(
+          session.promptStreaming(input, { signal: aborter.signal, ...(responseConstraint ? { responseConstraint } : {}) }),
+          {
+            maxBytes: maxOutputBytes,
+            byteLength: bytes,
+            signal: aborter.signal,
+            createInvalidStreamError: () => new BrowserDeviceModelError("device_model_failed"),
+            createInvalidChunkError: () => new BrowserDeviceModelError("device_model_failed"),
+            createCancelledError: () => new BrowserDeviceModelError("cancelled"),
+            createLimitError: () => new BrowserDeviceModelError("output_limit"),
+          },
+        );
         return await Promise.race([deadline, stopped, collect()]);
       } catch (error) {
         safeError(error, signal);
       } finally {
         clearTimeout(timer);
-        // Never wait for a stalled browser stream to cooperate with cancellation.
-        try { void reader?.cancel().catch(() => {}); } catch { /* already closed */ }
+        if (onStop) aborter.signal.removeEventListener("abort", onStop);
         try { close(); } catch { /* no raw browser diagnostics */ }
       }
     },

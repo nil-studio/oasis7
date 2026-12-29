@@ -1,5 +1,6 @@
 import { createBrowserModelStore, BrowserModelStoreError } from "./browser_model_store.js";
 import { probeBrowserModel } from "./browser_model_provider.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 
 // A connection check never has a world port. Task execution is a separate gate.
 export function createBrowserModelSession({ accountId, storage, locks, fetchImpl,
@@ -35,7 +36,8 @@ export function createBrowserModelSession({ accountId, storage, locks, fetchImpl
   };
   const pagehide = () => { void stop().catch(() => notify()); };
   const wake = () => { sampleClock(); pagehide(); };
-  const clockTimer = setInterval(() => {
+  const timers = createScopedTimerRegistry();
+  timers.setNamedInterval("clock", () => {
     if (sampleClock() && checking) pagehide();
   }, 1000);
   const storageChanged = (event) => {
@@ -120,7 +122,7 @@ export function createBrowserModelSession({ accountId, storage, locks, fetchImpl
     },
     dispose() {
       disposed = true; cancel(); unsubscribe(); listeners.clear();
-      clearInterval(clockTimer);
+      timers.dispose();
       documentRef?.removeEventListener("visibilitychange", hidden);
       documentRef?.removeEventListener("freeze", wake);
       documentRef?.removeEventListener("resume", wake);

@@ -6,6 +6,7 @@ import { createBrowserParticipantEntry } from "./browser_participant_entry.js";
 import { createBrowserGameClient, BrowserGameError } from "./browser_game_client.js";
 import { createBrowserAgentRunner } from "./browser_agent_runner.js";
 import { createBrowserModelSession } from "./browser_model_session.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import { createBrowserDeviceModelSession } from "./browser_device_model_session.js";
 import { assertNoLegacyRun, browserAgentLockName } from "./browser_legacy_run_guard.js";
 import { sameBrowserValue, validateBrowserActionSelection } from "./browser_game_permit.js";
@@ -97,7 +98,8 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   documentRef?.addEventListener("visibilitychange", pause);
   documentRef?.addEventListener("freeze", wake); documentRef?.addEventListener("resume", wake);
   windowRef?.addEventListener("pagehide", wake); windowRef?.addEventListener("offline", wake);
-  const clock = setInterval(() => {
+  const timers = createScopedTimerRegistry();
+  timers.setNamedInterval("clock", () => {
     const current = now();
     if ((current < lastWall || current - lastWall > 10000) && runner?.state().phase === "running") stop("page_paused");
     lastWall = current;
@@ -374,7 +376,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     async forget() { stop(); return modelSession?.forget?.(); },
     async logout() { stop(); return modelSession?.logout(); },
     dispose() {
-      disposed = true; stop(); unsubscribe?.(); modelSession?.dispose(); clearInterval(clock); listeners.clear();
+      disposed = true; stop(); unsubscribe?.(); modelSession?.dispose(); timers.dispose(); listeners.clear();
       documentRef?.removeEventListener("visibilitychange", pause); documentRef?.removeEventListener("freeze", wake); documentRef?.removeEventListener("resume", wake);
       windowRef?.removeEventListener("pagehide", wake); windowRef?.removeEventListener("offline", wake);
     },

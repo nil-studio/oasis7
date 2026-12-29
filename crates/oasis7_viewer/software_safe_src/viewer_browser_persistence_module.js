@@ -1,4 +1,6 @@
 import { authCredentials, installSession, clearSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
+import { resolveSafeStorage } from "./runtime_primitives/safe_storage_primitive.js";
+
 export function createViewerBrowserPersistenceModule({
   chatHistoryLimit,
   chatHistoryStoragePrefix,
@@ -10,11 +12,7 @@ export function createViewerBrowserPersistenceModule({
   windowRef,
 }) {
   function storageSafe() {
-    try {
-      return windowRef?.localStorage || null;
-    } catch (_) {
-      return null;
-    }
+    return resolveSafeStorage(windowRef, "localStorage");
   }
 
   function chatHistoryStorageKey() {
