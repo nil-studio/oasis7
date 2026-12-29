@@ -466,7 +466,10 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
         .id;
 
     w.runtime_memory_limits.max_journal_events = 1;
-    w.step().unwrap();
+    w.submit_action(Action::RegisterAgent {
+        agent_id: "evictor".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
     w.step().unwrap();
     assert!(w.journal.events.iter().all(|e| e.id != transit_ev_id));
 
@@ -571,6 +574,70 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
             .liquid_oc_escrow_delta
             .payout_out_oc,
         15 * OC
+    );
+
+    // Bare owned-site destination resolves as Site (not Factory) & recycled source factory remains eligible.
+    w.state.factory_site_authorities.insert(
+        "dest-owned-site".into(),
+        serde_json::from_str(r#"{"site_id":"dest-owned-site","owner_agent_id":"poster","active":true,"authority_revision":1}"#).unwrap(),
+    );
+    w.state
+        .material_ledgers
+        .entry(MaterialLedgerId::Site("dest-owned-site".into()))
+        .or_default()
+        .insert("iron_ingot".into(), 10);
+    w.state.retired_factory_ids.insert("recycled-fac".into());
+    w.state.factory_recycle_receipts.insert(
+        "recycled-fac".into(),
+        serde_json::from_str(r#"{"operator_agent_id":"hauler","factory_id":"recycled-fac","recycle_ledger":"World","recovered":[],"durability_ppm":100000}"#).unwrap(),
+    );
+    w.state.direct_material_transfer_receipts.insert(
+        1002,
+        MaterialTransferReceiptV1 {
+            transfer_id: 1002,
+            requester_agent_id: "hauler".into(),
+            from_ledger: MaterialLedgerId::Factory("recycled-fac".into()),
+            to_ledger: MaterialLedgerId::Site("dest-owned-site".into()),
+            kind: "iron_ingot".into(),
+            amount: 10,
+            distance_km: 0,
+            priority: Default::default(),
+            route_id: None,
+        },
+    );
+    let pred_rec = OutcomeBountyPredicateV1::FourFragmentFacilityDelivery {
+        facility_id: "dest-owned-site".into(),
+        material_kind: "iron_ingot".into(),
+        min_arrived_units: 10,
+    };
+    w.open_outcome_bounty_journaled(
+        "req-open-rec",
+        "bounty-rec",
+        "poster",
+        12 * OC,
+        0,
+        pred_rec,
+        500,
+    )
+    .unwrap();
+    let rec_proof = OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery {
+        facility_id: "dest-owned-site".into(),
+        material_kind: "iron_ingot".into(),
+        arrived_units: 10,
+    };
+    assert_eq!(
+        w.settle_outcome_bounty_journaled(SettleOutcomeBountyInputV1 {
+            request_id: "req-settle-rec".into(),
+            bounty_id: "bounty-rec".into(),
+            claimer_principal_id: "hauler".into(),
+            verified_world_receipt_id: "direct_transfer_receipt:1002".into(),
+            proof: rec_proof,
+            settled_at_tick: 0,
+        })
+        .unwrap()
+        .liquid_oc_escrow_delta
+        .payout_out_oc,
+        12 * OC
     );
 
     // Electricity-denominated beacon receipts cannot be claimed as OC storm losses.

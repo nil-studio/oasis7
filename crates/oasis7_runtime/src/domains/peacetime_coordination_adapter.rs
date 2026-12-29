@@ -108,10 +108,16 @@ fn claimer_owns_source_ledger(
         MaterialLedgerId::Site(site) => state.factory_site_authorities.get(site).is_some_and(|a| {
             a.site_id == *site && a.authority_revision > 0 && a.owner_agent_id == claimer
         }),
-        MaterialLedgerId::Factory(fid) => state
-            .factories
-            .get(fid)
-            .is_some_and(|f| f.factory_id == *fid && f.builder_agent_id == claimer),
+        MaterialLedgerId::Factory(fid) => {
+            state
+                .factories
+                .get(fid)
+                .is_some_and(|f| f.factory_id == *fid && f.builder_agent_id == claimer)
+                || state
+                    .factory_recycle_receipts
+                    .get(fid)
+                    .is_some_and(|r| r.factory_id == *fid && r.operator_agent_id == claimer)
+        }
         MaterialLedgerId::World => false,
     }
 }
@@ -136,9 +142,11 @@ fn resolve_facility_destination_ledger(
     let fac_led = MaterialLedgerId::Factory(facility_id.to_string());
     let site_led = MaterialLedgerId::Site(facility_id.to_string());
     let has_fac = state.factories.contains_key(facility_id)
-        || state.factory_site_authorities.contains_key(facility_id)
+        || state.retired_factory_ids.contains(facility_id)
+        || state.factory_recycle_receipts.contains_key(facility_id)
         || state.material_ledgers.contains_key(&fac_led);
     let has_site = state.location_anchors.contains_key(facility_id)
+        || state.factory_site_authorities.contains_key(facility_id)
         || state.material_ledgers.contains_key(&site_led);
     match (has_fac, has_site) {
         (true, false) => Some(fac_led),
