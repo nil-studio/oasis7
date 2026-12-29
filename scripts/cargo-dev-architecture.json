@@ -3663,6 +3663,24 @@
         "owner_role": "repository_health_engineer",
         "issue": 11484,
         "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_game_client_identity",
+          "test-support"
+        ],
+        "state": "pending",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "reason": "Allow extracted oasis7_game_client_dev_test unit tests (account_service_identity_tests) to use oasis7_game_client_identity loopback session test helpers in dev-dependencies only.",
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
       }
     ]
   },
