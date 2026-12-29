@@ -6,7 +6,10 @@ struct CheckpointFile(PathBuf);
 
 impl CheckpointFile {
     fn create(case: &str) -> (Self, File) {
-        let path = std::env::temp_dir().join(format!("o7-dedup-{case}-{}", std::process::id()));
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("o7-dedup-{case}-{}-{id}", std::process::id()));
         let file = OpenOptions::new()
             .create_new(true)
             .read(true)
@@ -19,7 +22,7 @@ impl CheckpointFile {
 
 impl Drop for CheckpointFile {
     fn drop(&mut self) {
-        std::fs::remove_file(&self.0).unwrap();
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
