@@ -691,59 +691,75 @@ impl World {
         (ordered, prepared.logistics_sla_metrics)
     }
 
-    pub(crate) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
-        let now = self.state.time;
-        let due_jobs_for_wear: Vec<_> = if self
+    pub(crate) fn collect_due_material_transits_for_wear(
+        &self,
+        now: WorldTime,
+    ) -> Vec<oasis7_world_state::state::MaterialTransitJobState> {
+        if !self
             .state
             .module_states
             .contains_key(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
         {
-            let mut jobs: Vec<_> = self
+            return Vec::new();
+        }
+        let mut jobs: Vec<_> = self
+            .state
+            .pending_material_transits
+            .values()
+            .filter(|job| job.ready_at <= now && job.distance_km > 0)
+            .cloned()
+            .collect();
+        jobs.sort_by_key(|job| (job.ready_at, job.priority, job.job_id));
+        jobs
+    }
+
+    pub(crate) fn apply_mounted_drone_wear_for_settled_transits(
+        &mut self,
+        now: WorldTime,
+        due_jobs_for_wear: &[oasis7_world_state::state::MaterialTransitJobState],
+    ) -> Result<Option<WorldEvent>, WorldError> {
+        if due_jobs_for_wear.is_empty() {
+            return Ok(None);
+        }
+        let mut preview_state = self.state.clone();
+        let mut latest_encoded = None;
+        let mut last_job_id = 0;
+        for job in due_jobs_for_wear {
+            if self
                 .state
-                .pending_material_transits
-                .values()
-                .filter(|job| job.ready_at <= now && job.distance_km > 0)
-                .cloned()
-                .collect();
-            jobs.sort_by_key(|job| (job.ready_at, job.priority, job.job_id));
-            jobs
-        } else {
-            Vec::new()
-        };
+                .settled_logistics_transit_ids
+                .contains(&job.job_id)
+                && let Some((_, encoded)) =
+                    preview_state.consume_mounted_drone_service_unit_for_transit(job, now)?
+            {
+                latest_encoded = Some(encoded);
+                last_job_id = job.job_id;
+            }
+        }
+        if let Some(state_bytes) = latest_encoded {
+            self.append_event(
+                WorldEventBody::ModuleStateUpdated(oasis7_wasm_abi::ModuleStateUpdate {
+                    module_id: oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY
+                        .to_string(),
+                    trace_id: format!("drone-wear:{now}:{last_job_id}"),
+                    state: state_bytes,
+                }),
+                None,
+            )?;
+            return Ok(self.journal.events.last().cloned());
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
+        let now = self.state.time;
+        let due_jobs_for_wear = self.collect_due_material_transits_for_wear(now);
         let prev_next_event_id = self.next_event_id;
         self.install_staged_industrial(
             &super::staged_writes::StagedDueMaterialTransits { now: Some(now) },
             None,
         )?;
-        if !due_jobs_for_wear.is_empty() {
-            let mut preview_state = self.state.clone();
-            let mut latest_encoded = None;
-            let mut last_job_id = 0;
-            for job in &due_jobs_for_wear {
-                if self
-                    .state
-                    .settled_logistics_transit_ids
-                    .contains(&job.job_id)
-                    && let Some((_, encoded)) =
-                        preview_state.consume_mounted_drone_service_unit_for_transit(job, now)?
-                {
-                    latest_encoded = Some(encoded);
-                    last_job_id = job.job_id;
-                }
-            }
-            if let Some(state_bytes) = latest_encoded {
-                self.append_event(
-                    WorldEventBody::ModuleStateUpdated(oasis7_wasm_abi::ModuleStateUpdate {
-                        module_id:
-                            oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY
-                                .to_string(),
-                        trace_id: format!("drone-wear:{now}:{last_job_id}"),
-                        state: state_bytes,
-                    }),
-                    None,
-                )?;
-            }
-        }
+        let _ = self.apply_mounted_drone_wear_for_settled_transits(now, &due_jobs_for_wear)?;
         let added = self.next_event_id.saturating_sub(prev_next_event_id) as usize;
         let start = self.journal.events.len().saturating_sub(added);
         Ok(self.journal.events[start..].to_vec())

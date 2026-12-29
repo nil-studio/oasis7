@@ -38,9 +38,14 @@ use crate::{
             manifest_hash::ManifestHashSource, module_read_view::ModuleReadView,
         },
         rule_plan_candidate::matches_manifest,
-        rules::factory_wear_rule_adapter::{
-            FactoryWearDomainAdapter, StagedFactoryWearPrologue,
-            validate_factory_wear_plan_exclusivity,
+        rule_plan_stage_dispatch::{
+            KnownRuleGroupKind, OrdinaryRuleGroupTarget, PreparedRuleStagePlan, RuleStageId,
+            StageLogicalLedger, StageRuleAuthority, execute_ordinary_rule_plan_group,
+            resolve_binding_stage_authority,
+        },
+        rules::{
+            factory_wear_rule_adapter::{FactoryWearDomainAdapter, StagedFactoryWearPrologue},
+            transit_loss_rule_adapter::TransitLossDomainAdapter,
         },
     },
 };
@@ -68,84 +73,12 @@ pub(in crate::world) fn default_cutover_cbor_work() -> CanonicalCborWorkV1 {
     }
 }
 
-fn manifest_matches_expected_hash(
-    manifest: &Manifest,
-    expected_hash: &RuleHashV1,
-) -> Result<bool, WorldError> {
-    let memory = MemoryBudget::new(16 * 1024 * 1024, 0).map_err(|_| {
-        WorldError::GovernancePolicyInvalid {
-            reason: "failed to allocate manifest hash verification budget".to_owned(),
-        }
-    })?;
-    let mut io = ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    };
-    let mut ctx = ControlPageContext::new(
-        &memory,
-        &mut io,
-        default_cutover_cbor_work(),
-        2_000_000,
-        || false,
-    )
-    .map_err(|_| WorldError::GovernancePolicyInvalid {
-        reason: "failed to initialize manifest hash verification context".to_owned(),
-    })?;
-    matches_manifest(ManifestHashSource::World(manifest), expected_hash, &mut ctx).map_err(|_| {
-        WorldError::GovernancePolicyInvalid {
-            reason: "failed to hash world manifest for ActiveRuleBinding verification".to_owned(),
-        }
-    })
-}
-
 fn validate_binding_against_manifest(
     manifest: &Manifest,
     binding: &ActiveRuleBinding,
 ) -> Result<(), WorldError> {
-    let has_carrier = manifest_has_governed_rule_plan_carrier(manifest);
-    match binding {
-        ActiveRuleBinding::NativeV0 {
-            governing_manifest_hash,
-            ..
-        } => {
-            if has_carrier || !manifest_matches_expected_hash(manifest, governing_manifest_hash)? {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: "NativeV0 ActiveRuleBinding does not match active world manifest"
-                        .to_owned(),
-                });
-            }
-            Ok(())
-        }
-        ActiveRuleBinding::GovernedPlan(plan) => {
-            let has_spec_field = manifest
-                .content
-                .as_object()
-                .is_some_and(|obj| obj.contains_key(plan.spec().manifest_field));
-            if !has_carrier
-                || !has_spec_field
-                || !manifest_matches_expected_hash(manifest, &plan.governing_manifest_hash())?
-            {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: "GovernedPlan ActiveRuleBinding does not match active world manifest"
-                        .to_owned(),
-                });
-            }
-            let group_idx =
-                validate_factory_wear_plan_exclusivity(plan.plan(), |_| true).map_err(|err| {
-                    WorldError::GovernancePolicyInvalid {
-                        reason: format!("factory-wear RulePlan exclusivity rejected: {err:?}"),
-                    }
-                })?;
-            if group_idx != 0 || plan.plan().groups.len() != 1 {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: "governed factory-wear cutover requires exclusive single-group plan"
-                        .to_owned(),
-                });
-            }
-            Ok(())
-        }
-    }
+    let _ = resolve_binding_stage_authority(manifest, Some(binding))?;
+    Ok(())
 }
 
 struct NeverCancel;
@@ -383,34 +316,163 @@ impl World {
     pub(super) fn process_pre_fifo_factory_depreciation_with_modules(
         &mut self,
         sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<(), WorldError> {
-        let has_carrier = manifest_has_governed_rule_plan_carrier(&self.manifest);
-        if !has_carrier {
-            if let Some(binding) = self.active_rule_binding.as_deref() {
-                validate_binding_against_manifest(&self.manifest, binding)?;
+    ) -> Result<Option<StageLogicalLedger>, WorldError> {
+        let stage_plan =
+            resolve_binding_stage_authority(&self.manifest, self.active_rule_binding.as_deref())?;
+        match stage_plan.authority_for(RuleStageId::PreFifo) {
+            StageRuleAuthority::Native => {
+                for event in self.process_factory_depreciation()? {
+                    self.route_event_to_modules(&event, sandbox)?;
+                }
+                let ledger = match self.active_rule_binding.as_deref() {
+                    Some(ActiveRuleBinding::GovernedPlan(plan)) => {
+                        Some(StageLogicalLedger::new(plan.host_usage()))
+                    }
+                    _ => None,
+                };
+                Ok(ledger)
             }
-            for event in self.process_factory_depreciation()? {
-                self.route_event_to_modules(&event, sandbox)?;
+            StageRuleAuthority::GovernedGroup {
+                group_index,
+                rule_kind: KnownRuleGroupKind::FactoryWearV1,
+            } => {
+                let binding_arc = self.active_rule_binding.clone().ok_or_else(|| {
+                    WorldError::GovernancePolicyInvalid {
+                        reason:
+                            "governed RulePlan manifest requires verified ActiveRuleBinding (fail-closed)"
+                                .to_owned(),
+                    }
+                })?;
+                let ActiveRuleBinding::GovernedPlan(plan) = binding_arc.as_ref() else {
+                    return Err(WorldError::GovernancePolicyInvalid {
+                        reason: "governed RulePlan manifest rejected NativeV0 ActiveRuleBinding"
+                            .to_owned(),
+                    });
+                };
+                if plan.spec().phase == oasis7_wasm_abi::rule_plan::RULE_PLAN_PHASE_MULTI_STAGE_V2 {
+                    let prepared = PreparedRuleStagePlan::new(plan)?;
+                    let mut ledger = StageLogicalLedger::new(plan.host_usage());
+                    let (_, adapter) = execute_ordinary_rule_plan_group(
+                        self,
+                        &prepared,
+                        OrdinaryRuleGroupTarget {
+                            stage: RuleStageId::PreFifo,
+                            group_index,
+                            read_point_cardinality: self.state.factories.len() as u64,
+                        },
+                        || FactoryWearDomainAdapter::new(self, self.state.time),
+                        &mut ledger,
+                        sandbox,
+                        |a| Ok(a.staged_event_bodies().len() as u64),
+                    )?;
+                    let staged = adapter.into_staged().map_err(|e| {
+                        WorldError::DistributedValidationFailed {
+                            reason: format!("factory-wear v2 staging finalize rejected: {e:?}"),
+                        }
+                    })?;
+                    let _ = staged.apply_to_world_candidate(self, Some(sandbox))?;
+                    Ok(Some(ledger))
+                } else {
+                    let staged = self.execute_governed_factory_wear_plan_on_world(plan, sandbox)?;
+                    let _ = staged.apply_to_world_candidate(self, Some(sandbox))?;
+                    Ok(None)
+                }
             }
-            return Ok(());
+            StageRuleAuthority::GovernedGroup { .. } => Err(WorldError::GovernancePolicyInvalid {
+                reason: "unexpected rule kind assigned to PreFifo stage (fail-closed)".to_owned(),
+            }),
         }
+    }
 
-        let binding_arc = self.active_rule_binding.clone().ok_or_else(|| {
-            WorldError::GovernancePolicyInvalid {
-                reason:
-                    "governed RulePlan manifest requires verified ActiveRuleBinding (fail-closed)"
-                        .to_owned(),
+    pub(super) fn process_post_fifo_material_transits_with_optional_modules(
+        &mut self,
+        sandbox: &mut Option<&mut dyn ModuleSandbox>,
+        tick_ledger: Option<&mut StageLogicalLedger>,
+    ) -> Result<(), WorldError> {
+        let stage_plan =
+            resolve_binding_stage_authority(&self.manifest, self.active_rule_binding.as_deref())?;
+        match stage_plan.authority_for(RuleStageId::PostFifoTransit) {
+            StageRuleAuthority::Native => {
+                let transit_events = self.process_due_material_transits()?;
+                self.route_events_to_optional_sandbox(transit_events, sandbox)?;
+                Ok(())
             }
-        })?;
-        validate_binding_against_manifest(&self.manifest, &binding_arc)?;
-        let ActiveRuleBinding::GovernedPlan(plan) = binding_arc.as_ref() else {
-            return Err(WorldError::GovernancePolicyInvalid {
-                reason: "governed RulePlan manifest rejected NativeV0 ActiveRuleBinding".to_owned(),
-            });
-        };
-        let staged = self.execute_governed_factory_wear_plan_on_world(plan, sandbox)?;
-        let _ = staged.apply_to_world_candidate(self, Some(sandbox))?;
-        Ok(())
+            StageRuleAuthority::GovernedGroup {
+                group_index,
+                rule_kind: KnownRuleGroupKind::TransitLossV1,
+            } => {
+                let sb: &mut dyn ModuleSandbox = match sandbox.as_mut() {
+                    Some(sb) => *sb,
+                    None => {
+                        return Err(WorldError::GovernancePolicyInvalid {
+                            reason:
+                                "governed PostFifoTransit RulePlan cannot execute without module sandbox (fail-closed)"
+                                    .to_owned(),
+                        });
+                    }
+                };
+                let binding_arc = self.active_rule_binding.clone().ok_or_else(|| {
+                    WorldError::GovernancePolicyInvalid {
+                        reason:
+                            "governed RulePlan manifest requires verified ActiveRuleBinding (fail-closed)"
+                                .to_owned(),
+                    }
+                })?;
+                let ActiveRuleBinding::GovernedPlan(plan) = binding_arc.as_ref() else {
+                    return Err(WorldError::GovernancePolicyInvalid {
+                        reason: "governed RulePlan manifest rejected NativeV0 ActiveRuleBinding"
+                            .to_owned(),
+                    });
+                };
+                let prepared = PreparedRuleStagePlan::new(plan)?;
+                let now = self.state.time;
+                let due_jobs_for_wear = self.collect_due_material_transits_for_wear(now);
+                let due_count = self
+                    .state
+                    .pending_material_transits
+                    .values()
+                    .filter(|job| job.ready_at <= now)
+                    .count() as u64;
+                let mut fallback_ledger;
+                let ledger = match tick_ledger {
+                    Some(shared) => shared,
+                    None => {
+                        fallback_ledger = StageLogicalLedger::new(plan.host_usage());
+                        &mut fallback_ledger
+                    }
+                };
+                let (_, adapter) = execute_ordinary_rule_plan_group(
+                    self,
+                    &prepared,
+                    OrdinaryRuleGroupTarget {
+                        stage: RuleStageId::PostFifoTransit,
+                        group_index,
+                        read_point_cardinality: due_count,
+                    },
+                    || TransitLossDomainAdapter::new(self, now),
+                    ledger,
+                    sb,
+                    |a| Ok(a.staged_event_bodies().len() as u64),
+                )?;
+                let staged =
+                    adapter
+                        .into_staged()
+                        .map_err(|e| WorldError::DistributedValidationFailed {
+                            reason: format!("transit-loss v1 staging finalize rejected: {e:?}"),
+                        })?;
+                let _ = staged.apply_to_world_candidate(self, Some(sb))?;
+                if let Some(wear_event) =
+                    self.apply_mounted_drone_wear_for_settled_transits(now, &due_jobs_for_wear)?
+                {
+                    let _ = self.route_event_to_modules(&wear_event, sb)?;
+                }
+                Ok(())
+            }
+            StageRuleAuthority::GovernedGroup { .. } => Err(WorldError::GovernancePolicyInvalid {
+                reason: "unexpected rule kind assigned to PostFifoTransit stage (fail-closed)"
+                    .to_owned(),
+            }),
+        }
     }
 
     fn execute_governed_factory_wear_plan_on_world(
@@ -706,3 +768,7 @@ impl World {
         Ok(staged)
     }
 }
+
+#[cfg(test)]
+#[path = "rule_plan_v2_cutover_tests.rs"]
+mod v2_cutover_tests;

@@ -61,10 +61,13 @@ pub(super) struct PlanReader {
 
 impl PlanReader {
     pub(super) fn from_spec(spec: &'static ExecutionVersionSpecV1) -> Option<Self> {
-        use oasis7_wasm_abi::rule_plan::{RULE_PLAN_PHASE_PRE_FIFO_V1, RulePlanCarrierKindV1};
+        use oasis7_wasm_abi::rule_plan::{
+            RULE_PLAN_PHASE_MULTI_STAGE_V2, RULE_PLAN_PHASE_PRE_FIFO_V1, RulePlanCarrierKindV1,
+        };
         match spec.carrier {
             RulePlanCarrierKindV1::ContentAddressedRefV1
-                if spec.phase == RULE_PLAN_PHASE_PRE_FIFO_V1 =>
+                if spec.phase == RULE_PLAN_PHASE_PRE_FIFO_V1
+                    || spec.phase == RULE_PLAN_PHASE_MULTI_STAGE_V2 =>
             {
                 Some(Self {
                     execution_version: spec.version_id,

@@ -23,8 +23,8 @@ use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     ModuleCallFailure, ModuleSandbox, encode_canonical_cbor,
     rule_plan::{
-        ExecutionVersionSpecV1, RULE_PLAN_PHASE_PRE_FIFO_V1, RuleDescriptorRefV1, RuleHashV1,
-        RuleInputRefV1, RulePlanV1, rule_hash_hex_v1,
+        ExecutionVersionSpecV1, RULE_PLAN_PHASE_MULTI_STAGE_V2, RULE_PLAN_PHASE_PRE_FIFO_V1,
+        RuleDescriptorRefV1, RuleHashV1, RuleInputRefV1, RulePlanV1, rule_hash_hex_v1,
     },
 };
 use oasis7_wasm_orchestrator::{
@@ -54,7 +54,6 @@ use crate::{
     },
 };
 
-pub(crate) const RULE_PLAN_PHASE_MULTI_STAGE_V2: &str = "multi_stage_v2";
 pub(crate) const TRANSIT_LOSS_V1_GROUP_ID: &str = "group.industrial.transit_loss_v1";
 pub(crate) const TRANSIT_LOSS_V1_MODULE_ID: &str = "module.rule_plan.transit_loss_v1";
 pub(crate) const TRANSIT_LOSS_V1_SOURCE_ID: &str = "domain.industrial.transit_loss_source";
