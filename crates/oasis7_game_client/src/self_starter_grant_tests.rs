@@ -480,7 +480,9 @@ fn self_grant_param_validation_enforces_allowlist_and_bounds() {
         assert_eq!(grant_id, "self-grant-op-grant-1");
         assert_eq!(period_id, "self-period-op-grant-1");
     }
-    assert!(validate_self_grant_params("op-grant-1", "factory.1", "ClaimAgent", 250, 1000).is_err());
+    assert!(
+        validate_self_grant_params("op-grant-1", "factory.1", "ClaimAgent", 250, 1000).is_err()
+    );
     assert!(
         validate_self_grant_params("op-grant-1", "factory.1", "BuildFactory", 0, 1000).is_err()
     );
