@@ -305,6 +305,41 @@ describe("Viewer Round-4 Slice 1 (#11454: B1, B5, A1, A2, A4, A5, U1, U2, U5)", 
     ));
     expect(expiredView.container.querySelector("details")).toHaveAttribute("data-safe-alt-active", "true");
     expect(expiredView.container.textContent).toContain("Expired");
+    expiredView.unmount();
+
+    // Transient ui.busy during initial proposal must not relocate complementary <Show> slots or drop pre-send errors.
+    state.safeAlternative = { record: null, original: null, status: "idle", error: "", outcome: null, busy: false };
+    state.safeAlternativeDraft = {
+      goal: "move",
+      waypoints: '[{"x_cm":1,"y_cm":0,"z_cm":0},{"x_cm":2,"y_cm":0,"z_cm":0}]',
+      arrival: "-5",
+    };
+    refreshOwner.mockResolvedValueOnce(undefined);
+    const [rev, setRev] = createSignal(0);
+    const modWithRender = createSafeAlternativeModule({
+      state,
+      sendJson,
+      render: () => setRev((n) => n + 1),
+      refreshOwner,
+    });
+    const dualSlot = render(() => {
+      rev();
+      const active = hasActiveSafeAlternativeState({ state });
+      return active ? (
+        <div data-slot="promoted">
+          <SafeAlternativePanel core={{ state, safeAlternative: modWithRender }} locale="en" />
+        </div>
+      ) : (
+        <div data-slot="deferred">
+          <SafeAlternativePanel core={{ state, safeAlternative: modWithRender }} locale="en" />
+        </div>
+      );
+    });
+    fireEvent.click(dualSlot.getByRole("button", { name: "Compare alternatives" }));
+    await vi.waitFor(() => {
+      expect(dualSlot.container.querySelector('[data-slot="deferred"]')).not.toBeNull();
+      expect(dualSlot.container.textContent).toContain("Valid original goal, centimeter coordinates and optional arrival tick required");
+    });
   });
 
   it("B5: disables FactoryProductionFailureDispositionCard recovery action button when disabledReason is present", () => {
