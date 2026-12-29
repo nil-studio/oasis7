@@ -223,15 +223,34 @@ export function StarterOcRequiredGate(props) {
   };
   let primaryButtonRef;
   let scheduledAutoConfirmAttempt = -1;
+  let focusTimer = null;
   let autoConfirmTimer = null;
   let autoCompleteTimer = null;
+  const clearFocusTimer = () => {
+    if (focusTimer != null) {
+      window.clearTimeout(focusTimer);
+      focusTimer = null;
+    }
+  };
+  const clearAutoConfirmTimer = () => {
+    if (autoConfirmTimer != null) {
+      window.clearTimeout(autoConfirmTimer);
+      autoConfirmTimer = null;
+    }
+  };
   createEffect(() => {
+    clearFocusTimer();
     if (gateOpen()) {
-      window.setTimeout(() => primaryButtonRef?.focus(), 0);
+      focusTimer = window.setTimeout(() => {
+        focusTimer = null;
+        primaryButtonRef?.focus();
+      }, 0);
     }
   });
   createEffect(() => {
     if (creditConfirmed()) {
+      clearAutoConfirmTimer();
+      scheduledAutoConfirmAttempt = -1;
       if (autoCompleteTimer == null) {
         autoCompleteTimer = window.setTimeout(() => {
           completeStarterOcOnboarding();
@@ -249,6 +268,7 @@ export function StarterOcRequiredGate(props) {
       autoCompleteTimer = null;
     }
     if (!pendingCredit() || creditConfirmed()) {
+      clearAutoConfirmTimer();
       scheduledAutoConfirmAttempt = -1;
       if (!pendingCredit()) {
         setAutoConfirmAttempts(0);
@@ -265,8 +285,11 @@ export function StarterOcRequiredGate(props) {
     if (gameplayActionButtonDisabled(nextAction, gameplay(), locale())) {
       return;
     }
+    clearAutoConfirmTimer();
     scheduledAutoConfirmAttempt = attempt;
     autoConfirmTimer = window.setTimeout(() => {
+      autoConfirmTimer = null;
+      if (creditConfirmed() || !pendingCredit()) return;
       setLastConfirmMode("auto");
       renderGameplayAction(nextAction);
       setAutoConfirmAttempts((value) => value + 1);
@@ -274,9 +297,8 @@ export function StarterOcRequiredGate(props) {
   });
 
   onCleanup(() => {
-    if (autoConfirmTimer != null) {
-      window.clearTimeout(autoConfirmTimer);
-    }
+    clearFocusTimer();
+    clearAutoConfirmTimer();
     if (autoCompleteTimer != null) {
       window.clearTimeout(autoCompleteTimer);
     }
