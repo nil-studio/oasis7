@@ -142,6 +142,7 @@ fn read_runtime_live_response(reader: &mut BufReader<TcpStream>) -> ViewerRespon
 fn seed_agent_chat_oc(server: &mut ViewerRuntimeLiveServer, agent_id: &str) {
     server
         .world
+        .test_world_mut()
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
             total_supply: 1_000_000,
             circulating_supply: 1_000_000,
@@ -149,6 +150,7 @@ fn seed_agent_chat_oc(server: &mut ViewerRuntimeLiveServer, agent_id: &str) {
         });
     server
         .world
+        .test_world_mut()
         .set_main_token_account_balance(agent_id, 1, 0)
         .expect("seed agent chat OC");
 }

@@ -18,7 +18,9 @@ impl ViewerRuntimeLiveServer {
             serde_json::from_slice(&committed.recovery_metadata)
                 .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
         generation.validate_rollback_history(&committed.world)?;
-        self.world = crate::install_runtime_capabilities(committed.world);
+        self.world
+            .replace_local_world(crate::install_runtime_capabilities(committed.world))
+            .map_err(|msg| ViewerRuntimeLiveServerError::Init(msg.to_string()))?;
         self.authoritative_batches = generation.authoritative_batches;
         self.next_authoritative_batch_id = generation.next_authoritative_batch_id;
         self.authoritative_challenges = generation.authoritative_challenges;
@@ -104,7 +106,7 @@ impl ViewerRuntimeLiveServer {
                     crate::runtime::AuthoritativeRecoveryCommitStatus::Committed(
                         crate::runtime::CommittedAuthoritativeRecoveryGeneration {
                             generation_id,
-                            world: self.world.clone(),
+                            world: self.world.read_world().clone(),
                             recovery_metadata: recovery_metadata.to_vec(),
                         },
                     ),
@@ -131,12 +133,16 @@ impl ViewerRuntimeLiveServer {
                 "authoritative recovery write fence has no durable recovery directory".to_string(),
             ));
         };
-        match self
-            .world
-            .readback_authoritative_recovery_generation_for_current_context(
-                &recovery_dir,
-                expected_hash.as_str(),
-            ) {
+        let local_world = self.world.local_world().ok_or_else(|| {
+            ViewerRuntimeLiveServerError::Init(
+                "authoritative recovery write fence cannot read local world in WorldService mirror mode"
+                    .to_string(),
+            )
+        })?;
+        match local_world.readback_authoritative_recovery_generation_for_current_context(
+            &recovery_dir,
+            expected_hash.as_str(),
+        ) {
             Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::Committed(committed)) => {
                 self.apply_committed_authoritative_recovery_generation(committed)?;
                 self.authoritative_recovery_write_fence = None;

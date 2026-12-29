@@ -83,6 +83,7 @@ fn signed_strict_audit_evidence(
             reorg_epoch: receipt.committed_reorg_epoch,
             candidate_state_root: server
                 .world
+                .test_world()
                 .execution_state_identity()
                 .expect("current root")
                 .state_root_hash,
@@ -265,7 +266,7 @@ fn readiness_reevaluation_stays_blocked_without_fresh_strict_audit_evidence() {
         serde_json::from_slice(&restored.recovery_metadata).expect("decode generation");
     let mut restarted_server = minimal_runtime_server();
     restarted_server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    restarted_server.world = restored.world;
+    restarted_server.world.replace_test_world(restored.world);
     restarted_server.rollback_intents = generation.rollback_intents;
     restarted_server.reorg_epoch = generation.reorg_epoch;
     restarted_server.rollback_readiness = generation.rollback_readiness;
@@ -364,12 +365,14 @@ fn receipt_retrieval_expires_stale_readiness_and_rechecks_current_evidence() {
         crate::viewer::runtime_live::recovery_receipt::RuntimeRollbackReadinessRecord {
             canonical_intent_digest: server
                 .world
+                .test_world()
                 .rollback_nonce_outcome("nonce-stale-readiness")
                 .expect("outcome")
                 .canonical_intent_hash
                 .clone(),
             affected_census_digest: server
                 .world
+                .test_world()
                 .rollback_nonce_outcome("nonce-stale-readiness")
                 .expect("outcome")
                 .affected_census_digest
@@ -377,12 +380,14 @@ fn receipt_retrieval_expires_stale_readiness_and_rechecks_current_evidence() {
             rollback_ticket: "ROLLBACK-2313".to_string(),
             receipt_id: server
                 .world
+                .test_world()
                 .rollback_receipt_projection("nonce-stale-readiness")
                 .expect("receipt")
                 .receipt_id
                 .clone(),
             recovery_snapshot_hash: server
                 .world
+                .test_world()
                 .rollback_receipt_projection("nonce-stale-readiness")
                 .expect("receipt")
                 .snapshot_hash
@@ -390,6 +395,7 @@ fn receipt_retrieval_expires_stale_readiness_and_rechecks_current_evidence() {
             reorg_epoch: server.reorg_epoch,
             candidate_state_root: server
                 .world
+                .test_world()
                 .execution_state_identity()
                 .expect("root")
                 .state_root_hash,
@@ -548,7 +554,9 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
     assert!(restored.player_id.is_none());
     assert!(restored.compensation.is_none());
     let mut restarted = minimal_runtime_server();
-    restarted.world = restored_generation.world;
+    restarted
+        .world
+        .replace_test_world(restored_generation.world);
     restarted.rollback_intents = generation.rollback_intents;
     restarted.reorg_epoch = generation.reorg_epoch;
     restarted.consumed_rollback_operator_nonces = generation.consumed_rollback_operator_nonces;

@@ -128,6 +128,7 @@ fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress(
     .expect("runtime server");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
     let (mut writer, _client) = test_writer_pair();
@@ -138,7 +139,7 @@ fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress(
         .advance_runtime(&mut session, &mut writer, "play", 1, None, false)
         .expect("first background play tick advances");
     let advanced_time = server.world.state().time;
-    let baseline_journal_len = server.world.journal().events.len();
+    let baseline_journal_len = server.world.test_world().journal().events.len();
 
     let mut failure_observed = false;
     let failure_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -167,7 +168,7 @@ fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress(
         "ticks while the provider response was pending must remain visible"
     );
     assert!(
-        !server.world.journal().events[baseline_journal_len..]
+        !server.world.test_world().journal().events[baseline_journal_len..]
             .iter()
             .any(|event| matches!(
                 event.body,

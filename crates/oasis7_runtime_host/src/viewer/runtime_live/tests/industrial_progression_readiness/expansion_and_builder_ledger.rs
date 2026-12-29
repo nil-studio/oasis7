@@ -15,10 +15,12 @@ fn runtime_gameplay_action_unlocks_first_expansion_tradeoff_after_scale_out() {
         .clone();
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund scale-out agent electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, i64::MAX)
         .expect("fund scale-out agent data");
     let smelter_site_ledger = crate::runtime::MaterialLedgerId::site(
@@ -33,10 +35,12 @@ fn runtime_gameplay_action_unlocks_first_expansion_tradeoff_after_scale_out() {
     );
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger.clone(), "iron_ingot", 200)
         .expect("seed scale-out alloy iron ingot");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger, "copper_wire", 200)
         .expect("seed scale-out alloy copper wire");
     let builder_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
@@ -47,11 +51,13 @@ fn runtime_gameplay_action_unlocks_first_expansion_tradeoff_after_scale_out() {
     ] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(builder_ledger.clone(), kind, amount)
             .expect("seed scale-out assembler construction material");
     }
     server
         .world
+        .test_world_mut()
         .set_resource_balance(ResourceKind::Electricity, 2_000);
     let gameplay = expect_player_gameplay(&mut server, "player gameplay after scale-out");
     assert_eq!(
@@ -182,6 +188,7 @@ fn runtime_gameplay_actions_gate_assembler_build_on_complete_authoritative_build
         ] {
             server
                 .world
+                .test_world_mut()
                 .set_ledger_material_balance(agent_ledger.clone(), material, amount)
                 .expect("seed builder ledger material");
         }
@@ -236,6 +243,7 @@ fn runtime_gameplay_actions_allow_build_when_profile_kind_differs_from_factory_i
     profile.authority_revision = profile.authority_revision.saturating_add(1);
     server
         .world
+        .test_world_mut()
         .set_factory_construction_power_profile(profile)
         .expect("update assembler construction power profile kind");
 
@@ -247,6 +255,7 @@ fn runtime_gameplay_actions_allow_build_when_profile_kind_differs_from_factory_i
     ] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(agent_ledger.clone(), kind, amount)
             .expect("seed assembler build material");
     }
@@ -294,10 +303,12 @@ fn runtime_gameplay_actions_do_not_enable_assembler_build_from_world_ledger() {
     ] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(builder_ledger.clone(), kind, 0)
             .expect("drain authoritative builder ledger");
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(world_ledger.clone(), kind, amount)
             .expect("seed world compatibility ledger");
     }
@@ -326,6 +337,7 @@ fn runtime_gameplay_actions_disable_factory_build_when_builder_power_is_insuffic
     let (mut server, agent_id, _, _) = setup_runtime_industrial_gameplay_session(38);
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 0)
         .expect("drain builder construction power");
 
@@ -358,6 +370,7 @@ fn runtime_gameplay_actions_disable_factory_build_when_site_authority_is_inactiv
     site_authority.active = false;
     server
         .world
+        .test_world_mut()
         .set_factory_site_authority(site_authority)
         .expect("deactivate smelter site authority");
 
@@ -416,10 +429,12 @@ fn runtime_gameplay_actions_do_not_enable_assembler_schedule_from_world_ledger()
     let world_ledger = crate::runtime::MaterialLedgerId::world();
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "iron_ingot", 0)
         .expect("drain authoritative assembler site ledger");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(world_ledger, "iron_ingot", 8)
         .expect("seed world compatibility ledger");
 

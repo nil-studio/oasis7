@@ -20,6 +20,7 @@ fn dis(s: &mut Srv, id: &str) -> String {
 }
 fn set_b(s: &mut Srv, l: &Lid, k: &str, v: i64) {
     s.world
+        .test_world_mut()
         .set_ledger_material_balance(l.clone(), k, v)
         .unwrap();
 }
@@ -35,14 +36,14 @@ fn viewer_runtime_live_executes_dual_byproduct_clearance_and_capability_mounting
     };
     let run = |s: &mut Srv, id: &str, n: u64| {
         s.handle_gameplay_action(mk(id, n)).unwrap();
-        s.world.step().unwrap();
+        s.world.test_world_mut().step().unwrap();
     };
-    let b = |s: &Srv, l: &Lid, k: &str| s.world.ledger_material_balance(l, k);
+    let b = |s: &Srv, l: &Lid, k: &str| s.world.test_world().ledger_material_balance(l, k);
     let iron = crate::viewer::ACTION_SCHEDULE_SMELTER_IRON_INGOT;
     run(&mut s, iron, 1_002);
     let done = s.world.state().industry_progress.completed_recipe_jobs;
     while s.world.state().industry_progress.completed_recipe_jobs <= done {
-        s.world.step().unwrap();
+        s.world.test_world_mut().step().unwrap();
     }
     let (sm_l, ag_l) = (Lid::site("site-smelter"), Lid::agent(&aid));
     let as_l = Lid::site("site-assembler");
@@ -69,8 +70,8 @@ fn viewer_runtime_live_executes_dual_byproduct_clearance_and_capability_mounting
     run(&mut s, c4, 1_004);
     assert_eq!(b(&s, &sm_l, "slag"), 8);
     run(&mut s, ACTION_BUILD_ASSEMBLER_MK1_WITH_SLAG_BACKFILL, 1_005);
-    s.world.step().unwrap();
-    assert!(s.world.has_factory("factory.assembler.mk1") && b(&s, &sm_l, "slag") == 0);
+    s.world.test_world_mut().step().unwrap();
+    assert!(s.world.test_world().has_factory("factory.assembler.mk1") && b(&s, &sm_l, "slag") == 0);
 
     set_b(&mut s, &sm_l, "slag", 2);
     set_b(&mut s, &as_l, "assembly_scrap", 4);
@@ -98,8 +99,11 @@ fn viewer_runtime_live_executes_dual_byproduct_clearance_and_capability_mounting
     let anc = serde_json::from_value(json!({"location_id": "loc-remote", "active": true, "authority_revision": 1, "effective_at": 0})).unwrap();
     let rev = s.world.state().agent_location_authorities[&aid].authority_revision + 1;
     let auth = serde_json::from_value(json!({"agent_id": aid, "location_id": "loc-remote", "active": true, "authority_revision": rev, "effective_at": 0})).unwrap();
-    s.world.set_location_anchor(anc).unwrap();
-    s.world.set_agent_location_authority(auth).unwrap();
+    s.world.test_world_mut().set_location_anchor(anc).unwrap();
+    s.world
+        .test_world_mut()
+        .set_agent_location_authority(auth)
+        .unwrap();
     assert!(dis(&mut s, ACTION_COMMISSION_SENSOR_PACK).contains("co-located"));
     set_b(&mut s, &ag_l, "sensor_pack", 1);
     assert!(dis(&mut s, ACTION_COMMISSION_SENSOR_PACK).is_empty());
@@ -152,16 +156,26 @@ fn viewer_runtime_live_dispatches_site_escrow_beacons_and_rejects_world_service_
     let post_cmd = json!({"op":"post_site_beacon","request_id":"r-b1","beacon_id":"beacon-1","site_id":"site-smelter","maker_material_ledger":sm_l,"side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":3,"expires_at_tick":exp});
     s.handle_gameplay_action(mk(&format!("m4_site_escrow_beacon:{post_cmd}"), 2_002))
         .unwrap();
-    s.world.step().unwrap();
-    assert_eq!(s.world.ledger_material_balance(&sm_l, "hardware_part"), 2);
+    s.world.test_world_mut().step().unwrap();
+    assert_eq!(
+        s.world
+            .test_world()
+            .ledger_material_balance(&sm_l, "hardware_part"),
+        2
+    );
     let cancel_id = acts(&mut s)
         .into_iter()
         .find(|a| is_spatial_beacon_action_id(&a.action_id) && a.label.contains("Cancel escrow"))
         .expect("advertised cancel action")
         .action_id;
     s.handle_gameplay_action(mk(&cancel_id, 2_003)).unwrap();
-    s.world.step().unwrap();
-    assert_eq!(s.world.ledger_material_balance(&sm_l, "hardware_part"), 6);
+    s.world.test_world_mut().step().unwrap();
+    assert_eq!(
+        s.world
+            .test_world()
+            .ledger_material_balance(&sm_l, "hardware_part"),
+        6
+    );
     assert!(
         acts(&mut s)
             .iter()
@@ -170,7 +184,7 @@ fn viewer_runtime_live_dispatches_site_escrow_beacons_and_rejects_world_service_
     let post2 = json!({"op":"post_site_beacon","request_id":"r-b2","beacon_id":"beacon-2","site_id":"site-smelter","maker_material_ledger":sm_l,"side":"sell_material","material_kind":"hardware_part","qty":2,"settlement_currency":"electricity","unit_price_electricity_or_oc":3,"expires_at_tick":exp + 10});
     s.handle_gameplay_action(mk(&format!("m4_site_escrow_beacon:{post2}"), 2_004))
         .unwrap();
-    s.world.step().unwrap();
+    s.world.test_world_mut().step().unwrap();
     let ew = crate::world_service::WorldIdentity {
         world_id: s.config.world_id.clone(),
         genesis_digest: "f".into(),

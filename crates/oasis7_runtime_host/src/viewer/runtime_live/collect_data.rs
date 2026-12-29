@@ -137,7 +137,17 @@ impl ViewerRuntimeLiveServer {
                         target_agent_id: Some(collector_agent_id),
                     });
                 }
-                let runtime_action_id = self.world.submit_action(RuntimeAction::CollectData {
+                let Some(local_world) = self.world.local_world_mut() else {
+                    return Err(GameplayActionError {
+                        code: "world_service_mode_required".to_string(),
+                        message:
+                            "local collect_data mutation is unavailable in WorldService mirror mode"
+                                .to_string(),
+                        action_id: Some("collect_data".to_string()),
+                        target_agent_id: Some(collector_agent_id),
+                    });
+                };
+                let runtime_action_id = local_world.submit_action(RuntimeAction::CollectData {
                     collector_agent_id: collector_agent_id.clone(),
                     electricity_cost: request.electricity_cost,
                     data_amount: request.data_amount,
@@ -282,7 +292,7 @@ impl ViewerRuntimeLiveServer {
             .to_string();
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             collector_agent_id.as_str(),
             verified.player_id.as_str(),

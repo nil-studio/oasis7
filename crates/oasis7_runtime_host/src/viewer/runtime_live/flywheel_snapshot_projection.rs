@@ -70,7 +70,11 @@ impl ViewerRuntimeLiveServer {
             }
             return;
         }
-        let seq = super::latest_runtime_event_seq(&self.world);
+        let seq = self
+            .world
+            .local_world()
+            .map(super::latest_runtime_event_seq)
+            .unwrap_or(0);
         let k = (
             self.config.world_id.clone(),
             self.reorg_epoch,
@@ -119,6 +123,7 @@ impl ViewerRuntimeLiveServer {
         }
         let replay = self
             .world
+            .read_world()
             .signed_standing_policy_control_replay(&req, &self.current_owner_authority());
         match replay {
             Ok(Replay::ExactReplay(r)) => {
@@ -142,7 +147,7 @@ impl ViewerRuntimeLiveServer {
         {
             return err(id, "auth_nonce_replay", m);
         }
-        let mut next = self.world.clone();
+        let mut next = self.world.read_world().clone();
         let applied =
             next.apply_signed_standing_policy_control(&req, &self.current_owner_authority());
         let out = match applied {
@@ -160,7 +165,7 @@ impl ViewerRuntimeLiveServer {
             && !fenced
             && matches!(out.disposition, Disp::Applied | Disp::ReadOnlyReconciled)
         {
-            self.world = next;
+            let _ = self.world.replace_local_world(next);
         }
         self.advance_owner_acknowledged_seq(&req.player_id, &req.agent_id);
         AgencyControlResponse::success(id, serde_json::to_value(out).unwrap_or_default())
@@ -176,7 +181,10 @@ impl ViewerRuntimeLiveServer {
         let f = if self.chain_link_enabled() {
             HostAgentFlywheelFactsV1::default()
         } else {
-            collect_host_agent_flywheel_facts(&self.world, agent_id)
+            self.world
+                .local_world()
+                .map(|world| collect_host_agent_flywheel_facts(world, agent_id))
+                .unwrap_or_default()
         };
         let receipts: Vec<DilemmaCommittedReceiptV1> =
             serde_json::from_value(serde_json::to_value(&f.committed_receipts).unwrap_or_default())
@@ -200,7 +208,11 @@ impl ViewerRuntimeLiveServer {
                     }
                     _ => acc,
                 });
-        let latest_rev = super::latest_runtime_event_seq(&self.world)
+        let latest_rev = self
+            .world
+            .local_world()
+            .map(super::latest_runtime_event_seq)
+            .unwrap_or(0)
             .max(f.latest_retained_event_seq.unwrap_or(0));
         let harvest_ack_seq = if self.chain_link_enabled() {
             player_id

@@ -7,6 +7,7 @@ use super::transition::{
 };
 use super::{OwnerControlHostAuthority, World};
 use crate::{AgentDelegationAuthorizationV1, AgentDelegationGrantV1, WorldError};
+use oasis7_agent_api::game::DelegatedActionKindV1;
 use oasis7_proto::agency_control::{AgencyControlOperation, AgencyControlRequest};
 #[cfg(test)]
 use std::cell::RefCell;
@@ -264,17 +265,10 @@ impl World {
                 || grant.object_id.trim().is_empty()
                 || grant.period_id.trim().is_empty()
                 || grant.action_kinds.is_empty()
-                || grant.action_kinds.iter().any(|kind| {
-                    !matches!(
-                        kind.as_str(),
-                        "MoveAgent"
-                            | "TransferMaterial"
-                            | "BuildFactory"
-                            | "ScheduleRecipe"
-                            | "WorldRule"
-                            | "SiteBeacon"
-                    )
-                })
+                || grant
+                    .action_kinds
+                    .iter()
+                    .any(|kind| !DelegatedActionKindV1::is_allowed_str(kind))
                 || grant
                     .action_kinds
                     .iter()
@@ -385,17 +379,9 @@ impl World {
                 || g.object_id.trim().is_empty()
                 || g.period_id.trim().is_empty()
                 || g.action_kinds.is_empty()
-                || g.action_kinds.iter().any(|k| {
-                    !matches!(
-                        k.as_str(),
-                        "MoveAgent"
-                            | "TransferMaterial"
-                            | "BuildFactory"
-                            | "ScheduleRecipe"
-                            | "WorldRule"
-                            | "SiteBeacon"
-                    )
-                })
+                || g.action_kinds
+                    .iter()
+                    .any(|k| !DelegatedActionKindV1::is_allowed_str(k))
                 || g.action_kinds
                     .iter()
                     .collect::<std::collections::BTreeSet<_>>()

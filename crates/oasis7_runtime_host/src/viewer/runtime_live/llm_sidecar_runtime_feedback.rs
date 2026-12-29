@@ -1009,20 +1009,23 @@ impl crate::viewer::runtime_live::ViewerRuntimeLiveServer {
     pub(in crate::viewer::runtime_live) fn recover_checkpoint_terminal_feedback(
         &mut self,
     ) -> Result<(), String> {
-        let native_outbox = self
-            .world
+        let Some(local_world) = self.world.local_world() else {
+            return Ok(());
+        };
+        let native_outbox = local_world
             .runtime_feedback_outbox()
             .map_err(|e| format!("{e:?}"))?;
         let feedbacks = self
             .llm_sidecar
             .checkpoint_terminal_feedbacks_for_recovery(&native_outbox)?;
-        let economy = self
-            .world
+        let economy = local_world
             .cognition_economy()
             .map_err(|e| format!("{e:?}"))?;
         for feedback in feedbacks {
-            let known = self
-                .world
+            let local_world = self.world.local_world().ok_or(
+                "local Runtime feedback recovery is unavailable in WorldService mirror mode",
+            )?;
+            let known = local_world
                 .runtime_feedback_outbox()
                 .map_err(|e| format!("{e:?}"))?
                 .iter()
@@ -1046,7 +1049,7 @@ impl crate::viewer::runtime_live::ViewerRuntimeLiveServer {
             if !known && !admitted {
                 return Err("terminal feedback lacks exact Runtime admission authority".to_string());
             }
-            let mut transaction = self.world.clone();
+            let mut transaction = local_world.clone();
             let record = transaction
                 .allocate_runtime_feedback(crate::runtime::RuntimeFeedbackRequestV1 {
                     feedback_id: None,
@@ -1064,7 +1067,9 @@ impl crate::viewer::runtime_live::ViewerRuntimeLiveServer {
             if record.feedback_seq != feedback.feedback_seq {
                 return Err("terminal feedback recovery sequence mismatch".to_string());
             }
-            self.world = transaction;
+            self.world
+                .replace_local_world(transaction)
+                .map_err(str::to_string)?;
         }
         self.drain_provider_feedback_outbox();
         Ok(())

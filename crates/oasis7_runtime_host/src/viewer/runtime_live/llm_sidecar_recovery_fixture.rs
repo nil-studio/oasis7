@@ -45,7 +45,7 @@ pub(super) fn setup_wake_handoff_recovery_fixture(
         )
         .expect("Runtime live server"),
     );
-    server.world = world;
+    server.world.replace_test_world(world);
     server
         .llm_sidecar
         .provider_agent_ids
@@ -115,10 +115,12 @@ pub(super) fn restart_wake_handoff_recovery_fixture(
         )
         .expect("restarted Runtime live server"),
     );
-    restarted.world = server.world.clone();
+    restarted
+        .world
+        .replace_test_world(server.world.test_world().clone());
     restarted
         .llm_sidecar
-        .restore_provider_lineage(&restarted.world)
+        .restore_provider_lineage(restarted.world.test_world())
         .expect("restore wake recovery marker");
     restarted
 }

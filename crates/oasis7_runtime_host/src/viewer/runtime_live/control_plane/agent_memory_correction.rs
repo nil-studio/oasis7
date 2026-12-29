@@ -4,6 +4,7 @@ use super::super::agency_control::{
 use crate::runtime::{AgentOwnerControlKindV1, AgentOwnerControlV1};
 use crate::viewer::ViewerRuntimeLiveServer;
 use crate::viewer::auth::verify_agency_control_auth_proof;
+use oasis7_agent_api::game::DelegatedActionKindV1;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
@@ -27,7 +28,7 @@ impl crate::runtime::OwnerControlHostAuthority for CurrentOwnerAuthority<'_> {
             .session_policy
             .validate_known_session_key(player_id, public_key)?;
         super::ensure_agent_player_access_runtime(
-            &self.server.world,
+            self.server.world.read_world(),
             &self.server.llm_sidecar,
             agent_id,
             player_id,
@@ -56,13 +57,15 @@ fn operation_payload(command: &AgencyControlOperation) -> Result<Value, String> 
 
 fn action_kind_valid(kind: &str) -> bool {
     matches!(
-        kind,
-        "MoveAgent"
-            | "TransferMaterial"
-            | "BuildFactory"
-            | "ScheduleRecipe"
-            | "WorldRule"
-            | "SiteBeacon"
+        DelegatedActionKindV1::parse(kind),
+        Some(
+            DelegatedActionKindV1::MoveAgent
+                | DelegatedActionKindV1::TransferMaterial
+                | DelegatedActionKindV1::BuildFactory
+                | DelegatedActionKindV1::ScheduleRecipe
+                | DelegatedActionKindV1::WorldRule
+                | DelegatedActionKindV1::SiteBeacon
+        )
     )
 }
 
@@ -135,7 +138,7 @@ impl ViewerRuntimeLiveServer {
             return agency_error(request_id, "player_session_invalid", message);
         }
         if super::ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             request.agent_id.as_str(),
             verified.player_id.as_str(),
@@ -149,7 +152,11 @@ impl ViewerRuntimeLiveServer {
                 "this player is not the bound owner of the requested Agent",
             );
         }
-        let Some(claim) = self.world.current_agent_owner(&request.agent_id) else {
+        let Some(claim) = self
+            .world
+            .read_world()
+            .current_agent_owner(&request.agent_id)
+        else {
             return agency_error(
                 request_id,
                 "owner_source_unavailable",
@@ -273,7 +280,8 @@ impl ViewerRuntimeLiveServer {
             AgencyControlOperation::InstallDelegation { .. }
             | AgencyControlOperation::RevokeDelegation { .. } => {
                 use crate::runtime::{DelegationControlStage, DelegationReplayMatch};
-                match self.world.signed_delegation_control_replay(
+                let local_world = self.world.local_world()?;
+                match local_world.signed_delegation_control_replay(
                     request,
                     &CurrentOwnerAuthority { server: self },
                 ) {
@@ -359,8 +367,8 @@ impl ViewerRuntimeLiveServer {
             kind,
         };
         let _ = owner_id;
-        match self
-            .world
+        let local_world = self.world.local_world()?;
+        match local_world
             .signed_owner_control_replay(request, &CurrentOwnerAuthority { server: self })
         {
             Ok(Some((existing, disposition))) if existing == control => {
@@ -432,7 +440,13 @@ impl ViewerRuntimeLiveServer {
                 "pending intent override requires an exact delegation grant revision",
             );
         }
-        let mut candidate = self.world.clone();
+        let Some(mut candidate) = self.world.local_world().cloned() else {
+            return agency_error(
+                &request.request_id,
+                "canonical_agency_control_unavailable",
+                "local owner control is unavailable in WorldService mirror mode",
+            );
+        };
         let disposition = match candidate
             .apply_signed_owner_control(request, &CurrentOwnerAuthority { server: self })
         {
@@ -451,7 +465,13 @@ impl ViewerRuntimeLiveServer {
         {
             return agency_error(&request.request_id, "auth_nonce_replay", error);
         }
-        self.world = candidate;
+        if let Err(message) = self.world.replace_local_world(candidate) {
+            return agency_error(
+                &request.request_id,
+                "canonical_agency_control_unavailable",
+                message,
+            );
+        }
         AgencyControlResponse::success(
             request.request_id.clone(),
             json!({
@@ -489,7 +509,7 @@ impl ViewerRuntimeLiveServer {
             .as_ref()
             .and_then(|intent| intent.intent_id.clone());
         let agency = super::super::player_agency_projection::project_player_agency_read_model(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             request.agent_id.as_str(),
             current_intent_id.as_deref(),
@@ -600,7 +620,13 @@ impl ViewerRuntimeLiveServer {
                 "grant identity, object, period, or action scope is invalid or unsupported",
             );
         }
-        let mut candidate = self.world.clone();
+        let Some(mut candidate) = self.world.local_world().cloned() else {
+            return agency_error(
+                &request.request_id,
+                "canonical_agency_control_unavailable",
+                "local delegation mutation is unavailable in WorldService mirror mode",
+            );
+        };
         let outcome = match candidate
             .apply_signed_delegation_control(request, &CurrentOwnerAuthority { server: self })
         {
@@ -626,8 +652,14 @@ impl ViewerRuntimeLiveServer {
                 return agency_error(&request.request_id, code, message);
             }
         };
-        if outcome.disposition == DelegationControlDisposition::Applied {
-            self.world = candidate;
+        if outcome.disposition == DelegationControlDisposition::Applied
+            && let Err(message) = self.world.replace_local_world(candidate)
+        {
+            return agency_error(
+                &request.request_id,
+                "canonical_agency_control_unavailable",
+                message,
+            );
         }
         if let Err(error) = self
             .llm_sidecar
@@ -644,7 +676,12 @@ impl ViewerRuntimeLiveServer {
         // Display only: no lifecycle decisions depend on this compatibility read.
         let rows = self
             .world
-            .agent_delegation_authorizations(&request.agent_id)
+            .local_world()
+            .and_then(|world| {
+                world
+                    .agent_delegation_authorizations(&request.agent_id)
+                    .ok()
+            })
             .unwrap_or_default();
         AgencyControlResponse::success(request.request_id.clone(), json!({"authorizations": rows}))
     }

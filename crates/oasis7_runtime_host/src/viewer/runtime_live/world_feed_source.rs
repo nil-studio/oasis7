@@ -33,7 +33,10 @@ impl ViewerRuntimeLiveServer {
             return build_world_feed(
                 &self.config.world_id,
                 self.reorg_epoch,
-                &self.world.journal().events,
+                self.world
+                    .local_world()
+                    .map(|w| w.journal().events.as_slice())
+                    .unwrap_or(&[]),
                 &self.world.state().crises,
                 cursor,
                 limit,

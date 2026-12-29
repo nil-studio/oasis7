@@ -381,12 +381,17 @@ fn compat_snapshot_with_unbound_starter_only_publishes_first_agent_claim_for_unb
     {
         server
             .world
+            .test_world_mut()
             .submit_action(crate::runtime::Action::RegisterAgent {
                 agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.to_string(),
                 pos: crate::viewer::runtime_live::test_first_agent_spawn_pos()
                     .expect("formal release starter spawn"),
             });
-        server.world.step().expect("register unbound starter agent");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("register unbound starter agent");
     }
 
     let snapshot = server.compat_snapshot(Some("unbound-player"));
@@ -648,6 +653,7 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
 
     server
         .world
+        .test_world_mut()
         .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..crate::runtime::GovernanceExecutionPolicy::default()
@@ -655,10 +661,12 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
         .expect("set governance policy");
     server
         .world
+        .test_world_mut()
         .set_agent_reputation_score(primary_agent_id.as_str(), 0)
         .expect("set reputation");
     server
         .world
+        .test_world_mut()
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
             total_supply: 1_000_000_000_000,
             circulating_supply: 1_000_000_000_000,
@@ -666,29 +674,41 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
         });
     server
         .world
+        .test_world_mut()
         .set_main_token_account_balance(primary_agent_id.as_str(), 1_000_000_000_000, 0)
         .expect("seed main token balance");
     server
         .world
+        .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
             agent_id: "agent-claim-target".to_string(),
             pos: crate::geometry::GeoPos::new(0, 0, 0),
         });
-    server.world.step().expect("register claim target");
     server
         .world
+        .test_world_mut()
+        .step()
+        .expect("register claim target");
+    server
+        .world
+        .test_world_mut()
         .submit_action(oasis7_runtime::new_claim_agent_action(
             primary_agent_id.clone(),
             "agent-claim-target".to_string(),
         ));
-    server.world.step().expect("claim target");
+    server.world.test_world_mut().step().expect("claim target");
     server
         .world
+        .test_world_mut()
         .submit_action(oasis7_runtime::new_release_agent_claim_action(
             primary_agent_id.clone(),
             "agent-claim-target".to_string(),
         ));
-    server.world.step().expect("request release");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("request release");
 
     let anonymous_snapshot = server.compat_snapshot(None);
     let anonymous_gameplay = anonymous_snapshot
@@ -751,6 +771,7 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
 
     server
         .world
+        .test_world_mut()
         .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..crate::runtime::GovernanceExecutionPolicy::default()
@@ -758,10 +779,12 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
         .expect("set governance policy");
     server
         .world
+        .test_world_mut()
         .set_agent_reputation_score(primary_agent_id.as_str(), 10)
         .expect("set reputation");
     server
         .world
+        .test_world_mut()
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
             total_supply: 650_000_000_000,
             circulating_supply: 650_000_000_000,
@@ -769,6 +792,7 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
         });
     server
         .world
+        .test_world_mut()
         .set_main_token_account_balance_with_restricted(
             primary_agent_id.as_str(),
             0,
@@ -778,25 +802,33 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
         .expect("seed restricted-only claim balance");
     server
         .world
+        .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
             agent_id: "agent-claim-slot2-target-a".to_string(),
             pos: crate::geometry::GeoPos::new(0, 0, 0),
         });
     server
         .world
+        .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
             agent_id: "agent-claim-slot2-target-b".to_string(),
             pos: crate::geometry::GeoPos::new(0, 0, 0),
         });
-    server.world.step().expect("register claim targets");
     server
         .world
+        .test_world_mut()
+        .step()
+        .expect("register claim targets");
+    server
+        .world
+        .test_world_mut()
         .submit_action(oasis7_runtime::new_claim_agent_action(
             primary_agent_id.clone(),
             "agent-claim-slot2-target-a".to_string(),
         ));
     server
         .world
+        .test_world_mut()
         .step()
         .expect("claim slot 1 using restricted balance");
 
@@ -835,6 +867,7 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
 
     server
         .world
+        .test_world_mut()
         .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..crate::runtime::GovernanceExecutionPolicy::default()
@@ -842,6 +875,7 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
         .expect("set governance policy");
     server
         .world
+        .test_world_mut()
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
             total_supply: 325_000_000_000,
             circulating_supply: 0,
@@ -849,6 +883,7 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
         });
     server
         .world
+        .test_world_mut()
         .set_main_token_treasury_balance(
             crate::runtime::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
             325_000_000_000,
@@ -990,7 +1025,11 @@ fn compat_snapshot_keeps_first_session_loop_for_fresh_llm_session() {
 fn compat_snapshot_keeps_first_session_loop_after_bootstrap_tick_blocked_feedback() {
     let _guard = lock_test_llm_env();
     let mut server = minimal_llm_runtime_server();
-    server.world.step().expect("advance world once");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("advance world once");
     server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
         action: "play".to_string(),

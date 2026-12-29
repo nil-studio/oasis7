@@ -47,8 +47,10 @@ impl ViewerRuntimeLiveServer {
         self.llm_sidecar
             .verify_provider_original_materials(&cognition)?;
         let request = &cognition.request.request_context;
-        let marker = self
-            .world
+        let Some(local_world) = self.world.local_world() else {
+            return Ok(());
+        };
+        let marker = local_world
             .cognition()
             .get("commit_records")
             .and_then(serde_json::Value::as_array)
@@ -68,13 +70,12 @@ impl ViewerRuntimeLiveServer {
         let Some(marker) = marker else {
             return Ok(());
         };
-        let lineage = self
-            .world
+        let lineage = local_world
             .read_runtime_receipt_lineage(marker.receipt_id.as_str())
             .map_err(|error| {
                 format!("Runtime cognition receipt recovery readback failed: {error:?}")
             })?;
-        self.world
+        local_world
             .verify_runtime_receipt_lineage(&lineage)
             .map_err(|error| {
                 format!("Runtime cognition receipt recovery verification failed: {error:?}")
@@ -98,6 +99,8 @@ impl ViewerRuntimeLiveServer {
 
         let existing_feedback = self
             .world
+            .local_world()
+            .ok_or("local Runtime feedback outbox is unavailable in WorldService mirror mode")?
             .runtime_feedback_outbox()
             .map_err(|error| format!("Runtime feedback recovery outbox read failed: {error:?}"))?
             .into_iter()
@@ -151,7 +154,7 @@ impl ViewerRuntimeLiveServer {
         };
         self.llm_sidecar
             .consume_provider_memory_after_receipt(
-                Some(&self.world),
+                Some(self.world.read_world()),
                 request.agent_subject.as_str(),
                 feedback.clone(),
                 &lineage,
@@ -192,15 +195,21 @@ impl ViewerRuntimeLiveServer {
                 simulator_action,
             );
         }
-        if self.world.pending_actions_len() != 0 {
+        let local_world = self.world.local_world().ok_or_else(|| {
+            ProviderRuntimeActionCommitError::Message(
+                "local provider cognition commit is unavailable in WorldService mirror mode"
+                    .to_string(),
+            )
+        })?;
+        if local_world.pending_actions_len() != 0 {
             return Err(ProviderRuntimeActionCommitError::Message(
                 "Runtime has pending actions; provider cognition action rejected".to_string(),
             ));
         }
 
-        let (request, response_artifact) = provider_cognition_commit_inputs(&self.world, cognition)
+        let (request, response_artifact) = provider_cognition_commit_inputs(local_world, cognition)
             .map_err(ProviderRuntimeActionCommitError::Message)?;
-        let mut transaction = self.world.clone();
+        let mut transaction = local_world.clone();
         let explanation = cognition
             .response
             .base_decision_response
@@ -233,13 +242,13 @@ impl ViewerRuntimeLiveServer {
         ) {
             Ok(result) => result,
             Err(crate::runtime::ProviderCognitionCommitError::AgencyBinding(error)) => {
-                self.world = transaction;
+                let _ = self.world.replace_local_world(transaction);
                 return Err(ProviderRuntimeActionCommitError::Message(format!(
                     "Runtime agency binding rejected: {error:?}"
                 )));
             }
             Err(crate::runtime::ProviderCognitionCommitError::Commit(error)) => {
-                self.world = transaction;
+                let _ = self.world.replace_local_world(transaction);
                 return Err(
                     if matches!(
                         classify_cognition_commit_error(&error),
@@ -254,7 +263,9 @@ impl ViewerRuntimeLiveServer {
                 );
             }
         };
-        self.world = transaction;
+        self.world
+            .replace_local_world(transaction)
+            .map_err(|message| ProviderRuntimeActionCommitError::Message(message.to_string()))?;
         let action_id = committed
             .action_id
             .strip_prefix("action:")
@@ -284,15 +295,20 @@ impl ViewerRuntimeLiveServer {
             Some(&cognition.request.request_context),
         )
         .map_err(ProviderRuntimeActionCommitError::PostCommit)?;
-        let lineage = self
-            .world
+        let local_world = self.world.local_world().ok_or_else(|| {
+            ProviderRuntimeActionCommitError::PostCommit(
+                "local Runtime receipt readback is unavailable in WorldService mirror mode"
+                    .to_string(),
+            )
+        })?;
+        let lineage = local_world
             .read_runtime_receipt_lineage(returned_lineage.receipt_id.as_str())
             .map_err(|error| {
                 ProviderRuntimeActionCommitError::PostCommit(format!(
                     "Runtime cognition receipt readback failed: {error:?}"
                 ))
             })?;
-        self.world
+        local_world
             .verify_runtime_receipt_lineage(&lineage)
             .map_err(|error| {
                 ProviderRuntimeActionCommitError::PostCommit(format!(
@@ -348,7 +364,7 @@ impl ViewerRuntimeLiveServer {
             .unwrap_or(feedback);
         self.llm_sidecar
             .consume_provider_memory_after_receipt(
-                Some(&self.world),
+                Some(self.world.read_world()),
                 cognition.request.request_context.agent_subject.as_str(),
                 feedback.clone(),
                 &lineage,
@@ -490,7 +506,7 @@ impl ViewerRuntimeLiveServer {
                     )
                 })?;
             let payload = provider_service_cognition_payload(
-                &self.world,
+                self.world.read_world(),
                 runtime_action,
                 cognition,
                 signer,

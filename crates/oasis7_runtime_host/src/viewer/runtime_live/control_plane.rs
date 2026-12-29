@@ -115,7 +115,7 @@ impl ViewerRuntimeLiveServer {
         public_key: Option<&str>,
     ) -> Result<(), PromptControlError> {
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             player_id,
@@ -154,7 +154,7 @@ impl ViewerRuntimeLiveServer {
         public_key: Option<&str>,
     ) -> Result<(), AgentChatError> {
         let mapped = ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             player_id,
@@ -244,9 +244,9 @@ impl ViewerRuntimeLiveServer {
         if self.chain_link_enabled() {
             return;
         }
-        if let Err(error) =
-            self.world
-                .reconcile_agent_intent_receipt(crate::runtime::AgentIntentReference {
+        if let Some(world) = self.world.local_world_mut()
+            && let Err(error) =
+                world.reconcile_agent_intent_receipt(crate::runtime::AgentIntentReference {
                     agent_id,
                     intent_id,
                     request_digest,
@@ -267,7 +267,7 @@ impl ViewerRuntimeLiveServer {
         }
         let (replies, failures) = self
             .llm_sidecar
-            .drain_provider_agent_chat_replies_with_identity(&self.world);
+            .drain_provider_agent_chat_replies_with_identity(self.world.read_world());
         for (pending, message) in replies {
             let current = self
                 .world
@@ -322,16 +322,22 @@ impl ViewerRuntimeLiveServer {
                 failure.pending.intent_id.as_deref(),
                 failure.pending.request_digest.as_deref(),
             ) {
-                self.world
-                    .record_agent_provider_failure(
-                        crate::runtime::AgentIntentReference {
-                            agent_id: failure.pending.agent_id.as_str(),
-                            intent_id,
-                            request_digest,
-                        },
-                        disposition,
-                    )
-                    .err()
+                match self.world.local_world_mut() {
+                    Some(world) => world
+                        .record_agent_provider_failure(
+                            crate::runtime::AgentIntentReference {
+                                agent_id: failure.pending.agent_id.as_str(),
+                                intent_id,
+                                request_digest,
+                            },
+                            disposition,
+                        )
+                        .err(),
+                    None => Some(crate::runtime::WorldError::ResourceBalanceInvalid {
+                        reason: "local provider failure recording is unavailable in WorldService mirror mode"
+                            .to_string(),
+                    }),
+                }
             } else {
                 Some(crate::runtime::WorldError::ResourceBalanceInvalid {
                     reason: "provider chat failure has no durable intent identity".to_string(),
@@ -359,7 +365,11 @@ impl ViewerRuntimeLiveServer {
     }
 
     fn next_virtual_event_id(&mut self) -> u64 {
-        let floor = latest_runtime_event_seq(&self.world)
+        let floor = self
+            .world
+            .local_world()
+            .map(latest_runtime_event_seq)
+            .unwrap_or(0)
             .saturating_add(1)
             .max(1);
         if self.next_virtual_event_id < floor {

@@ -172,15 +172,22 @@ fn compat_snapshot_omits_wait_quote_after_synchronous_existing_first_agent_claim
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .expect("runtime server");
-    server.world = crate::runtime::World::new_production_hardened();
     server
         .world
+        .replace_test_world(crate::runtime::World::new_production_hardened());
+    server
+        .world
+        .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
             agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.to_string(),
             pos: crate::viewer::runtime_live::test_first_agent_spawn_pos()
                 .expect("formal release starter spawn"),
         });
-    server.world.step().expect("register existing first Agent");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("register existing first Agent");
 
     let (public_key, private_key) = test_signer(222);
     register_runtime_session(

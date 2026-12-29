@@ -234,7 +234,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
         "rollback_operator_authorization_expired"
     );
     let replay = request.clone();
-    let world_before_receipt_failure = server.world.clone();
+    let world_before_receipt_failure = server.world.test_world().clone();
     let nonces_before_receipt_failure = server.consumed_rollback_operator_nonces.clone();
     server.set_recovery_fault_injection(Some(
         crate::viewer::runtime_live::recovery::RuntimeRecoveryFaultInjection::AckEncode,
@@ -303,7 +303,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
     let restored_generation: RuntimeAuthoritativeRecoveryGeneration =
         serde_json::from_slice(&restored.recovery_metadata).expect("decode generation");
     let mut restarted = minimal_runtime_server();
-    restarted.world = restored.world.clone();
+    restarted.world.replace_test_world(restored.world.clone());
     restarted.rollback_intents = restored_generation.rollback_intents;
     restarted.reorg_epoch = restored_generation.reorg_epoch;
     restarted.consumed_rollback_operator_nonces =
@@ -476,7 +476,7 @@ fn missing_action_attribution_is_explicit_fail_closed_census_evidence() {
             .sign(&resolution.canonical_signing_payload().expect("payload"))
             .to_bytes(),
     );
-    let world_before_receipt_failure = server.world.clone();
+    let world_before_receipt_failure = server.world.test_world().clone();
     let nonces_before_receipt_failure = server.consumed_rollback_operator_nonces.clone();
     server.set_recovery_fault_injection(Some(
         crate::viewer::runtime_live::recovery::RuntimeRecoveryFaultInjection::AckEncode,

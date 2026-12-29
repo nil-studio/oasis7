@@ -25,6 +25,7 @@ fn runtime_background_play_retries_transient_llm_access_failure_after_prior_prog
     .expect("runtime server");
     server
         .world
+        .test_world_mut()
         .step()
         .expect("advance world once before failure");
 
@@ -87,6 +88,7 @@ fn runtime_background_play_stops_after_retry_budget_exhausted() {
     .expect("runtime server");
     server
         .world
+        .test_world_mut()
         .step()
         .expect("advance world once before failure");
 

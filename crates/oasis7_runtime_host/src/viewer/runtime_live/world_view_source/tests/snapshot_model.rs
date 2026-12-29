@@ -10,7 +10,9 @@ fn snapshot_model_borrows_published_state_before_recovery_and_drops_local_bindin
     mirror
         .node_main_token_account_bindings
         .insert("local".into(), "account".into());
-    server.world = crate::world::new_with_state(mirror);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(mirror));
 
     let mut embedded = server.world.snapshot();
     let published = server.published_verified_service_view().unwrap();
@@ -329,7 +331,7 @@ fn same_height_repair_restores_snapshot_bytes_cursor_and_candidate_root() {
 
     // The local world has changed since the read. Compatibility output must
     // describe the current embedded snapshot without acknowledging it.
-    server.world.step().unwrap();
+    server.world.test_world_mut().step().unwrap();
     let drift = server.compat_snapshot_for_session(&mut session);
     let embedded = drift.runtime_snapshot.as_ref().unwrap();
     assert_ne!(drift.time, before.time);
@@ -441,7 +443,11 @@ fn completed_service_intent(
             .unwrap(),
         );
     });
-    server.world = crate::world::new_with_state(view.projection().state.clone());
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(
+            view.projection().state.clone(),
+        ));
     server.install_test_recovery_view(view);
     server
 }
@@ -475,7 +481,9 @@ fn player_intent_requires_matching_publication_and_never_borrows_mirror_receipts
         .as_mut()
         .unwrap()
         .summary = "Mirror only".into();
-    server.world = crate::world::new_with_state(state);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(state));
     assert!(
         server
             .compat_snapshot(Some("owner"))
@@ -655,7 +663,7 @@ fn only_recipe_completion_installs_the_published_batch_binding() {
     for recipe in [false, true] {
         use super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate;
         let mut server = fixture();
-        let mut source = server.world.clone();
+        let mut source = server.world.test_world().clone();
         source
             .bind_cognition_runtime("view-world", "branch", 0, None, "pending", 0)
             .unwrap();

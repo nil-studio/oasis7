@@ -72,7 +72,7 @@ impl ViewerRuntimeLiveServer {
             .validate_known_session_key(player_id, key)
             .ok()?;
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             player_id,

@@ -121,7 +121,7 @@ fn persisted_player_attribution_rejects_later_system_authored_resolution_atomica
     let mut restarted =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("restart server");
-    restarted.world = restored.world;
+    restarted.world.replace_test_world(restored.world);
     restarted.rollback_intents = generation.rollback_intents;
     restarted.reorg_epoch = generation.reorg_epoch;
     restarted.consumed_rollback_operator_nonces = generation.consumed_rollback_operator_nonces;
@@ -215,7 +215,7 @@ fn complete_receipt_requires_governance_auth_and_replay_stays_rejected_after_res
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("restarted server");
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    restarted.world = restored.world;
+    restarted.world.replace_test_world(restored.world);
     restarted.rollback_intents = generation.rollback_intents;
     restarted.reorg_epoch = generation.reorg_epoch;
     restarted.consumed_rollback_operator_nonces = generation.consumed_rollback_operator_nonces;
@@ -305,11 +305,15 @@ fn recovery_rejects_a_stale_generation_but_accepts_an_older_receipt_in_the_curre
     let first = rollback(&mut server, "history-a");
     let stale = read();
     stale
-        .validate_rollback_history(&server.world)
+        .validate_rollback_history(server.world.test_world())
         .expect("first generation");
     let second = rollback(&mut server, "history-b");
     assert_eq!(second.committed_reorg_epoch, 2);
-    assert!(stale.validate_rollback_history(&server.world).is_err());
+    assert!(
+        stale
+            .validate_rollback_history(server.world.test_world())
+            .is_err()
+    );
     let request =
         signed_receipt_access_request("history-a", "governance-bob", "history-read", &governance);
     let (ack, _) = server
@@ -320,7 +324,7 @@ fn recovery_rejects_a_stale_generation_but_accepts_an_older_receipt_in_the_curre
     assert_eq!(current.ack.reorg_epoch, 1);
     assert_eq!(current.reorg_epoch, 2);
     current
-        .validate_rollback_history(&server.world)
+        .validate_rollback_history(server.world.test_world())
         .expect("current history");
     assert_eq!(server.reorg_epoch, 2);
 }

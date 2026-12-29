@@ -653,7 +653,7 @@ fn provider_transport_exhaustion_closes_recovered_runtime_prefix_before_release(
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .expect("Runtime live server");
-    server.world = world;
+    server.world.replace_test_world(world);
     server
         .llm_sidecar
         .provider_agent_ids
@@ -674,7 +674,7 @@ fn provider_transport_exhaustion_closes_recovered_runtime_prefix_before_release(
     let _trace = server
         .enqueue_llm_action_from_sidecar()
         .expect_err("transport exhaustion must return a typed terminal trace");
-    let events = server.world.cognition()["cognition_journal"]["events"]
+    let events = server.world.test_world().cognition()["cognition_journal"]["events"]
         .as_array()
         .expect("Runtime cognition journal events");
     assert!(
@@ -695,7 +695,12 @@ fn provider_transport_exhaustion_closes_recovered_runtime_prefix_before_release(
         "recovery must append a failed Runtime completion: {events:?}"
     );
     assert!(
-        server.world.cognition_in_flight_wakes().unwrap().is_empty(),
+        server
+            .world
+            .test_world()
+            .cognition_in_flight_wakes()
+            .unwrap()
+            .is_empty(),
         "a recovered provider failure must not leave a Runtime wake in flight"
     );
 }
@@ -791,10 +796,10 @@ fn restored_mismatched_or_missing_active_identity_terminalizes_runtime_and_feedb
                 .with_provider_lineage_store(path.clone()),
         )
         .expect("Runtime live server");
-        server.world = world;
+        server.world.replace_test_world(world);
         server
             .llm_sidecar
-            .restore_provider_lineage(&server.world)
+            .restore_provider_lineage(server.world.test_world())
             .expect("restore active identity");
         assert!(
             server
@@ -811,7 +816,7 @@ fn restored_mismatched_or_missing_active_identity_terminalizes_runtime_and_feedb
         let _trace = server
             .enqueue_llm_action_from_sidecar()
             .expect_err("must emit terminal recovery trace");
-        let events = server.world.cognition()["cognition_journal"]["events"]
+        let events = server.world.test_world().cognition()["cognition_journal"]["events"]
             .as_array()
             .expect("Runtime cognition journal events");
         assert!(events.iter().any(|event| {
@@ -827,6 +832,7 @@ fn restored_mismatched_or_missing_active_identity_terminalizes_runtime_and_feedb
         }));
         let feedback = server
             .world
+            .test_world()
             .runtime_feedback_outbox()
             .expect("Runtime feedback outbox");
         assert!(feedback.iter().any(|record| {
@@ -910,18 +916,28 @@ fn provider_wake_handoff_failure_retains_terminal_identity_for_recovery() {
     // An unresolved wake belongs only to its own Agent. A completed sibling
     // response in the queue must still make progress in the next control
     // pass while the wake retry continues to fail.
-    server.world.submit_action(RuntimeAction::RegisterAgent {
-        agent_id: "agent-wake-sibling".to_string(),
-        pos: GeoPos::new(0, 0, 0),
-    });
-    server.world.step().expect("register wake recovery sibling");
     server
         .world
+        .test_world_mut()
+        .submit_action(RuntimeAction::RegisterAgent {
+            agent_id: "agent-wake-sibling".to_string(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("register wake recovery sibling");
+    server
+        .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-wake-sibling")
         .expect("install sibling Runtime capability and cognition provision");
     provider_wake_stack_diag("sibling-world-ready");
-    let sibling_cognition =
-        super::lineage_tests::queued_wait_cognition(&mut server.world, "agent-wake-sibling");
+    let sibling_cognition = super::lineage_tests::queued_wait_cognition(
+        server.world.test_world_mut(),
+        "agent-wake-sibling",
+    );
     let fenced_provider = crate::simulator::MockDecisionProvider::new("wake-recovery-fenced");
     let fenced_behavior = crate::simulator::ProviderBackedAgentBehavior::new_legacy_compatibility(
         "agent-wake-recovery",

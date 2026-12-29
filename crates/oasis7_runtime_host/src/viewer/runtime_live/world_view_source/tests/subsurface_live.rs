@@ -55,7 +55,7 @@ fn signed_enable_and_survey_subsurface_pocket_reveals_and_projects_pivot() {
     let slot = serde_json::from_value(json!({"slot_id":"s.a","owner_id":"a","host_target":{"target_kind":"site","site_id":"site.alpha"},"kind":"sensor_pack","remaining_service_units":4,"commissioned_at_tick":0,"source_receipt_id":"r.a"})).unwrap();
     bp.mounted_slots.insert("s.a".into(), slot);
     st.store_capability_backpressure_registry(&bp);
-    s.world = crate::world::new_with_state(st);
+    s.world.replace_test_world(crate::world::new_with_state(st));
     let env = SiteFragmentEnvironmentBindingV1 {
         site_id: "site.alpha".into(),
         location_id: "loc.alpha".into(),
@@ -65,7 +65,10 @@ fn signed_enable_and_survey_subsurface_pocket_reveals_and_projects_pivot() {
         is_micro_depot: false,
         manifest_version: 1,
     };
-    s.world.bind_site_fragment_environment(env).unwrap();
+    s.world
+        .test_world_mut()
+        .bind_site_fragment_environment(env)
+        .unwrap();
     let en = signed(
         &s,
         "r1",

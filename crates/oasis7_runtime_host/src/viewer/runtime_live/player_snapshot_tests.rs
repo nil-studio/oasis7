@@ -84,7 +84,9 @@ fn player_frame_and_recovery_ignore_same_tick_mirror_drift() {
     let mut session = negotiate(&mut server);
     let mut mirror = server.world.state().clone();
     mirror.agents.remove("a");
-    server.world = crate::world::new_with_state(mirror);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(mirror));
     let first = request(&mut server, &mut session, ViewerRequest::RequestSnapshot);
     assert_eq!(
         first[0]["snapshot"]["model"]["agents"]["a"]["pos"]["x_cm"],
@@ -275,6 +277,7 @@ fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
         .insert("a".into(), "owner".into());
     server
         .world
+        .test_world_mut()
         .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..crate::runtime::GovernanceExecutionPolicy::default()
@@ -304,6 +307,7 @@ fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
 
     // In offline mode, the local world's governance_execution_policy applies.
     server.config.world_service = None;
+    server.world.sync_mode(false);
     let offline = server.project_player_gameplay(
         &state,
         None,

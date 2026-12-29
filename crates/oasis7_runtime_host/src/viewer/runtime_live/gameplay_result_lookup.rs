@@ -5,7 +5,6 @@ use crate::viewer::GameplayActionRequest;
 use crate::world_service::client::WorldServicePort;
 use oasis7_client_api::world_service::{
     IntentOutcome, LookupIntentRequest, WORLD_SERVICE_CONTRACT_VERSION,
-    is_valid_intent_rejection_code,
 };
 
 pub(super) struct PreparedGameplayLookup {
@@ -88,35 +87,15 @@ impl ViewerRuntimeLiveServer {
                 .map_err(|e| e.to_string())
         })();
         prepared.status = match result {
-            Ok(response) => match response.outcome {
-                IntentOutcome::Committed { receipt, .. } => {
+            Ok(response) => {
+                let disposition =
+                    super::world_service_link::classify_public_intent_outcome(&response.outcome);
+                prepared.rejection_code = disposition.public_reason.map(str::to_owned);
+                if let IntentOutcome::Committed { receipt, .. } = response.outcome {
                     prepared.receipt = Some(receipt);
-                    "committed"
                 }
-                IntentOutcome::Rejected {
-                    reason,
-                    rejection_code,
-                } => {
-                    prepared.rejection_code = Some(
-                        rejection_code
-                            .as_deref()
-                            .filter(|code| is_valid_intent_rejection_code(code))
-                            .unwrap_or_else(|| {
-                                super::world_service_link::world_service_error_kind_label(&reason)
-                            })
-                            .to_owned(),
-                    );
-                    "rejected"
-                }
-                IntentOutcome::Expired => {
-                    prepared.rejection_code = Some("world_service_intent_expired".into());
-                    "expired"
-                }
-                IntentOutcome::Received { .. } => "received",
-                IntentOutcome::Pending => "pending",
-                IntentOutcome::Unknown => "unknown",
-                IntentOutcome::HistoryUnavailable => "history_unavailable",
-            },
+                disposition.stage
+            }
             Err(_) => "unavailable",
         };
         Some(prepared)

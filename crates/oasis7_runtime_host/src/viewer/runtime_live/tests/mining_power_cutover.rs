@@ -67,13 +67,18 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
         if server.world.state().starter_first_product_settled() {
             break;
         }
-        server.world.step().expect("settle first smelter run");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("settle first smelter run");
     }
     assert!(server.world.state().starter_first_product_settled());
 
     // Bridge iron_ingot to builder ledger and build Radiation Power Plant MK1 + Miner MK1 via authenticated gameplay actions.
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(MaterialLedgerId::agent(agent_id.as_str()), "iron_ingot", 24)
         .expect("seed post-first-product iron_ingot");
 
@@ -114,10 +119,22 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
                 private_key.as_str(),
             ))
             .expect("submit progression build gameplay action");
-        server.world.step().expect("start progression build");
-        server.world.step().expect("complete progression build");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("start progression build");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("complete progression build");
     }
-    server.world.step().expect("periodic radiation power tick");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("periodic radiation power tick");
 
     let active_snapshot = server.compat_snapshot(Some("player-a"));
     let active_gameplay = active_snapshot
@@ -154,7 +171,9 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
     recycled_state
         .factories
         .remove(crate::viewer::FACTORY_SMELTER_MK1);
-    server.world = crate::runtime::World::new_with_state(recycled_state);
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_with_state(recycled_state));
     let recycled_snapshot = server.compat_snapshot(Some("player-a"));
     let recycled_actions = &recycled_snapshot
         .player_gameplay

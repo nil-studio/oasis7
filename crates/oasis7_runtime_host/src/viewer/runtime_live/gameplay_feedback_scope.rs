@@ -266,7 +266,7 @@ impl ViewerRuntimeLiveServer {
             && session.current_player_id.as_deref() == Some(owner.player_id.as_str())
             && self.private_chat_owner_is_current(owner)
             && control_plane::ensure_agent_player_access_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 agent_id,
                 &owner.player_id,

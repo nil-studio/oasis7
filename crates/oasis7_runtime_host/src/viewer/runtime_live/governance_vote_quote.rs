@@ -47,7 +47,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             actor_id,
             verified.player_id.as_str(),
@@ -59,7 +59,7 @@ impl ViewerRuntimeLiveServer {
             action_id: Some("quote_governance_vote".to_string()),
             target_agent_id: err.agent_id,
         })?;
-        let quote = self.world.governance_vote_quote(request.proposal_key.as_str(), actor_id, request.option.as_str(), request.weight).map_err(|_| GameplayActionError { code: "governance_vote_quote_unavailable".to_string(), message: "Governance vote quote is unavailable because the proposal is not open or the requested vote is invalid.".to_string(), action_id: Some("quote_governance_vote".to_string()), target_agent_id: Some(actor_id.to_string()) })?;
+        let quote = self.world.read_world().governance_vote_quote(request.proposal_key.as_str(), actor_id, request.option.as_str(), request.weight).map_err(|_| GameplayActionError { code: "governance_vote_quote_unavailable".to_string(), message: "Governance vote quote is unavailable because the proposal is not open or the requested vote is invalid.".to_string(), action_id: Some("quote_governance_vote".to_string()), target_agent_id: Some(actor_id.to_string()) })?;
         Ok(GovernanceVoteQuotePreflight {
             proposal_id: quote.proposal_id,
             proposal_topic: quote.proposal_topic,

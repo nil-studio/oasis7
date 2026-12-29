@@ -276,10 +276,10 @@ fn legacy_sidecar_wake_recovery_handoff_clears_fence_without_provider_redispatch
             .with_provider_lineage_store(path.clone()),
     )
     .expect("Runtime live server");
-    server.world = world;
+    server.world.replace_test_world(world);
     server
         .llm_sidecar
-        .restore_provider_lineage(&server.world)
+        .restore_provider_lineage(server.world.test_world())
         .expect("restore legacy wake recovery checkpoint");
     server
         .retry_provider_wake_recovery()
@@ -287,6 +287,7 @@ fn legacy_sidecar_wake_recovery_handoff_clears_fence_without_provider_redispatch
     assert!(
         server
             .world
+            .test_world()
             .cognition_in_flight_wakes()
             .expect("Runtime in-flight wake readback")
             .is_empty(),
@@ -311,7 +312,7 @@ fn legacy_sidecar_wake_recovery_handoff_clears_fence_without_provider_redispatch
             .contains_key(wake.agent_id.as_str())
     );
     assert_eq!(
-        server.world.cognition_execution_metrics()["provider_invocation_count"],
+        server.world.test_world().cognition_execution_metrics()["provider_invocation_count"],
         0
     );
     let _ = std::fs::remove_file(path);

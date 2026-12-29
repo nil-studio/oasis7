@@ -15,6 +15,8 @@ mod coherence_tests;
 mod formal_refresh;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod formal_tests;
+mod intent_disposition;
+pub(super) use intent_disposition::classify_public_intent_outcome;
 
 pub(super) fn coherence_trace_request_kind(request: &ViewerRequest) -> &'static str {
     match request {
@@ -485,7 +487,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         original: &T,
     ) -> Result<WorldServiceGameplaySubmission, GameplayActionError> {
-        use oasis7_client_api::world_service::{IntentOutcome, is_valid_intent_rejection_code};
+        use oasis7_client_api::world_service::IntentOutcome;
         let bytes = serde_json::to_vec(original).map_err(|e| GameplayActionError {
             code: "world_service_invalid_request".into(),
             message: e.to_string(),
@@ -544,25 +546,21 @@ impl ViewerRuntimeLiveServer {
             }
             _ => (IntentOutcome::Unknown, None),
         };
+        let disposition = classify_public_intent_outcome(&observed.0);
         match observed {
-            (
-                IntentOutcome::Rejected {
-                    reason,
-                    rejection_code,
-                },
-                _,
-            ) => {
-                let code = rejection_code
-                    .as_deref()
-                    .filter(|code| is_valid_intent_rejection_code(code))
-                    .unwrap_or_else(|| world_service_error_kind_label(&reason));
+            (IntentOutcome::Rejected { .. }, _) => {
+                let code = disposition
+                    .public_reason
+                    .unwrap_or("world_service_intent_rejected");
                 Err(error(
                     code,
                     "world service rejected the original request".into(),
                 ))
             }
             (IntentOutcome::Expired, _) => Err(error(
-                "world_service_intent_expired",
+                disposition
+                    .public_reason
+                    .unwrap_or("world_service_intent_expired"),
                 "world service expired the original request".into(),
             )),
             (IntentOutcome::Committed { receipt, .. }, Some(accepted_at_tick)) => {
@@ -587,14 +585,12 @@ impl ViewerRuntimeLiveServer {
                         origin,
                         Self::make_player_gameplay_feedback(
                             action_id.as_deref().unwrap_or("world_service_intent"),
-                            "committed",
+                            disposition.stage,
                             "original signed request has an authenticated canonical disposition",
                             None,
                             target_agent_id.clone(),
                             None,
-                            Some(
-                                "inspect the committed view and receipt for actual effects".into(),
-                            ),
+                            Some(disposition.hint.into()),
                             0,
                             0,
                         ),
@@ -604,29 +600,21 @@ impl ViewerRuntimeLiveServer {
                     runtime_action_id: committed_action_id,
                     consensus_action_payload_hash: payload_hash,
                     accepted_at_tick,
-                    status: "committed",
+                    status: disposition.stage,
                 })
             }
-            (
-                outcome @ (IntentOutcome::Received { .. } | IntentOutcome::Pending),
-                Some(accepted_at_tick),
-            ) => {
-                let status = if matches!(outcome, IntentOutcome::Received { .. }) {
-                    "received"
-                } else {
-                    "pending"
-                };
+            (IntentOutcome::Received { .. } | IntentOutcome::Pending, Some(accepted_at_tick)) => {
                 if let Some(origin) = origin.clone() {
                     self.set_request_gameplay_feedback(
                         origin,
                         Self::make_player_gameplay_feedback(
                             action_id.as_deref().unwrap_or("world_service_intent"),
-                            status,
+                            disposition.stage,
                             "intent received; no committed world effect yet",
                             None,
                             target_agent_id.clone(),
                             None,
-                            Some("wait for the original request outcome".into()),
+                            Some(disposition.hint.into()),
                             0,
                             0,
                         ),
@@ -640,7 +628,7 @@ impl ViewerRuntimeLiveServer {
                     runtime_action_id: 0,
                     consensus_action_payload_hash: None,
                     accepted_at_tick,
-                    status,
+                    status: disposition.stage,
                 })
             }
             // A missing signed tick cannot be filled with the Viewer clock.
@@ -688,24 +676,6 @@ pub(super) fn extract_gameplay_payload_context(
             extract_gameplay_json_context(bytes)
         }
         _ => (None, None),
-    }
-}
-
-pub(super) fn world_service_error_kind_label(
-    kind: &oasis7_client_api::world_service::WorldServiceErrorKind,
-) -> &'static str {
-    use oasis7_client_api::world_service::WorldServiceErrorKind;
-    match kind {
-        WorldServiceErrorKind::UnsupportedContract => "unsupported_contract",
-        WorldServiceErrorKind::UnsupportedCapability => "unsupported_capability",
-        WorldServiceErrorKind::Unauthorized => "unauthorized",
-        WorldServiceErrorKind::Conflict => "conflict",
-        WorldServiceErrorKind::Unavailable => "unavailable",
-        WorldServiceErrorKind::AssuranceUnavailable => "assurance_unavailable",
-        WorldServiceErrorKind::ReadNotCaughtUp => "read_not_caught_up",
-        WorldServiceErrorKind::HistoryUnavailable => "history_unavailable",
-        WorldServiceErrorKind::CursorExpired => "cursor_expired",
-        WorldServiceErrorKind::ResyncRequired => "resync_required",
     }
 }
 

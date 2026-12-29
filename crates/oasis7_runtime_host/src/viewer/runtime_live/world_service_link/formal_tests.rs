@@ -289,7 +289,9 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     // A non-spatial mutation of an empty installation still requires repair.
     let mut drift = viewer.world.state().clone();
     drift.reputation_scores.insert("local-drift".into(), 100);
-    viewer.world = crate::world::new_with_state(drift);
+    viewer
+        .world
+        .replace_test_world(crate::world::new_with_state(drift));
     let repair = fetch();
     assert!(repair.repeated_read);
     assert!(!viewer.can_reuse_service_refresh(&repair).unwrap());

@@ -231,6 +231,7 @@ fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readab
     );
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(
             crate::runtime::MaterialLedgerId::agent(agent_id.as_str()),
             "iron_ingot",
@@ -239,6 +240,7 @@ fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readab
         .expect("seed local inventory");
     server
         .world
+        .test_world_mut()
         .set_material_balance("iron_ingot", 2)
         .expect("seed world inventory");
     let state_before = server.world.state().clone();
@@ -447,6 +449,7 @@ fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
     server.snapshot_config.economy.refine_hardware_yield_ppm = 1_000;
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -455,6 +458,7 @@ fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
         .expect("seed electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -493,6 +497,7 @@ fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
 
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -513,6 +518,7 @@ fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
 
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -532,6 +538,7 @@ fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
 
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -568,6 +575,7 @@ fn runtime_power_survival_quote_covers_buy_legacy_harvest_and_location_redaction
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -792,6 +800,7 @@ fn runtime_refine_quote_does_not_require_or_mutate_gameplay_readiness() {
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -839,6 +848,7 @@ fn runtime_collect_data_quotes_and_submits_the_exact_authenticated_request() {
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -847,6 +857,7 @@ fn runtime_collect_data_quotes_and_submits_the_exact_authenticated_request() {
         .expect("seed electricity");
     let data_before = server
         .world
+        .test_world()
         .agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -901,10 +912,15 @@ fn runtime_collect_data_quotes_and_submits_the_exact_authenticated_request() {
     };
     assert_eq!(ack.action_id, "collect_data");
     assert_eq!(ack.target_agent_id, agent_id);
-    server.world.step().expect("apply collect data");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("apply collect data");
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_resource_balance(
                 agent_id.as_str(),
                 oasis7_agent_api::world_action::ResourceKind::Data
@@ -933,6 +949,7 @@ fn runtime_refine_quote_service_mode_rejects_local_economy_fallback_after_authen
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             &agent,
             oasis7_agent_api::world_action::ResourceKind::Data,

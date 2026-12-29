@@ -15,10 +15,12 @@ fn runtime_gameplay_action_promotes_to_generic_midloop_after_governance_ready() 
         .clone();
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund governance-ready agent electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, i64::MAX)
         .expect("fund governance-ready agent data");
     let smelter_site_ledger = MaterialLedgerId::site(
@@ -33,14 +35,17 @@ fn runtime_gameplay_action_promotes_to_generic_midloop_after_governance_ready() 
     );
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger.clone(), "iron_ingot", 200)
         .expect("seed governance alloy iron ingot");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger, "copper_wire", 200)
         .expect("seed governance alloy copper wire");
     server
         .world
+        .test_world_mut()
         .set_resource_balance(ResourceKind::Electricity, 2_000);
     let gameplay =
         expect_player_gameplay(&mut server, "player gameplay after governance-ready output");
@@ -194,6 +199,7 @@ fn runtime_gameplay_actions_expose_scale_out_and_governance_recipes_once_assembl
     ] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(assembler_site_ledger.clone(), kind, amount)
             .expect("seed governance-ready assembler site ledger");
     }
@@ -253,13 +259,20 @@ fn runtime_gameplay_action_drops_midloop_ready_after_last_capability_is_recycled
         IndustryStage::Governance
     );
 
-    server.world.submit_action(Action::RecycleFactory {
-        operator_agent_id: agent_id,
-        factory_id: "factory.smelter.mk1".to_string(),
-    });
-    server.world.step().expect("recycle smelter capability");
+    server
+        .world
+        .test_world_mut()
+        .submit_action(Action::RecycleFactory {
+            operator_agent_id: agent_id,
+            factory_id: "factory.smelter.mk1".to_string(),
+        });
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("recycle smelter capability");
 
-    assert!(!server.world.has_factory("factory.smelter.mk1"));
+    assert!(!server.world.test_world().has_factory("factory.smelter.mk1"));
     assert_eq!(
         server.world.state().industry_progress.stage,
         IndustryStage::Bootstrap
@@ -414,7 +427,7 @@ fn service_gameplay_rejection_does_not_initialize_local_model() {
     );
     // A service rejection may not cause local model or execution fallback.
     let before_world = serde_json::to_value(server.world.snapshot()).unwrap();
-    let before_events = server.world.journal().events.clone();
+    let before_events = server.world.test_world().journal().events.clone();
     let before_provider = server.test_canonical_provider_summary();
     let before_session = serde_json::to_value(&server.session_policy).unwrap();
     let before_height = server.last_chain_committed_height;
@@ -426,14 +439,14 @@ fn service_gameplay_rejection_does_not_initialize_local_model() {
         serde_json::to_value(server.world.snapshot()).unwrap(),
         before_world
     );
-    assert_eq!(server.world.journal().events, before_events);
+    assert_eq!(server.world.test_world().journal().events, before_events);
     assert_eq!(server.test_canonical_provider_summary(), before_provider);
     assert_eq!(
         serde_json::to_value(&server.session_policy).unwrap(),
         before_session
     );
     assert_eq!(server.last_chain_committed_height, before_height);
-    assert!(!server.world.has_factory("factory.smelter.mk1"));
+    assert!(!server.world.test_world().has_factory("factory.smelter.mk1"));
     assert!(server.pending_world_service_gameplay.is_empty());
 }
 
@@ -446,6 +459,7 @@ fn runtime_starter_causal_delta_surfaces_colocated_handoff_guidance_and_quote() 
     let builder = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(builder.clone(), "iron_ingot", 6)
         .expect("seed causal builder delta");
     build_first_smelter_via_gameplay_action(
@@ -466,10 +480,14 @@ fn runtime_starter_causal_delta_surfaces_colocated_handoff_guidance_and_quote() 
         },
     )
     .expect("build smelter iron_ingot action");
-    server.world.submit_action(smelter_run);
+    server.world.test_world_mut().submit_action(smelter_run);
     let completed_before = server.world.state().industry_progress.completed_recipe_jobs;
     for _ in 0..14 {
-        server.world.step().expect("advance smelter run");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("advance smelter run");
         if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
             break;
         }
@@ -492,6 +510,7 @@ fn runtime_starter_causal_delta_surfaces_colocated_handoff_guidance_and_quote() 
 
     let quote = server
         .world
+        .test_world()
         .logistics_transfer_quote(
             agent_id.as_str(),
             &smelter,

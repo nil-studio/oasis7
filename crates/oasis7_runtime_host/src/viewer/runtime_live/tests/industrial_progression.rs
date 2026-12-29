@@ -66,9 +66,13 @@ pub(super) fn build_first_smelter_via_gameplay_action(
         .expect("queue smelter build");
     assert_eq!(build_ack.action_id, "build_factory_smelter_mk1");
     for _ in 0..2 {
-        server.world.step().expect("settle smelter build");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("settle smelter build");
     }
-    assert!(server.world.has_factory("factory.smelter.mk1"));
+    assert!(server.world.test_world().has_factory("factory.smelter.mk1"));
     let factory = server
         .world
         .state()
@@ -78,30 +82,36 @@ pub(super) fn build_first_smelter_via_gameplay_action(
     let site_ledger = crate::runtime::MaterialLedgerId::site(factory.site_id.as_str());
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "iron_ore", 400)
         .expect("seed iron ore for repeated recipes");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "carbon_fuel", 120)
         .expect("seed carbon fuel for repeated recipes");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "copper_ore", 60)
         .expect("seed copper ore for smelter recipes");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger, "silicate_ore", 20)
         .expect("seed silicate ore for smelter recipes");
     server
         .world
+        .test_world_mut()
         .set_material_balance("hardware_part", 200)
         .expect("seed maintenance parts for repeated recipes");
-    server.world.set_resource_balance(
+    server.world.test_world_mut().set_resource_balance(
         oasis7_agent_api::world_action::ResourceKind::Electricity,
         2_000,
     );
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id,
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -120,14 +130,17 @@ pub(super) fn build_first_assembler_via_gameplay_action(
     let agent_ledger = crate::runtime::MaterialLedgerId::agent(agent_id);
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(agent_ledger.clone(), "structural_frame", 8)
         .expect("seed agent structural frame for assembler");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(agent_ledger.clone(), "iron_ingot", 10)
         .expect("seed agent iron ingot for assembler");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(agent_ledger, "copper_wire", 8)
         .expect("seed agent copper wire for assembler");
 
@@ -149,9 +162,18 @@ pub(super) fn build_first_assembler_via_gameplay_action(
         .expect("queue assembler build");
     assert_eq!(build_ack.action_id, "build_factory_assembler_mk1");
     for _ in 0..2 {
-        server.world.step().expect("settle assembler build");
+        server
+            .world
+            .test_world_mut()
+            .step()
+            .expect("settle assembler build");
     }
-    assert!(server.world.has_factory("factory.assembler.mk1"));
+    assert!(
+        server
+            .world
+            .test_world()
+            .has_factory("factory.assembler.mk1")
+    );
 }
 
 fn block_secondary_assembler_via_missing_inputs(
@@ -184,6 +206,7 @@ fn block_secondary_assembler_via_missing_inputs(
     for _ in 0..4 {
         server
             .world
+            .test_world_mut()
             .step()
             .expect("settle blocked assembler recipe");
         if server
@@ -238,7 +261,7 @@ fn complete_smelter_iron_ingot_jobs(
 
         let completed_before = server.world.state().industry_progress.completed_recipe_jobs;
         for _ in 0..12 {
-            server.world.step().expect("settle recipe");
+            server.world.test_world_mut().step().expect("settle recipe");
             if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
                 break;
             }
@@ -322,10 +345,12 @@ fn runtime_gameplay_snapshot_gates_every_smelter_schedule_by_authoritative_resou
     ] {
         server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, electricity)
             .expect("seed electricity");
         server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, data)
             .expect("seed data");
 
@@ -381,10 +406,12 @@ fn runtime_gameplay_snapshot_gates_every_smelter_schedule_by_authoritative_resou
 
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 0)
         .expect("drain electricity for stage precedence");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, 0)
         .expect("drain data for stage precedence");
     let bootstrap_gameplay = expect_player_gameplay(&mut server, "bootstrap alloy snapshot");
@@ -425,10 +452,12 @@ fn runtime_gameplay_snapshot_gates_every_smelter_schedule_by_authoritative_resou
     );
     scale_out_server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(scale_out_site_ledger.clone(), "iron_ingot", 200)
         .expect("seed alloy iron ingot");
     scale_out_server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(scale_out_site_ledger, "copper_wire", 200)
         .expect("seed alloy copper wire");
     for (electricity, data, expected_reason) in [
@@ -438,6 +467,7 @@ fn runtime_gameplay_snapshot_gates_every_smelter_schedule_by_authoritative_resou
     ] {
         scale_out_server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(
                 scale_out_agent_id.as_str(),
                 ResourceKind::Electricity,
@@ -446,6 +476,7 @@ fn runtime_gameplay_snapshot_gates_every_smelter_schedule_by_authoritative_resou
             .expect("seed scale-out electricity");
         scale_out_server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(scale_out_agent_id.as_str(), ResourceKind::Data, data)
             .expect("seed scale-out data");
         let gameplay = expect_player_gameplay(&mut scale_out_server, "scale-out alloy snapshot");

@@ -152,6 +152,7 @@ fn compat_snapshot_translates_block_placement_to_an_enabled_published_smelter_ac
     ] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(ledger.clone(), kind, amount)
             .expect("seed smelter material");
     }

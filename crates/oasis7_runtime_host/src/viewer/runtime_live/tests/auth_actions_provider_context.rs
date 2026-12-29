@@ -213,9 +213,10 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
     let expected_world_id = server.config.world_id.clone();
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
-    let baseline_event_seq = latest_runtime_event_seq(&server.world);
+    let baseline_event_seq = latest_runtime_event_seq(server.world.test_world());
     let phase_result = (|| {
         wait_for_provider_phase(
             "initial provider-backed action",
@@ -250,7 +251,7 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
                 Err(trace) => Err(format!("transport retry failed: {trace:?}")),
             }
         })?;
-        if latest_runtime_event_seq(&server.world) <= baseline_event_seq {
+        if latest_runtime_event_seq(server.world.test_world()) <= baseline_event_seq {
             return Err(
                 "provider-backed Runtime commit did not append an authoritative event".to_string(),
             );
@@ -309,7 +310,7 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
     let mut restored_sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     restored_sidecar.configure_provider_lineage_store(lineage_path.clone());
     restored_sidecar
-        .restore_provider_lineage(&server.world)
+        .restore_provider_lineage(server.world.test_world())
         .expect("restore production provider lineage after restart");
     assert!(restored_sidecar.pending_actions_empty());
     assert!(restored_sidecar.provider_contexts_empty());
@@ -323,7 +324,7 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
     // Production-surface lifecycle proof: the actual RuntimeLive sidecar
     // prefixes provider I/O, records the retry as a new transport attempt on
     // the same identity, and closes exactly once at the authoritative receipt.
-    let lifecycle_events = server.world.cognition()["cognition_journal"]["events"]
+    let lifecycle_events = server.world.test_world().cognition()["cognition_journal"]["events"]
         .as_array()
         .expect("Runtime cognition journal events");
     let dispatches = lifecycle_events
@@ -400,6 +401,7 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
 
     let economy = server
         .world
+        .test_world()
         .cognition_economy()
         .expect("provider cognition economy projection");
     assert!(
@@ -475,6 +477,7 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
     assert_eq!(decision_request.runtime_binding.reorg_epoch, 0);
     let current_state_root = server
         .world
+        .test_world()
         .execution_state_identity()
         .expect("current Runtime state root")
         .state_root_hash;
@@ -681,6 +684,7 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
     super::provider_continuation_drains::install_cognition_scheduler(&mut server);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
     wait_for_provider_phase(
@@ -729,7 +733,7 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
         "checkpoint failure must retain old checkpoint"
     );
     assert_eq!(
-        server.world.cognition()["commit_records"]
+        server.world.test_world().cognition()["commit_records"]
             .as_array()
             .expect("Runtime commit records")
             .iter()
@@ -741,6 +745,7 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
     assert_eq!(
         server
             .world
+            .test_world()
             .runtime_feedback_outbox()
             .expect("feedback outbox")
             .len(),
@@ -755,16 +760,16 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
     std::fs::remove_dir(&lineage_path).expect("remove checkpoint blocker");
     std::fs::rename(&blocked_backup, &lineage_path).expect("restore pre-fault checkpoint");
 
-    let committed_world = server.world.clone();
+    let committed_world = server.world.test_world().clone();
     let mut restarted =
         ViewerRuntimeLiveServer::new(runtime_config(false)).expect("restarted server");
-    restarted.world = committed_world;
+    restarted.world.replace_test_world(committed_world);
     restarted
         .llm_sidecar
         .configure_provider_lineage_store(lineage_path.clone());
     restarted
         .llm_sidecar
-        .restore_provider_lineage(&restarted.world)
+        .restore_provider_lineage(restarted.world.test_world())
         .expect("receipt-driven sidecar restore");
     wait_for_provider_phase(
         "receipt recovery feedback acknowledgement",
@@ -773,6 +778,7 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
             let _ = restarted.enqueue_llm_action_from_sidecar();
             Ok(restarted
                 .world
+                .test_world()
                 .pending_runtime_feedback()
                 .expect("pending Runtime feedback")
                 .is_empty())
@@ -787,7 +793,7 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
             .llm_sidecar
             .provider_has_terminal_status("committed")
     );
-    let events = restarted.world.cognition()["cognition_journal"]["events"]
+    let events = restarted.world.test_world().cognition()["cognition_journal"]["events"]
         .as_array()
         .expect("Runtime cognition journal events");
     assert_eq!(
@@ -878,7 +884,7 @@ fn runtime_builtin_wait_enters_the_shared_harness_lifecycle() {
             ),
     )
     .expect("runtime server");
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -892,8 +898,10 @@ fn runtime_builtin_wait_enters_the_shared_harness_lifecycle() {
         .expect("decode continuation scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime builtin capability fixture");
 
@@ -908,7 +916,7 @@ fn runtime_builtin_wait_enters_the_shared_harness_lifecycle() {
     .expect("builtin Wait should be admitted through Harness and Runtime");
 
     assert!(
-        server.world.cognition()["continuations"]
+        server.world.test_world().cognition()["continuations"]
             .as_array()
             .is_some_and(|continuations| continuations.iter().any(|value| {
                 matches!(
@@ -917,10 +925,11 @@ fn runtime_builtin_wait_enters_the_shared_harness_lifecycle() {
                 )
             })),
         "builtin Wait must leave a durable Runtime continuation: {}",
-        server.world.cognition()
+        server.world.test_world().cognition()
     );
     server
         .world
+        .test_world_mut()
         .step()
         .expect("normal Runtime tick wakes builtin Wait");
     server
@@ -944,7 +953,7 @@ fn runtime_builtin_wait_enters_the_shared_harness_lifecycle() {
     drop(_guard);
     let requests = recorded.lock().expect("recorded lock");
     assert_eq!(requests.len(), 2, "builtin must issue one request per turn");
-    let journal = server.world.cognition()["cognition_journal"]["events"]
+    let journal = server.world.test_world().cognition()["cognition_journal"]["events"]
         .as_array()
         .expect("Runtime cognition journal events");
     for event_kind in [

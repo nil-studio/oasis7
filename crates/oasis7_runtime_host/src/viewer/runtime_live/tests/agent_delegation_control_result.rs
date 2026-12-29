@@ -41,7 +41,7 @@ fn sign(
 fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
     let _lock = lock_test_llm_env();
     let (mut server, agent, public, private) = owner_server(141);
-    let base_world = server.world.clone();
+    let base_world = server.world.test_world().clone();
     let base_nonces = server.llm_sidecar.player_auth_last_nonce.clone();
     // Independent expected codes/dispositions keep two consumers from simply
     // agreeing on the same incorrect domain decision.
@@ -60,7 +60,7 @@ fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
         "exact-revoke",
     ] {
         for old_nonce in [false, true] {
-            server.world = base_world.clone();
+            server.world.replace_test_world(base_world.clone());
             server.llm_sidecar.player_auth_last_nonce = base_nonces.clone();
             let mut command = install_command(&server, &agent);
             if matches!(case, "revoked-install" | "exact-revoke") {
@@ -75,11 +75,11 @@ fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
                     &public,
                     &private,
                 );
-                let mut candidate = server.world.clone();
+                let mut candidate = server.world.test_world().clone();
                 candidate
                     .apply_signed_delegation_control(&revoke, &server.current_owner_authority())
                     .unwrap();
-                server.world = candidate;
+                server.world.replace_test_world(candidate);
             }
             let expected = match case {
                 "revoked-install" => Err((Stage::Identity, "grant_identity_conflict")),
@@ -178,7 +178,7 @@ fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
                     .unwrap();
             }
             let before = serde_json::to_value(server.world.snapshot()).unwrap();
-            let mut candidate = server.world.clone();
+            let mut candidate = server.world.test_world().clone();
             let outcome = candidate
                 .apply_signed_delegation_control(&request, &server.current_owner_authority());
             match &expected {
@@ -193,6 +193,7 @@ fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
             }
             let replay = server
                 .world
+                .test_world()
                 .signed_delegation_control_replay(&request, &server.current_owner_authority())
                 .unwrap();
             assert_eq!(
@@ -272,11 +273,12 @@ fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
                             serde_json::to_value(server.world.snapshot()).unwrap(),
                             applied
                         );
-                        server.world = crate::runtime::World::from_snapshot(
+                        let updated_world = crate::runtime::World::from_snapshot(
                             server.world.snapshot(),
-                            server.world.journal().clone(),
+                            server.world.test_world().journal().clone(),
                         )
                         .unwrap();
+                        server.world.replace_test_world(updated_world);
                         let restored = sign(&server, &agent, command, 2_001, &public, &private);
                         assert_eq!(server.handle_agency_control_request(restored).status, "ok");
                     }
@@ -307,11 +309,14 @@ fn delegation_read_and_persist_failures_preserve_nonce_and_published_world() {
     let request = sign(&server, &agent, command, 2_000, &public, &private);
     let mut snapshot = server.world.snapshot();
     snapshot.cognition["agent_delegation"] = json!({"grants": true});
-    server.world =
-        crate::runtime::World::from_snapshot(snapshot, server.world.journal().clone()).unwrap();
+    let updated_world =
+        crate::runtime::World::from_snapshot(snapshot, server.world.test_world().journal().clone())
+            .unwrap();
+    server.world.replace_test_world(updated_world);
     let before = serde_json::to_value(server.world.snapshot()).unwrap();
     let error = server
         .world
+        .test_world()
         .signed_delegation_control_replay(&request, &server.current_owner_authority())
         .unwrap_err();
     assert_eq!(error.stage, Stage::Read);
@@ -356,7 +361,7 @@ fn delegation_read_and_persist_failures_preserve_nonce_and_published_world() {
         }
     }
     let _cleanup = Cleanup(root.clone());
-    server.world.save_to_dir(&root).unwrap();
+    server.world.test_world().save_to_dir(&root).unwrap();
     // Make the first compatibility persistence mirror unwritable without
     // relying on Unix mode bits (the same fault works on Windows/root).
     std::fs::remove_file(root.join("journal.json")).unwrap();
@@ -367,7 +372,7 @@ fn delegation_read_and_persist_failures_preserve_nonce_and_published_world() {
         expected_revision: 1,
     };
     let request = sign(&server, &agent, command, 2_000, &public, &private);
-    let mut candidate = server.world.clone();
+    let mut candidate = server.world.test_world().clone();
     let error = candidate
         .apply_signed_delegation_control(&request, &server.current_owner_authority())
         .unwrap_err();
@@ -522,11 +527,11 @@ fn delegation_old_nonce_can_only_read_exact_runtime_profile_result() {
         *action_kinds = vec!["WorldRule".into()];
     }
     let request = sign(&server, &agent, command.clone(), 2_000, &public, &private);
-    let mut candidate = server.world.clone();
+    let mut candidate = server.world.test_world().clone();
     let outcome = candidate
         .apply_signed_delegation_control(&request, &server.current_owner_authority())
         .unwrap();
-    server.world = candidate;
+    server.world.replace_test_world(candidate);
     server
         .llm_sidecar
         .consume_player_auth_nonce(PLAYER_ID, 2_000)
@@ -565,6 +570,7 @@ fn delegation_orphan_spend_rejects_install_without_world_persistence_or_nonce_pu
     let (mut server, agent, public, private) = owner_server(146);
     let source = server
         .world
+        .test_world()
         .current_agent_owner(&agent)
         .unwrap()
         .source_id
@@ -575,8 +581,10 @@ fn delegation_orphan_spend_rejects_install_without_world_persistence_or_nonce_pu
         serde_json::to_string(&("orphan-grant", source, &agent, "owner-test-period")).unwrap();
     let mut snapshot = server.world.snapshot();
     snapshot.cognition["agent_delegation"]["spent"][key] = json!(5);
-    server.world =
-        crate::runtime::World::from_snapshot(snapshot, server.world.journal().clone()).unwrap();
+    let updated_world =
+        crate::runtime::World::from_snapshot(snapshot, server.world.test_world().journal().clone())
+            .unwrap();
+    server.world.replace_test_world(updated_world);
     let root = std::env::temp_dir().join(format!(
         "oasis7-viewer-orphan-spend-{}-{}",
         std::process::id(),
@@ -592,7 +600,7 @@ fn delegation_orphan_spend_rejects_install_without_world_persistence_or_nonce_pu
         }
     }
     let _cleanup = Cleanup(root.clone());
-    server.world.save_to_dir(&root).unwrap();
+    server.world.test_world().save_to_dir(&root).unwrap();
     let persisted = std::fs::read(root.join("snapshot.json")).unwrap();
     let journal = std::fs::read(root.join("journal.json")).unwrap();
     let before = serde_json::to_value(server.world.snapshot()).unwrap();

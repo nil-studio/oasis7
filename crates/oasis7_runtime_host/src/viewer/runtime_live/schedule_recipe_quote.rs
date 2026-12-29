@@ -108,7 +108,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             verified.player_id.as_str(),
@@ -259,6 +259,7 @@ impl ViewerRuntimeLiveServer {
         };
         let readiness = self
             .world
+            .read_world()
             .quote_recipe_execution_readiness(
                 request.factory_id.as_str(),
                 request.recipe_id.as_str(),
@@ -321,7 +322,7 @@ impl ViewerRuntimeLiveServer {
             base_electricity_cost,
         );
         let pacing = crate::runtime::resolve_world_recipe_pacing_params(st, fid, rid);
-        let (throughput_quantum_k, batch_presets) = match self.world.builtin_recipe_liquidity_quote(&base.owner_agent_id, fid, rid) {
+        let (throughput_quantum_k, batch_presets) = match self.world.read_world().builtin_recipe_liquidity_quote(&base.owner_agent_id, fid, rid) {
             Ok(liquidity) => (
                 Some(liquidity.throughput_quantum_k),
                 liquidity

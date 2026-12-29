@@ -173,7 +173,7 @@ fn hosted_orphan_unavailable_original_reports_blocker_without_authorizing_replay
                 .with_decision_mode(ViewerLiveDecisionMode::Llm),
         )
         .unwrap();
-        server.world = world;
+        server.world.replace_test_world(world);
         *server.llm_sidecar = sidecar;
         let id = server
             .llm_sidecar
@@ -366,7 +366,7 @@ fn hosted_orphan_unknown_terminal_replays_same_signed_original_and_rejection_fen
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .unwrap();
-    server.world = world;
+    server.world.replace_test_world(world);
     *server.llm_sidecar = sidecar;
     let id = server
         .llm_sidecar
@@ -423,7 +423,7 @@ fn hosted_orphan_unknown_terminal_replays_same_signed_original_and_rejection_fen
     server.llm_sidecar.persist_provider_lineage().unwrap();
     server
         .llm_sidecar
-        .restore_provider_lineage(&server.world)
+        .restore_provider_lineage(server.world.test_world())
         .unwrap();
     assert_eq!(
         serde_json::to_vec(&server.llm_sidecar.provider_scheduler_pending[&key]).unwrap(),
@@ -484,7 +484,7 @@ fn hosted_orphan_failed_checkpoint_write_never_authorizes_undurable_submit() {
     .unwrap();
     for stage in ["failure", "settle"] {
         let (sidecar, world, _context, _lease, path) = orphan_service_fixture();
-        server.world = world;
+        server.world.replace_test_world(world);
         *server.llm_sidecar = sidecar;
         let id = server
             .llm_sidecar

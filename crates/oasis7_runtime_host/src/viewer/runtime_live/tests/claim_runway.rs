@@ -31,6 +31,7 @@ fn compat_snapshot_quotes_complete_epoch_runway_and_advisory_threshold() {
     bind_agent_for_snapshot(&mut server, primary_agent_id.as_str());
     server
         .world
+        .test_world_mut()
         .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..crate::runtime::GovernanceExecutionPolicy::default()
@@ -43,6 +44,7 @@ fn compat_snapshot_quotes_complete_epoch_runway_and_advisory_threshold() {
     ] {
         server
             .world
+            .test_world_mut()
             .set_main_token_supply(crate::runtime::MainTokenSupplyState {
                 total_supply: balance,
                 circulating_supply: balance,
@@ -50,6 +52,7 @@ fn compat_snapshot_quotes_complete_epoch_runway_and_advisory_threshold() {
             });
         server
             .world
+            .test_world_mut()
             .set_main_token_account_balance(primary_agent_id.as_str(), balance, 0)
             .expect("seed main token balance");
 
