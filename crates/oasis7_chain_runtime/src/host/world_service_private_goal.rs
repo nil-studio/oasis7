@@ -583,7 +583,7 @@ fn maybe_handle_configured(
         ]
         .contains(&path)
         {
-            return task_context::process(
+            return task_context::dispatch(
                 &service,
                 store,
                 path,

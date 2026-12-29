@@ -368,7 +368,7 @@ mod projection;
 #[path = "world_service_private_quote_common.rs"]
 mod quote_common;
 
-pub(super) fn process(
+pub(super) fn dispatch(
     service: &Service<'_>,
     store: &PrivateGoalStore,
     path: &str,
@@ -388,6 +388,18 @@ pub(super) fn process(
             before_delivery,
         );
     }
+    process(service, store, path, body, before_delivery)
+}
+
+// The attestation routes call this same private producer directly. They
+// cannot dispatch to an extension or re-enter the attestation handler.
+fn process(
+    service: &Service<'_>,
+    store: &PrivateGoalStore,
+    path: &str,
+    body: &[u8],
+    before_delivery: impl FnOnce(),
+) -> Result<Value, PrivateError> {
     if matches!(path, TASK_CONTEXT_READ_PATH | TASK_CONTEXT_LIVE_READ_PATH) {
         return context_read::process(service, store, path, body, before_delivery);
     }
