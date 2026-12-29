@@ -22,12 +22,12 @@ use crate::{
             },
             tests::{Pages, limits, no_stop, parent, quota, work},
         },
-        rule_plan_stage_dispatch::{
-            transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
-        },
         rules::{
             factory_wear_rule_adapter::factory_wear_source_descriptor_v1,
-            transit_loss_rule_adapter::{compute_transit_loss_v1_amount, tests::sample_due_world},
+            transit_loss_rule_adapter::{
+                compute_transit_loss_v1_amount, tests::sample_due_world,
+                transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
+            },
         },
     },
 };

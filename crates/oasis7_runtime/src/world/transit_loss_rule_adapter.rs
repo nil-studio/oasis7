@@ -21,18 +21,66 @@ use oasis7_wasm_abi::{
 };
 use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort, SourcePort};
 use oasis7_world_state::state::MaterialTransitJobState;
+use sha2::{Digest, Sha256};
 
 use crate::{
     DomainEvent, World, WorldError, WorldEvent, WorldEventBody, WorldTime,
-    world::{
-        LogisticsSlaMetrics,
-        rule_plan_stage_dispatch::{
-            TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID,
-            transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
-            transit_loss_source_descriptor_v1,
-        },
-    },
+    world::LogisticsSlaMetrics,
 };
+
+pub(crate) const TRANSIT_LOSS_V1_GROUP_ID: &str = "group.industrial.transit_loss_v1";
+pub(crate) const TRANSIT_LOSS_V1_MODULE_ID: &str = "module.rule_plan.transit_loss_v1";
+pub(crate) const TRANSIT_LOSS_V1_SOURCE_ID: &str = "domain.industrial.transit_loss_source";
+pub(crate) const TRANSIT_LOSS_V1_SINK_ID: &str = "domain.industrial.transit_loss_sink";
+pub(crate) const TRANSIT_LOSS_V1_NODE_SCHEMA_ID: &str = "schema.industrial.transit_loss_amount";
+pub(crate) const TRANSIT_LOSS_V1_DESCRIPTOR_VERSION: &str = "v1";
+
+fn rule_descriptor_hash_v1(domain_tag: &str, id: &str, version: &str) -> RuleHashV1 {
+    let mut hasher = Sha256::new();
+    hasher.update(b"oasis7/rule-descriptor/v1\0");
+    hasher.update(domain_tag.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(id.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(version.as_bytes());
+    hasher.finalize().into()
+}
+
+pub(crate) fn transit_loss_source_descriptor_v1() -> RuleDescriptorRefV1 {
+    RuleDescriptorRefV1 {
+        id: TRANSIT_LOSS_V1_SOURCE_ID.to_owned(),
+        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
+        hash: rule_descriptor_hash_v1(
+            "source:[amount:0..=i64::MAX,distance_km:0..=i64::MAX,loss_bps:0..=10000]",
+            TRANSIT_LOSS_V1_SOURCE_ID,
+            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+        ),
+    }
+}
+
+pub(crate) fn transit_loss_sink_descriptor_v1() -> RuleDescriptorRefV1 {
+    RuleDescriptorRefV1 {
+        id: TRANSIT_LOSS_V1_SINK_ID.to_owned(),
+        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
+        hash: rule_descriptor_hash_v1(
+            "sink:[loss_amount:0..=i64::MAX]",
+            TRANSIT_LOSS_V1_SINK_ID,
+            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+        ),
+    }
+}
+
+pub(crate) fn transit_loss_node_schema_descriptor_v1() -> RuleDescriptorRefV1 {
+    RuleDescriptorRefV1 {
+        id: TRANSIT_LOSS_V1_NODE_SCHEMA_ID.to_owned(),
+        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
+        hash: rule_descriptor_hash_v1(
+            "node:[amount,distance_km,loss_bps]->[loss_amount]",
+            TRANSIT_LOSS_V1_NODE_SCHEMA_ID,
+            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+        ),
+    }
+}
 
 pub(crate) const TRANSIT_LOSS_V1_NODE_ID: &str = "transit_loss_v1";
 pub(crate) const TRANSIT_LOSS_V1_INTERFACE_VERSION: &str = "wasm-1";
