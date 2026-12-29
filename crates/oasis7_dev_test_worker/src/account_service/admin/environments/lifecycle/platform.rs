@@ -8,6 +8,7 @@ pub(in crate::account_service) struct Scope<'a> {
     pub max_calls: u64,
     pub expires: u64,
     pub available: bool,
+    pub opening: Option<super::Command>,
     room: bool,
     pub history: Vec<&'a Record>,
     pub phase: Option<Phase>,
@@ -16,6 +17,7 @@ pub(in crate::account_service) struct Scope<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::account_service) enum IntentKind {
     Create,
+    Initialize,
     Stop,
     Restore,
     Reconcile,
@@ -24,7 +26,14 @@ pub(in crate::account_service) enum IntentKind {
 impl Scope<'_> {
     pub(in crate::account_service) fn next(&self, now: u64) -> Option<(IntentKind, u64)> {
         let Some(last) = self.history.last() else {
-            return (self.available && self.expires > now).then_some((IntentKind::Create, 0));
+            return (self.available && self.expires > now).then_some((
+                if self.opening.is_some() {
+                    IntentKind::Initialize
+                } else {
+                    IntentKind::Create
+                },
+                0,
+            ));
         };
         let Outcome::Confirmed {
             version, enabled, ..
@@ -89,6 +98,10 @@ impl Registry {
             });
             for id in &source.environments {
                 let history = histories.remove(id.as_str()).unwrap_or_default();
+                let opening = self.policy.opening(source, actor, now);
+                if history.is_empty() && source.replacement.is_some() && opening.is_none() {
+                    continue;
+                }
                 let phase = if history.is_empty() {
                     None
                 } else {
@@ -100,6 +113,7 @@ impl Registry {
                     max_calls: source.max_calls,
                     expires: source.expires_at_unix,
                     available: available && room,
+                    opening,
                     room,
                     history,
                     phase,

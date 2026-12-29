@@ -202,6 +202,7 @@ pub(in crate::account_service) async fn handle(
         secret: &|name| secret(env, name),
     };
     let next = match msg.kind {
+        Kind::Preflight => return Err(UNKNOWN),
         Kind::Apply => {
             let issued = book.publish(&site, &deployment, batch.clone(), at)?;
             Some(Rows::snapshot(&site, &issued, &local.raw_settings)?)

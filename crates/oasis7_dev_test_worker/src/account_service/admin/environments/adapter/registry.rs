@@ -100,7 +100,8 @@ impl Store {
         let Some(config) = config else {
             return Ok(None);
         };
-        let policy = Policy::load(catalog, config.inventory.as_bytes()).map_err(|_| INVALID)?;
+        let mut policy = Policy::load(catalog, config.inventory.as_bytes()).map_err(|_| INVALID)?;
+        policy.set_approval(secret(env, model::replacement::APPROVAL));
         let dirs = Directories::load(&config.directories, &policy, catalog).map_err(|_| INVALID)?;
         let state = if previous.is_empty() {
             // This provisional value has no authority to dispatch. Its first
@@ -160,6 +161,11 @@ impl Store {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
+    // Only the separately confirmed operator form constructs this variant.
+    #[serde(skip)]
+    Initialize {
+        command: Command,
+    },
     Submit {
         revision: u64,
         command: Command,
@@ -218,7 +224,7 @@ impl Exchange<'_> {
         let state = &store.state;
         let slot = state.destination(self.record).map_err(reject)?;
         let binding = &slot.binding;
-        let opening = kind == Kind::Apply
+        let opening = kind != Kind::Lookup
             && !matches!(self.record.intent.command.action, model::Action::Stop {});
         check_binding(self.env, binding, opening).map_err(|_| INVALID)?;
         if opening {
@@ -279,6 +285,26 @@ impl Exchange<'_> {
         })
     }
 
+    // An attestation mismatch must not strand a reservation. Only a signed
+    // readiness response can pass this check. It never confirms a commit.
+    async fn preflight(&self, gateway: &Gateway) -> Outcome<()> {
+        let d = self.prepare(gateway, Kind::Preflight).await?;
+        let response = site_control(self.env, &d.binding, &d.wire)
+            .await
+            .map_err(|_| UNAVAILABLE)?;
+        let body = open(&d.key, ANSWER, &response)
+            .await
+            .map_err(|_| UNAVAILABLE)?;
+        let answer: Answer = parse_bounded_json(body.as_bytes(), 32768).map_err(|_| UNAVAILABLE)?;
+        if answer.message != d.message
+            || answer.outcome.is_some()
+            || now() >= d.message.expires_at_unix
+        {
+            return Err(UNAVAILABLE);
+        }
+        Ok(())
+    }
+
     async fn send(&self, delivery: Delivery) -> Outcome<()> {
         let Delivery {
             binding,
@@ -327,6 +353,7 @@ pub(super) async fn dispatch(
     let request: Request =
         parse_bounded_json(body.as_bytes(), 16384).map_err(|_| "invalid_arguments")?;
     let revision = match &request {
+        Request::Initialize { .. } => return Err(INVALID),
         Request::Submit { revision, .. } | Request::Lookup { revision, .. } => *revision,
     };
     let actor = Principal {
@@ -369,6 +396,16 @@ async fn execute(
 ) -> Outcome<Receipt> {
     let store = gateway.registry.as_mut().ok_or(NOT_FOUND)?;
     let (record, fresh) = match request {
+        Request::Initialize { command } => {
+            match store
+                .state
+                .initialize(&actor, command, now())
+                .map_err(reject)?
+            {
+                Submission::Reserved(r) => (r.clone(), true),
+                Submission::Existing(r) => (r.clone(), false),
+            }
+        }
         Request::Submit { command, .. } => {
             match store.state.submit(&actor, command, now()).map_err(reject)? {
                 Submission::Reserved(r) => (r.clone(), true),
@@ -396,6 +433,12 @@ async fn execute(
     };
     if !matches!(record.outcome, model::Outcome::Confirmed { .. }) {
         // Finish all fallible local preflight before reserving a slot.
+        if fresh
+            && model::replacement::reserved(&record.intent.command.environment)
+            && matches!(record.intent.command.action, model::Action::Create { .. })
+        {
+            exchange.preflight(&gateway).await?;
+        }
         let delivery = exchange
             .prepare(&gateway, if fresh { Kind::Apply } else { Kind::Lookup })
             .await?;
@@ -407,6 +450,12 @@ async fn execute(
             return Err(UNAVAILABLE);
         }
         if fresh {
+            if model::replacement::reserved(&c.environment)
+                && matches!(c.action, model::Action::Create { .. })
+                && actor.expires_at_unix <= now().saturating_add(30)
+            {
+                return Err(UNAVAILABLE);
+            }
             if current.previous != store.previous {
                 return Err("request_denied");
             }

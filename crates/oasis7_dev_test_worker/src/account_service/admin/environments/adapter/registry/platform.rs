@@ -33,6 +33,7 @@ impl IntentKind {
     fn verb(self) -> &'static str {
         match self {
             Self::Create => "create",
+            Self::Initialize => "initialize",
             Self::Stop => "stop",
             Self::Restore => "restore",
             Self::Reconcile => "reconcile",
@@ -41,7 +42,7 @@ impl IntentKind {
 
     fn path(self, id: &str) -> String {
         match self {
-            Self::Create => COLLECTION.into(),
+            Self::Create | Self::Initialize => COLLECTION.into(),
             _ => format!("{DETAIL}{id}/{}", self.verb()),
         }
     }
@@ -76,6 +77,14 @@ impl Session<'_> {
     fn ticket(&self, scope: &Scope<'_>, operation: String) -> Outcome<Ticket> {
         let (kind, version) = scope.next(self.time).ok_or(INVALID)?;
         if !write::valid_operation(&operation) {
+            return Err(INVALID);
+        }
+        if kind == IntentKind::Initialize
+            && scope
+                .opening
+                .as_ref()
+                .is_none_or(|c| c.operation_id != operation)
+        {
             return Err(INVALID);
         }
         if kind == IntentKind::Reconcile
@@ -153,6 +162,14 @@ impl Session<'_> {
         let operation_id = ticket.operation;
         let revision = self.actor.revision;
         let request = match ticket.kind {
+            IntentKind::Initialize => {
+                if take("confirm_environment")? != environment {
+                    return Err("confirmation_required");
+                }
+                Request::Initialize {
+                    command: scope.opening.clone().ok_or(INVALID)?,
+                }
+            }
             IntentKind::Reconcile => Request::Lookup {
                 revision,
                 environment,
@@ -186,7 +203,7 @@ impl Session<'_> {
                             Action::Restore {}
                         }
                     }
-                    IntentKind::Reconcile => unreachable!(),
+                    IntentKind::Initialize | IntentKind::Reconcile => unreachable!(),
                 };
                 Request::Submit {
                     revision,

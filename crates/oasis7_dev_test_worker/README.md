@@ -229,7 +229,7 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 
 ### 一次性退役旧账号站点
 
-此操作会中断该站全部服务，不能用作日常停用或重置。旧目录、授权、令牌、会话和未决操作作废，旧库封存，不删除数据或注销游戏身份。以下仅说明退役流程，保留 ID 的空站初始化还未开放。
+此操作会中断该站全部服务，不能用作日常停用或重置。旧目录、授权、令牌、会话和未决操作作废，旧库封存，不删除数据或注销游戏身份。新站须按[保留 ID 初始化步骤](#用保留-id-初始化空站)独立办理。
 
 1. 按测试、B1、正式逐站取得批准。核实 Worker、DO 和路由独占。默认入口还可能承载 `/mcp` 或其他业务，共用或归属不明时停止。列出域名、workers.dev、预览和版本地址、私有绑定、直连和自动发布来源。
 2. 先从部署之外阻断所有访问和旧版本回切，等待在途请求结束。移除旧网关路由和私有调用绑定，撤销旧站 Access 授权、消费和服务凭据。保持外部封锁，不把任何请求重定向到新站。
@@ -243,6 +243,48 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 node --test tests/account-retired.test.mjs
 npx --no-install wrangler deploy platform/account_retired.mjs --env test --dry-run --outdir build/dry-retired
 ```
+
+### 用保留 ID 初始化空站
+
+此操作仅适用于替换 `test`、`technical-preview-b1` 和 `production` 的旧账号站点。普通“新增环境”不能使用这三个 ID。请先在隔离部署验证，真实切换仍须按站批准。
+
+**预置新站。** 先在新网关同一版清单里为三个 ID 分别预留独立来源和资源。不要逐站修改全局权限版本。每个来源只列一个 ID，只关联一个空白目标，使用独立的新服务 ID、命名空间、Worker、密钥和 HTTPS 地址。不得把旧站再加入静态目录或空闲资源。按上面的步骤准备控制、目录和密封配置。
+
+在该来源以及目标 `ACCOUNT_SITE_AUTHORITY.authority` 内加入相同的 `replacement` 对象。示例中的值必须按实际站点替换。指定的 `operator` 需为受信 Access 发行方内的稳定主体 ID，也须在两端的 `operators` 中。目录维护者和其他平台管理员不能替代该主体初始化。
+
+```json
+{
+  "environment": "test",
+  "operator": "approved-access-subject",
+  "retired_worker": "previous-test-worker",
+  "retired_namespace": "previous-test-namespace",
+  "retired_origin": "https://previous-test.example.test",
+  "retired_service_id": "previous-test-service"
+}
+```
+
+**逐站批准。** 先按[旧站退役步骤](#一次性退役旧账号站点)封锁并核实所有旧入口，完成外部退役记录。新目标须有独立的未使用资源证明。运营者在新目标、再在统一网关配置相同的 `ACCOUNT_REPLACEMENT_APPROVAL` JSON，每次只办理一站。以下占位值不能直接使用。
+
+```json
+{
+  "environment": "test",
+  "service_id": "fresh-test-service",
+  "receipt": "REPLACE_WITH_RETIREMENT_RECORD_DIGEST",
+  "retired_at": 0,
+  "approved_at": 0,
+  "until": 0,
+  "max_calls": 0,
+  "expires_at_unix": 0
+}
+```
+
+- `receipt` 填外部退役记录的非零 64 位小写十六进制摘要。服务只校验两端配置一致性，无法自行证明 Cloudflare 已撤回旧版本。禁止将凭据和会话写入记录。
+- 时间均为 Unix 秒。退役后才可批准，窗口从 `approved_at` 到 `until` 最多 900 秒。登录、批准及目标空闲证明均预留超过 30 秒。每调用者次数和服务到期时间须另批并在两端上限内，到期时间不能早于批准窗口结束。
+- 在两端使用同一受控发布，核实旧实例退出。不得将旧配置、旧服务预算或旧受众复制到新站。不要在首次初始化前配置消费批次。
+
+**操作与核对。** 指定运营者从统一入口进入“环境管理”，选择“待初始化”的真实 ID。核对预算和到期时间，手动输入完整 ID，点击“初始化空目录”。服务在登记前向目标做签名预检。只有看到操作已确认、版本从 0 到 1、目录为空才能继续。此后按需登记账号、[发放消费凭据](#运营者如何发放和换发消费凭据)和单独授权。
+
+若结果未确认，只用“核对原操作”。预检通过仍可能发生传输故障，查不到回执不能认定未提交。长期未决时隔离该资源并按原操作号核查，不改投、不重发、不清库。撤下临时批准前先冻结新提交，等在途请求结束，再撤网关和目标配置并核对旧实例已退出。仅更改配置无法证明即时撤销。保留静态计划、控制证明、原账本及退役记录。撤下临时批准后仍可核对回执、停用和恢复。
 
 ## 测试与正式账号服务部署
 
