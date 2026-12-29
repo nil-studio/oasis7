@@ -72,7 +72,7 @@ export function PixelWorldRouteExplorer(props) {
     <ul><For each={routes()}>{value=><li class="pixel-world-route-explorer__item">
       <button type="button" class="pixel-world-exploration__entity-btn" onClick={()=>setInspected(value.relation_id)}>{value.label || value.relation_id}</button>
       <span class="pixel-world-exploration__entity-meta">{value.status === 'active' ? props.text('可用','Available') : props.text('不可用','Unavailable')} · {props.freshnessLabel(value.freshness)}</span>
-      <Show when={value.kind === 'industry_route'}><span class="pixel-world-exploration__entity-meta"> · {value.route_count} {props.text('条路线汇总','routes summarized')}</span></Show>
+      <Show when={value.kind === 'industry_route'}><span class="pixel-world-exploration__entity-meta"> · {Number(value.route_count) === 1 ? props.text('1 条路线汇总','1 route summarized') : `${value.route_count} ${props.text('条路线汇总','routes summarized')}`}</span></Show>
       <span class="pixel-world-route-explorer__endpoints">{label(value.from)} → {label(value.to)}</span>
     </li>}</For></ul>
     <Show when={route()}><div class="pixel-world-route-explorer__detail" role="region" aria-label={props.text('路线检查','Route inspection')}>

@@ -8,12 +8,13 @@ export function PixelWorldEvolutionExplorer(props) {
   const aggregatePoint = aggregate => worldViewAggregatePosition(aggregate, props.view, props.stale);
   const selectedEvent=()=>props.view?.events?.find(event=>props.selection?.kind === 'world_event' && event.event_id === props.selection.id);
   const selectedAggregate=()=>props.view?.aggregates?.find(value=>props.selection?.kind === 'industry_aggregate' && value.aggregate_id === props.selection.id);
+  const formatObjectCount = count => Number(count) === 1 ? props.text('1 个对象','1 object') : `${count} ${props.text('个对象','objects')}`;
   return <>
     <Show when={props.view?.aggregates?.length}><section aria-label={props.text('工业区域','Industrial areas')}>
       <h4>{props.text('工业区域','Industrial areas')}</h4>
       <For each={props.view.aggregates}>{aggregate=><div>
         <button type="button" onClick={()=>props.onSelect?.({kind:'industry_aggregate',id:aggregate.aggregate_id})}>{aggregate.label}</button>
-        <span> · {aggregate.member_count} {props.text('个对象','objects')} · {props.freshnessLabel(aggregate.provenance?.freshness)}</span>
+        <span> · {formatObjectCount(aggregate.member_count)} · {props.freshnessLabel(aggregate.provenance?.freshness)}</span>
         <button type="button" disabled={!aggregatePoint(aggregate)} onClick={()=>props.onLocate?.({kind:'industry_aggregate',id:aggregate.aggregate_id},aggregatePoint(aggregate))}>{props.text('定位区域','Locate area')}</button>
         <button type="button" onClick={()=>props.onDrilldown?.(aggregate)}>{props.text('展开区域','Explore area')}</button>
       </div>}</For>
@@ -29,7 +30,7 @@ export function PixelWorldEvolutionExplorer(props) {
       </div>}</For>
     </section></Show>
     <Show when={selectedAggregate()}>{value=><section class="pixel-world-spatial-inspection" tabindex="-1" aria-label={props.text('区域检查','Area inspection')}>
-      <strong>{value().label}</strong><p>{props.text('只读区域汇总','Read-only area summary')} · {value().member_count} {props.text('个对象','objects')}</p>
+      <strong>{value().label}</strong><p>{props.text('只读区域汇总','Read-only area summary')} · {formatObjectCount(value().member_count)}</p>
     </section>}</Show>
     <Show when={selectedEvent()}>{value=><section class="pixel-world-spatial-inspection" tabindex="-1" aria-label={props.text('事件检查','Event inspection')}>
       <strong>{value().label}</strong><p>{props.text('历史事件锚点，仅供观察','Historical event anchor; read-only')} · {props.freshnessLabel(value().freshness)}</p>

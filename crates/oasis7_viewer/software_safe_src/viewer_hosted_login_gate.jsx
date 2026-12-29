@@ -1,4 +1,5 @@
 import { localeCode, tr } from "./viewer_i18n.js";
+import { localizeAuthNoticeText } from "./viewer_auth_notice_i18n.js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { LocalGameGate } from "./viewer_local_gate.jsx";
 import * as core from "./legacy_core.js";
@@ -148,7 +149,7 @@ function AccountDialog() {
           />
           <HostedTestLoginOptIn core={core} locale={locale} tr={tr} />
           <Show when={core.state.auth.rebindNotice || (core.state.auth.error !== "viewer auth bootstrap is unavailable" && core.state.auth.error)}>
-            <EmptyState>{core.state.auth.rebindNotice || core.state.auth.error}</EmptyState>
+            <EmptyState>{localizeAuthNoticeText(core.state.auth.rebindNotice || core.state.auth.error, locale())}</EmptyState>
           </Show>
         </div>
       </div>

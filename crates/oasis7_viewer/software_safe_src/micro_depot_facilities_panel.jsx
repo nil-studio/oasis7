@@ -193,7 +193,11 @@ export function MicroDepotFacilitiesPanel(props) {
                           <Show
                             when={typeof props.onSubmitGameplayAction === "function"}
                             fallback={(
-                              <span class="badge micro-depot-facilities__availability-badge" data-action-availability="published">
+                              <span
+                                class="badge micro-depot-facilities__availability-badge"
+                                data-action-availability="published"
+                                data-availability-prefix={tr(locale(), "已发布 · ", "published · ")}
+                              >
                                 {zh() ? ACTION_LABELS_ZH[action] || action : action}
                               </span>
                             )}
@@ -202,6 +206,7 @@ export function MicroDepotFacilitiesPanel(props) {
                               type="button"
                               class="badge micro-depot-facilities__availability-badge"
                               data-action-availability="interactive"
+                              data-availability-prefix={tr(locale(), "已发布 · ", "published · ")}
                               data-micro-depot-action={action}
                               onClick={() => props.onSubmitGameplayAction({
                                 action_id: `m4_micro_depot_service:${JSON.stringify({ kind: action, facility_id: facility.facilityId })}`,

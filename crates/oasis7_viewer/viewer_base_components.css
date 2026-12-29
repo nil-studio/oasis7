@@ -1140,11 +1140,10 @@
   border: 1px solid rgba(251, 191, 36, 0.34);
   background: linear-gradient(90deg, rgba(38, 27, 10, 0.65), rgba(10, 19, 26, 0.85));
 }
-.agent-callsign-editor::before {
-  content: "★ 代号"; font-size: 11px; font-weight: 700; color: #fde68a;
+.agent-callsign-editor__prefix {
+  font-size: 11px; font-weight: 700; color: #fde68a;
   padding: 0 4px 0 2px; letter-spacing: 0.02em; white-space: nowrap;
 }
-html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
 .agent-callsign-editor input[data-callsign-input] {
   flex: 1 1 6.5rem; min-width: 5.2rem; max-width: 11.5rem; min-height: 25px; height: 25px; padding: 2px 9px;
   border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.32);

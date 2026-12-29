@@ -36,7 +36,7 @@
         <a class="is-active" href="../../en/index.html">Homepage</a>
         <a href="../../doc/en/index.html">Docs Hub</a>
         <a href="../../doc/en/project-overview.html">Project Overview</a>
-        <a href="../index.html">中文 Deck</a>
+        <a href="../index.html" data-lang-choice="zh">中文 Deck</a>
       </div>
     </div>
 
@@ -423,6 +423,16 @@
       deck.on("ready", updateMobileNav);
       deck.on("slidechanged", updateMobileNav);
       updateMobileNav();
+      document.querySelectorAll("[data-lang-choice]").forEach((node) => {
+        node.addEventListener("click", () => {
+          const choice = node.getAttribute("data-lang-choice");
+          if (choice !== "zh" && choice !== "en") return;
+          try {
+            window.localStorage.setItem("oasis7_pages_lang_manual_choice_v1", choice);
+            window.localStorage.setItem("oasis7_pages_lang_redirect_done_v1", "1");
+          } catch {}
+        });
+      });
     </script>
   </body>
 </html>

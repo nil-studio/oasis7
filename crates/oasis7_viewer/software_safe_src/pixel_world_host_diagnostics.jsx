@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { localizeRendererFatalMessage } from "./viewer_auth_notice_i18n.js";
 import { Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { arrayField } from "./pixel_world_visual_clarity.jsx";
@@ -189,7 +190,7 @@ export function PixelWorldHostDiagnostics(props) {
               {tr(locale(), "当前世界舞台只依赖 wasm/Rust bridge、嵌入式 canvas、轻量拖拽缩放和事件回传。", "The world stage depends only on the wasm/Rust bridge, embedded canvas, light pan-zoom interaction, and event callbacks.")}
             </div>
             <Show when={rendererStatus() === "unavailable" && rendererFatal()}>
-              <div class="feedback-detail" data-renderer-fatal>{`${rendererFatal().code}: ${rendererFatal().message}`}</div>
+              <div class="feedback-detail" data-renderer-fatal>{localizeRendererFatalMessage(rendererFatal(), locale())}</div>
             </Show>
           </div>
         </details>

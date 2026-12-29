@@ -294,6 +294,10 @@ export const SHARED_GAMEPLAY_I18N_CATALOG = {
       "调整该 Agent 的短期目标",
       "Replace this Agent's short-term goal"
     ],
+    "claim_agent": [
+      "认领 Agent",
+      "Claim Agent"
+    ],
     "claim_first_agent": [
       "认领第一个 Agent",
       "Claim first Agent"
