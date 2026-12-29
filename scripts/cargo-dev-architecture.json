@@ -8347,6 +8347,12 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_client_gateway"
         }
       ],
       "kinds": [
