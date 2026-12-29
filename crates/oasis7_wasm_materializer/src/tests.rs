@@ -399,3 +399,68 @@ fn memory_wasm_artifact_store_serves_cached_expected_secondary_hash() {
     .expect("secondary expected hash served from store");
     assert_eq!(loaded, secondary_bytes);
 }
+
+#[test]
+fn is_sha256_hex_rejects_uppercase_and_non_hex() {
+    let lower = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let upper = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+    assert!(is_sha256_hex(lower));
+    assert!(!is_sha256_hex(upper));
+    assert!(!is_sha256_hex(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ag"
+    ));
+
+    let store = MemoryWasmArtifactStore::new();
+    store
+        .record_module_hash("m1.rule.move", upper)
+        .expect("ignore uppercase hash");
+    assert!(store.cached_module_hash("m1.rule.move").is_none());
+
+    let temp_root = temporary_repo("uppercase-hash");
+    persist_cached_module_hash("m1.rule.move", upper, &temp_root)
+        .expect("ignore uppercase hash persistence");
+    assert!(cached_module_hash_for("m1.rule.move", &temp_root).is_none());
+    let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn module_hash_index_rejects_malformed_module_ids_and_trailing_tokens() {
+    let valid_hash = "1111111111111111111111111111111111111111111111111111111111111111";
+    let other_hash = "2222222222222222222222222222222222222222222222222222222222222222";
+    let temp_root = temporary_repo("malformed-module-index");
+
+    let injected_id = format!("m1.good {valid_hash}\nm1.evil");
+    persist_cached_module_hash(&injected_id, other_hash, &temp_root)
+        .expect("ignore injected module_id");
+    persist_cached_module_hash("#comment", valid_hash, &temp_root)
+        .expect("ignore comment-prefixed module_id");
+    persist_cached_module_hash("m1.ctrl", valid_hash, &temp_root)
+        .expect("ignore control-byte module_id");
+
+    assert!(cached_module_hash_for("m1.good", &temp_root).is_none());
+    assert!(cached_module_hash_for("m1.evil", &temp_root).is_none());
+    assert!(cached_module_hash_for("#comment", &temp_root).is_none());
+
+    let store = MemoryWasmArtifactStore::new();
+    store
+        .record_module_hash(&injected_id, valid_hash)
+        .expect("ignore injected module_id in memory store");
+    store
+        .record_module_hash("#comment", valid_hash)
+        .expect("ignore comment module_id in memory store");
+    assert!(store.cached_module_hash(&injected_id).is_none());
+    assert!(store.cached_module_hash("#comment").is_none());
+
+    let index_path = temp_root.join(BUILTIN_MODULE_HASH_INDEX_PATH);
+    fs::write(
+        &index_path,
+        format!("m1.smuggled {valid_hash} extra_token\nm1.clean {other_hash}\n"),
+    )
+    .expect("write synthetic index");
+    assert!(cached_module_hash_for("m1.smuggled", &temp_root).is_none());
+    assert_eq!(
+        cached_module_hash_for("m1.clean", &temp_root).as_deref(),
+        Some(other_hash)
+    );
+    let _ = fs::remove_dir_all(&temp_root);
+}

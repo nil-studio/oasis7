@@ -98,7 +98,7 @@ pub fn validate_id(s: &str) -> Result<()> {
     Ok(())
 }
 fn text(s: &str, max: usize) -> Result<()> {
-    if s.is_empty() || s.len() > max || s.contains('\0') {
+    if s.trim().is_empty() || s.len() > max || s.bytes().any(|b| b < 0x20 || b == 0x7f) {
         Err(ContextError::new("INVALID_INPUT", "invalid metadata field"))
     } else {
         Ok(())
@@ -209,4 +209,21 @@ fn required_verification<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<Verification>, D::Error> {
     Option::<Verification>::deserialize(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::text;
+
+    #[test]
+    fn text_rejects_whitespace_only_and_control_bytes() {
+        for bad in ["", "   ", "\t\n", "line1\nline2", "bad\x1b[31m", "bad\x7f"] {
+            let err = text(bad, 256).expect_err("expected invalid metadata field");
+            assert_eq!(
+                err.code, "INVALID_INPUT",
+                "unexpected acceptance for {bad:?}"
+            );
+        }
+        assert!(text("测试 machine 01", 256).is_ok());
+    }
 }

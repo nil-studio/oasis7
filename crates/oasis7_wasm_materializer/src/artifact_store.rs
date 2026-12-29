@@ -152,7 +152,7 @@ impl WasmArtifactStore for MemoryWasmArtifactStore {
     }
 
     fn record_module_hash(&self, module_id: &str, sha256: &str) -> Result<(), MaterializeError> {
-        if !is_sha256_hex(sha256) {
+        if !is_valid_module_id(module_id) || !is_sha256_hex(sha256) {
             return Ok(());
         }
         let mut guard = self
@@ -166,7 +166,19 @@ impl WasmArtifactStore for MemoryWasmArtifactStore {
     }
 }
 
+pub(crate) fn is_valid_module_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && !value.starts_with('#')
+        && !value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
 pub(crate) fn cached_module_hash_for(module_id: &str, distfs_root: &Path) -> Option<String> {
+    if !is_valid_module_id(module_id) {
+        return None;
+    }
     let index = read_module_hash_index(distfs_root);
     index.get(module_id).cloned()
 }
@@ -176,7 +188,7 @@ pub(crate) fn persist_cached_module_hash(
     hash: &str,
     distfs_root: &Path,
 ) -> Result<(), MaterializeError> {
-    if !is_sha256_hex(hash) {
+    if !is_valid_module_id(module_id) || !is_sha256_hex(hash) {
         return Ok(());
     }
 
@@ -198,13 +210,10 @@ fn read_module_hash_index(distfs_root: &Path) -> BTreeMap<String, String> {
             continue;
         }
         let mut parts = trimmed.split_whitespace();
-        let Some(module_id) = parts.next() else {
+        let (Some(module_id), Some(hash), None) = (parts.next(), parts.next(), parts.next()) else {
             continue;
         };
-        let Some(hash) = parts.next() else {
-            continue;
-        };
-        if module_id.is_empty() || !is_sha256_hex(hash) {
+        if !is_valid_module_id(module_id) || !is_sha256_hex(hash) {
             continue;
         }
         index.insert(module_id.to_string(), hash.to_string());
