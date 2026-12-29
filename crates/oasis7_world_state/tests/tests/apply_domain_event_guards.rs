@@ -388,6 +388,8 @@ fn claim_release_request_missing_claimer_returns_error_without_mutating_claim() 
                 target_agent_id: "target".to_string(),
                 requested_at_epoch: 4,
                 ready_at_epoch: 5,
+                owner_account_id: None,
+                owner_auth_nonce: None,
             },
             9,
         )

@@ -24,6 +24,8 @@ pub(super) fn hot_release(
             target_agent_id: request.target.into(),
             requested_at_epoch: request.dates.requested_at_epoch,
             ready_at_epoch: request.dates.ready_at_epoch,
+            owner_account_id: None,
+            owner_auth_nonce: None,
         },
         Err(denial) => DomainEvent::ActionRejected {
             action_id,

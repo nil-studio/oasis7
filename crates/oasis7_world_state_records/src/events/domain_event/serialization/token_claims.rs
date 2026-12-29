@@ -218,6 +218,10 @@ struct AgentClaimedPayload<'a> {
     idle_warning_epochs: &'a u64,
     forced_idle_reclaim_epochs: &'a u64,
     forced_reclaim_penalty_bps: &'a u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner_account_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner_auth_nonce: &'a Option<u64>,
 }
 
 #[derive(serde::Serialize)]
@@ -227,6 +231,10 @@ struct AgentClaimReleaseRequestedPayload<'a> {
     target_agent_id: &'a String,
     requested_at_epoch: &'a u64,
     ready_at_epoch: &'a u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner_account_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner_auth_nonce: &'a Option<u64>,
 }
 
 #[derive(serde::Serialize)]
@@ -601,6 +609,8 @@ pub(super) fn serialize<S: serde::Serializer>(
             idle_warning_epochs,
             forced_idle_reclaim_epochs,
             forced_reclaim_penalty_bps,
+            owner_account_id,
+            owner_auth_nonce,
         } => serialize_adjacent(
             serializer,
             Tag::AGENT_CLAIMED,
@@ -628,6 +638,8 @@ pub(super) fn serialize<S: serde::Serializer>(
                 idle_warning_epochs,
                 forced_idle_reclaim_epochs,
                 forced_reclaim_penalty_bps,
+                owner_account_id,
+                owner_auth_nonce,
             },
         ),
         DomainEvent::AgentClaimReleaseRequested {
@@ -635,6 +647,8 @@ pub(super) fn serialize<S: serde::Serializer>(
             target_agent_id,
             requested_at_epoch,
             ready_at_epoch,
+            owner_account_id,
+            owner_auth_nonce,
         } => serialize_adjacent(
             serializer,
             Tag::AGENT_CLAIM_RELEASE_REQUESTED,
@@ -643,6 +657,8 @@ pub(super) fn serialize<S: serde::Serializer>(
                 target_agent_id,
                 requested_at_epoch,
                 ready_at_epoch,
+                owner_account_id,
+                owner_auth_nonce,
             },
         ),
         DomainEvent::AgentClaimUpkeepSettled {

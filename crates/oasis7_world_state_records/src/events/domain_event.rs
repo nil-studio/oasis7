@@ -489,12 +489,20 @@ pub enum DomainEvent {
         idle_warning_epochs: u64,
         forced_idle_reclaim_epochs: u64,
         forced_reclaim_penalty_bps: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_account_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_auth_nonce: Option<u64>,
     },
     AgentClaimReleaseRequested {
         claimer_agent_id: String,
         target_agent_id: String,
         requested_at_epoch: u64,
         ready_at_epoch: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_account_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_auth_nonce: Option<u64>,
     },
     AgentClaimUpkeepSettled {
         #[serde(default, skip_serializing_if = "is_legacy_claim_contract_version")]
