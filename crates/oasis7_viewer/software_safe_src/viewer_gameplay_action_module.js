@@ -211,7 +211,7 @@ export function createViewerGameplayActionModule({
     const authExpired = isHostedAuthExpired(error);
     feedback.stage = (error?.code === "world_service_outcome_unknown" || authExpired) ? "unknown" : "error";
     feedback.ok = false; feedback.accepted = false;
-    feedback.code = error?.reason_code || error?.code || null;
+    feedback.code = error?.rejection_code || error?.rejectionCode || error?.reason_code || error?.code || null;
     if (error?.request_id || error?.correlation) feedback.requestId = error.request_id || error.correlation;
     if (error?.correlation) feedback.correlation = error.correlation;
     feedback.reason = error?.message || error?.code || pick("玩法动作失败", "gameplay action failed");
