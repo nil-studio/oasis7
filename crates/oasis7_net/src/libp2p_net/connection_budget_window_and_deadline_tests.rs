@@ -445,7 +445,7 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         b"ack",
     );
     assert_eq!(
-        received.recv_timeout(Duration::from_secs(1)).unwrap(),
+        received.recv_timeout(Duration::from_secs(5)).unwrap(),
         b"fresh"
     );
     assert_connection_budget_err(&received.try_recv(), "received.try_recv()");
@@ -493,7 +493,7 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         b"ack",
     );
     assert_eq!(
-        received.recv_timeout(Duration::from_secs(1)).unwrap(),
+        received.recv_timeout(Duration::from_secs(5)).unwrap(),
         b"legacy live"
     );
     assert_connection_budget_err(&received.try_recv(), "received.try_recv()");

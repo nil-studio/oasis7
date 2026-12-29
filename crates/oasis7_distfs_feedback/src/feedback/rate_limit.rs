@@ -1,3 +1,6 @@
+use std::net::IpAddr;
+use std::str::FromStr;
+
 use super::*;
 
 impl FeedbackStore {

@@ -483,7 +483,14 @@ mod tests {
             &payload,
             64,
         );
-        assert!(result.is_err());
+        assert!(
+            matches!(
+                result,
+                Err(WorldError::NetworkProtocolUnavailable { ref protocol })
+                    if protocol == "peer-record admission payload exceeds bounded input size"
+            ),
+            "unexpected oversized payload admission error: {result:?}"
+        );
         assert_eq!(shared.lock().unwrap().admitted.len(), 1);
     }
 }
