@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { keepFocusInDialog } from "./viewer_modal_focus.js";

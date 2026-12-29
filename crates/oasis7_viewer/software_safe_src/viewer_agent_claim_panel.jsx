@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { createSignal, For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
 import { AgentClaimChoiceCard } from "./agent_claim_choice_card.jsx";
 import { createViewerAgentClaimDisplayModel } from "./viewer_agent_claim_display_model.js";

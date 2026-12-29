@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { For, Show, createSignal } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
 import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";

@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { For, Show, createSignal } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { CalloutCard, EntityListPendingState } from "./viewer_ui_cards.jsx";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";

@@ -3,7 +3,7 @@ import { toCanvasPoint } from './pixel_world_hotspot_projection.js';
 import { hasPositiveViewportBox } from './runtime_primitives/viewport_geometry_primitive.js';
 import { pixelWorldVisualState } from './pixel_world_visual_clarity.jsx';
 import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectionMatches } from './pixel_world_identity.js';
-import { isLocaleZh } from './legacy_core.js';
+import { isLocaleZh } from './domain_models/viewer_state_selectors.js';
 import { forwardRendererTargetPointer } from './pixel_world_renderer_target_input.js';
 
 const RENDERER_TARGET_SIZE_PX = 44;
