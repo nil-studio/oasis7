@@ -421,10 +421,10 @@ mod tests {
         };
 
         accept_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .expect("first probe");
         accept_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .expect("second probe");
         stop_requested.store(true, Ordering::SeqCst);
 

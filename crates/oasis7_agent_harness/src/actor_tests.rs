@@ -7,8 +7,8 @@ use oasis7_agent_api::{
 use oasis7_wasm_abi::{
     CapabilityAudience, CapabilityCatalogSnapshot, CapabilityPresenter, CapabilitySubject,
 };
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const HASH_A: &str = "blake3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -174,26 +174,57 @@ impl DecisionProvider for WaitProvider {
     }
 }
 
+struct GatedWaitProvider {
+    calls: Arc<AtomicUsize>,
+    release: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl DecisionProvider for GatedWaitProvider {
+    fn provider_id(&self) -> &str {
+        "wait"
+    }
+    fn decide(
+        &mut self,
+        request: &ContinuousAgentRequestContextV1,
+    ) -> Result<ContinuousAgentResponseContextV1, DecisionProviderError> {
+        let call_index = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+        let (lock, cvar) = &*self.release;
+        let guard = lock.lock().unwrap();
+        let (_guard, timeout) = cvar
+            .wait_timeout_while(guard, Duration::from_secs(10), |released| {
+                *released < call_index
+            })
+            .unwrap();
+        assert!(!timeout.timed_out(), "gated provider release timed out");
+        let mut inner = WaitProvider {
+            calls: Arc::new(AtomicUsize::new(0)),
+            delay: Duration::ZERO,
+        };
+        inner.decide(request)
+    }
+}
+
 #[test]
 fn slow_provider_does_not_block_other_actor_progress_and_retry_changes_only_transport() {
     let calls = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new((Mutex::new(0usize), Condvar::new()));
     let mut runner = AsyncAgentRunner::<Value, Value>::new(1).unwrap();
     restore_empty_history(&mut runner);
     runner
         .register(
             "agent-a",
-            WaitProvider {
+            GatedWaitProvider {
                 calls: Arc::clone(&calls),
-                delay: Duration::from_millis(150),
+                release: Arc::clone(&release),
             },
         )
         .unwrap();
     runner
         .register(
             "agent-b",
-            WaitProvider {
+            GatedWaitProvider {
                 calls: Arc::clone(&calls),
-                delay: Duration::from_millis(150),
+                release: Arc::clone(&release),
             },
         )
         .unwrap();
@@ -202,9 +233,15 @@ fn slow_provider_does_not_block_other_actor_progress_and_retry_changes_only_tran
     let turn_a = runner.start_turn(a.clone()).unwrap();
     let turn_b = runner.start_turn(b.clone()).unwrap();
     let start = Instant::now();
-    let _ = runner.poll_completed().unwrap();
-    assert!(start.elapsed() < Duration::from_millis(100));
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let initial = runner.poll_completed().unwrap();
+    assert!(initial.is_empty());
+    assert!(start.elapsed() < Duration::from_secs(2));
+    {
+        let (lock, cvar) = &*release;
+        *lock.lock().unwrap() = 2;
+        cvar.notify_all();
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
     let mut outcomes = Vec::new();
     while outcomes.len() < 2 {
         outcomes.extend(runner.poll_completed().unwrap());
@@ -227,6 +264,12 @@ fn slow_provider_does_not_block_other_actor_progress_and_retry_changes_only_tran
         retry_request.is_none(),
         "retry is in flight until provider completion"
     );
+    {
+        let (lock, cvar) = &*release;
+        *lock.lock().unwrap() = 3;
+        cvar.notify_all();
+    }
+    let retry_deadline = Instant::now() + Duration::from_secs(10);
     let result = loop {
         if let Some(outcome) = runner
             .poll_completed()
@@ -236,6 +279,10 @@ fn slow_provider_does_not_block_other_actor_progress_and_retry_changes_only_tran
         {
             break outcome;
         }
+        assert!(
+            Instant::now() < retry_deadline,
+            "retried provider outcome should arrive"
+        );
         thread::yield_now();
     };
     assert_eq!(

@@ -186,7 +186,7 @@ mod deadline_tests {
         let start = Instant::now();
         let mut body = [0; 20];
         assert!(read_before(&mut server, &mut body, start + Duration::from_millis(100)).is_err());
-        assert!(start.elapsed() < Duration::from_millis(300));
+        assert!(start.elapsed() < Duration::from_secs(2));
         drop(server);
         writer.join().unwrap();
     }

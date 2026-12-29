@@ -608,11 +608,11 @@ pub(super) fn collect_journal_unit(
     }
 
     let mut out_bytes = out_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .map_err(|_| "journalctl stdout reader timed out".to_string())?
         .map_err(|err| format!("read journalctl stdout failed: {err}"))?;
     let err_bytes = err_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .ok()
         .and_then(Result::ok)
         .unwrap_or_default();
