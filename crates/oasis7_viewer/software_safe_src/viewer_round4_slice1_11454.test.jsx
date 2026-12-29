@@ -514,6 +514,8 @@ describe("Viewer Round-4 Slice 1 additional U1/U5 coverage (#11454)", () => {
     core.state.strongAuth.lastGrantExpiresAtUnixMs = 1790000000000;
     try {
       const baseProps = {
+        PanelSection: (sp) => <section>{sp.children}</section>,
+        FeedbackCard: () => null,
         canControlSelectedAgent: () => true,
         promptOverridesVisible: () => true,
         promptControlsEnabled: () => true,
@@ -521,18 +523,14 @@ describe("Viewer Round-4 Slice 1 additional U1/U5 coverage (#11454)", () => {
         promptSettingsSummary: () => "",
         promptSettingsButtonLabel: () => "Toggle",
         promptVersionState: () => ({ currentVersion: 1, nextRollbackTargetVersion: 0 }),
-        promptSummaryBadge: () => "v1",
-        draftDirty: () => false,
-        draftRevision: () => 0,
-        markPromptDraftDirty: () => {},
-        resetPromptDraft: () => {},
         authSurface: () => ({ capabilities: { prompt_control: { enabled: true } } }),
         promptFeedback: () => null,
         promptFeedbackDisplay: () => ({}),
         promptRecoveryRequired: () => false,
         mainTokenTransferCapability: () => ({ enabled: false }),
         assetLaneStatusText: () => "idle",
-        observeState: () => {},
+        mainTokenTransferPolicy: () => ({}),
+        assetLaneDetail: () => "",
       };
 
       const zhView = render(() => <InteractionAdvancedPanels {...baseProps} locale={() => "zh"} />);
