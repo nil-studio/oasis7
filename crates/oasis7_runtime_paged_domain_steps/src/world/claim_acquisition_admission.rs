@@ -213,10 +213,11 @@ impl ClaimAcquisition<'_> {
     #[allow(clippy::useless_conversion)]
     pub fn hot_event(&self, epoch: u64) -> DomainEvent {
         let quote = &self.quote;
-        DomainEvent::AgentClaimed {
+        DomainEvent::new_agent_claimed(oasis7_world_state::events::AgentClaimedEventInput {
             acquisition_contract_version: 1,
             claimer_agent_id: self.claimer.into(),
             target_agent_id: self.target.into(),
+            owner_account_id: None,
             reputation_tier: quote.reputation_tier,
             slot_index: quote.slot_index,
             activation_fee_amount: quote.activation_fee_amount,
@@ -259,7 +260,7 @@ impl ClaimAcquisition<'_> {
             idle_warning_epochs: quote.idle_warning_epochs,
             forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
             forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
-        }
+        })
     }
 }
 

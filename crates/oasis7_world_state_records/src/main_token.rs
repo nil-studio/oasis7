@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub use super::main_token_account::*;
+
 const DEFAULT_MAIN_TOKEN_SYMBOL: &str = "OC";
 const DEFAULT_MAIN_TOKEN_DECIMALS: u8 = 9;
 pub const FROZEN_MAIN_TOKEN_INITIAL_SUPPLY: u128 = 10_000_000_000_000_000_000;

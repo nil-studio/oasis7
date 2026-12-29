@@ -645,10 +645,11 @@ impl PreparedWorldRule {
         )
         .map_err(invalid)?;
         let auto = 0;
-        let event = DomainEvent::AgentClaimed {
+        let event = DomainEvent::new_agent_claimed(crate::events::AgentClaimedEventInput {
             acquisition_contract_version: 1,
             claimer_agent_id: actor.into(),
             target_agent_id: order.target_agent_id.clone(),
+            owner_account_id: None,
             reputation_tier: q.reputation_tier,
             slot_index: q.slot_index,
             activation_fee_amount: q.activation_fee_amount,
@@ -674,7 +675,7 @@ impl PreparedWorldRule {
             idle_warning_epochs: q.idle_warning_epochs,
             forced_idle_reclaim_epochs: q.forced_idle_reclaim_epochs,
             forced_reclaim_penalty_bps: q.forced_reclaim_penalty_bps,
-        };
+        });
         let mut cell = AgentCell::new(
             AgentState::new(&order.target_agent_id, state.agents[actor].state.pos),
             now,
