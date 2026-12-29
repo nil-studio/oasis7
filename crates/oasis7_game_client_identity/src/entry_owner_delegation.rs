@@ -1,20 +1,13 @@
 //! Owner-signed bounded native delegation grant installation and receipt verification.
 use super::*;
 use oasis7_agent_api::game::{
-    GAME_NATIVE_DELEGATION_DOMAIN, GameNativeDelegationControlV1, GameNativeDelegationOperationV1,
-    GameTaskFenceV1,
+    DELEGATED_ACTION_KINDS, DelegatedActionKindV1, GAME_NATIVE_DELEGATION_DOMAIN,
+    GameNativeDelegationControlV1, GameNativeDelegationOperationV1, GameTaskFenceV1,
 };
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 
 /// Action kinds explicitly permitted for self-owned `self-grant` installation.
-pub const SELF_GRANT_ALLOWED_ACTIONS: &[&str] = &[
-    "WorldRule",
-    "MoveAgent",
-    "BuildFactory",
-    "ScheduleRecipe",
-    "TransferMaterial",
-    "SiteBeacon",
-];
+pub const SELF_GRANT_ALLOWED_ACTIONS: &[&str] = &DELEGATED_ACTION_KINDS;
 
 /// Default validity window (in world ticks) when `--valid-ticks` is omitted.
 pub const DEFAULT_SELF_GRANT_VALID_TICKS: u64 = 10_000;
@@ -38,7 +31,7 @@ pub fn validate_self_grant_params(
     {
         return Err("invalid self-grant --object identifier".into());
     }
-    if !SELF_GRANT_ALLOWED_ACTIONS.contains(&action_kind) {
+    if !DelegatedActionKindV1::is_allowed_str(action_kind) {
         return Err(
             "self-grant --action must be WorldRule, MoveAgent, BuildFactory, ScheduleRecipe, TransferMaterial, or SiteBeacon"
                 .into(),
