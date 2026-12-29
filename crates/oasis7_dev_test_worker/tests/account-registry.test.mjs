@@ -1,3 +1,5 @@
+import {confirmIssuance} from '../platform/account_operator.mjs';
+import {issuanceDigest} from '../platform/environment_rpc.mjs';
 import {gatewayBrowser} from './fixtures/account-browser.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -71,7 +73,7 @@ function submit(environment='lab',version=0){
 function lookup({command:{environment,operation_id}},revision=1){
   return {kind:'lookup',revision,environment,operation_id};
 }
-async function setup(t){
+async function setup(t,consumers={}){
   const dir=mkdtempSync(resolve(tmpdir(),'oasis7-registry-'));
   const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
   const jwk=await crypto.subtle.exportKey('jwk',pair.publicKey);
@@ -110,7 +112,7 @@ async function setup(t){
       ACCOUNT_SITE_AUTHORITY:JSON.stringify(settings),ACCOUNT_PLATFORM_KEY:control,
       ACCOUNT_DIRECTORY_READER:JSON.stringify(reader),ACCOUNT_DIRECTORY_KEY:key,
       ACCOUNT_SERVICE_KEK:kek,ACCOUNT_SERVICE_POLICY:JSON.stringify(policy),
-      ACCOUNT_SITE_RELEASE:proof.release,ACCOUNT_SITE_CONTROL:JSON.stringify(proof),
+      ...consumers[i],ACCOUNT_SITE_RELEASE:proof.release,ACCOUNT_SITE_CONTROL:JSON.stringify(proof),
     },['environment_target.mjs','entry.mjs'].map(moduleFile)));
     keys[binding+'_KEY']=key;
     keys[binding+'_CONTROL_KEY']=control;
@@ -154,7 +156,16 @@ async function setup(t){
         {type:'ESModule',path:resolve(root,'platform','environment_rpc.mjs')}],
       bindings:{KEY:keys.ACCOUNT_ENV_SLOT1_CONTROL_KEY,MODE:mode},
       serviceBindings:{TARGET:{name:'slot1',entrypoint:'AccountControl'}}};
-    mf=new Miniflare({...convertV4MiniflareOptions({workers:[stub,...targets.map(f=>f()),proxy,...(mode==='hold'?held:[])]}),
+    const operators=Object.keys(consumers).map(id=>({
+      name:'operator'+id,modulesRoot:root,compatibilityDate:'2026-10-25',
+      serviceBindings:{TARGET:{name:'slot'+id,entrypoint:'AccountIssuance'}},
+      modules:[{...moduleFile('operator.mjs'),contents:`
+        export default {async fetch(req,env){
+          return new Response(await env.TARGET.issue(await req.text()));
+        }};
+      `}],
+    }));
+    mf=new Miniflare({...convertV4MiniflareOptions({workers:[stub,...targets.map(f=>f()),proxy,...operators,...(mode==='hold'?held:[])]}),
       resourcePersistencePath:dir,unsafeDevRegistryPath:resolve(dir,'registry')});
   }
   await deploy();
@@ -191,7 +202,8 @@ async function setup(t){
     assert.doesNotMatch(text,/ACCOUNT_ENV_|ns-1|slot1|slot2|actor_id|service_key|control_key|<script(?! nonce=)|eyJhbGci/i);
     return text;
   }
-  return {deploy,request,action,page,proof,source,sources,directories,ready,release,platform,
+  return {deploy,request,action,page,proof,source,sources,directories,ready,release,platform,proofs,
+    getWorker:name=>mf.getWorker(name),
     browser:run=>gatewayBrowser(mf,tokens.operator,dir,(context,login,posts)=>
       run(context,subject=>login(tokens[subject]),posts))};
 }
@@ -535,3 +547,63 @@ if(process.env.OASIS7_ACCOUNT_BROWSER_TEST==='1'){
     });
   });
 }
+
+test('independent issuance and replacement keep both sites on one live gateway revision',async t=>{
+  const consumers={};
+  const {deploy,action,page,platform,proofs,getWorker}=await setup(t,consumers);
+  await deploy();
+  for(const id of ['lab','lab2'])assert.equal((await action(submit(id))).phase,'active');
+  const until=now()+240;
+  async function stage(i,generation,token){
+    const key=('a'+i).repeat(32);
+    const metadata=JSON.stringify({generation,issuer_key_sha256:fingerprint(key),versions:{caller:generation-1},
+      credentials:[{caller_id:'caller',token_secret:'ACCOUNT_SERVICE_CONSUMER_A',expires_at_unix:until,revoked:false}]});
+    consumers[i]={ACCOUNT_SITE_CONSUMERS:metadata,ACCOUNT_SERVICE_CONSUMER_A:token,ACCOUNT_ISSUANCE_KEY:key};
+    await deploy();
+    return async lifecycle_version=>{
+      const operator=await getWorker('operator'+i);
+      const binding={issue:async body=>(await operator.fetch('https://operator.invalid/',{method:'POST',body})).text()};
+      const {actor_id,release,revision}=proofs[i-1];
+      assert.equal(revision,1);
+      assert.equal(await confirmIssuance({ACCOUNT_ISSUANCE:binding,ACCOUNT_ISSUANCE_KEY:key},'apply',{
+        environment:i===1?'lab':'lab2',service_id:'service',actor_id,release,revision,lifecycle_version,
+        generation,settings_sha256:await issuanceDigest(metadata),
+      }),true);
+    };
+  }
+  const token='81'.repeat(32);
+  await (await stage(1,2,token))(1);
+  async function write(name,values){
+    const html=await page('writer',lab);
+    const form=[...html.matchAll(/<form [^>]+>([\s\S]*?)<\/form>/g)]
+      .find(m=>m[1].includes('name="action" value="'+name+'"'));
+    const hidden=Object.fromEntries([...form[1].matchAll(/type="hidden" name="(\w+)" value="([^"]+)"/g)]
+      .map(m=>[m[1],m[2]]));
+    assert.match(await platform(lab,200,{...hidden,...values},'writer'),/已提交/);
+  }
+  await write('create_account',{account_ref:'A',account_id:'id-a',alias:'Alice',provider:'generic',
+    sealed_material:'synthetic-material'});
+  await write('upsert_grant',{caller_id:'caller',grant_ref:'grant-a',account_ref:'A',expires_at_unix:until-5});
+  async function call(args){
+    const worker=await getWorker('slot1');
+    const res=await worker.fetch(proofs[0].slot.origin+'/accounts/mcp',{method:'POST',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'account_service_call',arguments:args}})});
+    assert.equal(res.status,200);
+    return (await res.json()).result.structuredContent.value;
+  }
+  const {session_ref}= (await call({method:'open',grant_ref:'grant-a',expires_at_unix:until-30})).result;
+  const second=await stage(2,2,'82'.repeat(32));
+  assert.equal((await action(submit('lab2',1))).confirmed_version,2);
+  assert.equal((await action(submit('lab2',2))).confirmed_version,3);
+  await second(3);
+  assert.equal((await call({method:'describe',session_ref})).usage.used,2);
+  assert.equal((await action(submit('lab2',3))).confirmed_version,4);
+  const replace=await stage(2,3,'83'.repeat(32));
+  assert.equal((await action(submit('lab2',4))).confirmed_version,5);
+  await replace(5);
+  await page('reader',lab+'2');
+  assert.match(await page('writer',lab),/Alice/);
+  assert.equal((await call({method:'describe',session_ref})).usage.used,3);
+  assert.equal((await action(submit('lab',1))).confirmed_version,2);
+});

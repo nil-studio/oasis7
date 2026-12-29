@@ -8,6 +8,7 @@ use crate::account_service::{
         Action, Checkpoint, Outcome,
         site::{Effect, Proposal, Site},
     },
+    config::Credential,
     dynamic::{AdminCommand, AdminMutationOutcome, AdminMutationRequest},
 };
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,19 @@ struct History {
     format: u32,
     batches: Vec<Batch>,
     retirement: Option<Retirement>,
+    // Only the last committed metadata is needed to reconstruct a bound
+    // policy. Uncommitted deployment changes must never obstruct restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publication: Option<Publication>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::account_service) struct Publication {
+    pub issuer_key_sha256: String,
+    pub generation: u64,
+    pub credentials: Vec<Credential>,
+    pub versions: BTreeMap<String, u64>,
 }
 
 /// The account ledger retains all grant high-water marks and sessions.
@@ -248,6 +262,7 @@ impl Book {
                 format: 1,
                 batches: vec![],
                 retirement: None,
+                publication: None,
             },
             state,
         };
@@ -346,6 +361,9 @@ impl Book {
             || serde_json::to_vec(&self.history.batches)
                 .map_err(|_| UNKNOWN)?
                 .len()
+                + serde_json::to_vec(&self.history.publication)
+                    .map_err(|_| UNKNOWN)?
+                    .len()
                 > MAX_HISTORY - STOP_RESERVE
             || accounts.len() + 2 * active > 65536
         {
@@ -419,26 +437,36 @@ impl Book {
         Ok(config)
     }
 
-    /// Explicit operator action, never automatic enrollment on a data-plane call.
-    /// A new batch may cover a subset of the original callers. It may not
-    /// introduce a fresh metering identity or reuse any earlier bearer.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "consumer issuance is separate from gateway administration"
-        )
-    )]
-    pub(in crate::account_service) fn issue(
+    pub(in crate::account_service) fn publication(&self) -> Option<&Publication> {
+        self.history.publication.as_ref()
+    }
+
+    pub(in crate::account_service) fn publish(
         &self,
         site: &Site,
         deployment: &Deployment<'_>,
+        publication: Publication,
         now: u64,
     ) -> Result<Self> {
-        let version = self.active(site, now)?;
         let config = self.policy(site, deployment.policy)?;
+        if publication.generation <= self.state.platform_generation()
+            || publication.generation != config.generation
+            || publication.credentials != config.credentials
+            || &publication.versions != deployment.versions
+        {
+            return Err(DENIED);
+        }
+        let mut next = self.issue(site, deployment, now)?;
+        next.history.publication = Some(publication);
+        next.snapshot(site)?;
+        Ok(next)
+    }
+
+    /// Explicit operator action, never automatic enrollment on a data-plane call.
+    /// A new batch may cover a subset of the original callers. It may not
+    /// introduce a fresh metering identity or reuse any earlier bearer.
+    fn batch(deployment: &Deployment<'_>, config: &Config, now: u64) -> Result<Vec<Issue>> {
         if config.credentials.is_empty()
-            || self.history.current(version).is_some()
             || config.credentials.len() != deployment.versions.len()
             || now >= config.expires_at_unix
         {
@@ -456,6 +484,45 @@ impl Book {
                 fingerprint: fingerprint(&value)?,
             });
         }
+        Ok(issued)
+    }
+
+    // Verify the deployed values as well as caller/version metadata. A lookup
+    // does not issue a batch, authenticate a consumer, or consume its budget.
+    pub(in crate::account_service) fn verify_issue(
+        &self,
+        site: &Site,
+        deployment: &Deployment<'_>,
+        now: u64,
+    ) -> Result<()> {
+        let version = self.active(site, now)?;
+        let current = self.history.current(version).ok_or(DENIED)?;
+        let config = self.current_policy(site, deployment.policy)?;
+        let expected = Self::batch(deployment, &config, now)?;
+        if current.issued.len() != expected.len()
+            || current.issued.iter().zip(expected).any(|(a, b)| {
+                a.caller != b.caller
+                    || a.version != b.version
+                    || !bool::from(a.fingerprint.as_bytes().ct_eq(b.fingerprint.as_bytes()))
+            })
+        {
+            return Err(DENIED);
+        }
+        Ok(())
+    }
+
+    pub(in crate::account_service) fn issue(
+        &self,
+        site: &Site,
+        deployment: &Deployment<'_>,
+        now: u64,
+    ) -> Result<Self> {
+        let version = self.active(site, now)?;
+        let config = self.policy(site, deployment.policy)?;
+        if self.history.current(version).is_some() {
+            return Err(DENIED);
+        }
+        let issued = Self::batch(deployment, &config, now)?;
         let mut next = self.clone();
         next.history.batches.push(Batch {
             lifecycle: version,
