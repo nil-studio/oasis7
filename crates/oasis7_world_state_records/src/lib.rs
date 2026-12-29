@@ -139,6 +139,8 @@ pub use institution_escrow::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use main_token::*;
 #[cfg(not(target_arch = "wasm32"))]
+pub use main_token_account::*;
+#[cfg(not(target_arch = "wasm32"))]
 pub use manifest::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use modules::*;
