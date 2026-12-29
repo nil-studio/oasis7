@@ -8,12 +8,14 @@ use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort
 mod fixtures;
 
 use super::*;
+use super::{
+    transit_loss_sink_descriptor_v1 as sink_desc, transit_loss_source_descriptor_v1 as src_desc,
+};
 use crate::{
     World,
     world::rule_plan_stage_dispatch::{
         KnownRuleGroupKind, RuleStageId, RuleStagePolicy, StageRuleAuthority,
-        resolve_rule_stage_plan, transit_loss_sink_descriptor_v1 as sink_desc,
-        transit_loss_source_descriptor_v1 as src_desc,
+        resolve_rule_stage_plan,
     },
 };
 pub(in crate::world) use fixtures::sample_due_world;

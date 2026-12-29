@@ -25,15 +25,8 @@ use crate::{
     DomainEvent, World, WorldEventBody,
     world::{
         paged_actions::{PagedActionError, commands::authorization::tick::TickFrame},
-        rule_plan_stage_dispatch::{
-            transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
-        },
-        rules::{
-            factory_wear_rule_adapter::{
-                factory_wear_sink_descriptor_v1, factory_wear_source_descriptor_v1,
-            },
-            transit_loss_rule_adapter::{StagedTransitLossPostFifo, TransitLossDomainAdapter},
-        },
+        rule_plan_stage_dispatch::KnownRuleGroupKind,
+        rules::transit_loss_rule_adapter::{StagedTransitLossPostFifo, TransitLossDomainAdapter},
     },
 };
 
@@ -224,14 +217,16 @@ where
         max_rows: usize,
         max_columns: usize,
     ) -> Result<FrozenRows, PortError> {
-        if *source == factory_wear_source_descriptor_v1() {
-            self.factory_wear
-                .freeze_group(frame, binding, source, max_rows, max_columns)
-        } else if *source == transit_loss_source_descriptor_v1() {
-            self.transit_loss
-                .freeze_group(frame, binding, source, max_rows, max_columns)
-        } else {
-            Err(PortError::Refused)
+        match KnownRuleGroupKind::for_source(source) {
+            Some(KnownRuleGroupKind::FactoryWearV1) => {
+                self.factory_wear
+                    .freeze_group(frame, binding, source, max_rows, max_columns)
+            }
+            Some(KnownRuleGroupKind::TransitLossV1) => {
+                self.transit_loss
+                    .freeze_group(frame, binding, source, max_rows, max_columns)
+            }
+            None => Err(PortError::Refused),
         }
     }
 
@@ -243,14 +238,14 @@ where
         rows: &FrozenRows,
         maximum: usize,
     ) -> Result<(), PortError> {
-        if *sink == factory_wear_sink_descriptor_v1() {
-            self.factory_wear
-                .stage_terminal(frame, binding, sink, rows, maximum)
-        } else if *sink == transit_loss_sink_descriptor_v1() {
-            self.transit_loss
-                .stage_terminal(frame, binding, sink, rows, maximum)
-        } else {
-            Err(PortError::Refused)
+        match KnownRuleGroupKind::for_sink(sink) {
+            Some(KnownRuleGroupKind::FactoryWearV1) => self
+                .factory_wear
+                .stage_terminal(frame, binding, sink, rows, maximum),
+            Some(KnownRuleGroupKind::TransitLossV1) => self
+                .transit_loss
+                .stage_terminal(frame, binding, sink, rows, maximum),
+            None => Err(PortError::Refused),
         }
     }
 }

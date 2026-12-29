@@ -8,16 +8,21 @@ use oasis7_wasm_abi::rule_plan::{
 use super::{
     KnownRuleGroupKind, OrdinaryRuleGroupTarget, RULE_PLAN_PHASE_MULTI_STAGE_V2,
     ResolvedRuleStagePlan, RuleStageId, RuleStagePlanError, RuleStagePolicy, StageRuleAuthority,
-    TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID, resolve_binding_stage_authority,
-    resolve_rule_stage_plan, transit_loss_node_schema_descriptor_v1,
-    transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
+    resolve_binding_stage_authority, resolve_rule_stage_plan,
 };
 use crate::{
     Manifest, World,
     world::{
         ActiveRuleBinding,
-        rules::factory_wear_rule_adapter::{
-            FactoryWearPlanNodeConfig, build_factory_wear_v1_rule_plan,
+        rules::{
+            factory_wear_rule_adapter::{
+                FactoryWearPlanNodeConfig, build_factory_wear_v1_rule_plan,
+            },
+            transit_loss_rule_adapter::{
+                TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID,
+                transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
+                transit_loss_source_descriptor_v1,
+            },
         },
     },
 };
@@ -224,8 +229,14 @@ fn multi_stage_policy_resolves_ordered_plans_and_rejects_structural_and_contract
             duplicate_group_index: 1,
         })
     );
+}
 
-    let mutations: [fn(&mut RuleGroupV1); 6] = [
+#[test]
+fn both_contracts_require_exact_descriptors_and_column_wiring() {
+    let multi = RuleStagePolicy::MultiStagePreFifoAndPostFifoTransit;
+    let mutations: [fn(&mut RuleGroupV1); 8] = [
+        |g| g.nodes[0].inputs.truncate(2),
+        |g| g.nodes[0].inputs.push(RuleInputRefV1::Source(0)),
         |g| g.nodes[0].module_id = "module.rule_plan.unknown_v1".to_owned(),
         |g| g.source.hash[0] ^= 0xff,
         |g| g.sinks[0].adapter.version = "v2".to_owned(),
@@ -233,13 +244,38 @@ fn multi_stage_policy_resolves_ordered_plans_and_rejects_structural_and_contract
         |g| g.nodes[0].inputs.swap(0, 1),
         |g| g.sinks[0].inputs = vec![RuleInputRefV1::Source(0)],
     ];
-    for mutate in mutations {
-        let mut g = transit_loss_group();
-        mutate(&mut g);
-        assert_eq!(
-            resolve_rule_stage_plan(&plan_with(vec![g]), multi),
-            Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index: 0 })
-        );
+    let wear = factory_wear_plan().groups.remove(0);
+    let transit = transit_loss_group();
+    for (group, kind, other) in [
+        (&wear, KnownRuleGroupKind::FactoryWearV1, &transit),
+        (&transit, KnownRuleGroupKind::TransitLossV1, &wear),
+    ] {
+        let sink = &group.sinks[0].adapter;
+        assert_eq!(KnownRuleGroupKind::for_source(&group.source), Some(kind));
+        assert_eq!(KnownRuleGroupKind::for_sink(sink), Some(kind));
+        assert_eq!(KnownRuleGroupKind::for_source(sink), None);
+        assert_eq!(KnownRuleGroupKind::for_sink(&group.source), None);
+        let mut forged = group.source.clone();
+        forged.hash[0] ^= 1;
+        assert_eq!(KnownRuleGroupKind::for_source(&forged), None);
+        let mut forged = sink.clone();
+        forged.version.push('2');
+        assert_eq!(KnownRuleGroupKind::for_sink(&forged), None);
+
+        let reject = |g| {
+            assert_eq!(
+                resolve_rule_stage_plan(&plan_with(vec![g]), multi),
+                Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index: 0 })
+            );
+        };
+        let mut crossed = group.clone();
+        crossed.sinks[0].adapter = other.sinks[0].adapter.clone();
+        reject(crossed);
+        for mutate in mutations {
+            let mut g = group.clone();
+            mutate(&mut g);
+            reject(g);
+        }
     }
 }
 
