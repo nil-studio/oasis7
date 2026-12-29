@@ -8,7 +8,7 @@ use oasis7_client_api::world_service::{
     FormalBftReadResponseV3, FormalBftReadTargetV3, MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3,
     SignedReadRequest,
 };
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     FormalBftReadClientConfigV3, FormalBftReadClientV3, FormalBftReadVerifierV3,
     WorldServiceClientConfig, WorldServiceClientError, WorldServiceTransport,
 };
@@ -58,7 +58,7 @@ impl Server {
     fn read(
         &mut self,
         client: &FormalBftReadClientV3,
-    ) -> oasis7_game_client::VerifiedFormalBftReadPageV3<serde_json::Value> {
+    ) -> oasis7_game_client_formal::VerifiedFormalBftReadPageV3<serde_json::Value> {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             match client.read() {
@@ -240,7 +240,7 @@ fn read_case() {
         400,
     );
     assert_prefix_read_err(
-        &oasis7_game_client::FormalBftReadVerifierV2::new(
+        &oasis7_game_client_formal::FormalBftReadVerifierV2::new(
             h.anchor.clone(),
             h.target.clone(),
             oasis7_client_api::world_service::FormalBftReadTargetV2 {
@@ -248,7 +248,7 @@ fn read_case() {
                 block_id: block_id.clone(),
             },
         ),
-        "oasis7_game_client::FormalBftReadVerifierV2::new( h.anchor.clone(), h...",
+        "oasis7_game_client_formal::FormalBftReadVerifierV2::new( h.anchor.clone(), h...",
     );
     let private_client = client(&h, bind, &service, &reader, exact.clone(), "agent:alice");
     assert_status(private_client.read::<serde_json::Value>(), 503);

@@ -108,8 +108,8 @@ impl NativeTaskTool {
             |s: &str| !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control);
         match self {
             Self::Wait(v)
-                if !(oasis7_game_client::native_tools::MIN_WAIT_TICKS
-                    ..=oasis7_game_client::native_tools::MAX_WAIT_TICKS)
+                if !(oasis7_game_client_sdk::native_tools::MIN_WAIT_TICKS
+                    ..=oasis7_game_client_sdk::native_tools::MAX_WAIT_TICKS)
                     .contains(&v.ticks) =>
             {
                 Err("wait must observe between one and sixteen world ticks".into())
@@ -153,7 +153,7 @@ impl NativeTaskTool {
                 Err("invalid world rule request".into())
             }
             Self::SiteBeacon(v) => {
-                oasis7_game_client::native_tools::validate_site_beacon_command(&v.command)
+                oasis7_game_client_sdk::native_tools::validate_site_beacon_command(&v.command)
             }
             Self::Transfer(v)
                 if !id(&v.from)
@@ -241,7 +241,7 @@ pub(super) fn validate_call_ids(
     Ok(())
 }
 pub fn native_task_tools() -> Vec<ModelProviderTool> {
-    use oasis7_game_client::native_tools::{
+    use oasis7_game_client_sdk::native_tools::{
         SharedGameplayToolId, ToolSurface, build_tool_parameter_schema,
     };
     let string = json!({"type":"string","minLength":1,"maxLength":256});
@@ -271,7 +271,7 @@ pub fn native_task_tools() -> Vec<ModelProviderTool> {
             "type": "object",
             "properties": {
                 "factory": string,
-                "recipe": {"type": "string", "enum": oasis7_game_client::native_tools::quotable_recipe_ids()},
+                "recipe": {"type": "string", "enum": oasis7_game_client_sdk::native_tools::quotable_recipe_ids()},
                 "batches": {"type": "integer", "minimum": 1, "maximum": u32::MAX},
                 "obligation": string
             },
@@ -344,7 +344,7 @@ pub(super) fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_game_client::native_tools::{
+    use oasis7_game_client_sdk::native_tools::{
         SharedGameplayToolId, build_tool_parameter_schema, quotable_factory_kind_ids,
         quotable_recipe_ids,
     };

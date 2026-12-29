@@ -90,13 +90,6 @@ impl Client {
             .map_err(|_| "invalid executor configuration")?;
         Self::from_authenticated_config(config, private_unlock)
     }
-    /// Opens an authenticated self-owned executor client from a `0700` state
-    /// directory using its `0600` machine seal (zero `stdin` password) and
-    /// same-account automatic re-login on missing/expired session cookie.
-    #[cfg(unix)]
-    pub fn open_self_owned(state_dir: &Path) -> Result<Self, String> {
-        crate::self_entry::open_self_owned_client(state_dir)
-    }
     #[cfg(unix)]
     pub fn executor_resource_fence(&self) -> Option<&GameTaskFenceV1> {
         self.gateway
@@ -211,7 +204,8 @@ impl Client {
             gateway: None,
         })
     }
-    pub(crate) fn sign<Q: Serialize + serde::de::DeserializeOwned>(
+    #[doc(hidden)]
+    pub fn sign<Q: Serialize + serde::de::DeserializeOwned>(
         &self,
         domain: &str,
         request: Q,
@@ -482,7 +476,8 @@ impl Client {
         )?;
         self.submit_and_poll(&request)
     }
-    pub(crate) fn check_tool_deadline(deadline: Option<std::time::Instant>) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn check_tool_deadline(deadline: Option<std::time::Instant>) -> Result<(), String> {
         if deadline.is_some_and(|deadline| crate::request_deadline::now() >= deadline) {
             return Err("tool deadline elapsed; retain original operation".into());
         }
@@ -542,8 +537,9 @@ impl Client {
     }
     /// First attempt for the trusted tool journal only. Existing originals are
     /// recovery-only and can never enter this single-send path.
-    #[cfg(all(unix, any(feature = "hosted-custody", test)))]
-    pub(crate) fn submit_new_action_until(
+    #[cfg(unix)]
+    #[doc(hidden)]
+    pub fn submit_new_action_until(
         &self,
         operation: &str,
         action: crate_action::Action,

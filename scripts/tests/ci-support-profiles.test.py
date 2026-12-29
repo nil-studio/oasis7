@@ -570,11 +570,12 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         service = tomllib.loads(
             (ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
         self.assertIn("oasis7_game_client_formal", service["dependencies"])
-        self.assertIn("oasis7_game_client", service["dev-dependencies"])
+        self.assertIn("oasis7_game_client_sdk", service["dev-dependencies"])
         # Follow real package names through aliases and intermediate crates.
         closure = production_workspace_closure("oasis7_world_service", wasm=False)
         self.assertIn("oasis7_game_client_formal", closure)
         self.assertNotIn("oasis7_game_client", closure)
+        self.assertNotIn("oasis7_game_client_sdk", closure)
         self.assertNotIn("oasis7_client_gateway", closure)
 
     def test_application_keeps_native_sdk_out_of_wasm(self):
@@ -592,7 +593,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         for root in roots:
             with self.subTest(root=root):
                 closure = production_workspace_closure(root, wasm=True)
-                for package in ('oasis7_world_service', 'oasis7_game_client', 'oasis7_game_client_identity',
+                for package in ('oasis7_world_service', 'oasis7_game_client', 'oasis7_game_client_sdk', 'oasis7_game_client_identity',
                                 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_client_gateway',
                                 'oasis7_model_provider'):
                     self.assertNotIn(package, closure)
@@ -680,7 +681,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             self.assertIn('oasis7_model_provider', native)
         harness = tomllib.loads((ROOT / 'crates/oasis7_agent_harness/Cargo.toml').read_text())
         native_harness = harness['target']['cfg(not(target_arch = "wasm32"))']['dependencies']
-        for package in ('oasis7_game_client', 'oasis7_client_api'):
+        for package in ('oasis7_game_client_sdk', 'oasis7_client_api'):
             self.assertNotIn(package, harness['dependencies'])
             self.assertIn(package, native_harness)
         roots = ('oasis7', 'oasis7_agent_harness') if oasis7_manifest.is_file() else ('oasis7_agent_harness',)
@@ -688,7 +689,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             with self.subTest(root=root):
                 closure = production_workspace_closure(root, wasm=True)
                 self.assertIn('oasis7_agent_harness', closure)
-                for package in ('oasis7_game_client', 'oasis7_model_provider'):
+                for package in ('oasis7_game_client', 'oasis7_game_client_sdk', 'oasis7_model_provider'):
                     self.assertNotIn(package, closure)
 
     def test_invalid_lists_fail_before_execution(self):

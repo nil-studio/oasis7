@@ -1,5 +1,5 @@
 //! Exercise the projection verifier on the page authenticated by the live test.
-use oasis7_game_client::formal_business::VerifiedFormalChangesCursorV1;
+use oasis7_game_client_formal_verifier::formal_business::VerifiedFormalChangesCursorV1;
 use oasis7_world_projection::{
     codec::ChangesPage,
     formal_read::{FormalReadVerifier, verify_changes_page},

@@ -8,7 +8,7 @@ use oasis7_agent_api::world_action::{
 };
 use oasis7_client_api::world_service::participant_discovery::*;
 use oasis7_client_gateway::world_service::{task_factory_quote::*, task_recipe_quote::*};
-use oasis7_game_client::TaskQuoteClient as _;
+use oasis7_game_client_sdk::TaskQuoteClient as _;
 use oasis7_world_service::{
     private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
     private_goal_store::PrivateGoalStore, private_task_context::*,

@@ -937,7 +937,7 @@ fn check_native_view(
     expected: &oasis7_client_api::orthogonal_control::SessionView,
 ) {
     use oasis7_client_api::world_service::VIEW_PATH;
-    use oasis7_game_client::orthogonal_native_client::{NativeViewQuery, NativeViewRequest};
+    use oasis7_game_client_sdk::orthogonal_native_client::{NativeViewQuery, NativeViewRequest};
     let config = NativeViewRequest {
         endpoint: "https://localhost".into(),
         world: client.world.clone(),

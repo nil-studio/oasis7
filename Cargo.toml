@@ -4,6 +4,7 @@ members = [
     "crates/oasis7_game_client_formal_verifier",
     "crates/oasis7_game_client_formal",
     "crates/oasis7_game_client_identity",
+    "crates/oasis7_game_client_sdk",
     "crates/oasis7_browser_game_client",
     "crates/oasis7_client_api",
     "crates/oasis7_client_gateway",

@@ -760,7 +760,9 @@ fn read_generated_cut(
     id: &str,
 ) {
     use oasis7_client_api::world_service::FormalBftHeaderReadTargetV4;
-    use oasis7_game_client::{FormalBftHeaderReadClientConfigV4, FormalBftHeaderReadClientV4};
+    use oasis7_game_client_formal::{
+        FormalBftHeaderReadClientConfigV4, FormalBftHeaderReadClientV4,
+    };
     let mut ledger = FormalBftHeaderLedgerExecutionV3::open_from_handoff(
         &root.join("ledger"),
         store.clone(),
