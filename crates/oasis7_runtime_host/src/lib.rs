@@ -82,7 +82,7 @@ pub(crate) mod simulator {
     pub use crate::cognition_policy::*;
     pub use crate::decision_provider::*;
     pub use crate::decision_provider::{DecisionResponse, FeedbackEnvelope, ProviderDecision};
-    pub use crate::provider_json_admission;
+    pub(crate) use crate::provider_json_admission;
     pub use crate::provider_loopback_adapter::ProviderLoopbackAdapter;
     pub use crate::provider_loopback_http::*;
     pub use crate::provider_material_capture::*;
