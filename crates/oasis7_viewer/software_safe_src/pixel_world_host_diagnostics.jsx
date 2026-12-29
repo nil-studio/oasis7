@@ -2,7 +2,7 @@ import { tr } from "./viewer_i18n.js";
 import { normalizeFiniteCameraTelemetry } from "./runtime_primitives/viewport_geometry_primitive.js";
 import { localizeRendererFatalMessage } from "./viewer_auth_notice_i18n.js";
 import { Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
 

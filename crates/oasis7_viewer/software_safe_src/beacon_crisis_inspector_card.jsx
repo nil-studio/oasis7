@@ -1,7 +1,7 @@
 import { InlineHelpTip } from "./viewer_ui_cards.jsx";
 import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
 import { For, Show, createMemo } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import {
   describeSiteBeaconSummary,
   describeSpatialCrisisSummary,
@@ -95,13 +95,12 @@ export function BeaconCrisisInspectorCard(props) {
   const prefillAgentDraftAndSelect = (agentId, draftMessage, riskPosture = null) => {
     if (!agentId) return;
     selectTarget({ kind: "agent", id: agentId });
-    core.state.chatDraft = {
-      ...(core.state.chatDraft || {}),
+    core.updateChatDraftIntent({
       agentId,
       message: draftMessage,
       dirty: true,
       ...(riskPosture ? { riskPosture } : {}),
-    };
+    });
     props.onDraftPrefilled?.(draftMessage, riskPosture);
     setTimeout(() => {
       document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message")?.focus?.();

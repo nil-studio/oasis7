@@ -9,7 +9,7 @@ import { PixelWorldSpatialExplorer } from "./pixel_world_spatial_explorer.jsx";
 import { createPixelWorldScopeGuard } from "./pixel_world_scope.js";
 import { createPixelWorldHostAdapter } from "./pixel_world_host_adapter.js";
 import { createEffect, createMemo, createSignal, Index, Show, onCleanup, onMount, untrack } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { createPixelWorldFocusController } from "./pixel_world_focus_controller.js";
 import { createPixelWorldRendererRouteSignals, resolvePixelWorldRendererRoute } from "./pixel_world_renderer_route.js";
 import { installPixelWorldRenderDtoProbe, installPixelWorldVisualFixtureHook, pixelWorldTestApiEnabled } from "./pixel_world_visual_fixture.js";

@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
 import { targetSyncProgressLines } from "./viewer_target_sync_progress.js";
 import {

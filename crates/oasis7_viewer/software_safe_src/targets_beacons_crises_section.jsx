@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import {
   describeSiteBeaconSummary,
