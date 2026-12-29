@@ -18,7 +18,7 @@ import {
   setSigningIdentityLookup,
 } from "./viewer_auth_crypto.js";
 import { createSafeAlternativeModule } from "./viewer_safe_alternative_module.js";
-import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
+import { SafeAlternativePanel, hasActiveSafeAlternativeState } from "./safe_alternative_panel.jsx";
 import { FactoryProductionFailureDispositionCard } from "./factory_production_failure_disposition_card.jsx";
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
@@ -287,6 +287,24 @@ describe("Viewer Round-4 Slice 1 (#11454: B1, B5, A1, A2, A4, A5, U1, U2, U5)", 
     ));
     expect(view.container.textContent).toContain("请求已拒绝");
     expect(view.container.textContent).not.toContain('{"status"');
+    view.unmount();
+
+    // Initial proposal receiving an expired outcome with no reason/record keeps hasActiveSafeAlternativeState true.
+    state.safeAlternative.record = null;
+    state.safeAlternative.original = fakeOriginal;
+    state.safeAlternative.status = "unknown";
+    mod.receive({
+      request: fakeOriginal,
+      result: { outcome: { status: "expired" } },
+    });
+    expect(state.safeAlternative.status).toBe("expired");
+    expect(state.safeAlternative.error).toBe("");
+    expect(hasActiveSafeAlternativeState({ state })).toBe(true);
+    const expiredView = render(() => (
+      <SafeAlternativePanel core={{ state, safeAlternative: mod }} locale="en" />
+    ));
+    expect(expiredView.container.querySelector("details")).toHaveAttribute("data-safe-alt-active", "true");
+    expect(expiredView.container.textContent).toContain("Expired");
   });
 
   it("B5: disables FactoryProductionFailureDispositionCard recovery action button when disabledReason is present", () => {

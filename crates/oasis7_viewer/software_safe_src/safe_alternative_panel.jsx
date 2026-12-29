@@ -15,9 +15,16 @@ import { For, Show, createSignal } from "solid-js";
 export function hasActiveSafeAlternativeState(coreObj) {
   const ui = coreObj?.state?.safeAlternative;
   if (!ui) return false;
-  if (ui.record || ui.error) return true;
+  if (ui.record || ui.error || ui.outcome || ui.busy) return true;
   const st = String(ui.status || "").trim().toLowerCase();
-  return st === "pending" || st === "proposing" || st === "awaiting_confirmation";
+  return (
+    st === "pending"
+    || st === "proposing"
+    || st === "awaiting_confirmation"
+    || st === "rejected"
+    || st === "expired"
+    || st === "unknown"
+  );
 }
 
 function ensureSafeAltDraft(coreObj) {
