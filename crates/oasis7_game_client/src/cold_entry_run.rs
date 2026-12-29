@@ -1,5 +1,5 @@
 use super::*;
-use crate::identity_client::EntryOwnerError;
+use crate::identity_client::{EntryOwnerError, owner_error_stop};
 pub(crate) use crate::identity_client::{owner_result, participant_result};
 use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, GameTaskStatusV1};
 use oasis7_client_storage::identity_store::IdentityStore;

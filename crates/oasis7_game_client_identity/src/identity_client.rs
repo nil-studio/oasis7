@@ -44,6 +44,27 @@ pub struct IdentityClientConfig {
     #[doc(hidden)]
     pub test_loopback: bool,
 }
+impl IdentityClientConfig {
+    pub fn new(
+        endpoint: String,
+        identity_service_id: String,
+        environment_id: String,
+        audience: String,
+        state_directory: PathBuf,
+        connect_proxy: Option<String>,
+    ) -> Self {
+        Self {
+            endpoint,
+            identity_service_id,
+            environment_id,
+            audience,
+            state_directory,
+            connect_proxy,
+            #[cfg(any(test, feature = "test-support"))]
+            test_loopback: false,
+        }
+    }
+}
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct OriginalRequest {
     path: String,
