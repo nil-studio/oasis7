@@ -88,7 +88,7 @@ const STATUS_COPY = {
   ),
   startup_read_unavailable: () => pickCopy(
     "本地世界网关暂时不可达。请确认启动器仍在运行，然后点击“刷新资源”重试。",
-    "Local world gateway is temporarily unreachable. Confirm the Launcher is running, then click "Refresh Resources" to retry.",
+    "Local world gateway is temporarily unreachable. Confirm the Launcher is running, then click \"Refresh Resources\" to retry.",
   ),
   owner_key_missing: () => pickCopy(
     "此浏览器配置中缺少原本地世界签名密钥。请使用绑定时的原浏览器配置从启动器重新打开。",
