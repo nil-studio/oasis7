@@ -97,8 +97,50 @@ fn is_sys_acct(id: &str) -> bool {
     )
 }
 
-fn ledger_is(led: &MaterialLedgerId, target: &str) -> bool {
-    matches!(led, MaterialLedgerId::Factory(id) | MaterialLedgerId::Site(id) | MaterialLedgerId::Agent(id) if id == target)
+fn claimer_owns_source_ledger(
+    state: &crate::WorldState,
+    from_ledger: &MaterialLedgerId,
+    claimer: &str,
+) -> bool {
+    match from_ledger {
+        MaterialLedgerId::Agent(id) => id == claimer,
+        MaterialLedgerId::Factory(fid) => state
+            .factories
+            .get(fid)
+            .is_some_and(|f| f.builder_agent_id == claimer),
+        MaterialLedgerId::Site(_) | MaterialLedgerId::World => false,
+    }
+}
+
+fn resolve_facility_destination_ledger(
+    state: &crate::WorldState,
+    facility_id: &str,
+) -> Option<MaterialLedgerId> {
+    if facility_id.is_empty() || facility_id.trim() != facility_id {
+        return None;
+    }
+    if let Some(id) = facility_id.strip_prefix("factory:") {
+        return (!id.is_empty() && id.trim() == id)
+            .then(|| MaterialLedgerId::Factory(id.to_string()));
+    }
+    if let Some(id) = facility_id.strip_prefix("site:") {
+        return (!id.is_empty() && id.trim() == id).then(|| MaterialLedgerId::Site(id.to_string()));
+    }
+    if facility_id.starts_with("agent:") || facility_id == "world" {
+        return None;
+    }
+    let fac_led = MaterialLedgerId::Factory(facility_id.to_string());
+    let site_led = MaterialLedgerId::Site(facility_id.to_string());
+    let has_fac = state.factories.contains_key(facility_id)
+        || state.factory_site_authorities.contains_key(facility_id)
+        || state.material_ledgers.contains_key(&fac_led);
+    let has_site = state.location_anchors.contains_key(facility_id)
+        || state.material_ledgers.contains_key(&site_led);
+    match (has_fac, has_site) {
+        (true, false) => Some(fac_led),
+        (false, true) => Some(site_led),
+        _ => None,
+    }
 }
 
 impl World {
@@ -248,6 +290,8 @@ impl World {
                 let id = raw_digits
                     .parse::<u64>()
                     .map_err(|_| w3_err(E3::PredicateVerificationFailed))?;
+                let dest_ledger = resolve_facility_destination_ledger(&self.state, facility_id)
+                    .ok_or_else(|| w3_err(E3::PredicateVerificationFailed))?;
                 let direct_ok = explicit_kind != Some("transit")
                     && self
                         .state
@@ -255,15 +299,17 @@ impl World {
                         .get(&id)
                         .is_some_and(|r| {
                             r.requester_agent_id == claimer
-                                && ledger_is(&r.to_ledger, facility_id)
+                                && claimer_owns_source_ledger(&self.state, &r.from_ledger, claimer)
+                                && r.to_ledger == dest_ledger
                                 && &r.kind == material_kind
                                 && u64::try_from(r.amount.max(0)).unwrap_or(0) >= *arrived_units
                         });
                 let w3_transits: BTreeMap<u64, PersistedWave3TransitDeliveryV1> =
                     self.load_w3(M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)?;
                 let w3_persisted_ok = w3_transits.get(&id).is_some_and(|e| {
-                    (e.requester_agent_id == claimer || ledger_is(&e.from_ledger, claimer))
-                        && ledger_is(&e.to_ledger, facility_id)
+                    e.requester_agent_id == claimer
+                        && claimer_owns_source_ledger(&self.state, &e.from_ledger, claimer)
+                        && e.to_ledger == dest_ledger
                         && &e.kind == material_kind
                         && u64::try_from(e.received_amount.max(0)).unwrap_or(0) >= *arrived_units
                 });
@@ -271,8 +317,8 @@ impl World {
                     self.load_w3(CORRIDOR_SETTLED_LOGISTICS_KEY)?;
                 let persisted_ok = w3_persisted_ok
                     || persisted.get(&id).is_some_and(|e| {
-                        ledger_is(&e.from_ledger, claimer)
-                            && ledger_is(&e.to_ledger, facility_id)
+                        claimer_owns_source_ledger(&self.state, &e.from_ledger, claimer)
+                            && e.to_ledger == dest_ledger
                             && &e.kind == material_kind
                             && u64::try_from(e.arrived_amount.max(0)).unwrap_or(0) >= *arrived_units
                     });
@@ -291,8 +337,9 @@ impl World {
                                 kind,
                                 received_amount,
                                 ..
-                            }) if (requester_agent_id == claimer || ledger_is(from_ledger, claimer))
-                                && ledger_is(to_ledger, facility_id)
+                            }) if requester_agent_id == claimer
+                                && claimer_owns_source_ledger(&self.state, from_ledger, claimer)
+                                && to_ledger == &dest_ledger
                                 && kind == material_kind
                                 && u64::try_from((*received_amount).max(0)).unwrap_or(0) >= *arrived_units
                         )

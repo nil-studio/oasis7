@@ -158,6 +158,11 @@ fn restricted_oc_blocked_storm_pool_conserves_u128_and_chapter_finalizes_without
         material_kind: "iron_ingot".into(),
         arrived_units: 6,
     };
+    w.state
+        .material_ledgers
+        .entry(MaterialLedgerId::Site("depot-alpha".into()))
+        .or_default()
+        .insert("iron_ingot".into(), 6);
     let s1 = w
         .settle_outcome_bounty_journaled(SettleOutcomeBountyInputV1 {
             request_id: "b-settle-1".into(),
@@ -426,7 +431,7 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
     let pred = OutcomeBountyPredicateV1::FourFragmentFacilityDelivery {
         facility_id: "fac-4frag".into(),
         material_kind: "iron_ingot".into(),
-        min_units: 10,
+        min_arrived_units: 10,
     };
     w.open_outcome_bounty_journaled("req-open-tr", "bounty-tr", "poster", 25 * OC, 0, pred, 500)
         .unwrap();
@@ -478,6 +483,25 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
         proof: proof.clone(),
         settled_at_tick: 0,
     };
+    w.state.direct_material_transfer_receipts.insert(
+        999,
+        oasis7_world_state::state::MaterialTransferReceiptV1 {
+            action_id: 999,
+            requester_agent_id: "hauler".into(),
+            from_ledger: MaterialLedgerId::agent("hauler"),
+            to_ledger: MaterialLedgerId::agent("fac-4frag"),
+            kind: "iron_ingot".into(),
+            amount: 12,
+            distance_km: 0,
+            priority: Default::default(),
+            route_id: None,
+        },
+    );
+    assert!(
+        w.settle_outcome_bounty_journaled(mk_in("direct_transfer_receipt:999".into()))
+            .is_err()
+    );
+
     let first = w
         .settle_outcome_bounty_journaled(mk_in(transit_ev_id.to_string()))
         .unwrap();
