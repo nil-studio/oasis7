@@ -10,10 +10,11 @@ pub use oasis7_game_client_formal::{
     FormalBftReadClientV2, FormalBftReadClientV3, FormalBftReadVerifierV2, FormalBftReadVerifierV3,
     VerifiedFormalBftHeaderReadPageV4, VerifiedFormalBftReadPageV2, VerifiedFormalBftReadPageV3,
     WorldServiceClientConfig, WorldServiceClientError, WorldServiceQueryState,
-    WorldServiceTransport, checkpoint_trust, cooldown, formal_business, formal_http, formal_read,
-    formal_read_http_client, formal_sync_exchange, membership, quote_error_category,
-    read_projection, remote_world_service, verified_world_view, world_service_client,
+    WorldServiceTransport, checkpoint_trust, cooldown, formal_http, formal_read,
+    formal_read_http_client, formal_sync_exchange, quote_error_category, read_projection,
+    remote_world_service, world_service_client,
 };
+pub use oasis7_game_client_formal_verifier::{formal_business, membership, verified_world_view};
 #[cfg(test)]
 use std::time::Duration;
 

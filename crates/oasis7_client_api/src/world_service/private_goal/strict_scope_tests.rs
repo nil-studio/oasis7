@@ -126,7 +126,6 @@ fn nested_scope_caps_are_shared_and_overflow_never_rejects_or_skips_crypto() {
     assert!(byte_scope.entries.is_empty());
 }
 
-#[cfg(feature = "signature-metrics")]
 #[test]
 fn nested_goal_scope_repeated_exact_signature_requires_one_strict_attempt() {
     // Construct/sign/encode both identical valid signing images before metrics.

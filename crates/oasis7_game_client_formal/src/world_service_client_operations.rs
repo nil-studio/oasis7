@@ -119,7 +119,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
             }
             let original_request = if let Some(proof) = &page.result {
                 let stored =
-                    crate::formal_business::decode_canonical_result_leaf::<H>(&proof.outcome)
+                    oasis7_game_client_formal_verifier::formal_business::decode_canonical_result_leaf::<H>(&proof.outcome)
                         .map_err(WorldServiceClientError::Assurance)?;
                 if stored.request.signed_payload != message.lookup.original
                     || stored.request.correlation != correlation
@@ -145,14 +145,14 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
             let mut verifier = cache
                 .lock()
                 .map_err(|_| WorldServiceClientError::Assurance("formal cache poisoned".into()))?;
-            let verified = crate::formal_business::verify_formal_business_outcome_page::<H>(
+            let verified = oasis7_game_client_formal_verifier::formal_business::verify_formal_business_outcome_page::<H>(
                 &mut verifier,
                 &page,
                 &original_request,
                 &message.read.subject_public_key,
             )
             .map_err(WorldServiceClientError::Assurance)?;
-            if let crate::formal_business::FormalBusinessPageVerification::Complete(outcome) =
+            if let oasis7_game_client_formal_verifier::formal_business::FormalBusinessPageVerification::Complete(outcome) =
                 verified
             {
                 let outcome = outcome.into_lookup_reply();

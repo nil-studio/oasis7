@@ -1,8 +1,10 @@
 //! Independent authenticated read transport; execution payload assembly stays with its owning profile.
 use crate::formal_read::{FormalReadProjection, FormalReadVerifier};
-use crate::verified_world_view::{ReadEvidencePolicy, VerifiedWorldView};
 use crate::{WorldServiceClientError, WorldServiceQueryState, authority};
 use oasis7_client_api::world_service::*;
+use oasis7_game_client_formal_verifier::verified_world_view::{
+    ReadEvidencePolicy, VerifiedWorldView,
+};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::time::Duration;
@@ -805,7 +807,7 @@ mod tests {
         }
         let mut signed = payload;
         signed["execution_evidence_scope"] =
-            serde_json::json!(crate::verified_world_view::CONTROLLED_PREREQUISITE_READ_SCOPE);
+            serde_json::json!(oasis7_game_client_formal_verifier::verified_world_view::CONTROLLED_PREREQUISITE_READ_SCOPE);
         let (endpoint, task) = serve_payload(DESCRIBE_PATH, signed, |response| {
             response
                 .payload
