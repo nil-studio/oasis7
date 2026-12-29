@@ -626,6 +626,24 @@ impl ViewerRuntimeLiveServer {
                     target_agent_id: Some(request.target_agent_id),
                 });
             }
+            if request.action_id == ACTION_CLAIM_FIRST_AGENT {
+                let runtime_state = self
+                    .verified_world_view
+                    .as_ref()
+                    .map(|view| &view.projection().state)
+                    .unwrap_or_else(|| self.world.state());
+                if let Some((code, message)) = self.world_service_first_agent_claim_block_reason(
+                    runtime_state,
+                    request.target_agent_id.as_str(),
+                ) {
+                    return Err(GameplayActionError {
+                        code: code.into(),
+                        message: message.into(),
+                        action_id: Some(request.action_id),
+                        target_agent_id: Some(request.target_agent_id),
+                    });
+                }
+            }
             let submission = self.submit_world_service_gameplay(&request)?;
             return Ok(submission.into_ack(
                 self,

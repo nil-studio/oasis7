@@ -458,12 +458,19 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         original: &T,
     ) -> Result<WorldServiceGameplaySubmission, GameplayActionError> {
-        use oasis7_client_api::world_service::IntentOutcome;
+        use oasis7_client_api::world_service::{IntentOutcome, is_valid_intent_rejection_code};
+        let bytes = serde_json::to_vec(original).map_err(|e| GameplayActionError {
+            code: "world_service_invalid_request".into(),
+            message: e.to_string(),
+            action_id: None,
+            target_agent_id: None,
+        })?;
+        let (action_id, target_agent_id) = extract_gameplay_json_context(&bytes);
         let error = |code: &str, message: String| GameplayActionError {
             code: code.into(),
             message,
-            action_id: None,
-            target_agent_id: None,
+            action_id: action_id.clone(),
+            target_agent_id: target_agent_id.clone(),
         };
         let client = self
             .world_service_client()
@@ -474,8 +481,6 @@ impl ViewerRuntimeLiveServer {
                     "service is not configured".into(),
                 )
             })?;
-        let bytes = serde_json::to_vec(original)
-            .map_err(|e| error("world_service_invalid_request", e.to_string()))?;
         let payload = crate::world_service::WorldServicePayloadV1::GameplayJson(bytes);
         let correlation = crate::world_service::derive_correlation(
             client.config().expected_world.clone(),
@@ -513,12 +518,22 @@ impl ViewerRuntimeLiveServer {
             _ => (IntentOutcome::Unknown, None),
         };
         match observed {
-            (IntentOutcome::Rejected { .. } | IntentOutcome::Expired, _) => Err(error(
-                "world_service_intent_rejected",
-                "world service rejected or expired the original request".into(),
+            (IntentOutcome::Rejected { rejection_code, .. }, _) => {
+                let code = rejection_code
+                    .as_deref()
+                    .filter(|code| is_valid_intent_rejection_code(code))
+                    .unwrap_or("world_service_intent_rejected");
+                Err(error(
+                    code,
+                    "world service rejected the original request".into(),
+                ))
+            }
+            (IntentOutcome::Expired, _) => Err(error(
+                "world_service_intent_expired",
+                "world service expired the original request".into(),
             )),
             (IntentOutcome::Committed { receipt, .. }, Some(accepted_at_tick)) => {
-                let Some(action_id) = receipt
+                let Some(committed_action_id) = receipt
                     .get("action_id")
                     .and_then(serde_json::Value::as_u64)
                     .filter(|id| *id != 0)
@@ -538,11 +553,11 @@ impl ViewerRuntimeLiveServer {
                     self.set_request_gameplay_feedback(
                         origin,
                         Self::make_player_gameplay_feedback(
-                            "world_service_intent",
+                            action_id.as_deref().unwrap_or("world_service_intent"),
                             "committed",
                             "original signed request has an authenticated canonical disposition",
                             None,
-                            None,
+                            target_agent_id.clone(),
                             None,
                             Some(
                                 "inspect the committed view and receipt for actual effects".into(),
@@ -553,7 +568,7 @@ impl ViewerRuntimeLiveServer {
                     );
                 }
                 Ok(WorldServiceGameplaySubmission {
-                    runtime_action_id: action_id,
+                    runtime_action_id: committed_action_id,
                     consensus_action_payload_hash: payload_hash,
                     accepted_at_tick,
                     status: "committed",
@@ -572,11 +587,11 @@ impl ViewerRuntimeLiveServer {
                     self.set_request_gameplay_feedback(
                         origin,
                         Self::make_player_gameplay_feedback(
-                            "world_service_intent",
+                            action_id.as_deref().unwrap_or("world_service_intent"),
                             status,
                             "intent received; no committed world effect yet",
                             None,
-                            None,
+                            target_agent_id.clone(),
                             None,
                             Some("wait for the original request outcome".into()),
                             0,
@@ -603,6 +618,61 @@ impl ViewerRuntimeLiveServer {
                 Err(error("world_service_outcome_unknown", "original request outcome is unavailable; retain its signed correlation for reconciliation".into()))
             }
         }
+    }
+}
+
+pub(super) fn extract_gameplay_json_context(bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return (None, None);
+    };
+    let action_id = value
+        .get("action_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            (value.get("mode").and_then(serde_json::Value::as_str) == Some("submit")
+                && value
+                    .get("request")
+                    .is_some_and(serde_json::Value::is_object))
+            .then(|| "collect_data".to_owned())
+        });
+    let target_agent_id = value
+        .get("target_agent_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    (action_id, target_agent_id)
+}
+
+pub(super) fn extract_gameplay_payload_context(
+    payload: &crate::world_service::WorldServicePayloadV1,
+) -> (Option<String>, Option<String>) {
+    match payload {
+        crate::world_service::WorldServicePayloadV1::GameplayJson(bytes) => {
+            extract_gameplay_json_context(bytes)
+        }
+        _ => (None, None),
+    }
+}
+
+pub(super) fn world_service_error_kind_label(
+    kind: &oasis7_client_api::world_service::WorldServiceErrorKind,
+) -> &'static str {
+    use oasis7_client_api::world_service::WorldServiceErrorKind;
+    match kind {
+        WorldServiceErrorKind::UnsupportedContract => "unsupported_contract",
+        WorldServiceErrorKind::UnsupportedCapability => "unsupported_capability",
+        WorldServiceErrorKind::Unauthorized => "unauthorized",
+        WorldServiceErrorKind::Conflict => "conflict",
+        WorldServiceErrorKind::Unavailable => "unavailable",
+        WorldServiceErrorKind::AssuranceUnavailable => "assurance_unavailable",
+        WorldServiceErrorKind::ReadNotCaughtUp => "read_not_caught_up",
+        WorldServiceErrorKind::HistoryUnavailable => "history_unavailable",
+        WorldServiceErrorKind::CursorExpired => "cursor_expired",
+        WorldServiceErrorKind::ResyncRequired => "resync_required",
     }
 }
 

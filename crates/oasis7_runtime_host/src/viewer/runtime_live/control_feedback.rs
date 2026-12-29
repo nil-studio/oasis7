@@ -130,6 +130,9 @@ fn gameplay_action_rejection_hint(code: &str) -> &'static str {
         | "actor_agent_required"
         | "actor_agent_mismatch"
         | "player_bind_failed" => "correct the rejected request before retrying",
+        "agent_already_exists" | "participant_entry_required" => {
+            "refresh the world view or enter via canonical participant admission"
+        }
         _ => "inspect the rejection details before retrying",
     }
 }

@@ -292,6 +292,7 @@ pub const INTENT_REJECTION_CODE_ALLOWLIST: &[&str] = &[
     "route_unavailable",
     "capacity_exceeded",
     "task_fenced",
+    "agent_already_exists",
     "action_rejected",
 ];
 
@@ -370,6 +371,8 @@ pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static
         || raw.contains("intent_authority_changed")
     {
         "task_fenced"
+    } else if raw.contains("AgentAlreadyExists") || raw.contains("agent_already_exists") {
+        "agent_already_exists"
     } else {
         "action_rejected"
     };
