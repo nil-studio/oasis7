@@ -226,17 +226,34 @@ describe("Issue #11384 Viewer convergence (B2, B3, B4, B6, A2, A3, A4, U2, U3, U
       keypair: { publicKey: "pub", privateKey: "priv" },
     };
 
-    // 1. Missing IndexedDB key during load() releases lock and clears broken capsule so subsequent save() succeeds
+    // 1a. Transient keyStore read failure releases lock without deleting capsule/key so subsequent load() recovers original
     const tab1 = createHostedWorldRecovery({ keyStore });
     await tab1.save(candidate);
     dispatchEvent(new Event("pagehide"));
     await vi.waitFor(() => expect(held.size).toBe(0));
-    keys.clear();
 
+    let failReadOnce = true;
+    const flakyStore = vi.fn(async (id, op, val) => {
+      if (op === "get" && failReadOnce) {
+        failReadOnce = false;
+        throw new Error("transient idb read error");
+      }
+      return keyStore(id, op, val);
+    });
+    const flakyTab = createHostedWorldRecovery({ keyStore: flakyStore });
+    await expect(flakyTab.load("acct-world")).rejects.toThrow("world_recovery_unavailable");
+    expect(held.size).toBe(0);
+    expect(await flakyTab.load("acct-world")).toEqual(candidate);
+    dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(held.size).toBe(0));
+
+    // 1b. Permanently missing IndexedDB key releases lock while keeping load() fail-closed (never null), and explicit save() mints a fresh capsule ID
+    keys.clear();
     const reloaded = createHostedWorldRecovery({ keyStore });
     await expect(reloaded.load("acct-world")).rejects.toThrow("world_recovery_unavailable");
     expect(held.size).toBe(0);
-    expect(sessionStorage.getItem("oasis7.hosted-world-recovery.v1")).toBeNull();
+    await expect(reloaded.load("acct-world")).rejects.toThrow("world_recovery_unavailable");
+    expect(held.size).toBe(0);
     expect(await reloaded.save(candidate)).toBe(true);
 
     // 2. Cloned tab clear() removes its copied sessionStorage without failing on context_in_use or deleting live tab's key

@@ -51,14 +51,8 @@ export function createHostedWorldRecovery({ keyStore = keyOperation } = {}) {
     const stored = sessionStorage.getItem(storageKey);
     if (!stored) return null;
     let capsule;
-    try { capsule = JSON.parse(stored); } catch {
-      sessionStorage.removeItem(storageKey);
-      throw new Error("world_recovery_unavailable");
-    }
-    if (typeof capsule?.id !== "string" || !capsule.id) {
-      sessionStorage.removeItem(storageKey);
-      throw new Error("world_recovery_unavailable");
-    }
+    try { capsule = JSON.parse(stored); } catch { throw new Error("world_recovery_unavailable"); }
+    if (typeof capsule?.id !== "string" || !capsule.id) throw new Error("world_recovery_unavailable");
     await acquire(capsule.id);
     if (capsule.accountId !== accountId) { generation++; await clear(); return null; }
     try {
@@ -69,8 +63,8 @@ export function createHostedWorldRecovery({ keyStore = keyOperation } = {}) {
       if (candidate.accountId !== accountId || !candidate.attempt || !candidate.keypair?.privateKey) throw new Error("world_recovery_unavailable");
       return candidate;
     } catch {
-      sessionStorage.removeItem(storageKey);
-      try { await keyStore(capsule.id, "delete"); } catch { /* Ignore broken key store cleanup failure. */ }
+      // Release the lock without destroying a potentially recoverable capsule/key
+      // or downgrading a subsequent load() from fail-closed error to null.
       detach();
       throw new Error("world_recovery_unavailable");
     }
