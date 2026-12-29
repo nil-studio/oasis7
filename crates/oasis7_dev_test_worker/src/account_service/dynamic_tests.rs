@@ -404,6 +404,21 @@ fn controlled_migration_preserves_sessions_usage_tombstones_and_blocks_legacy_st
 }
 
 #[test]
+fn public_environment_binding_cannot_supply_private_material() {
+    let policy = admin_policy_json();
+    assert!(Config::parse(&policy.to_string()).is_ok());
+    for path in [
+        "/credentials/0/token_secret",
+        "/accounts/A/credential_secret",
+        "/admin/credential_kek_secret",
+    ] {
+        let mut invalid = policy.clone();
+        *invalid.pointer_mut(path).unwrap() = json!("ACCOUNT_SERVICE_ENVIRONMENT");
+        assert!(Config::parse(&invalid.to_string()).is_err(), "{path}");
+    }
+}
+
+#[test]
 fn online_mutations_enforce_isolation_rotation_revocation_and_secret_free_exports() {
     let p = admin_policy_json();
     let (cfg, mut state) = setup_static(&p);
@@ -471,7 +486,11 @@ fn online_mutations_enforce_isolation_rotation_revocation_and_secret_free_export
         .unwrap_err(),
         "duplicate_account"
     );
-    for forbidden in ["ACCOUNT_SERVICE_CALLER_TOKEN", "ACCOUNT_SERVICE_CRED_KEK"] {
+    for forbidden in [
+        "ACCOUNT_SERVICE_CALLER_TOKEN",
+        "ACCOUNT_SERVICE_CRED_KEK",
+        "ACCOUNT_SERVICE_ENVIRONMENT",
+    ] {
         let bad_cred = CredentialSource::WorkerSecret {
             secret_name: forbidden.into(),
         };
