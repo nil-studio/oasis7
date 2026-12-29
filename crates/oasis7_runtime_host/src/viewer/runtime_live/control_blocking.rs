@@ -320,12 +320,17 @@ impl ViewerRuntimeLiveServer {
     }
 
     pub(super) fn canonical_participant_admission_active(&self) -> bool {
-        self.world
-            .capability_revocation_state()
-            .participants
-            .policy
-            .as_ref()
-            .is_some_and(|policy| policy.enabled && policy.registry_complete)
+        if self.config.uses_world_service() {
+            self.world_service_participant_admission_active
+                .unwrap_or(false)
+        } else {
+            self.world
+                .capability_revocation_state()
+                .participants
+                .policy
+                .as_ref()
+                .is_some_and(|policy| policy.enabled && policy.registry_complete)
+        }
     }
 
     pub(super) fn world_service_first_agent_claim_block_reason(

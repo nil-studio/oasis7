@@ -14,6 +14,7 @@ pub(super) struct PreparedChainLinkedRuntimeUpdate {
     pub(super) service_events: Vec<RuntimeWorldEvent>,
     pub(super) intent_results:
         Vec<oasis7_client_api::world_service::IntentResponse<serde_json::Value>>,
+    pub(super) participant_admission_active: Option<bool>,
 }
 
 impl PreparedChainLinkedRuntimeUpdate {
@@ -37,7 +38,13 @@ impl PreparedChainLinkedRuntimeUpdate {
             verified_view,
             service_events,
             intent_results,
+            participant_admission_active: None,
         }
+    }
+
+    pub(super) fn with_participant_admission_active(mut self, active: Option<bool>) -> Self {
+        self.participant_admission_active = active;
+        self
     }
 }
 
@@ -384,6 +391,9 @@ impl ViewerRuntimeLiveServer {
                 })
         {
             return Ok(ChainLinkedRuntimeDispatch::default());
+        }
+        if let Some(active) = prepared.participant_admission_active {
+            self.world_service_participant_admission_active = Some(active);
         }
 
         for result in &prepared.intent_results {

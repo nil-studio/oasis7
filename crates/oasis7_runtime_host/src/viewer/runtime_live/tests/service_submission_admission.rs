@@ -637,3 +637,345 @@ fn world_service_async_chain_link_rejection_and_expiry_preserve_action_target_an
         assert!(feedback.hint.is_some(), "mode: {mode}");
     }
 }
+
+#[test]
+fn world_service_prepared_submission_blocks_stale_claim_before_http_and_preserves_committed_replay()
+{
+    use super::super::mock_http::{
+        MockHttpResponse, spawn_runtime_live_mock_http_server_until_drop, test_world_service_config,
+    };
+    use crate::viewer::runtime_live::world_service_link::PreparedWorldServiceSubmission;
+    use crate::world_service::WorldServicePayloadV1;
+    use oasis7_client_api::world_service::{
+        CommitRef, ExecutionBinding, IntentOutcome, IntentResponse, SubmitObservation,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let _guard = lock_test_llm_env();
+    let (public, private) = test_signer(14);
+    let http_hits = Arc::new(AtomicUsize::new(0));
+    let hit_counter = http_hits.clone();
+    let service = spawn_runtime_live_mock_http_server_until_drop(move |_| {
+        hit_counter.fetch_add(1, Ordering::SeqCst);
+        MockHttpResponse {
+            status_code: 500,
+            body: "stale claim must not reach HTTP submit".into(),
+        }
+    });
+
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let ws_config = test_world_service_config(service.base_url(), "test-world");
+    server.config.world_service = Some(ws_config.clone());
+    server
+        .world
+        .submit_action(crate::runtime::Action::RegisterAgent {
+            agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+            pos: crate::viewer::runtime_live::test_first_agent_spawn_pos()
+                .expect("formal release starter spawn"),
+        });
+    server.world.step().expect("seed unbound starter-agent-0");
+    server
+        .session_policy
+        .register_session("player-service", &public)
+        .unwrap();
+
+    let request = signed_gameplay_action_request(
+        crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_CLAIM_FIRST_AGENT.into(),
+            target_agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+            actor_agent_id: None,
+            player_id: "player-service".into(),
+            public_key: None,
+            auth: None,
+        },
+        24,
+        &public,
+        &private,
+    );
+    let shared = Arc::new(Mutex::new(server));
+    let prepared = ViewerRuntimeLiveServer::prepare_shared_world_service_submission(
+        &shared,
+        &ViewerRequest::GameplayAction {
+            request: request.clone(),
+        },
+    )
+    .expect("prepare submission")
+    .expect("prepared submission present");
+    assert_eq!(
+        http_hits.load(Ordering::SeqCst),
+        0,
+        "stale claim_first_agent must be blocked before calling submit_original"
+    );
+    let admission_err = prepared
+        .admission_error
+        .as_ref()
+        .expect("admission_error must be populated");
+    assert_eq!(admission_err.code, "agent_already_exists");
+    assert_eq!(
+        admission_err.action_id.as_deref(),
+        Some(crate::viewer::ACTION_CLAIM_FIRST_AGENT)
+    );
+    assert_eq!(
+        admission_err.target_agent_id.as_deref(),
+        Some(crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID)
+    );
+
+    let mut server = shared.lock().unwrap();
+    server.prepared_world_service_submission = Some(prepared);
+    let err = server
+        .handle_gameplay_action(request.clone())
+        .expect_err("handler must return prepared admission error");
+    assert_eq!(err.code, "agent_already_exists");
+
+    // When a prepared submission already received an authoritative Committed
+    // disposition (e.g., replay of a committed claim after the agent appeared),
+    // handle_gameplay_action must preserve it instead of overwriting with local
+    // agent_already_exists.
+    let payload = WorldServicePayloadV1::GameplayJson(serde_json::to_vec(&request).unwrap());
+    let correlation =
+        crate::world_service::derive_correlation(ws_config.expected_world.clone(), &payload)
+            .unwrap();
+    let commit = CommitRef {
+        world: ws_config.expected_world,
+        binding: ExecutionBinding {
+            provider_world_id: "provider".into(),
+            branch_id: "branch".into(),
+            finality_ref: "finality".into(),
+            reorg_generation: 0,
+            governing_manifest_ref: "manifest".into(),
+            authority_generation: 1,
+            permission_generation: 1,
+        },
+        position: 11,
+        execution_block_hash: "block".into(),
+        state_root_ref: "root".into(),
+    };
+    server.prepared_world_service_submission = Some(PreparedWorldServiceSubmission {
+        gameplay_original: None,
+        correlation: correlation.clone(),
+        admission_error: None,
+        feedback_origin: None,
+        outcome: Ok(SubmitObservation::Response(Box::new(IntentResponse {
+            gameplay_submit_tick: Some(500),
+            terminal_recovery_authority: None,
+            formal_profile: None,
+            execution_evidence_scope: None,
+            contract_version: 1,
+            correlation,
+            outcome: IntentOutcome::Committed {
+                commit: Box::new(commit),
+                receipt: serde_json::json!({ "action_id": 77 }),
+            },
+        }))),
+    });
+    let ack = server
+        .handle_gameplay_action(request)
+        .expect("authoritative committed disposition must be preserved");
+    assert_eq!(ack.runtime_action_id, 77);
+    assert_eq!(ack.submission_status.as_deref(), Some("committed"));
+    assert_eq!(ack.accepted_at_tick, 500);
+}
+
+#[test]
+fn world_service_participant_admission_policy_survives_world_reconstruction_and_blocks_claim() {
+    use super::super::mock_http::{
+        MockHttpResponse, spawn_runtime_live_mock_http_server_until_drop, test_world_service_config,
+    };
+    use crate::viewer::runtime_live::chain_link::PreparedChainLinkedRuntimeUpdate;
+    use crate::viewer::runtime_live::world_service_link::read_verified_participant_policy_available;
+    use crate::world_service::{VIEW_PATH, authority, client::RemoteWorldServiceClient};
+    use oasis7_client_api::world_service::{
+        CommitRef, EventCursor, ExecutionBinding, ProjectionVersion, ReadWorldViewRequest,
+        ReadWorldViewResponse, SignedReadRequest,
+        participant_discovery::{PARTICIPANT_POLICY_PATH, ParticipantPolicyRequestV1},
+    };
+
+    let _guard = lock_test_llm_env();
+    let (public, private) = test_signer(15);
+    let (_, service_priv) = test_signer(9);
+    let (_, read_priv) = test_signer(7);
+    let policy_service_priv = service_priv.clone();
+    let service = spawn_runtime_live_mock_http_server_until_drop(move |input| {
+        assert_eq!(input.path, PARTICIPANT_POLICY_PATH);
+        let signed: SignedReadRequest<ParticipantPolicyRequestV1> =
+            serde_json::from_slice(&input.body).expect("decode participant policy request");
+        authority::verify_read_request(PARTICIPANT_POLICY_PATH, &signed)
+            .expect("verify participant policy read request");
+        signed
+            .request
+            .validate()
+            .expect("valid participant policy request");
+        let response = authority::sign_service_response(
+            PARTICIPANT_POLICY_PATH,
+            authority::request_digest(PARTICIPANT_POLICY_PATH, &signed).unwrap(),
+            serde_json::json!({
+                "available": true,
+                "world_id": signed.request.expected_world.world_id,
+                "genesis_digest": signed.request.expected_world.genesis_digest,
+                "logical_tick": "0",
+                "authority_source": "governed",
+            }),
+            &policy_service_priv,
+        )
+        .unwrap();
+        MockHttpResponse {
+            status_code: 200,
+            body: serde_json::to_string(&response).unwrap(),
+        }
+    });
+
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let ws_config = test_world_service_config(service.base_url(), "test-world");
+    assert_eq!(
+        read_verified_participant_policy_available(&ws_config, None),
+        Some(true)
+    );
+    server.config.world_service = Some(ws_config.clone());
+    server.config.world_id = "test-world".into();
+    assert!(
+        !server
+            .world
+            .state()
+            .agents
+            .contains_key(crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID),
+        "world must not have legacy starter-agent-0"
+    );
+
+    let commit = CommitRef {
+        world: ws_config.expected_world.clone(),
+        binding: ExecutionBinding {
+            provider_world_id: "provider".into(),
+            branch_id: "branch".into(),
+            finality_ref: "finality".into(),
+            reorg_generation: 0,
+            governing_manifest_ref: "manifest".into(),
+            authority_generation: 1,
+            permission_generation: 1,
+        },
+        position: 12,
+        execution_block_hash: "block-12".into(),
+        state_root_ref: "root-12".into(),
+    };
+    let view_req = authority::sign_read_request(
+        VIEW_PATH,
+        ReadWorldViewRequest {
+            observation_nonce: None,
+            formal_anchor: None,
+            contract_version: 1,
+            world: ws_config.expected_world.clone(),
+            scope_id: "public".into(),
+            min_commit: None,
+            fixed_commit: None,
+            deadline_unix_ms: None,
+        },
+        &read_priv,
+    )
+    .unwrap();
+    let view_resp = authority::sign_service_response(
+        VIEW_PATH,
+        authority::request_digest(VIEW_PATH, &view_req).unwrap(),
+        ReadWorldViewResponse {
+            formal_profile: None,
+            formal_proof: None,
+            execution_evidence_scope: None,
+            contract_version: 1,
+            version: ProjectionVersion {
+                commit: commit.clone(),
+                projection_revision: "projection-12".into(),
+                visibility_scope: "public".into(),
+            },
+            logical_tick: server.world.state().time,
+            continuation: EventCursor {
+                stream_id: "stream".into(),
+                scope_id: "public".into(),
+                era: 0,
+                sequence: 0,
+                commit,
+            },
+            view: {
+                let mut projection =
+                    crate::world_service::projection::from_world(&server.world, None).unwrap();
+                projection.runtime_binding = None;
+                projection
+            },
+        },
+        &service_priv,
+    )
+    .unwrap();
+    let verified_view = RemoteWorldServiceClient::new(ws_config.clone())
+        .unwrap()
+        .accept_view_response(view_resp, view_req)
+        .unwrap();
+
+    // Advance height so apply_chain_linked_runtime_update reconstructs self.world
+    // via crate::world::new_with_state(state.clone()).
+    let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+        ws_config.read_authority().ok(),
+        None,
+        verified_view,
+        Vec::new(),
+        Vec::new(),
+    )
+    .with_participant_admission_active(Some(true));
+    let mut session = RuntimeLiveSession::new_with_playing(false);
+    server
+        .apply_chain_linked_runtime_update(prepared, &mut session)
+        .unwrap();
+
+    assert!(
+        server.canonical_participant_admission_active(),
+        "authenticated participant admission policy must survive world reconstruction"
+    );
+    server
+        .session_policy
+        .register_session("player-service", &public)
+        .unwrap();
+    let presentation = server.project_player_gameplay(
+        server.world.state(),
+        None,
+        super::super::control_blocking::SnapshotAudience {
+            player: Some("player-service"),
+            feedback: None,
+            owner_view: None,
+            verified: true,
+        },
+    );
+    assert!(
+        presentation
+            .gameplay
+            .available_actions
+            .iter()
+            .all(|action| action.action_id != crate::viewer::ACTION_CLAIM_FIRST_AGENT),
+        "claim_first_agent must not be published when remote participant admission is active"
+    );
+
+    let request = signed_gameplay_action_request(
+        crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_CLAIM_FIRST_AGENT.into(),
+            target_agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+            actor_agent_id: None,
+            player_id: "player-service".into(),
+            public_key: None,
+            auth: None,
+        },
+        25,
+        &public,
+        &private,
+    );
+    let err = server
+        .handle_gameplay_action(request)
+        .expect_err("claim_first_agent must fail fast with participant_entry_required");
+    assert_eq!(err.code, "participant_entry_required");
+    assert_eq!(
+        err.action_id.as_deref(),
+        Some(crate::viewer::ACTION_CLAIM_FIRST_AGENT)
+    );
+    assert_eq!(
+        err.target_agent_id.as_deref(),
+        Some(crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID)
+    );
+}

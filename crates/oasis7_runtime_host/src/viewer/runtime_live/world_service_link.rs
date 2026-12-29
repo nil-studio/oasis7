@@ -385,27 +385,54 @@ impl ViewerRuntimeLiveServer {
                 }
                 _ => unreachable!("only signed mutation requests were prepared"),
             };
-            verified.and_then(|verified| {
-                server
-                    .session_policy
-                    .validate_known_session_key(&verified.player_id, &verified.public_key)
-                    .map(|_| ())?;
-                Ok(server.new_gameplay_feedback_origin(&verified))
-            })
+            verified
+                .and_then(|verified| {
+                    server
+                        .session_policy
+                        .validate_known_session_key(&verified.player_id, &verified.public_key)
+                        .map(|_| ())?;
+                    Ok(verified)
+                })
+                .map_err(|message| GameplayActionError {
+                    code: super::session_policy::map_session_policy_error_code(&message).into(),
+                    message,
+                    action_id: None,
+                    target_agent_id: None,
+                })
+                .and_then(|verified| {
+                    if let ViewerRequest::GameplayAction { request } = request
+                        && request.action_id == crate::viewer::ACTION_CLAIM_FIRST_AGENT
+                    {
+                        let runtime_state = server
+                            .verified_world_view
+                            .as_ref()
+                            .map(|view| &view.projection().state)
+                            .unwrap_or_else(|| server.world.state());
+                        if let Some((code, message)) = server
+                            .world_service_first_agent_claim_block_reason(
+                                runtime_state,
+                                request.target_agent_id.as_str(),
+                            )
+                        {
+                            return Err(GameplayActionError {
+                                code: code.into(),
+                                message: message.into(),
+                                action_id: Some(request.action_id.clone()),
+                                target_agent_id: Some(request.target_agent_id.clone()),
+                            });
+                        }
+                    }
+                    Ok(server.new_gameplay_feedback_origin(&verified))
+                })
         };
         let feedback_origin = match admission {
             Ok(origin) => origin,
-            Err(message) => {
+            Err(admission_error) => {
                 return Ok(Some(PreparedWorldServiceSubmission {
                     gameplay_original: None,
                     correlation,
                     outcome: Err("Viewer admission rejected before service submission".into()),
-                    admission_error: Some(GameplayActionError {
-                        code: super::session_policy::map_session_policy_error_code(&message).into(),
-                        message,
-                        action_id: None,
-                        target_agent_id: None,
-                    }),
+                    admission_error: Some(admission_error),
                     feedback_origin: None,
                 }));
             }
@@ -995,13 +1022,100 @@ fn prepare_world_service_update_with_trace_context(
     } else {
         view.projection().events.clone()
     };
+    let commit_changed = previous
+        .as_ref()
+        .is_none_or(|old| old.version().commit != view.version().commit);
+    let participant_admission_active = if commit_changed {
+        read_verified_participant_policy_available(&config, deadline)
+    } else {
+        None
+    };
     Ok(PreparedChainLinkedRuntimeUpdate::service_read(
         config.read_authority().ok(),
         previous.as_ref(),
         view,
         events,
         intent_results,
-    ))
+    )
+    .with_participant_admission_active(participant_admission_active))
+}
+
+pub(super) fn read_verified_participant_policy_available(
+    config: &WorldServiceClientConfig,
+    deadline: Option<Instant>,
+) -> Option<bool> {
+    use oasis7_client_api::world_service::{
+        SignedServiceResponse,
+        participant_discovery::{PARTICIPANT_POLICY_PATH, ParticipantPolicyRequestV1},
+    };
+    use std::io::Read as _;
+
+    let mut timeout = config.timeout;
+    if let Some(deadline) = deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        timeout = timeout.min(remaining);
+    }
+    let mut nonce_bytes = [0u8; 32];
+    getrandom::fill(&mut nonce_bytes).ok()?;
+    let request = crate::world_service::authority::sign_read_request(
+        PARTICIPANT_POLICY_PATH,
+        ParticipantPolicyRequestV1 {
+            contract_version: 1,
+            expected_world: config.expected_world.clone(),
+            trust_config_ref: config.trusted_service_public_key.clone(),
+            observation_nonce: hex::encode(nonce_bytes),
+        },
+        &config.read_private_key_hex,
+    )
+    .ok()?;
+    let digest =
+        crate::world_service::authority::request_digest(PARTICIPANT_POLICY_PATH, &request).ok()?;
+    let url = format!(
+        "{}{PARTICIPANT_POLICY_PATH}",
+        config.endpoint.trim_end_matches('/')
+    );
+    let http = oasis7_game_client_formal::formal_read_http_client(timeout).ok()?;
+    let response = http.post(url).json(&request).send().ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let max_bytes = config.max_response_bytes.clamp(1, 65_536);
+    let mut bytes = Vec::new();
+    response
+        .take((max_bytes + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > max_bytes {
+        return None;
+    }
+    let signed: SignedServiceResponse<serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+    crate::world_service::authority::verify_service_response(
+        PARTICIPANT_POLICY_PATH,
+        &digest,
+        &signed,
+        &config.trusted_service_public_key,
+    )
+    .ok()?;
+    if signed
+        .payload
+        .get("world_id")
+        .and_then(serde_json::Value::as_str)
+        != Some(config.expected_world.world_id.as_str())
+        || signed
+            .payload
+            .get("genesis_digest")
+            .and_then(serde_json::Value::as_str)
+            != Some(config.expected_world.genesis_digest.as_str())
+    {
+        return None;
+    }
+    signed
+        .payload
+        .get("available")
+        .and_then(serde_json::Value::as_bool)
 }
 
 #[cfg(any(test, feature = "test_tier_required"))]

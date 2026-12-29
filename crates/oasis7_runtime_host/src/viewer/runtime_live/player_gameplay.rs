@@ -626,7 +626,9 @@ impl ViewerRuntimeLiveServer {
                     target_agent_id: Some(request.target_agent_id),
                 });
             }
-            if request.action_id == ACTION_CLAIM_FIRST_AGENT {
+            if request.action_id == ACTION_CLAIM_FIRST_AGENT
+                && self.prepared_world_service_submission.is_none()
+            {
                 let runtime_state = self
                     .verified_world_view
                     .as_ref()
