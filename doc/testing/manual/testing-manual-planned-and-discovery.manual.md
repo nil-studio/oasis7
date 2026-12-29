@@ -238,7 +238,7 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3. Contract: [discovery ev
 
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib
-env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib libp2p_replication_network::peer_selection_tests
+env -u RUSTC_WRAPPER cargo test -p oasis7_node_network --features libp2p --lib libp2p_replication_network::peer_selection_tests
 ```
 
 The net suite includes a three-node loopback TCP flow: B publishes a record without a bootstrap tag, A configures B as a local seed, and C requests B's record through A's real cached-record RR endpoint. C verifies B's original signature and does not inherit A's seed trust. Local regression cases cover forged source/operator/ASN claims, repeated or changed payloads, configuration removal, actual DHT upstream selection, observation bounds and clock regression. Recordless and self-claimed observer sessions remain subject to path/unknown-domain budgets, including mixed signed/recordless sets; source-only degradation does not falsely upgrade health or disconnect every otherwise admissible session.
@@ -262,7 +262,7 @@ These cases prove bounded process-local trigger attribution only. They do not au
 
 Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`; [time policy and compatibility](../../../doc/p2p/network/mainnet-private-reachability-architecture.design.md#当前-v1-时间策略).
 
-Run canonical `env -u RUSTC_WRAPPER cargo test -p oasis7_proto -p oasis7_net --lib` and downstream `oasis7_node` libp2p replication tests. The signed schema/domain remain v1: malformed TTL, overflow and negative publication are rejected structurally; network use enforces expiry, fixed 30-second future allowance and a per-network process-local clock. Existing v1 inputs receive no exemption. Tests cover:
+Run canonical `env -u RUSTC_WRAPPER cargo test -p oasis7_proto -p oasis7_net --lib` and downstream `oasis7_node_network` (`--features libp2p`) libp2p replication tests. The signed schema/domain remain v1: malformed TTL, overflow and negative publication are rejected structurally; network use enforces expiry, fixed 30-second future allowance and a per-network process-local clock. Existing v1 inputs receive no exemption. Tests cover:
 
 - `peer_record_signed_expiry_is_checked_and_bounded` and `peer_record_time::tests`: TTL/future/exact-expiry boundaries, wall rollback recovery, monotonic expiry and retransmission without deadline extension.
 - `peer_record_store::tests`: automatic inbound Kademlia storage and every get/replication iterator validate original signature, matching key, size and deadline; unrelated DHT objects/providers retain behavior; metadata stays bounded during churn.
@@ -281,7 +281,7 @@ These tests do not prove absolute wall-clock trust, restart/whole-machine rollba
 
 Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`; [shared discovery policy](../../../doc/p2p/network/mainnet-private-reachability-architecture.design.md#discovery-work-budget).
 
-Run canonical `env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib` (which includes `libp2p_net::rendezvous_client::tests` covering the owned thin Rendezvous client and live upstream `libp2p::rendezvous::server` interop) and downstream `env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib libp2p_replication_network`. Use controlled monotonic instants for rolling-window boundaries and actual Swarm scheduling entrypoints for fanout and retry tests:
+Run canonical `env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib` (which includes `libp2p_net::rendezvous_client::tests` covering the owned thin Rendezvous client and live upstream `libp2p::rendezvous::server` interop) and downstream `env -u RUSTC_WRAPPER cargo test -p oasis7_node_network --features libp2p --lib libp2p_replication_network`. Use controlled monotonic instants for rolling-window boundaries and actual Swarm scheduling entrypoints for fanout and retry tests:
 
 - Exhaust the combined 32 in-flight slots across automatic discovery work; a new peer/source must create no extra pending work or request traffic. Release only terminal operations; rate tokens remain consumed.
 - Fill the same window with production DHT and RR scheduling, then attempt rendezvous register and discover through the real Swarm helpers. Both must be refused without protocol requests or pending markers; switching kind or server must not reset the budget. Cover ConnectionEstablished and periodic RefreshPeerDiscovery callers.
@@ -325,7 +325,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_entry --test host_api --locked
 
 Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`; [refresh policy](../../../doc/p2p/network/mainnet-private-reachability-architecture.design.md#discovery-record-refresh).
 
-Run canonical `env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib` and downstream `env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib libp2p_replication_network`. Check deterministic monotonic schedule boundaries and actual Swarm scheduling/record-exchange paths:
+Run canonical `env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib` and downstream `env -u RUSTC_WRAPPER cargo test -p oasis7_node_network --features libp2p --lib libp2p_replication_network`. Check deterministic monotonic schedule boundaries and actual Swarm scheduling/record-exchange paths:
 
 - Before original expiry, refresh becomes due within the fixed margin/jitter range. Different receiver randomness can spread starts; repeated identical signed payloads preserve the original lease, due time and retry lower bound. New accepted signed payloads get a new schedule.
 - A connected publisher returns a later freshly signed local record via the existing RR endpoint; the receiver verifies and installs that immutable payload. A disconnected candidate uses the explicit DHT refresh path without bypassing pending or shared work limits.
@@ -509,7 +509,7 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；合同见[接收水位
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib receiver_ -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib libp2p_replication -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_node_network --features libp2p --lib libp2p_replication -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_client_api --lib peer_record_reception -- --test-threads=1
 ```
 
