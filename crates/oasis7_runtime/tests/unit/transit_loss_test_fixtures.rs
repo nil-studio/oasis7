@@ -42,7 +42,7 @@ fn mk_job(
     }
 }
 
-pub(super) fn sample_due_world() -> World {
+pub(in crate::world) fn sample_due_world() -> World {
     let mut w = World::new();
     w.state.time = 10;
     for j in [

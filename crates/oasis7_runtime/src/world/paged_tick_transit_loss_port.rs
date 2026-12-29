@@ -256,5 +256,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "paged_tick_transit_loss_port_tests.rs"]
+#[path = "../../tests/unit/paged_tick_transit_loss_port_tests.rs"]
 mod tests;
