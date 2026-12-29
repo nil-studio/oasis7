@@ -73,15 +73,31 @@ export function applyPixelWorldMobileSelectionSafeArea(canvasRoot) {
 }
 
 export function installPixelWorldMobileSelectionSafeArea(canvasRoot) {
-  const sync = () => applyPixelWorldMobileSelectionSafeArea(canvasRoot());
+  let rafId = null;
+  let disposed = false;
+  const cancelScheduled = () => {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+  const sync = () => {
+    rafId = null;
+    if (!disposed) applyPixelWorldMobileSelectionSafeArea(canvasRoot());
+  };
+  const scheduleSync = () => {
+    if (!disposed && rafId === null) rafId = requestAnimationFrame(sync);
+  };
   window.addEventListener("resize", sync);
-  const focusStateObserver = new MutationObserver(() => requestAnimationFrame(sync));
+  const focusStateObserver = new MutationObserver(scheduleSync);
   focusStateObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
   const feed = document.querySelector('[data-viewer-overlay="feed"]');
   feed?.addEventListener("toggle", sync, true);
-  requestAnimationFrame(sync);
-  const stopObservingPanels = observePixelWorldMarkerPanels(() => requestAnimationFrame(sync));
+  scheduleSync();
+  const stopObservingPanels = observePixelWorldMarkerPanels(scheduleSync);
   return () => {
+    disposed = true;
+    cancelScheduled();
     stopObservingPanels();
     window.removeEventListener("resize", sync);
     focusStateObserver.disconnect();

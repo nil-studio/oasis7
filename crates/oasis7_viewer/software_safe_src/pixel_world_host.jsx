@@ -900,22 +900,19 @@ export function PixelWorldHost(props) {
     }
     adapter().resetCamera();
   }
+  let detachManualCameraCanvas = null;
   function handleCanvasMount(canvas) {
-    if (canvas && !canvas.__oasis7ManualCameraFlagBound) {
-      canvas.__oasis7ManualCameraFlagBound = true;
+    detachManualCameraCanvas?.();
+    detachManualCameraCanvas = null;
+    if (canvas) {
       let dragOrigin = null;
       const clearOrigin = () => { dragOrigin = null; };
-      canvas.addEventListener("wheel", lockBaselineBeforeManualCamera, { passive: true });
-      canvas.addEventListener("pointerdown", (e) => { dragOrigin = { id: e.pointerId, x: e.clientX, y: e.clientY }; }, { passive: true });
-      canvas.addEventListener("pointermove", (e) => {
-        if (dragOrigin && dragOrigin.id === e.pointerId && Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y) > 4) {
-          dragOrigin = null;
-          lockBaselineBeforeManualCamera();
-        }
-      }, { passive: true });
-      canvas.addEventListener("pointerup", clearOrigin, { passive: true });
-      canvas.addEventListener("pointercancel", clearOrigin, { passive: true });
-      canvas.addEventListener("dblclick", () => { if (hoverSelection() && hoverSelection().kind !== "hotspot") { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); } }, { passive: true });
+      const onDown = (e) => { dragOrigin = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
+      const onMove = (e) => { if (dragOrigin && dragOrigin.id === e.pointerId && Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y) > 4) { dragOrigin = null; lockBaselineBeforeManualCamera(); } };
+      const onDbl = () => { if (hoverSelection() && hoverSelection().kind !== "hotspot") { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); } };
+      const pairs = [["wheel", lockBaselineBeforeManualCamera], ["pointerdown", onDown], ["pointermove", onMove], ["pointerup", clearOrigin], ["pointercancel", clearOrigin], ["lostpointercapture", clearOrigin], ["dblclick", onDbl]];
+      for (const [ev, fn] of pairs) canvas.addEventListener(ev, fn, { passive: true });
+      detachManualCameraCanvas = () => { for (const [ev, fn] of pairs) canvas.removeEventListener(ev, fn, { passive: true }); };
     }
     runtimeController.onCanvasMount(canvas);
   }
@@ -947,6 +944,7 @@ export function PixelWorldHost(props) {
     window.addEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
     window.addEventListener("oasis7:pixel-world-density-mode", onDensityMode);
     onCleanup(() => {
+      detachManualCameraCanvas?.(); detachManualCameraCanvas = null;
       window.removeEventListener("oasis7:pixel-world-pan-to-entity", onPanToEntity);
       window.removeEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
       window.removeEventListener("oasis7:pixel-world-density-mode", onDensityMode);
