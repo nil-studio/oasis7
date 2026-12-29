@@ -262,6 +262,27 @@ Trace refs: O7-REQ-eceb5bd0-3ef8-4fee-b21d-1e191fc5ae8b。关联[多环境管理
 
 隔离回归使用构建后的网关和两个独立目标。按[网关准备步骤](../../../crates/oasis7_dev_test_worker/README.md#运营者如何准备隔离站点)安装依赖，指定本机 Chrome，运行 `OASIS7_ACCOUNT_BROWSER_TEST=1 npm test`。核对浏览器实际发出的同源 POST，模拟停用回执丢失，在原操作下核对，再确认另一站点可读、恢复后原账号仍在。测试的 Access 身份由本机模拟，不能代替真实身份验证或正式切换批准。
 
+#### 旧站退役与新站接入演练
+
+按[入口切换手册](../../../crates/oasis7_dev_test_worker/README.md#入口切换后如何重新接入)准备新配置。开发演练使用独立的退役 Worker、测试和 B1 两个新站。Chrome 使用模拟 Access，在两站登记同引用、不同身份的账号并分别授权。原生客户端连接回环测试端口，测试适配器校验来源后把同源请求交给对应 workerd。身份服务使用本地模拟登录。此处不验证真实 TLS、Access、官方身份登录或云端退役。
+
+在 Unix 上准备与当前版本一致的 `oasis7_game_client` 库单测可执行文件。用 CI 或已预热的工作区在仓库根目录执行以下命令，取 Cargo 消息中库测试的 `executable` 绝对路径。请遵守本地构建时限。
+
+```sh
+./scripts/cargo-dev.sh test --locked -p oasis7_game_client --lib --no-run --message-format=json
+```
+
+按上节准备 Chrome 和 Worker 构建，在 `crates/oasis7_dev_test_worker` 下执行。仅指定自己构建并信任的测试文件，不能使用普通 CLI。
+
+```sh
+OASIS7_ACCOUNT_BROWSER_TEST=1 OASIS7_ACCOUNT_CUTOVER_CLIENT=/absolute/path/to/test-binary \
+  node --test --test-name-pattern='cutover|native client' tests/account-registry.test.mjs
+```
+
+确认浏览器主用例和原生子用例均执行通过，任何跳过都不能计入完成。核对旧入口返回 410 且不重定向，两站新令牌能列举各自账号，旧令牌、无效授权、跨环境令牌与会话均被拒绝。核对原生 A → B → A、账号和环境不匹配以及关闭后拒绝。另跑完整 Worker 集成集覆盖存量站退役和停用恢复。
+
+现场验收每站单列一行，记录批准范围、构建和资源基线、旧入口阻断证据、空站核对、真实 Access 和身份登录、账号与环境拒绝结果、新站隔离与恢复、撤权清理及遗留问题。隔离样板通过后按测试、B1、正式逐站确认，未授权站点标为未执行。
+
 #### 统一后台上线后如何验收
 
 先在隔离部署固定构建、入口、各站点源地址、身份来源、实际环境 ID、权限矩阵、测试预算和基线快照。至少准备平台管理员、两个权限范围不同的环境管理员、只读主体、消费者和无权主体。两个环境使用相同账号引用、不同真实 ID 和可辨别的别名。独立记录每个目标的目录版本、授权版本、额度与回执。对照信息来自目标的受权回读，不能从刚提交的表单生成预期。

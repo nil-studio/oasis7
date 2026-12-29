@@ -322,9 +322,9 @@ Trace ID: O7-REQ-eceb5bd0-3ef8-4fee-b21d-1e191fc5ae8b
 - 系统设计状态：已覆盖
 - 系统设计依据：[环境选择、管理授权与生命周期](hosted-public-join-managed-identity-custody.design.md#account-service-multi-environment)
 - 实现状态：部分实现
-- 实现与验证依据：[环境管理](https://github.com/nil-studio/oasis7/pull/11372)、[公开环境标识](https://github.com/nil-studio/oasis7/pull/11393)、[统一后台验收方法](../../testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)。[#10857 的 B1 验收](https://github.com/nil-studio/oasis7/issues/10857#issuecomment-8093861388)只证明独立站点可用。
-- 核对日期与基线：`2026-12-29`，`nil-studio/oasis7@95751de979c99346ffd6b74848a282ae7ba933ed`
-- 剩余范围：[#11149](https://github.com/nil-studio/oasis7/issues/11149) 跟踪旧站退役、消费凭据发放、保留 ID 的空站初始化、切换和线上验收。
+- 实现与验证依据：[环境管理](https://github.com/nil-studio/oasis7/pull/11372)、[公开环境标识](https://github.com/nil-studio/oasis7/pull/11393)、[旧站退役](https://github.com/nil-studio/oasis7/pull/11401)、[凭据发放](https://github.com/nil-studio/oasis7/pull/11408)、[保留 ID 初始化](https://github.com/nil-studio/oasis7/pull/11415)、[统一后台验收方法](../../testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)。[#10857 的 B1 验收](https://github.com/nil-studio/oasis7/issues/10857#issuecomment-8093861388)只证明独立站点可用。
+- 核对日期与基线：`2026-12-29`，`nil-studio/oasis7@3f3f69a64442b2750c76ca48129c18f0af19ee28`
+- 剩余范围：[#11149](https://github.com/nil-studio/oasis7/issues/11149) 跟踪[切换演练](../../../crates/oasis7_dev_test_worker/README.md#入口切换后如何重新接入)、隔离部署及逐站授权后的线上验收。
 
 <a id="retired-cloud-custody-requirements"></a>
 ## 7. 已退役要求的定位

@@ -157,7 +157,7 @@ async function setup(t,consumers={},replacements=[]){
         ACCOUNT_REGISTRY_DIRECTORIES:JSON.stringify(directories),
         ACCOUNT_REGISTRY_BOOTSTRAP:JSON.stringify(proof),
       }),...extra,
-    },[...(mode==='browser'?[]:[{...moduleFile('harness.mjs'),contents:harness}]),moduleFile('account_gateway.mjs')],routes);
+    },[...(['browser','cutover'].includes(mode)?[]:[{...moduleFile('harness.mjs'),contents:harness}]),moduleFile('account_gateway.mjs')],routes);
     const proxy={name:'relay',modulesRoot:root,compatibilityDate:'2026-10-25',
       modules:[{...moduleFile('relay.mjs'),contents:relay},
         {type:'ESModule',path:resolve(root,'platform','environment_rpc.mjs')}],
@@ -172,7 +172,15 @@ async function setup(t,consumers={},replacements=[]){
         }};
       `}],
     }));
-    mf=new Miniflare({...convertV4MiniflareOptions({workers:[stub,...targets.map(f=>f()),proxy,...operators,...(mode==='hold'?held:[])]}),
+    const sites=targets.map(f=>f());
+    if(mode==='cutover'){
+      sites.forEach((site,i)=>{site.routes=[slots[i].origin+'/*'];});
+      sites.push({name:'retired',modulesRoot:root,compatibilityDate:'2026-10-25',
+        routes:sources.map(source=>source.replacement.retired_origin+'/*'),
+        modules:[{type:'ESModule',path:resolve(root,'platform/account_retired.mjs')}],
+        outboundService:()=>{throw Error('retired site must not forward');}});
+    }
+    mf=new Miniflare({...convertV4MiniflareOptions({workers:[stub,...sites,proxy,...operators,...(mode==='hold'?held:[])]}),
       resourcePersistencePath:dir,unsafeDevRegistryPath:resolve(dir,'registry')});
   }
   await deploy();
@@ -209,7 +217,26 @@ async function setup(t,consumers={},replacements=[]){
     assert.doesNotMatch(text,/ACCOUNT_ENV_|ns-1|slot1|slot2|actor_id|service_key|control_key|<script(?! nonce=)|eyJhbGci/i);
     return text;
   }
-  return {deploy,request,action,page,proof,source,sources,directories,ready,release,platform,proofs,
+  async function stage(i,generation,token,until,mode=''){
+    const key=('a'+i).repeat(32);
+    const metadata=JSON.stringify({generation,issuer_key_sha256:fingerprint(key),versions:{caller:generation-1},
+      credentials:[{caller_id:'caller',token_secret:'ACCOUNT_SERVICE_CONSUMER_A',expires_at_unix:until,revoked:false}]});
+    consumers[i]={...consumers[i],ACCOUNT_SITE_CONSUMERS:metadata,ACCOUNT_SERVICE_CONSUMER_A:token,ACCOUNT_ISSUANCE_KEY:key};
+    await deploy(mode);
+    return async lifecycle_version=>{
+      const operator=await mf.getWorker('operator'+i);
+      const binding={issue:async body=>(await operator.fetch('https://operator.invalid/',{method:'POST',body})).text()};
+      const {actor_id,release,revision}=proofs[i-1];
+      assert.equal(revision,1);
+      assert.equal(await confirmIssuance({ACCOUNT_ISSUANCE:binding,ACCOUNT_ISSUANCE_KEY:key},'apply',{
+        environment:replacements[i-1]??(i===1?'lab':'lab2'),
+        service_id:(replacements.length?sources[i-1]:source).service_id,
+        actor_id,release,revision,lifecycle_version,
+        generation,settings_sha256:await issuanceDigest(metadata),
+      }),true);
+    };
+  }
+  return {stage,dispatch:(...args)=>mf.dispatchFetch(...args),deploy,request,action,page,proof,source,sources,directories,ready,release,platform,proofs,
     getWorker:name=>mf.getWorker(name),
     browser:run=>gatewayBrowser(mf,tokens.operator,dir,(context,login,posts)=>
       run(context,subject=>login(tokens[subject]),posts))};
@@ -557,29 +584,12 @@ if(process.env.OASIS7_ACCOUNT_BROWSER_TEST==='1'){
 
 test('independent issuance and replacement keep both sites on one live gateway revision',async t=>{
   const consumers={};
-  const {deploy,action,page,platform,proofs,getWorker}=await setup(t,consumers);
+  const {deploy,action,page,platform,proofs,getWorker,stage}=await setup(t,consumers);
   await deploy();
   for(const id of ['lab','lab2'])assert.equal((await action(submit(id))).phase,'active');
   const until=now()+240;
-  async function stage(i,generation,token){
-    const key=('a'+i).repeat(32);
-    const metadata=JSON.stringify({generation,issuer_key_sha256:fingerprint(key),versions:{caller:generation-1},
-      credentials:[{caller_id:'caller',token_secret:'ACCOUNT_SERVICE_CONSUMER_A',expires_at_unix:until,revoked:false}]});
-    consumers[i]={ACCOUNT_SITE_CONSUMERS:metadata,ACCOUNT_SERVICE_CONSUMER_A:token,ACCOUNT_ISSUANCE_KEY:key};
-    await deploy();
-    return async lifecycle_version=>{
-      const operator=await getWorker('operator'+i);
-      const binding={issue:async body=>(await operator.fetch('https://operator.invalid/',{method:'POST',body})).text()};
-      const {actor_id,release,revision}=proofs[i-1];
-      assert.equal(revision,1);
-      assert.equal(await confirmIssuance({ACCOUNT_ISSUANCE:binding,ACCOUNT_ISSUANCE_KEY:key},'apply',{
-        environment:i===1?'lab':'lab2',service_id:'service',actor_id,release,revision,lifecycle_version,
-        generation,settings_sha256:await issuanceDigest(metadata),
-      }),true);
-    };
-  }
   const token='81'.repeat(32);
-  await (await stage(1,2,token))(1);
+  await (await stage(1,2,token,until))(1);
   async function write(name,values){
     const html=await page('writer',lab);
     const form=[...html.matchAll(/<form [^>]+>([\s\S]*?)<\/form>/g)]
@@ -600,13 +610,13 @@ test('independent issuance and replacement keep both sites on one live gateway r
     return (await res.json()).result.structuredContent.value;
   }
   const {session_ref}= (await call({method:'open',grant_ref:'grant-a',expires_at_unix:until-30})).result;
-  const second=await stage(2,2,'82'.repeat(32));
+  const second=await stage(2,2,'82'.repeat(32),until);
   assert.equal((await action(submit('lab2',1))).confirmed_version,2);
   assert.equal((await action(submit('lab2',2))).confirmed_version,3);
   await second(3);
   assert.equal((await call({method:'describe',session_ref})).usage.used,2);
   assert.equal((await action(submit('lab2',3))).confirmed_version,4);
-  const replace=await stage(2,3,'83'.repeat(32));
+  const replace=await stage(2,3,'83'.repeat(32),until);
   assert.equal((await action(submit('lab2',4))).confirmed_version,5);
   await replace(5);
   await page('reader',lab+'2');
@@ -739,3 +749,45 @@ if(process.env.OASIS7_ACCOUNT_BROWSER_TEST==='1'){
     });
   });
 }
+
+test('cutover retires the old origin and enrolls two identities through Chrome',{
+  skip:process.env.OASIS7_ACCOUNT_BROWSER_TEST!=='1',
+},async t=>{
+  const {registerPair,nativeCutover}=await import('./fixtures/account-cutover.mjs');
+  const ids=['test','technical-preview-b1'],releases={};
+  const {deploy,platform,stage,proofs,sources,browser,dispatch,directories}=await setup(t,releases,ids);
+  const retired=sources.map(source=>source.replacement.retired_origin);
+  // The same maintainer holds separate grants in both synthetic directories.
+  directories.ACCOUNT_ENV_SLOT2.members.writer='maintainer';
+  await deploy('cutover');
+  for(const origin of retired){
+    for(const path of [index,'/SKILL.md','/accounts/mcp']){
+      const reply=await dispatch(origin+path);
+      assert.equal(reply.status,410);
+      assert.equal(reply.headers.get('Location'),null);
+      assert.equal(await reply.text(),'Gone');
+    }
+  }
+  const until=now()+190;
+  for(const [i,id] of ids.entries()){
+    const permit=approval(id);
+    releases[i+1]={...permit,ACCOUNT_SERVICE_ENVIRONMENT:id};
+    await deploy('cutover',1,permit);
+    const html=await platform(collection+'/'+id+'/lifecycle');
+    const form={...fields(html,collection,'initialize'),confirm_environment:id};
+    assert.match(await platform(collection,200,form),/操作已确认/);
+    delete releases[i+1].ACCOUNT_REPLACEMENT_APPROVAL;
+    await (await stage(i+1,2,('8'+(i+1)).repeat(32),until,'cutover'))(1);
+    const info=await dispatch(proofs[i].slot.origin+'/SKILL.md');
+    assert.equal(info.status,200);
+    assert.ok((await info.text()).includes('当前环境：**'+id+'**'));
+  }
+  await browser(async(context,login)=>{
+    for(const id of ids)await registerPair(context,login,gateway+collection+'/'+id,until,id);
+  });
+  await t.test('native client uses only new grants and verifies A -> B -> A',{
+    skip:!process.env.OASIS7_ACCOUNT_CUTOVER_CLIENT,
+  },()=>nativeCutover(process.env.OASIS7_ACCOUNT_CUTOVER_CLIENT,dispatch,{
+    RETIRED:retired[0],FRESH:proofs[0].slot.origin,OTHER:proofs[1].slot.origin,
+  }));
+});

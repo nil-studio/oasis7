@@ -286,6 +286,38 @@ npx --no-install wrangler deploy platform/account_retired.mjs --env test --dry-r
 
 若结果未确认，只用“核对原操作”。预检通过仍可能发生传输故障，查不到回执不能认定未提交。长期未决时隔离该资源并按原操作号核查，不改投、不重发、不清库。撤下临时批准前先冻结新提交，等在途请求结束，再撤网关和目标配置并核对旧实例已退出。仅更改配置无法证明即时撤销。保留静态计划、控制证明、原账本及退役记录。撤下临时批准后仍可核对回执、停用和恢复。
 
+### 入口切换后如何重新接入
+
+每次只切一站，先隔离样板，再依次核验测试、B1、正式。每站先获得独立批准。沿用真实 ID `test`、`technical-preview-b1`、`production`。以下地址只是示例，实际新地址由运营者另行交付。
+
+1. **运营者**按[退役](#一次性退役旧账号站点)和[空站初始化](#用保留-id-初始化空站)步骤完成核验。确认新目录、授权和用量均为空，公开 `/SKILL.md`、统一后台与导出的环境 ID 一致。记录新旧版本和资源对应关系。撤下临时批准并验证原回执可查，再按[消费凭据发放流程](#运营者如何发放和换发消费凭据)单独发放新凭据。
+2. **管理员**舍弃旧书签和未提交的表单。从统一网关 `/accounts/admin` 重新登录 Access。按[管理员步骤](#管理员如何使用)选择环境、登记账号、发放限时授权。使用 `oasis7` 身份时，先在匹配的身份服务登录，用 `account-service-oasis7-enrollment` 核对账号 ID 和环境。登记已有游戏身份不会创建新游戏身份。只拿到令牌、尚无有效授权时，列举请求也会被拒绝。
+3. **消费者**为每站新建独立私有目录、配置和令牌文件。目录权限为 `0700`，文件为 `0600`。停用旧配置，删除本地旧令牌和会话副本，不复用授权引用。客户端的 `endpoint` 只填新消费站的 HTTPS 源地址。原生客户端自动追加 `/accounts/mcp`，通用 MCP 客户端填写带此路径的完整地址。不要把请求发给统一管理网关。
+
+示例 `service.json` 只引用本地文件，令牌通过私密渠道交付。
+
+```json
+{
+  "endpoint": "https://new-test.example.test",
+  "bearer_token_file": "/private/account-test/bearer"
+}
+```
+
+下面在可信终端演示测试环境的 A 账号。预先将 `cfg` 和 `identity` 设为配置文件绝对路径，`op` 为身份登录操作号，`session` 为私有目录中尚不存在的新文件路径。验证命令由本地密钥管理器通过非终端标准输入提供身份库解锁材料。
+
+```sh
+oasis7_game_client account-service-accounts --service-config "$cfg"
+oasis7_game_client account-service-open --service-config "$cfg" --grant-ref grant-a --ttl-secs 60 --out-session-file "$session"
+oasis7_game_client account-service-describe --service-config "$cfg" --session-file "$session"
+oasis7_game_client account-service-oasis7-verify --service-config "$cfg" --session-file "$session" \
+  --identity-config "$identity" --operation "$op" --expected-environment test
+oasis7_game_client account-service-close --service-config "$cfg" --session-file "$session"
+```
+
+双账号验收时，在关闭前另开 B 的独立会话，按 A → B → A 交替核验各自的身份配置、操作号与会话文件。完成后分别关闭并确认不能再查询，清除本地会话文件。按[逐站验收表](../../doc/testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)撤销本轮临时授权和凭据。
+
+任何一步失败就暂停该站接入，隔离入口，保留最新账本与未决操作记录。只在新站修复并核对原回执。不得通过旧版本、旧绑定、旧域名转发或备份恢复旧服务。其他站点保持不变。
+
 ## 测试与正式账号服务部署
 
 以下普通发布步骤仅适用于未退役站点。禁止向退役目标重新发布业务入口。
