@@ -1,3 +1,4 @@
+import { SHARED_GAMEPLAY_I18N_CATALOG } from "./shared_gameplay_i18n_catalog.js";
 import { getGameplayRecoveryScope } from "./viewer_gameplay_recovery_scope.js";
 export function settleGameplayOriginal(account, nonce, scope, state) {
   const auth = state.auth;
@@ -117,24 +118,12 @@ export function resolveGameplayExecutionCause(executionState, pendingEmptyWorldC
       return null;
     })();
 
-  const executionCauseLabel = (() => {
-    switch (executionCauseKind) {
-      case "outcome_unconfirmed":
-        return localeText(locale, "等待权威结果", "Awaiting Authoritative Result");
-      case "queued_for_execution":
-        return localeText(locale, "等待执行", "Queued for Execution");
-      case "world_constraint":
-        return localeText(locale, "世界约束", "World Constraint");
-      case "agent_override":
-        return localeText(locale, "Agent 改走了别的允许路径", "Agent Chose Differently");
-      case "goal_progressed":
-        return localeText(locale, "世界已推进", "World Progressed");
-      case "request_rejected":
-        return localeText(locale, "请求被拒绝", "Request Rejected");
-      default:
-        return null;
-    }
-  })();
+  const causalityPair = executionCauseKind
+    ? SHARED_GAMEPLAY_I18N_CATALOG.causalityLabels[executionCauseKind]
+    : null;
+  const executionCauseLabel = causalityPair
+    ? localeText(locale, causalityPair[0], causalityPair[1])
+    : null;
 
   return { executionCauseKind, executionCauseLabel };
 }
