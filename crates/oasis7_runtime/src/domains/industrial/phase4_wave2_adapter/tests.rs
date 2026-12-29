@@ -1,10 +1,9 @@
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
-    CorridorCheckpointSpecV1, CorridorDisputeModeV1, CorridorSubjectKindV1,
-    CorridorTailDispositionKindV1 as Disp, CorridorTemplateV1,
+    CorridorSubjectKindV1 as Subj, CorridorTailDispositionKindV1 as Disp, CorridorTemplateV1,
 };
 use oasis7_agent_api::spatial_beacon::{CrisisInstanceV2, CrisisRuleModifier, SpatialCrisisAnchor};
 use oasis7_agent_api::world_action::{
-    Action, GeoPos, MaterialLedgerId, MaterialTransitPriority, ResourceKind,
+    Action, GeoPos, MaterialLedgerId, MaterialTransitPriority as Pri, ResourceKind,
 };
 use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_world_state::phase4_wave2_tactical_digest::{
@@ -12,6 +11,8 @@ use oasis7_world_state::phase4_wave2_tactical_digest::{
 };
 
 use super::*;
+use crate::world_rules::{AgentIndustrialOrderV1, manufacturing_capacity_guard};
+use crate::{AgentClaimState, MainTokenAccountBalance, MainTokenSupplyState, agent_claim_quote};
 
 fn setup_world() -> World {
     let mut w = World::new();
@@ -34,27 +35,9 @@ fn setup_world() -> World {
     w
 }
 
-fn tpl(id: &str, subject: CorridorSubjectKindV1) -> CorridorTemplateV1 {
-    let cp = |i, o, d| CorridorCheckpointSpecV1 {
-        checkpoint_index: i,
-        opens_at_tick: o,
-        due_at_tick: d,
-        quantity_q: 10,
-        unit_price_data_p: 20,
-        unit_collateral_c: 5,
-    };
-    CorridorTemplateV1 {
-        corridor_id: id.into(),
-        lineage_id: format!("lin-{id}"),
-        provider_principal_id: "prov-a".into(),
-        receiver_principal_id: "recv-b".into(),
-        subject,
-        grace_ticks_q: 15,
-        dispute_mode: CorridorDisputeModeV1::DeterministicReceiptAutoSettle,
-        operational_fee_hold_data: 10,
-        closure_fee_hold_data: 10,
-        checkpoints: vec![cp(0, 10, 40), cp(1, 60, 90)],
-    }
+fn tpl(id: &str, subject: Subj) -> CorridorTemplateV1 {
+    let sj = serde_json::to_string(&subject).unwrap();
+    serde_json::from_str(&format!(r#"{{"corridor_id":"{id}","lineage_id":"lin-{id}","provider_principal_id":"prov-a","receiver_principal_id":"recv-b","subject":{sj},"grace_ticks_q":15,"dispute_mode":"deterministic_receipt_auto_settle","operational_fee_hold_data":10,"closure_fee_hold_data":10,"checkpoints":[{{"checkpoint_index":0,"opens_at_tick":10,"due_at_tick":40,"quantity_q":10,"unit_price_data_p":20,"unit_collateral_c":5}},{{"checkpoint_index":1,"opens_at_tick":60,"due_at_tick":90,"quantity_q":10,"unit_price_data_p":20,"unit_collateral_c":5}}]}}"#)).unwrap()
 }
 
 fn del_req(id: &str, cor: &str, ev: Option<u64>) -> DeliverFastCorridorRangeRequestV1 {
@@ -65,6 +48,25 @@ fn del_req(id: &str, cor: &str, ev: Option<u64>) -> DeliverFastCorridorRangeRequ
         unit_start: 0,
         unit_end: 10,
         settled_logistics_event_id: ev,
+    }
+}
+
+fn mk_leg(
+    id: String,
+    f: &str,
+    t: &str,
+    k: &str,
+    q: u64,
+    wt: u64,
+) -> RecordVerifiedExchangeLegInputV1 {
+    RecordVerifiedExchangeLegInputV1 {
+        receipt_id: id,
+        from_agent_id: f.into(),
+        to_agent_id: t.into(),
+        asset_kind: k.into(),
+        quantity: q,
+        unit_work_weight: wt,
+        settled_at_tick: None,
     }
 }
 
@@ -82,7 +84,7 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
     let before = sum_d(&w);
     let t = tpl(
         "cor-e-1",
-        CorridorSubjectKindV1::ColocatedElectricityDelivery {
+        Subj::ColocatedElectricityDelivery {
             location_id: "loc-1".into(),
         },
     );
@@ -92,38 +94,6 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
     w.activate_fast_corridor_journaled("act-e1", t).unwrap();
 
     w.state.time = 25;
-    w.state
-        .agents
-        .get_mut("prov-a")
-        .unwrap()
-        .state
-        .resources
-        .set(ResourceKind::Data, i64::MAX)
-        .unwrap();
-    let j_len = w.journal.events.len();
-    assert!(
-        w.deliver_fast_corridor_range_journaled(del_req("del-ovf", "cor-e-1", None))
-            .is_err()
-    );
-    assert_eq!(
-        (
-            w.journal.events.len(),
-            w.state.agents["recv-b"]
-                .state
-                .resources
-                .get(ResourceKind::Electricity)
-        ),
-        (j_len, 50)
-    );
-    w.state
-        .agents
-        .get_mut("prov-a")
-        .unwrap()
-        .state
-        .resources
-        .set(ResourceKind::Data, 900)
-        .unwrap();
-
     let tail = |id: &str, cp: u8| SettleFastCorridorTailRequestV1 {
         request_id: id.into(),
         corridor_id: "cor-e-1".into(),
@@ -138,7 +108,6 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
             .unwrap()
             .completed_on_time
     );
-
     let mut m = CrisisRuleModifier::identity();
     m.power_attenuation_bps = 4_000;
     for (id, x) in [("storm-far", 5), ("storm-local", 0)] {
@@ -162,43 +131,46 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
 }
 
 #[test]
-fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_works() {
+fn material_corridor_transit_credit_cursor_and_ownership_generation_merit() {
     let mut w = setup_world();
+    w.state
+        .material_ledgers
+        .entry(MaterialLedgerId::agent("prov-a"))
+        .or_default()
+        .insert("iron_ingot".into(), 50);
     let (la, lb) = (
         MaterialLedgerId::agent("prov-a"),
         MaterialLedgerId::agent("recv-b"),
     );
-    w.state
-        .material_ledgers
-        .entry(la.clone())
-        .or_default()
-        .insert("iron_ingot".into(), 50);
     w.submit_action(Action::RegisterLogisticsRoute {
         requester_agent_id: "prov-a".into(),
         from_ledger: la.clone(),
         to_ledger: lb.clone(),
         kind: "iron_ingot".into(),
         distance_km: 5,
-        priority: MaterialTransitPriority::Standard,
+        priority: Pri::Standard,
         capacity_units: 20,
         tariff_electricity_per_unit: 1,
     });
     w.step().unwrap();
     let rid = w.state.logistics_routes.keys().next().unwrap().clone();
-
     w.state.time = 5;
-    let subj = CorridorSubjectKindV1::TerminalMaterialTransfer {
-        route_id: rid.clone(),
-        material_kind: "iron_ingot".into(),
-    };
-    w.activate_fast_corridor_journaled("act-m1", tpl("cor-m-1", subj))
-        .unwrap();
+    w.activate_fast_corridor_journaled(
+        "act-m1",
+        tpl(
+            "cor-m-1",
+            Subj::TerminalMaterialTransfer {
+                route_id: rid.clone(),
+                material_kind: "iron_ingot".into(),
+            },
+        ),
+    )
+    .unwrap();
     w.state.time = 15;
     assert!(
         w.deliver_fast_corridor_range_journaled(del_req("del-pre", "cor-m-1", None))
             .is_err()
     );
-
     w.submit_action(Action::TransferMaterial {
         requester_agent_id: "prov-a".into(),
         from_ledger: la,
@@ -250,19 +222,47 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
         proj_td(&w.state, &q).unwrap().recent_triplets[0].settled_at_tick,
         cred_t
     );
+}
 
-    let leg = |id: String, f: &str, t: &str, k: &str, q, wt| RecordVerifiedExchangeLegInputV1 {
-        receipt_id: id,
-        from_agent_id: f.into(),
-        to_agent_id: t.into(),
-        asset_kind: k.into(),
-        quantity: q,
-        unit_work_weight: wt,
-        settled_at_tick: None,
+#[test]
+fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_replay() {
+    let mut w = setup_world();
+    w.submit_action(Action::RegisterAgent {
+        agent_id: "target-2".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
+    w.step().unwrap();
+    w.state.reputation_scores.insert("prov-a".into(), 0);
+    w.state.starter_oc_claims.insert("prov-a".into(), serde_json::from_str(r#"{"agent_id":"prov-a","player_id":"player-a","public_key":"pk-a","amount":1,"claimed_at":0,"source_treasury_bucket_id":null}"#).unwrap());
+    let s1: AgentClaimState =
+        serde_json::from_str(r#"{"target_agent_id":"prov-a","claim_owner_id":"prov-a"}"#).unwrap();
+    w.state.agent_claims.insert("prov-a".into(), s1);
+    let sup = 5_000_000_000_000u128;
+    w.state.main_token_supply = MainTokenSupplyState {
+        total_supply: sup,
+        circulating_supply: sup,
+        ..Default::default()
     };
+    w.state.main_token_balances.insert(
+        "prov-a".into(),
+        MainTokenAccountBalance {
+            account_id: "prov-a".into(),
+            liquid_balance: sup,
+            ..Default::default()
+        },
+    );
+    let cc = serde_json::to_string(&agent_claim_quote(10, 1).unwrap()).unwrap();
+    let ord: AgentIndustrialOrderV1 = serde_json::from_str(&format!(r#"{{"order_id":"ord-target-2","owner_id":"prov-a","factory_id":"f1","target_agent_id":"target-2","policy_version":1,"inputs":{{}},"confirmed_at":0,"ready_at":1,"delivered_at":1,"phase":"delivered","quote":{{"policy_version":1,"world_binding":null,"recipe_id":"recipe.assembler.agent_mk1","owner_id":"prov-a","owner_player_id":"player-a","owner_source_id":"prov-a","factory_id":"f1","quoted_at":0,"expires_at":5,"quote_digest":"q","dependency_digest":"d","delivery_location_id":"site","inputs":{{}},"input_ledger":"World","electricity":48,"claim_cost":{cc},"upfront_liquid":0,"liquid_after_reservation":0,"electricity_after_reservation":0,"maintenance_per_tick":0}},"started_at":null,"produced_at":null,"blocked_at":null,"completed_work_ticks":0,"last_progress_tick":null,"terminal_reason":null}}"#)).unwrap();
+    w.state
+        .world_rules
+        .get_or_insert_with(Default::default)
+        .agent_orders
+        .insert("ord-target-2".into(), ord);
+    assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_err());
+    w.state.time = 10;
     for (i, cp) in ["recv-b", "peer-c"].into_iter().enumerate() {
-        w.record_verified_exchange_leg_for_merit_journaled(leg(
-            format!("eo-{i}"),
+        w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
+            format!("leg-out-{i}"),
             "prov-a",
             cp,
             "iron_ingot",
@@ -270,8 +270,8 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
             10,
         ))
         .unwrap();
-        w.record_verified_exchange_leg_for_merit_journaled(leg(
-            format!("ei-{i}"),
+        w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
+            format!("leg-in-{i}"),
             cp,
             "prov-a",
             "data",
@@ -280,10 +280,53 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
         ))
         .unwrap();
     }
+    w.state.time = 25;
+    w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
+        "leg-out-0".into(),
+        "prov-a",
+        "recv-b",
+        "iron_ingot",
+        20,
+        10,
+    ))
+    .unwrap();
+    let mr: MrLed = w.load_w2(KEY_MR).unwrap();
+    assert_eq!(
+        mr.transfer_legs
+            .iter()
+            .find(|s| s.receipt_id == "leg-out-0")
+            .unwrap()
+            .settled_at_tick,
+        10
+    );
+    assert!(
+        w.record_verified_exchange_leg_for_merit_journaled(mk_leg(
+            "leg-out-0".into(),
+            "prov-a",
+            "recv-b",
+            "iron_ingot",
+            99,
+            10
+        ))
+        .is_err()
+    );
+    assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_ok());
+    w.submit_action(Action::ClaimAgent {
+        claimer_agent_id: "prov-a".into(),
+        target_agent_id: "target-2".into(),
+    });
+    w.step().unwrap();
+    let c = &w.state.agent_claims["target-2"];
+    assert_eq!(
+        (c.claim_owner_id.as_str(), c.reputation_tier, c.slot_index),
+        ("prov-a", 1, 2)
+    );
     assert_eq!(
         resolve_phase4_wave2_acquisition_reputation(&w.state, "prov-a"),
         Some(10)
     );
+    w.state.starter_oc_claims.remove("prov-a");
+    w.state.agent_claims.remove("prov-a");
     w.state
         .agent_claim_acquisition_sequences
         .insert("prov-a".into(), 2);

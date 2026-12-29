@@ -120,7 +120,7 @@ impl ViewerRuntimeLiveServer {
             };
             if pg.is_some()
                 && let Some(td) =
-                    crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
+                    oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(
                         self.world.state(),
                         &q,
                     )

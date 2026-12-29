@@ -648,55 +648,62 @@ impl World {
                 .corridors
                 .get(&req.corridor_id)
                 .ok_or_else(|| w2_err("corridor_not_found"))?;
-            let prov = inst.template.provider_principal_id.clone();
-            let recv = inst.template.receiver_principal_id.clone();
-            let subject = inst.template.subject.clone();
-            let grace_q = inst.template.grace_ticks_q;
-            let fee_refund_u128 = u128::from(inst.template.operational_fee_hold_data)
+            let (prov, recv, subj) = (
+                inst.template.provider_principal_id.clone(),
+                inst.template.receiver_principal_id.clone(),
+                inst.template.subject.clone(),
+            );
+            let fee_refund = u128::from(inst.template.operational_fee_hold_data)
                 + u128::from(inst.template.closure_fee_hold_data);
             let cp = inst
                 .checkpoints
                 .get(usize::from(req.checkpoint_index))
                 .ok_or_else(|| w2_err("checkpoint_out_of_bounds"))?;
-            let opens = cp.spec.opens_at_tick;
-            let closes = cp.spec.due_at_tick.saturating_add(grace_q);
-
-            let storm_ids = overlapping_spatial_storm_ids_for_corridor(
-                &tx.state, &subject, &prov, &recv, opens, closes,
+            let (opens, closes) = (
+                cp.spec.opens_at_tick,
+                cp.spec
+                    .due_at_tick
+                    .saturating_add(inst.template.grace_ticks_q),
+            );
+            let storms = overlapping_spatial_storm_ids_for_corridor(
+                &tx.state, &subj, &prov, &recv, opens, closes,
             )?;
-
-            let tail_input = SettleCorridorCheckpointTailInputV1 {
-                request_id: req.request_id.clone(),
-                corridor_id: req.corridor_id.clone(),
-                checkpoint_index: req.checkpoint_index,
-                current_tick: tx.state.time,
-                exemption_facts: CorridorTailExemptionFactsV1 {
-                    receiver_revoked_access_or_buffer_full: req
-                        .receiver_revoked_access_or_buffer_full,
-                    overlapping_confirmed_storm_crisis_ids: storm_ids,
-                },
+            let ex = CorridorTailExemptionFactsV1 {
+                receiver_revoked_access_or_buffer_full: req.receiver_revoked_access_or_buffer_full,
+                overlapping_confirmed_storm_crisis_ids: storms,
             };
             let rec = dc
-                .settle_corridor_checkpoint_tail_v1(tail_input)
+                .settle_corridor_checkpoint_tail_v1(SettleCorridorCheckpointTailInputV1 {
+                    request_id: req.request_id.clone(),
+                    corridor_id: req.corridor_id.clone(),
+                    checkpoint_index: req.checkpoint_index,
+                    current_tick: tx.state.time,
+                    exemption_facts: ex,
+                })
                 .map_err(w2_err)?;
-            let all_closed = dc
+            let closed = dc
                 .corridors
                 .get(&req.corridor_id)
                 .is_some_and(|c| c.checkpoints.iter().all(|x| x.tail_closed));
-
-            let mut to_recv_u128 = u128::from(rec.refunded_to_receiver_price_data)
-                + u128::from(rec.compensated_to_receiver_collateral_data);
-            if all_closed {
-                to_recv_u128 += fee_refund_u128;
-            }
+            let recv_u128 = u128::from(rec.refunded_to_receiver_price_data)
+                + u128::from(rec.compensated_to_receiver_collateral_data)
+                + if closed { fee_refund } else { 0 };
             let to_recv =
-                i64::try_from(to_recv_u128).map_err(|_| w2_err("recv_refund_exceeds_i64"))?;
+                i64::try_from(recv_u128).map_err(|_| w2_err("recv_refund_exceeds_i64"))?;
             let to_prov = i64::try_from(rec.released_to_provider_collateral_data)
                 .map_err(|_| w2_err("prov_release_exceeds_i64"))?;
-
-            let esc = FAST_CORRIDOR_ESCROW_AGENT_ID;
-            tx.transfer_resource_journaled(esc, &recv, ResourceKind::Data, to_recv)?;
-            tx.transfer_resource_journaled(esc, &prov, ResourceKind::Data, to_prov)?;
+            tx.transfer_resource_journaled(
+                FAST_CORRIDOR_ESCROW_AGENT_ID,
+                &recv,
+                ResourceKind::Data,
+                to_recv,
+            )?;
+            tx.transfer_resource_journaled(
+                FAST_CORRIDOR_ESCROW_AGENT_ID,
+                &prov,
+                ResourceKind::Data,
+                to_prov,
+            )?;
             tx.save_w2(KEY_DC, format!("p4-corridor-tail-{}", req.request_id), &dc)?;
             tail_inputs.insert(
                 req.request_id.clone(),
@@ -799,8 +806,5 @@ fn sync_merit_tenure_gen(
     Ok(g)
 }
 
-#[cfg(all(not(target_arch = "wasm32"), test))]
-#[path = "phase4_wave2_adapter/claim_and_retry_tests.rs"]
-mod claim_and_retry_tests;
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod tests;

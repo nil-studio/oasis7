@@ -166,17 +166,51 @@ impl Transition<'_> {
             .reputation_scores
             .extend(files.reputation.map(|v| (actor.into(), v)));
         if !base.module_states.is_empty() {
-            let mr_key = crate::merit_reputation_tracks::M4_PHASE4_MERIT_REPUTATION_STATE_KEY;
-            meter.lookup(base.module_states.len(), mr_key.len())?;
-            if let Some(raw) = base.module_states.get(mr_key) {
-                let n = checked_sum(&[
-                    tree::<String, Vec<u8>>(1)?,
-                    mr_key.len(),
-                    emergency::product(raw.len(), 16)?,
-                ])?;
-                scratch.add(meter, n)?;
-                meter.charge(n, raw.len())?;
-                state.module_states.insert(mr_key.into(), raw.clone());
+            use crate::merit_reputation_tracks::{
+                M4_PHASE4_MERIT_REPUTATION_STATE_KEY as K, MeritReputationLedgerV1 as L,
+                authoritative_principal_tenure_generation as auth_g,
+            };
+            meter.lookup(base.module_states.len(), K.len())?;
+            if let Some(raw) = base.module_states.get(K)
+                && !raw.is_empty()
+            {
+                let _dh =
+                    meter.reserve(checked_sum(&[4096, emergency::product(raw.len(), 16)?])?)?;
+                for ch in raw.chunks(256) {
+                    meter.charge(1 + ch.len().div_ceil(32), ch.len())?;
+                }
+                if let Ok(mut led) = serde_json::from_slice::<L>(raw)
+                    && led.mode.is_active()
+                {
+                    let cnt = checked_sum(&[
+                        led.transfer_legs.len(),
+                        led.sc31_charter_samples.len(),
+                        led.corridor_samples.len(),
+                    ])?;
+                    let _eh =
+                        meter.reserve(checked_sum(&[4096, emergency::product(cnt, 384)?])?)?;
+                    led.principal_tenure_generations.insert(
+                        actor.into(),
+                        auth_g(&state, &led, actor).max(auth_g(base, &led, actor)),
+                    );
+                    let mut pay = |v: u64, b: u64| {
+                        meter.charge(
+                            usize::try_from(v).unwrap_or(usize::MAX),
+                            usize::try_from(b).unwrap_or(usize::MAX),
+                        )
+                    };
+                    if let Ok(r) = led.evaluate_agent_acquisition_qualification_metered_v1(
+                        actor,
+                        now.saturating_add(1),
+                        None,
+                        None,
+                        &mut pay,
+                    )? {
+                        state
+                            .reputation_scores
+                            .insert(actor.into(), r.acquisition_reputation_units_v1());
+                    }
+                }
             }
         }
         if let Some(a) = files.account {

@@ -1,13 +1,12 @@
-//! Audience-scoped Wave P4-2 `TacticalDigestV1` (`<= 8,192 B`) extractor over authoritative
-//! `WorldState` before service observation projection drops private `module_states` (`#11109`).
+//! Replay-deterministic `WorldState` -> `<= 8,192 B` `TacticalDigestV1` projection (`#11109`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use oasis7_agent_api::dilemma_projection::{DilemmaInboxView, DilemmaPriorityClassV1};
-use oasis7_agent_api::phase4_playability_escort::classify_power_runway_band;
+use oasis7_agent_api::dilemma_projection::{DilemmaInboxView, DilemmaPriorityClassV1 as Prio};
+use oasis7_agent_api::phase3_telemetry::classify_power_runway_band;
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
-    DoctrineCardStateV1, MAX_TACTICAL_DILEMMA_PINS, OperationalDoctrineKindV1, TacticalDigestV1,
-    TacticalDilemmaPinV1, TacticalFleetStatusSummaryV1, TacticalReportTripletV1,
+    DoctrineCardStateV1, MAX_TACTICAL_DILEMMA_PINS, OperationalDoctrineKindV1 as DocKind,
+    TacticalDigestV1, TacticalDilemmaPinV1, TacticalFleetStatusSummaryV1, TacticalReportTripletV1,
     TacticalWindowCountdownV1, enforce_tactical_digest_budget_v1,
 };
 use oasis7_agent_api::spatial_beacon::{
@@ -36,11 +35,10 @@ pub const WORLD_RULE_STATUS_TACTICAL_DIGEST_KEY_V1: &str = "phase4_wave2_tactica
 pub const M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY: &str = "m4.phase4_corridor_credited_ticks.v1";
 const STORAGE_POWER_MODULE_ID: &str = "m1.power.storage";
 const STORAGE_POWER_CAPACITY: i64 = 1_000;
-const MILESTONE_PREVIEW_MIN_BPS: u32 = 7_000;
-const MILESTONE_PREVIEW_MAX_BPS: u32 = 9_000;
-const CRITICAL_FACTORY_DURABILITY_PPM: i64 = 200_000;
+const PREVIEW_RANGE_BPS: std::ops::RangeInclusive<u32> = 7_000..=9_000;
+const CRIT_DURABILITY_PPM: i64 = 200_000;
 
-pub type PinCand = (DilemmaPriorityClassV1, u64, TacticalDilemmaPinV1);
+pub type PinCand = (Prio, u64, TacticalDilemmaPinV1);
 
 #[derive(Debug, Clone)]
 pub struct WorldStateTacticalDigestQueryV1<'a> {
@@ -54,7 +52,7 @@ pub struct WorldStateTacticalDigestQueryV1<'a> {
     pub dilemma_inbox: Option<&'a DilemmaInboxView>,
 }
 
-fn decode_blob<T: DeserializeOwned>(raw: &[u8]) -> Option<T> {
+fn dec<T: DeserializeOwned>(raw: &[u8]) -> Option<T> {
     serde_json::from_slice(raw).ok()
 }
 
@@ -71,15 +69,6 @@ fn mk_cd(kind: &str, subject_id: String, remaining_ticks: u64) -> TacticalWindow
         kind: kind.into(),
         subject_id,
         remaining_ticks,
-    }
-}
-fn mk_tr(id: String, t: u64, act: String, out: String, imp: String) -> TacticalReportTripletV1 {
-    TacticalReportTripletV1 {
-        receipt_id: id,
-        settled_at_tick: t,
-        action_label: act,
-        outcome_label: out,
-        impact_label: imp,
     }
 }
 
@@ -132,28 +121,26 @@ fn storage_power_level(state: &WorldState, agent_id: &str) -> Option<i64> {
         let raw = state.module_states.get(k)?;
         let v = serde_cbor::from_slice::<Value>(raw)
             .ok()
-            .or_else(|| serde_json::from_slice::<Value>(raw).ok())?;
-        v.get("agents")?
-            .get(agent_id)?
-            .get("level")?
-            .as_i64()
-            .filter(|l| (0..=STORAGE_POWER_CAPACITY).contains(l))
+            .or_else(|| dec::<Value>(raw))?;
+        let lvl = v.get("agents")?.get(agent_id)?.get("level")?.as_i64()?;
+        (0..=STORAGE_POWER_CAPACITY).contains(&lvl).then_some(lvl)
     })
 }
 
 fn role_tag(dc: Option<&VeteranDoctrineAndCorridorLedgerV1>, subj: &str) -> String {
-    dc.filter(|l| l.mode.is_active())
+    let card = dc
+        .filter(|l| l.mode.is_active())
         .and_then(|l| l.agent_doctrines.get(subj))
         .and_then(|p| {
             p.cards.values().find(|c| {
                 c.owner_generation == p.current_owner_generation
                     && c.state == DoctrineCardStateV1::Active
             })
-        })
-        .map_or_else(
-            || "general_operator".into(),
-            |c| format!("{:?}", c.doctrine_kind),
-        )
+        });
+    card.map_or_else(
+        || "general_operator".into(),
+        |c| format!("{:?}", c.doctrine_kind),
+    )
 }
 
 pub fn extract_dilemma_pins_and_unknown_count_v1(
@@ -165,36 +152,33 @@ pub fn extract_dilemma_pins_and_unknown_count_v1(
     frozen_reconfirm: Option<&BTreeSet<String>>,
     extra_cands: Vec<PinCand>,
 ) -> (u32, Vec<TacticalDilemmaPinV1>) {
-    let (mut seen, mut covered_reqs, mut unknown_keys) =
-        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let (mut seen, mut covered, mut unk) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let mut cands: Vec<PinCand> = Vec::new();
-
     if let Some(view) = inbox {
         for card in &view.cards {
             let ec = &card.escalation_cause;
-            if ec.priority_class == DilemmaPriorityClassV1::PriorOutcomeUnknown
+            if ec.priority_class == Prio::PriorOutcomeUnknown
                 || ec.trigger_kind == "prior_outcome_unknown"
             {
                 let k = ec.policy_id.as_ref().map_or_else(
                     || format!("card:{}", card.card_id),
                     |p| format!("policy:{p}"),
                 );
-                unknown_keys.insert(k);
+                unk.insert(k);
                 if let Some(r) = &ec.blocking_request_id {
-                    covered_reqs.insert(r.clone());
+                    covered.insert(r.clone());
                 }
             }
             if seen.insert(card.card_id.clone()) {
-                let pin = mk_pin(card.card_id.clone(), ec.summary.clone());
+                let cut = ec.blocking_cut_seq.unwrap_or(u64::MAX);
                 cands.push((
                     ec.priority_class,
-                    ec.blocking_cut_seq.unwrap_or(u64::MAX),
-                    pin,
+                    cut,
+                    mk_pin(card.card_id.clone(), ec.summary.clone()),
                 ));
             }
         }
     }
-
     if !owner_revoked {
         for pol in policies {
             if pol.agent_id != subj || owner_id.is_some_and(|oid| pol.owner_id != oid) {
@@ -227,16 +211,16 @@ pub fn extract_dilemma_pins_and_unknown_count_v1(
                 continue;
             };
             let prio = match trig {
-                Trig::PriorOutcomeUnknown => DilemmaPriorityClassV1::PriorOutcomeUnknown,
+                Trig::PriorOutcomeUnknown => Prio::PriorOutcomeUnknown,
                 Trig::GrantBudgetExhausted | Trig::GrantInvalidOrRevoked => {
-                    DilemmaPriorityClassV1::GrantOrControlRisk
+                    Prio::GrantOrControlRisk
                 }
-                _ => DilemmaPriorityClassV1::GuardrailEscalated,
+                _ => Prio::GuardrailEscalated,
             };
-            if prio == DilemmaPriorityClassV1::PriorOutcomeUnknown {
-                unknown_keys.insert(format!("policy:{}", pol.policy_id));
+            if prio == Prio::PriorOutcomeUnknown {
+                unk.insert(format!("policy:{}", pol.policy_id));
                 if let Some(r) = &req_id {
-                    covered_reqs.insert(r.clone());
+                    covered.insert(r.clone());
                 }
             }
             let cid = format!("dilemma:policy:{}:{}", pol.policy_id, trig.as_str());
@@ -250,32 +234,29 @@ pub fn extract_dilemma_pins_and_unknown_count_v1(
             }
         }
     }
-
     if let Some(frozen) = frozen_reconfirm {
-        for req_id in frozen.iter().filter(|r| !covered_reqs.contains(*r)) {
-            unknown_keys.insert(format!("reconfirm:{req_id}"));
+        for req_id in frozen.iter().filter(|r| !covered.contains(*r)) {
+            unk.insert(format!("reconfirm:{req_id}"));
             let cid = format!("doctrine_reconfirm:{req_id}");
             if seen.insert(cid.clone()) {
-                let pin = mk_pin(
-                    cid,
-                    format!("Reconfirm pending request `{req_id}` after doctrine shift"),
-                );
-                cands.push((DilemmaPriorityClassV1::PriorOutcomeUnknown, u64::MAX, pin));
+                let msg = format!("Reconfirm pending request `{req_id}` after doctrine shift");
+                cands.push((Prio::PriorOutcomeUnknown, u64::MAX, mk_pin(cid, msg)));
             }
         }
     }
-
     cands.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.dilemma_id.cmp(&b.2.dilemma_id))
     });
-    let pins = cands
-        .into_iter()
-        .take(MAX_TACTICAL_DILEMMA_PINS)
-        .map(|(_, _, p)| p)
-        .collect();
-    (unknown_keys.len() as u32, pins)
+    (
+        unk.len() as u32,
+        cands
+            .into_iter()
+            .take(MAX_TACTICAL_DILEMMA_PINS)
+            .map(|(_, _, p)| p)
+            .collect(),
+    )
 }
 
 pub fn project_tactical_digest_from_world_state_v1(
@@ -283,24 +264,24 @@ pub fn project_tactical_digest_from_world_state_v1(
     query: &WorldStateTacticalDigestQueryV1<'_>,
 ) -> Option<TacticalDigestV1> {
     let dc: Option<VeteranDoctrineAndCorridorLedgerV1> =
-        state.module_states.get(KEY_DC).and_then(|b| decode_blob(b));
-    let mr: Option<MeritReputationLedgerV1> =
-        state.module_states.get(KEY_MR).and_then(|b| decode_blob(b));
-    let (dc_active, mr_active) = (
+        state.module_states.get(KEY_DC).and_then(|b| dec(b));
+    let mr: Option<MeritReputationLedgerV1> = state.module_states.get(KEY_MR).and_then(|b| dec(b));
+    let (dc_act, mr_act) = (
         dc.as_ref().filter(|l| l.mode.is_active()),
         mr.as_ref().filter(|l| l.mode.is_active()),
     );
-    if dc_active.is_none() && mr_active.is_none() {
+    if dc_act.is_none() && mr_act.is_none() {
         return None;
     }
-    let now = state.time;
-    let since_tick = query.since_tick.min(now);
-    let spatial_reg = state
+    let (now, since_tick) = (state.time, query.since_tick.min(state.time));
+    let sreg = state
         .has_spatial_beacon_registry()
         .then(|| state.spatial_beacon_registry().ok())
         .flatten();
-    let mut countdowns = storm_countdowns(spatial_reg.as_ref(), now);
-
+    let mut countdowns = storm_countdowns(sreg.as_ref(), now);
+    if !query.is_authorized_owner_or_executor {
+        countdowns.retain(|c| c.remaining_ticks > 0 && c.kind == "storm_warning");
+    }
     let owner_revoked = matches!(query.authoritative_owner_id, Some(None));
     let resolved_owner: Option<String> = match query.authoritative_owner_id {
         Some(Some(o)) => Some(o.trim().to_string()).filter(|s| !s.is_empty()),
@@ -311,50 +292,45 @@ pub fn project_tactical_digest_from_world_state_v1(
             .map(|o| o.player_id),
     };
     let owner_id = resolved_owner.as_deref();
-    let fr: Option<FrontierSurveyLedgerV1> =
-        state.module_states.get(KEY_FR).and_then(|b| decode_blob(b));
     let (mut fleet, mut triplets, mut dilemmas, mut milestones) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut unknown_count: u32 = 0;
-    if !query.is_authorized_owner_or_executor {
-        countdowns.retain(|c| c.remaining_ticks > 0 && c.kind == "storm_warning");
-    }
+
     if query.is_authorized_owner_or_executor
         && let Some(subj) = query.subject_agent_id
     {
         if let Some(ag) = state.agents.get(subj) {
-            let power = storage_power_level(state, subj)
+            let pwr = storage_power_level(state, subj)
                 .unwrap_or_else(|| ag.state.resources.get(ResourceKind::Electricity));
+            let band = runway_band(pwr, query.idle_cost_per_tick);
             fleet.push(TacticalFleetStatusSummaryV1 {
-                agent_id: subj.to_string(),
+                agent_id: subj.into(),
                 role_tag: role_tag(dc.as_ref(), subj),
                 durability_band: "healthy".into(),
-                power_runway_band: runway_band(power, query.idle_cost_per_tick),
+                power_runway_band: band,
             });
         }
-        let mut extra_dilemmas = Vec::new();
+        let mut extra = Vec::new();
         if query.dilemma_inbox.is_none() && !owner_revoked {
             for f in state
                 .factories
                 .values()
                 .filter(|f| f.builder_agent_id == subj)
             {
-                let crit = f.durability_ppm <= CRITICAL_FACTORY_DURABILITY_PPM;
+                let crit = f.durability_ppm <= CRIT_DURABILITY_PPM;
                 if f.production.status != FactoryProductionStatus::Blocked && !crit {
                     continue;
                 }
+                let def_k = if crit {
+                    "durability_exhausted"
+                } else {
+                    "factory_production_blocked"
+                };
                 let tk = f
                     .production
                     .current_blocker_kind
-                    .clone()
-                    .unwrap_or_else(|| {
-                        if crit {
-                            "durability_exhausted"
-                        } else {
-                            "factory_production_blocked"
-                        }
-                        .into()
-                    });
+                    .as_deref()
+                    .unwrap_or(def_k);
                 let hl = f
                     .production
                     .current_blocker_detail
@@ -366,14 +342,14 @@ pub fn project_tactical_digest_from_world_state_v1(
                         )
                     });
                 let cut = f.production.current_blocker_action_id.unwrap_or(u64::MAX);
-                extra_dilemmas.push((
-                    DilemmaPriorityClassV1::OutputContainerOrDurabilityBlocked,
+                extra.push((
+                    Prio::OutputContainerOrDurabilityBlocked,
                     cut,
                     mk_pin(format!("dilemma:factory:{}:{tk}", f.factory_id), hl),
                 ));
             }
         }
-        let frozen = dc_active
+        let frozen = dc_act
             .and_then(|l| l.agent_doctrines.get(subj))
             .map(|p| &p.frozen_pending_requests_requiring_reconfirm);
         (unknown_count, dilemmas) = extract_dilemma_pins_and_unknown_count_v1(
@@ -383,16 +359,15 @@ pub fn project_tactical_digest_from_world_state_v1(
             query.dilemma_inbox,
             query.standing_policies,
             frozen,
-            extra_dilemmas,
+            extra,
         );
-
-        if let Some(dc_led) = dc_active {
+        if let Some(dc_led) = dc_act {
             if let Some(prof) = dc_led.agent_doctrines.get(subj) {
                 for kind in [
-                    OperationalDoctrineKindV1::StormHardenedHauler,
-                    OperationalDoctrineKindV1::FrugalSmelterVeteran,
-                    OperationalDoctrineKindV1::FrontierScoutInstinct,
-                    OperationalDoctrineKindV1::CorridorRelayAnchor,
+                    DocKind::StormHardenedHauler,
+                    DocKind::FrugalSmelterVeteran,
+                    DocKind::FrontierScoutInstinct,
+                    DocKind::CorridorRelayAnchor,
                 ] {
                     let unlocked = prof.cards.values().any(|c| {
                         c.owner_generation == prof.current_owner_generation
@@ -406,16 +381,16 @@ pub fn project_tactical_digest_from_world_state_v1(
                     let req = kind.required_milestone_receipts() as u32;
                     if !unlocked && req > 0 && have > 0 && have < req {
                         let bps = (have * 10_000) / req;
-                        if (MILESTONE_PREVIEW_MIN_BPS..=MILESTONE_PREVIEW_MAX_BPS).contains(&bps) {
+                        if PREVIEW_RANGE_BPS.contains(&bps) {
                             milestones.push((bps, format!("{kind:?} ({have}/{req})")));
                         }
                     }
                 }
             }
-            let cred_ticks: BTreeMap<String, u64> = state
+            let cred: BTreeMap<String, u64> = state
                 .module_states
                 .get(M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY)
-                .and_then(|b| decode_blob(b))
+                .and_then(|b| dec(b))
                 .unwrap_or_default();
             let in_cor = |cid: &str| {
                 dc_led.corridors.get(cid).is_some_and(|c| {
@@ -424,40 +399,39 @@ pub fn project_tactical_digest_from_world_state_v1(
                 })
             };
             for (_, del) in dc_led.corridor_delivery_receipts.values() {
-                let ct = cred_ticks
+                let ct = cred
                     .get(&del.request_id)
                     .copied()
                     .unwrap_or(del.delivered_at_tick);
                 if (since_tick..=now).contains(&ct) && in_cor(&del.corridor_id) {
-                    let act = format!("corridor:{}:cp{}", del.corridor_id, del.checkpoint_index);
-                    let out = format!("delivered[{}, {})", del.unit_start, del.unit_end);
-                    triplets.push(mk_tr(
-                        del.request_id.clone(),
-                        ct,
-                        act,
-                        out,
-                        format!("+{} Data", del.paid_to_provider_data),
-                    ));
+                    triplets.push(TacticalReportTripletV1 {
+                        receipt_id: del.request_id.clone(),
+                        settled_at_tick: ct,
+                        action_label: format!(
+                            "corridor:{}:cp{}",
+                            del.corridor_id, del.checkpoint_index
+                        ),
+                        outcome_label: format!("delivered[{}, {})", del.unit_start, del.unit_end),
+                        impact_label: format!("+{} Data", del.paid_to_provider_data),
+                    });
                 }
             }
             for (req_id, (_, tail)) in &dc_led.corridor_tail_receipts {
                 if (since_tick..=now).contains(&tail.settled_at_tick) && in_cor(&tail.corridor_id) {
-                    let act = format!(
-                        "corridor_tail:{}:cp{}",
-                        tail.corridor_id, tail.checkpoint_index
-                    );
-                    let imp = format!(
-                        "refund={} comp={}",
-                        tail.refunded_to_receiver_price_data,
-                        tail.compensated_to_receiver_collateral_data
-                    );
-                    triplets.push(mk_tr(
-                        req_id.clone(),
-                        tail.settled_at_tick,
-                        act,
-                        format!("{:?}", tail.disposition),
-                        imp,
-                    ));
+                    triplets.push(TacticalReportTripletV1 {
+                        receipt_id: req_id.clone(),
+                        settled_at_tick: tail.settled_at_tick,
+                        action_label: format!(
+                            "corridor_tail:{}:cp{}",
+                            tail.corridor_id, tail.checkpoint_index
+                        ),
+                        outcome_label: format!("{:?}", tail.disposition),
+                        impact_label: format!(
+                            "refund={} comp={}",
+                            tail.refunded_to_receiver_price_data,
+                            tail.compensated_to_receiver_collateral_data
+                        ),
+                    });
                 }
             }
             for cor in dc_led.corridors.values() {
@@ -480,6 +454,8 @@ pub fn project_tactical_digest_from_world_state_v1(
                 }
             }
         }
+        let fr: Option<FrontierSurveyLedgerV1> =
+            state.module_states.get(KEY_FR).and_then(|b| dec(b));
         if let Some(fr_led) = fr.as_ref().filter(|l| l.mode.is_active()) {
             for rec in fr_led.pioneer_windows.values() {
                 let holder_ok = rec.window.holder_owner_id == subj
