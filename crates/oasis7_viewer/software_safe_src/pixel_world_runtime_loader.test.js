@@ -6,7 +6,7 @@ import {
   probePixelWorldCanvasSurface,
   probePixelWorldWebgl2Surface,
 } from "./pixel_world_runtime_loader.js";
-import { derivePixelWorldRenderState as deriveStubRenderState } from "./pixel_world_runtime_module_stub.js";
+import { derivePixelWorldRenderState as deriveStubRenderState } from "../test/pixel_world_runtime_module_stub.js";
 import {
   __resetPixelWorldRuntimeModuleForTest,
   resolveBackendModuleUrlForTest,

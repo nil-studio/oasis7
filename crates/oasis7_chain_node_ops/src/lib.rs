@@ -22,15 +22,10 @@ pub fn now_unix_ms() -> u64 {
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_executable_image as executable_image;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_net_core::Libp2pTrafficMetricsSnapshot;
-#[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_node_types::{
     NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy, NodePosConfig,
     NodeReplicationConfig, NodeRole, PosConsensusStatus, PosValidator,
 };
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_observability::emit_stderr_or_event;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
 #[cfg(not(target_arch = "wasm32"))]
