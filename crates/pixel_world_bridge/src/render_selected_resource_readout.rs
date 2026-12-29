@@ -9,6 +9,7 @@ const RESOURCE_READOUT_TOP_MARGIN_PX: f64 = 12.0;
 const RESOURCE_READOUT_BOTTOM_HUD_CLEARANCE_PX: f64 = 72.0;
 const RESOURCE_READOUT_HORIZONTAL_MARGIN_PX: f64 = 12.0;
 const RESOURCE_READOUT_GLYPH_ADVANCE_PX: f64 = 6.6;
+const RESOURCE_READOUT_WIDE_GLYPH_ADVANCE_PX: f64 = 11.0;
 const RESOURCE_READOUT_NARROW_VIEWPORT_MAX_WIDTH_PX: f64 = 390.0;
 const RESOURCE_READOUT_PRIORITY_CUE_LANE_OFFSET_PX: f64 = 28.0;
 const RESOURCE_READOUT_PRIORITY_CUE_LEFT_BAND_WIDTH: f64 = 0.44;
@@ -376,24 +377,60 @@ fn resource_readout_horizontal_bounds(
     (left, right)
 }
 
-fn resource_readout_text_width(display: &str) -> f64 {
-    display.chars().count() as f64 * RESOURCE_READOUT_GLYPH_ADVANCE_PX
+fn is_wide_readout_glyph(character: char) -> bool {
+    matches!(
+        character,
+        '\u{1100}'..='\u{115F}'
+            | '\u{2E80}'..='\u{303E}'
+            | '\u{3040}'..='\u{33BF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{A4CF}'
+            | '\u{AC00}'..='\u{D7A3}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE6F}'
+            | '\u{FF01}'..='\u{FF60}'
+            | '\u{FFE0}'..='\u{FFE6}'
+            | '\u{20000}'..='\u{2FFFD}'
+            | '\u{30000}'..='\u{3FFFD}'
+    )
+}
+
+fn resource_readout_char_advance(character: char) -> f64 {
+    if is_wide_readout_glyph(character) {
+        RESOURCE_READOUT_WIDE_GLYPH_ADVANCE_PX
+    } else {
+        RESOURCE_READOUT_GLYPH_ADVANCE_PX
+    }
+}
+
+pub(super) fn resource_readout_text_width(display: &str) -> f64 {
+    display.chars().map(resource_readout_char_advance).sum()
 }
 
 fn visible_resource_summary(display: &str, max_text_width: f64) -> String {
-    let characters = display.chars().collect::<Vec<_>>();
-    let max_visible_chars = (max_text_width / RESOURCE_READOUT_GLYPH_ADVANCE_PX)
-        .floor()
-        .max(1.0) as usize;
-    let payload_limit = RESOURCE_READOUT_MAX_CHARS.min(max_visible_chars);
-    if characters.len() <= payload_limit {
+    let char_count = display.chars().count();
+    let effective_budget = max_text_width.max(RESOURCE_READOUT_GLYPH_ADVANCE_PX);
+    if char_count <= RESOURCE_READOUT_MAX_CHARS
+        && resource_readout_text_width(display) <= effective_budget
+    {
         return display.to_string();
     }
 
-    let abbreviated = characters
-        .iter()
-        .take(RESOURCE_READOUT_MAX_CHARS.min(max_visible_chars.saturating_sub(1)))
-        .collect::<String>();
+    let ellipsis_advance = resource_readout_char_advance('…');
+    let available_width = (effective_budget - ellipsis_advance).max(0.0);
+    let mut abbreviated = String::new();
+    let mut used_width = 0.0;
+    for (index, character) in display.chars().enumerate() {
+        if index >= RESOURCE_READOUT_MAX_CHARS {
+            break;
+        }
+        let advance = resource_readout_char_advance(character);
+        if used_width + advance > available_width {
+            break;
+        }
+        abbreviated.push(character);
+        used_width += advance;
+    }
     format!("{abbreviated}…")
 }
 
@@ -525,6 +562,33 @@ mod tests {
             assert!(safe_x + half_width <= 390.0 - RESOURCE_READOUT_HORIZONTAL_MARGIN_PX);
         }
         assert_eq!(visible.chars().count(), RESOURCE_READOUT_MAX_CHARS + 1);
+    }
+
+    #[test]
+    fn chinese_readouts_respect_wide_glyph_advance_at_edges_and_narrow_lanes() {
+        assert_eq!(resource_readout_text_width(EMPTY_RESOURCE_READOUT_ZH), 66.0);
+        let (left, right) = resource_readout_horizontal_bounds(390.0, false);
+        let empty_half = resource_readout_text_width(EMPTY_RESOURCE_READOUT_ZH) / 2.0;
+        for selection_x in [0.0, 390.0] {
+            let safe_x =
+                resource_readout_canvas_x(selection_x, EMPTY_RESOURCE_READOUT_ZH, left, right);
+            assert!(safe_x - empty_half >= left);
+            assert!(safe_x + empty_half <= right);
+        }
+
+        let long_zh = player_facing_resource_summary(
+            r#"energy:{"amount":72,"unit":"%"} · iron_ore:{"amount":5,"unit":"kg"} · alloy_plate:{"amount":2,"unit":"pcs"} · rare_earth_oxide:{"amount":4,"unit":"kg"}"#,
+            "zh-CN",
+        );
+        let (lane_left, lane_right) = resource_readout_horizontal_bounds(318.0, true);
+        let visible = visible_resource_summary(&long_zh, lane_right - lane_left);
+        let half_width = resource_readout_text_width(&visible) / 2.0;
+        let center = resource_readout_canvas_x(318.0, &visible, lane_left, lane_right);
+
+        assert!(visible.ends_with('…'));
+        assert!(resource_readout_text_width(&visible) <= lane_right - lane_left);
+        assert!(center - half_width >= lane_left);
+        assert!(center + half_width <= lane_right);
     }
 }
 

@@ -83,6 +83,8 @@ mod location_resource_cue;
 use location_resource_cue::{PixelWorldLocationResourceCue, despawn, reconcile};
 #[path = "render_selected_resource_readout.rs"]
 mod selected_resource_readout;
+#[cfg(test)]
+use selected_resource_readout::resource_readout_text_width;
 use selected_resource_readout::{
     PixelWorldSelectedResourceReadout, despawn_selected_resource_readouts,
     reconcile_selected_resource_readout,
