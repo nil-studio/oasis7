@@ -1074,13 +1074,10 @@ class Ownership(unittest.TestCase):
         # the brittle dependency snapshot with architectural invariants.
         if 'url' in host_deps or 'oasis7_provider_decision' in host_deps:
             policy_path = ROOT / 'crates/oasis7_provider_decision/src/provider_transport_url.rs'
-            if not policy_path.is_file():
-                policy_path = ROOT / 'crates/oasis7_runtime_host/src/provider_transport_url.rs'
+            decision_lib = (ROOT / 'crates/oasis7_provider_decision/src/lib.rs').read_text()
             host_source = (ROOT / 'crates/oasis7_runtime_host/src/lib.rs').read_text()
-            self.assertTrue(
-                'pub mod provider_transport_url;' in host_source
-                or 'pub use oasis7_provider_decision::provider_transport_url;' in host_source,
-            )
+            self.assertIn('pub mod provider_transport_url;', decision_lib)
+            self.assertNotIn('pub use oasis7_provider_decision::provider_transport_url;', host_source)
             self.assertTrue(policy_path.is_file(), 'native provider URL owner missing')
             policy_source = policy_path.read_text()
             for required in (
@@ -1262,7 +1259,7 @@ class Ownership(unittest.TestCase):
         native = ROOT / 'crates/oasis7_runtime_world_host/src/lib.rs'
         source = native.read_text()
         host_reexport = (ROOT / 'crates/oasis7_runtime_host/src/lib.rs').read_text()
-        self.assertIn('pub use oasis7_runtime_world_host::{install_runtime_capabilities, world};', host_reexport)
+        self.assertIn('pub(crate) use oasis7_runtime_world_host::{install_runtime_capabilities, world};', host_reexport)
         self.assertIn('pub fn install_runtime_capabilities(', source)
         self.assertIn('pub fn load_authoritative_recovery_generation(', source)
         self.assertIn('HostModuleSourceCompiler', source)
@@ -1273,7 +1270,7 @@ class Ownership(unittest.TestCase):
             self.assertNotIn('pub fn install_runtime_capabilities(', umbrella)
         self.check_runtime_host_dependency_boundaries(lambda path: tomllib.loads(path.read_text()))
         self.assertIn('pub mod simulator_archive;', source)
-        self.assertIn('pub use oasis7_runtime_world_host::simulator_archive;', host_reexport)
+        self.assertIn('pub(crate) use oasis7_runtime_world_host::simulator_archive;', host_reexport)
         require_materialized_native_archive(ROOT)
         for package in ('oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_ops_tools', 'oasis7_provider_tools', 'oasis7_client_cli'):
             for rust in (ROOT / 'crates' / package / 'src').rglob('*.rs'):
