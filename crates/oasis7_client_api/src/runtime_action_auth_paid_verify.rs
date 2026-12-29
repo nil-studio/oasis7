@@ -179,11 +179,21 @@ fn verify_main_token_runtime_action_auth_inner_with_work_v1<A: CapabilityCanonic
     {
         scan(source, transfer_chain_id)?;
     }
-    if let Some((claimer, target, _, act_cid, _, act_pk, act_sig)) =
-        agent_claim_inline_fields(action)
+    if let Some(AgentClaimInlineFields {
+        claimer,
+        target,
+        owner_account_id: owner_opt,
+        chain_id: act_cid,
+        public_key: act_pk,
+        signature: act_sig,
+        ..
+    }) = agent_claim_inline_fields(action)
     {
         scan(source, claimer)?;
         scan(source, target)?;
+        if let Some(owner) = owner_opt {
+            scan(source, owner)?;
+        }
         if let Some(cid) = act_cid {
             scan(source, cid)?;
         }

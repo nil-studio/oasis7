@@ -25,8 +25,9 @@ const MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX: &str 
 #[path = "runtime_action_auth_agent_claim.rs"]
 mod agent_claim;
 use agent_claim::{
-    ClaimAgentSigningData, ReleaseAgentClaimSigningData, agent_claim_inline_fields,
-    validate_agent_claim_account_and_inline_proof, validate_agent_claim_inline_context,
+    AgentClaimInlineFields, ClaimAgentSigningData, ReleaseAgentClaimSigningData,
+    agent_claim_inline_fields, validate_agent_claim_account_and_inline_proof,
+    validate_agent_claim_inline_context,
 };
 pub use agent_claim::{
     MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX,
