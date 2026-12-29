@@ -1,5 +1,6 @@
 use super::*;
-use oasis7_formal_protocol::incremental_value::{ValueIoBudget, ValueTreeError};
+use crate::control_page_test_support::{work_budget, zero_io as io};
+use oasis7_formal_protocol::incremental_value::ValueTreeError;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryReservation};
 use oasis7_wasm_abi::CanonicalCborWorkV1;
 use std::sync::{
@@ -62,21 +63,8 @@ fn pages(memory: &MemoryBudget, root: &PaidRoots) -> Arc<Pages> {
         _fee: fee,
     })
 }
-fn io() -> ValueIoBudget {
-    ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    }
-}
 fn work() -> CanonicalCborWorkV1 {
-    CanonicalCborWorkV1 {
-        visits_remaining: 1_000_000,
-        bytes_remaining: 1 << 32,
-        max_depth: 64,
-        max_map_keys: 64,
-        max_key_bytes: 4096,
-    }
+    work_budget(1_000_000, 1 << 32, 64, 64, 4096)
 }
 
 #[test]

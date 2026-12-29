@@ -21,6 +21,8 @@ pub mod cognition_scheduler;
 pub mod cognition_wake;
 pub mod consensus;
 pub mod control_page_cbor;
+#[cfg(test)]
+pub(crate) mod control_page_test_support;
 pub mod error;
 pub mod fleet_relay_arbitration;
 pub mod industrial_work;

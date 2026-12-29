@@ -6,16 +6,19 @@ use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleEmit, ModuleOutput};
 use serde_json::{Value, json};
 
-fn work() -> CanonicalCborWorkV1 {
+pub(super) const fn rule_work(visits: u64, bytes: u64) -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
-        visits_remaining: 100_000_000,
-        bytes_remaining: 1 << 32,
+        visits_remaining: visits,
+        bytes_remaining: bytes,
         max_depth: 128,
         max_map_keys: 4096,
         max_key_bytes: 1 << 20,
     }
 }
-fn io() -> ValueIoBudget {
+fn work() -> CanonicalCborWorkV1 {
+    rule_work(100_000_000, 1 << 32)
+}
+pub(super) const fn zero_io() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 0,
         read_bytes_remaining: 0,
@@ -35,56 +38,48 @@ fn raw(value: Value) -> Vec<u8> {
     })
     .unwrap()
 }
-fn decision(action: Value) -> Value {
-    json!({"action_id": 7, "verdict":"modify", "override_action":action})
-}
+use super::contract_tests::{actions, assert_same_serde_error, decision};
+
 fn same_error(expected: &serde_json::Error, actual: &serde_json::Error) {
-    assert_eq!(actual.to_string(), expected.to_string());
-    assert_eq!(actual.classify(), expected.classify());
+    assert_same_serde_error(expected, actual, "paid_rule");
+}
+
+fn verify_paid_emit_roundtrip(
+    source: Value,
+    pool_bytes: usize,
+    wire_limit: usize,
+    owned_limit: usize,
+) -> (RuleDecision, usize) {
+    let expected = serde_json::from_value::<RuleDecision>(source.clone()).unwrap();
+    let encoded = raw(source);
+    let memory = MemoryBudget::new(pool_bytes, 0).unwrap();
+    let mut quota = zero_io();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
+    let output = ctx
+        .try_decode_module_output_wire(&encoded, wire_limit)
+        .unwrap()
+        .unwrap();
+    let paid = ctx
+        .decode_tick_rule_decision(&output.output().emits[0].payload, owned_limit)
+        .unwrap();
+    assert_eq!(paid.decision(), &expected);
     assert_eq!(
-        (actual.line(), actual.column()),
-        (expected.line(), expected.column())
+        serde_json::to_string(paid.decision()).unwrap(),
+        serde_json::to_string(&expected).unwrap()
     );
+    let reserved = paid.reserved_owned_bytes();
+    drop(output);
+    drop(ctx);
+    assert_eq!(memory.used(), reserved);
+    drop(paid);
+    assert_eq!(memory.used(), 0);
+    (expected, reserved)
 }
 
 #[test]
 fn paid_rule_real_emit_all_92_actions_owned_graph_survives_source_and_context() {
-    let mut actions: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
-    )).unwrap();
-    let rotations: Value = serde_json::from_str(include_str!(
-        "../../../oasis7_agent_api/src/world_action/test_data/action_serde_v2_rotation.json"
-    ))
-    .unwrap();
-    for sample in rotations["samples"].as_array().unwrap() {
-        actions.push(serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap());
-    }
-    assert_eq!(actions.len(), 92);
-    for action in actions {
-        let source = decision(action);
-        let expected = serde_json::from_value::<RuleDecision>(source.clone()).unwrap();
-        let encoded = raw(source);
-        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
-        let mut quota = io();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
-        let output = ctx
-            .try_decode_module_output_wire(&encoded, 8 << 20)
-            .unwrap()
-            .unwrap();
-        let paid = ctx
-            .decode_tick_rule_decision(&output.output().emits[0].payload, 8 << 20)
-            .unwrap();
-        assert_eq!(paid.decision(), &expected);
-        assert_eq!(
-            serde_json::to_string(paid.decision()).unwrap(),
-            serde_json::to_string(&expected).unwrap()
-        );
-        drop(output);
-        drop(ctx);
-        assert_eq!(memory.used(), paid.reserved_owned_bytes());
-        drop(paid);
-        assert_eq!(memory.used(), 0);
+    for action in actions() {
+        verify_paid_emit_roundtrip(decision(action), 64 << 20, 8 << 20, 8 << 20);
     }
 }
 
@@ -96,7 +91,7 @@ fn paid_rule_original_error_late_ownership_and_zero_owned_limit() {
     ] {
         let encoded = raw(source);
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();
-        let mut quota = io();
+        let mut quota = zero_io();
         let mut ctx =
             ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
         let output = ctx
@@ -120,7 +115,7 @@ fn paid_rule_original_error_late_ownership_and_zero_owned_limit() {
         }
     }
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-    let mut quota = io();
+    let mut quota = zero_io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
     let source = json!({"action_id":7,"verdict":"allow"});
     assert!(matches!(
@@ -162,7 +157,7 @@ fn paid_rule_value_raw_private_direct_and_content_original_oracles() {
     for input in inputs {
         for buffered in [false, true] {
             let memory = MemoryBudget::new(32 << 20, 0).unwrap();
-            let mut quota = io();
+            let mut quota = zero_io();
             let mut allowance = work();
             // Let the pinned serde_json recursion limit, rather than the
             // independent control depth limit, decide the deep raw case.
@@ -250,33 +245,15 @@ fn paid_rule_repeated_set_candidates_do_not_accumulate_owned_credit() {
                 .map(|_| Value::String(key.clone()))
                 .collect(),
         );
-        let source = decision(action.clone());
-        let expected = serde_json::from_value::<RuleDecision>(source.clone()).unwrap();
-        let encoded = raw(source);
-        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
-        let mut quota = io();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
-        let output = ctx
-            .try_decode_module_output_wire(&encoded, 8 << 20)
-            .unwrap()
-            .unwrap();
         // Two candidates can overlap physically. Later duplicate candidates
         // must reuse that peak rather than accumulating all previous fees.
         let maximum = retained.map_or(8 << 20, |n| n + 2 * key.len());
-        let paid = ctx
-            .decode_tick_rule_decision(&output.output().emits[0].payload, maximum)
-            .unwrap();
-        assert_eq!(paid.decision(), &expected);
+        let (_, reserved) =
+            verify_paid_emit_roundtrip(decision(action.clone()), 64 << 20, 8 << 20, maximum);
         match retained {
-            Some(bytes) => assert_eq!(paid.reserved_owned_bytes(), bytes),
-            None => retained = Some(paid.reserved_owned_bytes()),
+            Some(bytes) => assert_eq!(reserved, bytes),
+            None => retained = Some(reserved),
         }
-        drop(output);
-        drop(ctx);
-        assert_eq!(memory.used(), paid.reserved_owned_bytes());
-        drop(paid);
-        assert_eq!(memory.used(), 0);
     }
 }
 
@@ -291,31 +268,15 @@ fn paid_rule_material_and_empty_trees_final_owned_limit_is_not_temporary_sum() {
         decision(json!({"type":"WorldServiceIntent","data":{"request":{}}})),
     ];
     for source in sources {
-        let expected = serde_json::from_value::<RuleDecision>(source.clone()).unwrap();
         let mut retained = None;
         for _ in 0..2 {
-            let encoded = raw(source.clone());
-            let memory = MemoryBudget::new(16 << 20, 0).unwrap();
-            let mut quota = io();
-            let mut ctx =
-                ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
-            let output = ctx
-                .try_decode_module_output_wire(&encoded, 8 << 20)
-                .unwrap()
-                .unwrap();
-            let paid = ctx
-                .decode_tick_rule_decision(
-                    &output.output().emits[0].payload,
-                    retained.unwrap_or(8 << 20),
-                )
-                .unwrap();
-            assert_eq!(paid.decision(), &expected);
-            retained = Some(paid.reserved_owned_bytes());
-            drop(output);
-            drop(ctx);
-            assert_eq!(memory.used(), paid.reserved_owned_bytes());
-            drop(paid);
-            assert_eq!(memory.used(), 0);
+            let (_, reserved) = verify_paid_emit_roundtrip(
+                source.clone(),
+                16 << 20,
+                8 << 20,
+                retained.unwrap_or(8 << 20),
+            );
+            retained = Some(reserved);
         }
     }
 }
@@ -325,7 +286,7 @@ fn paid_rule_fixed_array_temporary_vec_is_released_before_retained_credit() {
     use super::{Input, Read, Seed};
     let source = json!(["one", "two"]);
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-    let mut quota = io();
+    let mut quota = zero_io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
     let before = memory.used();
     let diagnostic = super::diagnostics::prepare(&source, &mut ctx).unwrap();
@@ -358,7 +319,7 @@ fn paid_rule_fixed_array_temporary_vec_is_released_before_retained_credit() {
         let expected: oasis7_agent_api::game::DecimalU64 =
             serde_json::from_value(source.clone()).unwrap();
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        let mut quota = io();
+        let mut quota = zero_io();
         let mut ctx =
             ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
         let before = memory.used();
@@ -385,32 +346,13 @@ fn paid_rule_fixed_array_temporary_vec_is_released_before_retained_credit() {
 
 #[test]
 fn paid_rule_allow_default_empty_cost_uses_only_fresh_backing() {
-    let source = json!({"action_id":7, "verdict":"allow"});
-    let expected = serde_json::from_value::<RuleDecision>(source.clone()).unwrap();
-    let encoded = raw(source);
-    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-    let mut quota = io();
-    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
-    let output = ctx
-        .try_decode_module_output_wire(&encoded, 1 << 18)
-        .unwrap()
-        .unwrap();
-    let paid = ctx
-        .decode_tick_rule_decision(
-            &output.output().emits[0].payload,
-            std::mem::size_of::<RuleDecision>(),
-        )
-        .unwrap();
-    assert_eq!(paid.decision(), &expected);
-    assert_eq!(
-        paid.reserved_owned_bytes(),
-        std::mem::size_of::<RuleDecision>()
+    let (_, reserved) = verify_paid_emit_roundtrip(
+        json!({"action_id":7, "verdict":"allow"}),
+        1 << 20,
+        1 << 18,
+        std::mem::size_of::<RuleDecision>(),
     );
-    drop(output);
-    drop(ctx);
-    assert_eq!(memory.used(), paid.reserved_owned_bytes());
-    drop(paid);
-    assert_eq!(memory.used(), 0);
+    assert_eq!(reserved, std::mem::size_of::<RuleDecision>());
 }
 
 #[test]
@@ -424,7 +366,7 @@ fn paid_rule_fatal_memory_cancel_and_panic_keep_original_context_and_source() {
         let source = decision(json!({"type":"QueryObservation","data":{"agent_id":"a"}}));
         let encoded = raw(source);
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        let mut quota = io();
+        let mut quota = zero_io();
         let armed = Cell::new(false);
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, || {
             if armed.get() && mode == 2 {

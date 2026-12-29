@@ -1,4 +1,5 @@
 use super::*;
+use crate::control_page_test_support::{io_budget, work_budget};
 use ed25519_dalek::SigningKey;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::SCOPE_GAMEPLAY};
@@ -42,21 +43,11 @@ fn revocation(epoch: u32, nonce: u64) -> SessionRevocation {
 }
 
 fn io() -> ValueIoBudget {
-    ValueIoBudget {
-        nodes_remaining: 1 << 16,
-        read_bytes_remaining: 1 << 24,
-        write_bytes_remaining: 1 << 24,
-    }
+    io_budget(1 << 16, 1 << 24, 1 << 24)
 }
 
 fn work() -> CanonicalCborWorkV1 {
-    CanonicalCborWorkV1 {
-        visits_remaining: 1 << 24,
-        bytes_remaining: 1 << 24,
-        max_depth: 32,
-        max_map_keys: 1024,
-        max_key_bytes: 256,
-    }
+    work_budget(1 << 24, 1 << 24, 32, 1024, 256)
 }
 
 fn parity(

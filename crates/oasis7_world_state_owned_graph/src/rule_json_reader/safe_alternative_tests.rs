@@ -1,24 +1,7 @@
+use super::super::paid_tests::{rule_work, zero_io as quota};
 use super::*;
-use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::memory_budget::MemoryBudget;
-use oasis7_wasm_abi::CanonicalCborWorkV1;
 use serde_json::json;
-fn quota() -> ValueIoBudget {
-    ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    }
-}
-fn work() -> CanonicalCborWorkV1 {
-    CanonicalCborWorkV1 {
-        visits_remaining: 1_000_000,
-        bytes_remaining: 1 << 28,
-        max_depth: 128,
-        max_map_keys: 4096,
-        max_key_bytes: 1 << 20,
-    }
-}
 fn source(operation: Value) -> Value {
     json!({"api_rev":1,"client_operation_id":"op","world_id":"world","genesis_digest":"digest","branch_id":"branch","reorg_epoch":0,"agent_id":"actor","owner_binding":"binding","owner_generation":1,"operation":operation})
 }
@@ -55,19 +38,24 @@ fn safe_alternative_json_matches_original_all_operations_and_invalid_shapes() {
         let expected = serde_json::from_value::<SafeAlternativeCommandV1>(value.clone());
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(
+            &memory,
+            &mut io,
+            rule_work(1_000_000, 1 << 28),
+            1_000_000,
+            || false,
+        )
+        .unwrap();
         match (
             expected,
             ctx.decode_tick_safe_alternative_command(&value, 1 << 20),
         ) {
             (Ok(expected), Ok(actual)) => assert_eq!(actual.command(), &expected),
             (Err(expected), Err(TickRuleDecodeFailure::Invalid(actual))) => {
-                assert_eq!(actual.error().to_string(), expected.to_string());
-                assert_eq!(actual.error().classify(), expected.classify());
-                assert_eq!(
-                    (actual.error().line(), actual.error().column()),
-                    (expected.line(), expected.column())
+                super::super::contract_tests::assert_same_serde_error(
+                    &expected,
+                    actual.error(),
+                    "safe_alternative",
                 );
             }
             (expected, actual) => panic!("oracle mismatch {value:?}: {expected:?} {actual:?}"),
@@ -83,8 +71,14 @@ fn safe_alternative_root_limit_and_cancel_are_typed_control() {
         let value = source(json!({"operation":"read","data":{"request_id":"r"}}));
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || mode == 2).unwrap();
+        let mut ctx = ControlPageContext::new(
+            &memory,
+            &mut io,
+            rule_work(1_000_000, 1 << 28),
+            1_000_000,
+            || mode == 2,
+        )
+        .unwrap();
         let maximum = if mode == 0 {
             0
         } else {
@@ -110,8 +104,14 @@ fn safe_alternative_requires_the_exact_command_graph_budget() {
     for limit in [exact - 1, exact] {
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(
+            &memory,
+            &mut io,
+            rule_work(1_000_000, 1 << 28),
+            1_000_000,
+            || false,
+        )
+        .unwrap();
         let baseline = memory.used();
         let result = ctx.decode_tick_safe_alternative_command(&input, limit);
         if limit == exact {
@@ -138,8 +138,14 @@ fn safe_alternative_destination_and_original_error_hold_funding_after_context_dr
         }
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(
+            &memory,
+            &mut io,
+            rule_work(1_000_000, 1 << 28),
+            1_000_000,
+            || false,
+        )
+        .unwrap();
         let held = ctx.decode_tick_safe_alternative_command(&value, 1 << 20);
         assert!(!matches!(held, Err(TickRuleDecodeFailure::Control(_))));
         let retained = match &held {
