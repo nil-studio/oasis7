@@ -116,7 +116,7 @@ impl super::ViewerRuntimeLiveServer {
             return err("player_session_invalid", &m);
         }
         let access = super::control_plane::ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             aid,
             &ver.player_id,
@@ -125,7 +125,8 @@ impl super::ViewerRuntimeLiveServer {
         if access.is_err()
             || self
                 .world
-                .current_agent_owner(aid)
+                .local_world()
+                .and_then(|world| world.current_agent_owner(aid))
                 .is_none_or(|c| c.player_id != ver.player_id)
         {
             return err("agent_control_forbidden", "player is not bound owner");
@@ -136,6 +137,12 @@ impl super::ViewerRuntimeLiveServer {
         {
             return err("auth_nonce_replay", &m);
         }
+        let Some(local_world) = self.world.local_world_mut() else {
+            return err(
+                "canonical_agency_control_unavailable",
+                "local subsurface mutation is unavailable in WorldService mirror mode",
+            );
+        };
         let data = match str_field(cmd, "operation") {
             "enable_subsurface_discovery" => {
                 let seed = cmd.get("world_seed").and_then(Value::as_u64).unwrap_or(7);
@@ -143,10 +150,7 @@ impl super::ViewerRuntimeLiveServer {
                     .get("rule_manifest_version")
                     .and_then(Value::as_u64)
                     .unwrap_or(1) as u32;
-                match self
-                    .world
-                    .enable_deterministic_subsurface_discovery(seed, mv)
-                {
+                match local_world.enable_deterministic_subsurface_discovery(seed, mv) {
                     Ok(n) => {
                         serde_json::json!({"operation":"enable_subsurface_discovery","seeded_sites":n})
                     }
@@ -161,7 +165,7 @@ impl super::ViewerRuntimeLiveServer {
                 if site.is_empty() || fac.is_empty() {
                     return err("invalid_request", "site_id and target_factory_id required");
                 }
-                match self.world.settle_subsurface_reveal_journaled(
+                match local_world.settle_subsurface_reveal_journaled(
                     site,
                     fac,
                     aid,

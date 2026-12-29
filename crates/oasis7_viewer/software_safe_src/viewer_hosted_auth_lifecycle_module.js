@@ -1,3 +1,5 @@
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
+
 export function createViewerHostedAuthLifecycleModule({
   state,
   windowRef = window,
@@ -129,41 +131,72 @@ export function createViewerHostedAuthLifecycleModule({
     return payload.grant;
   }
 
+  let reconnectSyncInFlight = null;
+
   async function sendReconnectSync() {
-    if (!state.auth.available || state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE) return;
-    const expectedPlayerId = state.auth.playerId;
-    const auth = await ensureHostedAuthSigningKey(state.auth);
     if (
-      !state.auth?.available
+      !state.auth.available
       || state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE
-      || state.auth !== auth
-      || (expectedPlayerId && state.auth.playerId !== expectedPlayerId)
       || state.connectionStatus === "disconnected"
+      || state.auth.syncInFlight
     ) return;
-    const prevSyncInFlight = state.auth.syncInFlight;
-    const prevRegistrationStatus = state.auth.registrationStatus;
-    const prevRuntimeStatus = state.auth.runtimeStatus;
-    const prevRecoveryErrorCode = state.auth.recoveryErrorCode;
-    const prevRecoveryErrorMessage = state.auth.recoveryErrorMessage;
-    state.auth.syncInFlight = true;
-    state.auth.registrationStatus = "registering";
-    state.auth.runtimeStatus = "probing";
-    state.auth.recoveryErrorCode = null;
-    state.auth.recoveryErrorMessage = null;
-    try {
-      sendJson({
-        type: "authoritative_recovery",
-        command: { mode: "reconnect_sync", request: { player_id: auth.playerId, session_pubkey: auth.publicKey } },
-      });
-    } catch (error) {
-      state.auth.syncInFlight = prevSyncInFlight;
-      state.auth.registrationStatus = prevRegistrationStatus;
-      state.auth.runtimeStatus = prevRuntimeStatus;
-      state.auth.recoveryErrorCode = prevRecoveryErrorCode;
-      state.auth.recoveryErrorMessage = prevRecoveryErrorMessage;
-      throw error;
+    const expectedAuth = state.auth;
+    const expectedPlayerId = state.auth.playerId;
+    const expectedPublicKey = state.auth.publicKey;
+    if (
+      reconnectSyncInFlight
+      && reconnectSyncInFlight.auth === expectedAuth
+      && reconnectSyncInFlight.playerId === expectedPlayerId
+    ) {
+      return reconnectSyncInFlight.promise;
     }
-    if (state.auth.syncInFlight) scheduleHostedRuntimeSyncTimeout();
+    const pending = { auth: expectedAuth, playerId: expectedPlayerId, promise: null };
+    pending.promise = (async () => {
+      const auth = await ensureHostedAuthSigningKey(expectedAuth);
+      if (
+        !state.auth?.available
+        || state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE
+        || state.auth !== auth
+        || !state.auth.publicKey
+        || state.auth.syncInFlight
+        || (expectedPlayerId && state.auth.playerId !== expectedPlayerId)
+        || (auth === expectedAuth && expectedPublicKey && state.auth.publicKey !== expectedPublicKey)
+        || state.connectionStatus === "disconnected"
+      ) return;
+      const prevSyncInFlight = state.auth.syncInFlight;
+      const prevRegistrationStatus = state.auth.registrationStatus;
+      const prevRuntimeStatus = state.auth.runtimeStatus;
+      const prevRecoveryErrorCode = state.auth.recoveryErrorCode;
+      const prevRecoveryErrorMessage = state.auth.recoveryErrorMessage;
+      sendGuardedJson(
+        sendJson,
+        {
+          type: "authoritative_recovery",
+          command: { mode: "reconnect_sync", request: { player_id: auth.playerId, session_pubkey: auth.publicKey } },
+        },
+        {
+          onBeforeSend: () => {
+            state.auth.syncInFlight = true;
+            state.auth.registrationStatus = "registering";
+            state.auth.runtimeStatus = "probing";
+            state.auth.recoveryErrorCode = null;
+            state.auth.recoveryErrorMessage = null;
+          },
+          onRollback: () => {
+            state.auth.syncInFlight = prevSyncInFlight;
+            state.auth.registrationStatus = prevRegistrationStatus;
+            state.auth.runtimeStatus = prevRuntimeStatus;
+            state.auth.recoveryErrorCode = prevRecoveryErrorCode;
+            state.auth.recoveryErrorMessage = prevRecoveryErrorMessage;
+          },
+        },
+      );
+      if (state.auth.syncInFlight) scheduleHostedRuntimeSyncTimeout();
+    })().finally(() => {
+      if (reconnectSyncInFlight === pending) reconnectSyncInFlight = null;
+    });
+    reconnectSyncInFlight = pending;
+    return pending.promise;
   }
 
   function probeHostedRuntimeSession() {
@@ -175,18 +208,23 @@ export function createViewerHostedAuthLifecycleModule({
       || state.auth.syncInFlight
     ) return;
     const prevRuntimeStatus = state.auth.runtimeStatus;
-    state.auth.syncInFlight = true;
-    state.auth.runtimeStatus = "probing";
-    try {
-      sendJson({
+    sendGuardedJson(
+      sendJson,
+      {
         type: "authoritative_recovery",
         command: { mode: "reconnect_sync", request: { player_id: state.auth.playerId, session_pubkey: state.auth.publicKey } },
-      });
-    } catch (error) {
-      state.auth.syncInFlight = false;
-      state.auth.runtimeStatus = prevRuntimeStatus;
-      throw error;
-    }
+      },
+      {
+        onBeforeSend: () => {
+          state.auth.syncInFlight = true;
+          state.auth.runtimeStatus = "probing";
+        },
+        onRollback: () => {
+          state.auth.syncInFlight = false;
+          state.auth.runtimeStatus = prevRuntimeStatus;
+        },
+      },
+    );
     if (state.auth.syncInFlight) scheduleHostedRuntimeSyncTimeout();
   }
 

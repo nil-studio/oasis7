@@ -301,13 +301,7 @@ pub fn read_agent_subtree_scalar_overlay_v1<
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: cancel,
-        };
+        let mut records = crate::inventory_reader!(context, cancel);
         Ok(resolve(query, tx, &mut records, error, max, output)?.value)
     })
 }
@@ -379,13 +373,7 @@ pub fn change_agent_subtree_scalar_v1<
         };
         let resolved = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             let mut compare = Compare::new(text(change.expected).as_bytes());
             let resolved = resolve(
                 query,

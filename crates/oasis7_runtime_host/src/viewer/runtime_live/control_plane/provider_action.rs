@@ -78,11 +78,18 @@ impl ViewerRuntimeLiveServer {
             // Stale binding recovery owns the old lease. Run that cleanup
             // before terminalizing an exhausted replan; otherwise the early
             // return would leave a Reserved mirror and block durable recovery.
-            let stale_replan_cleanup = self
-                .llm_sidecar
-                .release_binding_changed_provider_leases(&mut self.world)
-                .err();
-            let mut trace = stale_replan_exhausted_trace(&self.world, agent_id.as_str());
+            let stale_replan_cleanup = match self.world.local_world_mut() {
+                Some(world) => self
+                    .llm_sidecar
+                    .release_binding_changed_provider_leases(world)
+                    .err(),
+                None => Some(
+                    "local provider lease cleanup is unavailable in WorldService mirror mode"
+                        .to_string(),
+                ),
+            };
+            let mut trace =
+                stale_replan_exhausted_trace(self.world.read_world(), agent_id.as_str());
             if let Some(error) = stale_replan_cleanup {
                 trace.llm_error = Some(format!(
                     "{}; stale provider lease cleanup remains pending: {error}",
@@ -117,8 +124,11 @@ impl ViewerRuntimeLiveServer {
                 format!("Runtime receipt finalization recovery remains pending: {error}"),
             ));
         }
+        let Some(local_world) = self.world.local_world_mut() else {
+            return Ok(None);
+        };
         let decision = self.llm_sidecar.next_llm_decision(
-            &mut self.world,
+            local_world,
             &self.snapshot_config,
             self.config.world_id.as_str(),
         );
@@ -355,8 +365,8 @@ impl ViewerRuntimeLiveServer {
                                 }
                             }
                         }
-                    } else {
-                        let action_id = self.world.submit_action(runtime_action);
+                    } else if let Some(local_world) = self.world.local_world_mut() {
+                        let action_id = local_world.submit_action(runtime_action);
                         self.llm_sidecar.track_action(
                             action_id,
                             decision.agent_id,
@@ -382,9 +392,15 @@ impl ViewerRuntimeLiveServer {
                             .map(|cognition| &cognition.request.request_context),
                     )
                     .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
+                    let Some(local_world) = self.world.local_world_mut() else {
+                        return Err(self.wake_error_trace(
+                            decision.agent_id.as_str(),
+                            "local provider cognition turn failure is unavailable in WorldService mirror mode",
+                        ));
+                    };
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
-                            &mut self.world,
+                            local_world,
                             decision.agent_id.as_str(),
                             "cognition_failed",
                         )
@@ -499,9 +515,15 @@ impl ViewerRuntimeLiveServer {
                         Some(&cognition.request.request_context),
                     )
                     .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
+                    let Some(local_world) = self.world.local_world_mut() else {
+                        return Err(self.wake_error_trace(
+                            decision.agent_id.as_str(),
+                            "local provider cognition turn failure is unavailable in WorldService mirror mode",
+                        ));
+                    };
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
-                            &mut self.world,
+                            local_world,
                             decision.agent_id.as_str(),
                             "cognition_failed",
                         )
@@ -538,9 +560,15 @@ impl ViewerRuntimeLiveServer {
                         Some(&cognition.request.request_context),
                     )
                     .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
+                    let Some(local_world) = self.world.local_world_mut() else {
+                        return Err(self.wake_error_trace(
+                            decision.agent_id.as_str(),
+                            "local provider cognition turn failure is unavailable in WorldService mirror mode",
+                        ));
+                    };
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
-                            &mut self.world,
+                            local_world,
                             decision.agent_id.as_str(),
                             "cognition_failed",
                         )
@@ -615,11 +643,18 @@ impl ViewerRuntimeLiveServer {
             return trace;
         }
 
-        if let Err(error) = self.llm_sidecar.fail_provider_cognition_turn(
-            &mut self.world,
-            trace.agent_id.as_str(),
-            "failed_provider",
-        ) {
+        let fail_result = match self.world.local_world_mut() {
+            Some(world) => self.llm_sidecar.fail_provider_cognition_turn(
+                world,
+                trace.agent_id.as_str(),
+                "failed_provider",
+            ),
+            None => Err(
+                "local provider cognition turn failure is unavailable in WorldService mirror mode"
+                    .to_string(),
+            ),
+        };
+        if let Err(error) = fail_result {
             if let Some(context) = self
                 .llm_sidecar
                 .provider_recovery_context(trace.agent_id.as_str())
@@ -748,22 +783,25 @@ impl ViewerRuntimeLiveServer {
             let request = request.ok_or("canonical lease release requires the original request")?;
             self.llm_sidecar
                 .validate_provider_cognition_lease_for_request(
-                    &self.world,
+                    self.world.read_world(),
                     agent_id,
                     request,
                     &lease,
                     "release",
                 )?;
             self.llm_sidecar.release_provider_lease_at_authority(
-                &mut self.world,
+                self.world.sidecar_mirror_mut(),
                 request,
                 &lease,
             )?;
             self.llm_sidecar.clear_provider_cognition_lease(agent_id);
             return Ok(());
         }
-        if let Some(runtime_lease) = self
+        let local_world = self
             .world
+            .local_world()
+            .ok_or("local cognition lease release is unavailable in WorldService mirror mode")?;
+        if let Some(runtime_lease) = local_world
             .cognition_economy()
             .map_err(|error| format!("cognition lease release economy read failed: {error:?}"))?
             .leases
@@ -797,7 +835,7 @@ impl ViewerRuntimeLiveServer {
         if let Some(request) = request {
             self.llm_sidecar
                 .validate_provider_cognition_lease_for_request(
-                    &self.world,
+                    self.world.read_world(),
                     agent_id,
                     request,
                     &lease,
@@ -806,13 +844,15 @@ impl ViewerRuntimeLiveServer {
         } else {
             self.llm_sidecar
                 .validate_provider_cognition_lease_for_agent(
-                    &self.world,
+                    self.world.read_world(),
                     agent_id,
                     &lease,
                     "release",
                 )?;
         }
         self.world
+            .local_world_mut()
+            .ok_or("local cognition lease release is unavailable in WorldService mirror mode")?
             .release_cognition_lease(lease.lease_id.as_str())
             .map_err(|error| {
                 format!(
@@ -839,14 +879,14 @@ impl ViewerRuntimeLiveServer {
                 request.ok_or("canonical lease settlement requires the original request")?;
             self.llm_sidecar
                 .validate_provider_cognition_lease_for_request(
-                    &self.world,
+                    self.world.read_world(),
                     agent_id,
                     request,
                     &lease,
                     "settle",
                 )?;
             return self.llm_sidecar.settle_provider_lease_at_authority(
-                &mut self.world,
+                self.world.sidecar_mirror_mut(),
                 request,
                 &lease,
             );
@@ -854,7 +894,7 @@ impl ViewerRuntimeLiveServer {
         if let Some(request) = request {
             self.llm_sidecar
                 .validate_provider_cognition_lease_for_request(
-                    &self.world,
+                    self.world.read_world(),
                     agent_id,
                     request,
                     &lease,
@@ -863,13 +903,17 @@ impl ViewerRuntimeLiveServer {
         } else {
             self.llm_sidecar
                 .validate_provider_cognition_lease_for_agent(
-                    &self.world,
+                    self.world.read_world(),
                     agent_id,
                     &lease,
                     "settle",
                 )?;
         }
-        let economy = self.world.cognition_economy().map_err(|error| {
+        let local_world = self
+            .world
+            .local_world()
+            .ok_or("local cognition lease settlement is unavailable in WorldService mirror mode")?;
+        let economy = local_world.cognition_economy().map_err(|error| {
             format!("cognition lease settlement economy read failed: {error:?}")
         })?;
         if let Some(runtime_lease) = economy.leases.get(lease.lease_id.as_str()) {
@@ -898,6 +942,8 @@ impl ViewerRuntimeLiveServer {
             }
         }
         self.world
+            .local_world_mut()
+            .ok_or("local cognition lease settlement is unavailable in WorldService mirror mode")?
             .settle_cognition_lease(lease.lease_id.as_str(), lease.reserved_amount)
             .map_err(|error| {
                 format!(
@@ -958,6 +1004,8 @@ impl ViewerRuntimeLiveServer {
             ),
         };
         self.world
+            .local_world_mut()
+            .ok_or("local Runtime feedback allocation is unavailable in WorldService mirror mode")?
             .allocate_runtime_feedback_with_projection(request, projection)
             .map_err(|error| format!("Runtime feedback allocation failed: {error:?}"))
     }
@@ -967,7 +1015,10 @@ impl ViewerRuntimeLiveServer {
     /// durable and are returned to `pending` on transport failure, including
     /// across a viewer restart.
     pub(in crate::viewer::runtime_live) fn drain_provider_feedback_outbox(&mut self) {
-        let pending = match self.world.pending_runtime_feedback() {
+        let Some(local_world) = self.world.local_world() else {
+            return;
+        };
+        let pending = match local_world.pending_runtime_feedback() {
             Ok(pending) => pending,
             Err(error) => {
                 tracing::warn!(
@@ -979,7 +1030,10 @@ impl ViewerRuntimeLiveServer {
         };
         for record in pending {
             let feedback_id = record.feedback_id.clone();
-            let claimed = match self.world.claim_runtime_feedback(feedback_id.as_str()) {
+            let Some(local_world) = self.world.local_world_mut() else {
+                return;
+            };
+            let claimed = match local_world.claim_runtime_feedback(feedback_id.as_str()) {
                 Ok(record) => record,
                 Err(error) => {
                     tracing::warn!(
@@ -1014,7 +1068,9 @@ impl ViewerRuntimeLiveServer {
                 .deliver_provider_cognition_feedback(&payload)
             {
                 Ok(()) => {
-                    if let Err(error) = self.world.ack_runtime_feedback(feedback_id.as_str()) {
+                    if let Some(local_world) = self.world.local_world_mut()
+                        && let Err(error) = local_world.ack_runtime_feedback(feedback_id.as_str())
+                    {
                         tracing::warn!(
                             feedback_id = feedback_id.as_str(),
                             error = ?error,
@@ -1039,9 +1095,8 @@ impl ViewerRuntimeLiveServer {
     }
 
     fn retry_runtime_feedback_outbox(&mut self, feedback_id: &str, reason: impl Into<String>) {
-        if let Err(error) = self
-            .world
-            .retry_runtime_feedback(feedback_id, reason.into())
+        if let Some(local_world) = self.world.local_world_mut()
+            && let Err(error) = local_world.retry_runtime_feedback(feedback_id, reason.into())
         {
             tracing::warn!(
                 feedback_id,

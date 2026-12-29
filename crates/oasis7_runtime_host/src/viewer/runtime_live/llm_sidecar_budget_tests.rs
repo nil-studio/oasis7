@@ -125,7 +125,7 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
         crate::viewer::ViewerRuntimeLiveServer::new(config).expect("create live budget fixture");
     let agent_id = "agent-0";
     assert!(server.world.state().agents.contains_key(agent_id));
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -139,8 +139,10 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
         .expect("decode scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id)
         .expect("install valid Runtime provider capability fixture");
 
@@ -155,7 +157,7 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
     let mut runner = crate::simulator::AsyncAgentRunner::new(16).expect("create native runner");
     runner.register(behavior).expect("register native behavior");
     super::super::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
-        &server.world,
+        server.world.test_world(),
         &mut runner,
     )
     .expect("restore actual Runtime-owned feedback history before provider admission");
@@ -166,7 +168,7 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
         .insert(agent_id.to_string());
     server
         .llm_sidecar
-        .refresh_observation_view(&server.world, &server.snapshot_config)
+        .refresh_observation_view(server.world.test_world(), &server.snapshot_config)
         .expect("sync native observation view");
     let facts = server
         .llm_sidecar
@@ -175,7 +177,11 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
         .expect("native observation view");
     server
         .llm_sidecar
-        .prepare_provider_request_contexts(&mut server.world, &facts, "runtime-budget-denial")
+        .prepare_provider_request_contexts(
+            server.world.test_world_mut(),
+            &facts,
+            "runtime-budget-denial",
+        )
         .expect("build valid Runtime request context");
     server.llm_sidecar.observation_view = Some(facts);
     let mut context = server
@@ -238,6 +244,7 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
     );
     let continuations = server
         .world
+        .test_world()
         .active_cognition_continuations()
         .expect("read Runtime active continuations");
     assert!(
@@ -245,15 +252,23 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
             .iter()
             .any(|continuation| continuation.agent_id == agent_id)
     );
-    assert!(server.world.journal().events.iter().all(|event| {
-        !matches!(
-            event.body,
-            crate::runtime::WorldEventBody::ReceiptAppended(_)
-                | crate::runtime::WorldEventBody::Domain(
-                    crate::runtime::DomainEvent::ActionAccepted { .. }
+    assert!(
+        server
+            .world
+            .test_world()
+            .journal()
+            .events
+            .iter()
+            .all(|event| {
+                !matches!(
+                    event.body,
+                    crate::runtime::WorldEventBody::ReceiptAppended(_)
+                        | crate::runtime::WorldEventBody::Domain(
+                            crate::runtime::DomainEvent::ActionAccepted { .. }
+                        )
                 )
-        )
-    }));
+            })
+    );
 }
 
 #[test]
@@ -296,7 +311,7 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
     let mut server =
         crate::viewer::ViewerRuntimeLiveServer::new(config).expect("create live budget fixture");
     let agent_id = "agent-0";
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -310,8 +325,10 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
         .expect("decode scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture(agent_id)
         .expect("install valid Runtime provider capability fixture");
     let behavior = crate::simulator::LlmAgentBehavior::new(
@@ -324,7 +341,7 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
     let mut runner = crate::simulator::AsyncAgentRunner::new(16).expect("create native runner");
     runner.register(behavior).expect("register native behavior");
     super::super::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
-        &server.world,
+        server.world.test_world(),
         &mut runner,
     )
     .expect("restore actual Runtime feedback history before provider admission");
@@ -335,7 +352,7 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
         .insert(agent_id.to_string());
     server
         .llm_sidecar
-        .refresh_observation_view(&server.world, &server.snapshot_config)
+        .refresh_observation_view(server.world.test_world(), &server.snapshot_config)
         .expect("sync native observation view");
     let facts = server
         .llm_sidecar
@@ -344,7 +361,11 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
         .expect("native observation view");
     server
         .llm_sidecar
-        .prepare_provider_request_contexts(&mut server.world, &facts, "runtime-budget-no-response")
+        .prepare_provider_request_contexts(
+            server.world.test_world_mut(),
+            &facts,
+            "runtime-budget-no-response",
+        )
         .expect("build valid Runtime request context");
     let mut context = server
         .llm_sidecar
@@ -360,9 +381,12 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
         .llm_sidecar
         .provider_contexts
         .insert(agent_id.to_string(), context.clone());
-    let lease = super::async_support::reserve_provider_cognition_lease(&mut server.world, &context)
-        .expect("reserve provider cognition lease");
-    super::async_support::runtime_provider_prefix(&mut server.world, &context)
+    let lease = super::async_support::reserve_provider_cognition_lease(
+        server.world.test_world_mut(),
+        &context,
+    )
+    .expect("reserve provider cognition lease");
+    super::async_support::runtime_provider_prefix(server.world.test_world_mut(), &context)
         .expect("prefix Runtime provider turn");
     server
         .llm_sidecar
@@ -410,10 +434,11 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
     // its trusted request/lease identity, but no provider response artifact
     // survived the normalization boundary.
     outcome.prepared_response_context = None;
-    let decision =
-        server
-            .llm_sidecar
-            .provider_decision_from_async_outcome(&mut server.world, &facts, outcome);
+    let decision = server.llm_sidecar.provider_decision_from_async_outcome(
+        server.world.test_world_mut(),
+        &facts,
+        outcome,
+    );
     assert!(
         decision.cognition.is_none(),
         "the regression fixture must omit prepared response context"
@@ -438,6 +463,7 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
     );
     let economy = server
         .world
+        .test_world()
         .cognition_economy()
         .expect("read economy after no-response cleanup");
     assert_eq!(
@@ -450,7 +476,12 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
         "no-response budget cleanup must release the reserved unit"
     );
     assert!(
-        server.world.cognition_in_flight_wakes().unwrap().is_empty(),
+        server
+            .world
+            .test_world()
+            .cognition_in_flight_wakes()
+            .unwrap()
+            .is_empty(),
         "no-response budget cleanup must not leave a Runtime wake waiting"
     );
 }

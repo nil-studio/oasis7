@@ -4,7 +4,6 @@ use super::*;
 use crate::{
     incremental_field_member::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
-    incremental_inventory_value_read::InventoryValueReader,
     incremental_record_key_read::{OriginalKeyKind, OriginalSemanticKeyProbe},
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
@@ -72,13 +71,7 @@ fn read_current_registry_id_v1<
             )
             .map_err(ValueTreeError::Memory)?;
         let expected = require_registry_entry_key_v1(field, key_bytes)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let metadata =
             WorldFieldKeyV1::new(field.descriptor(), WorldFieldRecordKindV1::Metadata, None)
                 .map_err(ValueTreeError::Invalid)?;

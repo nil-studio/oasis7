@@ -15,12 +15,9 @@ fn generic_valid_control_deletions_wrong_types_keys_and_namespaces_are_rejected(
             &mut WorldFieldReadContextV1 {
                 root: &roots.state[0],
                 state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages, &memory, &mut reads,
+                ),
                 key_work: &mut keys,
                 semantic_bytes: 1024,
                 record_bytes: 2 << 20,
@@ -56,18 +53,17 @@ fn generic_valid_control_deletions_wrong_types_keys_and_namespaces_are_rejected(
             let mut key_work = SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
             };
-            let mut write = MemberRecordWriteContext {
-                sink: &mut pages,
-                memory: &memory,
-                io: &mut writes,
-                key_work: &mut key_work,
-                limits: MemberRecordLimitsV1 {
+            let mut write = crate::test_context_support::member_write_context(
+                &mut pages,
+                &memory,
+                &mut writes,
+                &mut key_work,
+                MemberRecordLimitsV1 {
                     semantic_bytes: 1024,
                     payload_bytes: 1 << 20,
                     record_bytes: 2 << 20,
                 },
-                cancelled: || false,
-            };
+            );
             let row = if mode == 3 {
                 write_member_record_v1(
                     field.descriptor(),
@@ -148,12 +144,9 @@ fn generic_valid_control_deletions_wrong_types_keys_and_namespaces_are_rejected(
             &mut WorldFieldReadContextV1 {
                 root: &sealed.record.after.state[0],
                 state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages, &memory, &mut reads,
+                ),
                 key_work: &mut keys,
                 semantic_bytes: 1024,
                 record_bytes: 2 << 20,

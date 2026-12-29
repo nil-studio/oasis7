@@ -412,7 +412,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             verified.player_id.as_str(),
@@ -438,6 +438,7 @@ impl ViewerRuntimeLiveServer {
         let module_id = format!("m4.product.{product_id}");
         let quote = self
             .world
+            .read_world()
             .product_validation_quote(
                 agent_id,
                 module_id.as_str(),
@@ -501,7 +502,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         let public_key = normalize_optional_public_key(request.public_key.as_deref());
         ensure_agent_player_access_runtime(
-            &self.world,
+            self.world.read_world(),
             &self.llm_sidecar,
             agent_id,
             verified.player_id.as_str(),
@@ -720,7 +721,7 @@ impl ViewerRuntimeLiveServer {
                     target_agent_id: Some(request.target_agent_id.clone()),
                 })?;
             ensure_agent_player_access_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 bound_agent_id,
                 verified.player_id.as_str(),
@@ -758,7 +759,7 @@ impl ViewerRuntimeLiveServer {
                 });
             }
             ensure_agent_player_binding_target_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 request.target_agent_id.as_str(),
                 verified.player_id.as_str(),
@@ -772,7 +773,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         } else if request.action_id == ACTION_CLAIM_STARTER_OC {
             ensure_agent_player_binding_target_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 request.target_agent_id.as_str(),
                 verified.player_id.as_str(),
@@ -786,7 +787,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         } else {
             ensure_agent_player_access_runtime(
-                &self.world,
+                self.world.read_world(),
                 &self.llm_sidecar,
                 request.target_agent_id.as_str(),
                 verified.player_id.as_str(),
@@ -881,7 +882,16 @@ impl ViewerRuntimeLiveServer {
                 build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
                     .or_else(|_| build_runtime_action_from_gameplay_request(&request))?
             };
-        let runtime_action_id = self.world.submit_action(runtime_action);
+        let Some(local_world) = self.world.local_world_mut() else {
+            return Err(GameplayActionError {
+                code: "world_service_mode_required".to_string(),
+                message: "local gameplay mutation is unavailable in WorldService mirror mode"
+                    .to_string(),
+                action_id: Some(request.action_id.clone()),
+                target_agent_id: Some(request.target_agent_id.clone()),
+            });
+        };
+        let runtime_action_id = local_world.submit_action(runtime_action);
         self.runtime_action_players
             .insert(runtime_action_id, verified.player_id.clone());
         if is_first_agent_claim {

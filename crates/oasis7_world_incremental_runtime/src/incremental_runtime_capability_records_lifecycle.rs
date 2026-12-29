@@ -1,8 +1,7 @@
 //! Isolated fixed records: qualified create and closed whole-record deletion.
 use super::*;
-use crate::{
-    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
-    incremental_inventory_value_read::InventoryValueReader,
+use crate::incremental_field_overlay::{
+    WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup,
 };
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
@@ -53,13 +52,7 @@ pub fn create_qualified_runtime_capability_record_v1<
             .map_err(ValueTreeError::Memory)?;
         let (outer, owner) = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut combined);
             let meta = WorldFieldKeyV1::new(
                 request.key.kind.descriptor(),
                 WorldFieldRecordKindV1::Metadata,
@@ -138,13 +131,7 @@ pub fn delete_qualified_runtime_capability_record_v1<
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let resolved = point::resolve(
             request.key,
             request.qualification,

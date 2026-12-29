@@ -1,6 +1,7 @@
 import { render } from "@solidjs/testing-library";
 import { describe, expect, it } from "vitest";
 import { OutcomeDispatchCard, HarvestUnpackHeader } from "./outcome_dispatch_surface.jsx";
+import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
 import {
   resolveHarvestUnpackView,
   resolveOutcomeDispatchView,
@@ -88,6 +89,7 @@ describe("Subsurface discovery projection and settled landmark stamp parity", ()
     expect(container.querySelector("[data-outcome-dispatch-card]").getAttribute("data-outcome-pivot"))
       .toBe("subsurface_pocket_revealed");
     expect(container.querySelector("[data-harvest-unpack-header]").textContent).toContain("深层揭晓 1");
+    assertSurfaceInvariants(container, { locale: "zh-CN" });
   });
 
   it("dispatches survey_subsurface_pocket through core.sendAgencyControl", async () => {
@@ -114,6 +116,7 @@ describe("Subsurface discovery projection and settled landmark stamp parity", ()
     ));
     expect(legacy.container.querySelector("[data-subsurface-sensor-durability]")).toBeNull();
     expect(legacy.container.querySelector("[data-regional-charter-chip]")).toBeNull();
+    assertSurfaceInvariants(legacy.container, { locale: "en-US" });
 
     const active = render(() => (
       <SubsurfaceDiscoverySurface
@@ -127,5 +130,6 @@ describe("Subsurface discovery projection and settled landmark stamp parity", ()
     expect(active.container.querySelector("[data-subsurface-sensor-durability]").textContent).toContain("3");
     expect(active.container.querySelector("[data-regional-charter-chip]").textContent).toContain("alloy_plate 2/6");
     expect(active.container.querySelector("[data-regional-charter-fulfill-btn]")).not.toBeNull();
+    assertSurfaceInvariants(active.container, { locale: "en-US" });
   });
 });

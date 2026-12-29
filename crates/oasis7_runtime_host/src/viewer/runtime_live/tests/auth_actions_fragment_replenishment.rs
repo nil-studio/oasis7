@@ -55,6 +55,7 @@ fn runtime_fragment_refill_preview_disables_local_named_scenario_without_mutatio
     for _ in 0..40 {
         server
             .world
+            .test_world_mut()
             .step()
             .expect("advance runtime world to preview tick");
     }

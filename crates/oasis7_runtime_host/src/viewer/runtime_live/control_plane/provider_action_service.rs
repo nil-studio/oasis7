@@ -77,7 +77,7 @@ impl ViewerRuntimeLiveServer {
         );
         self.configure_service_provider();
         self.llm_sidecar
-            .refresh_observation_view(&self.world, &self.snapshot_config)?;
+            .refresh_observation_view(self.world.read_world(), &self.snapshot_config)?;
         self.llm_sidecar.make_service_test_context(agent_id, action)
     }
     #[cfg(any(test, feature = "test_tier_required"))]
@@ -112,8 +112,11 @@ impl ViewerRuntimeLiveServer {
         self.configure_service_provider();
         let cognition: super::llm_sidecar::RuntimeProviderActionContext =
             serde_json::from_value(cognition).map_err(|error| error.to_string())?;
-        self.llm_sidecar
-            .queue_service_test_response(&mut self.world, cognition, action)?;
+        self.llm_sidecar.queue_service_test_response(
+            self.world.sidecar_mirror_mut(),
+            cognition,
+            action,
+        )?;
         Ok(())
     }
 
@@ -205,7 +208,7 @@ impl ViewerRuntimeLiveServer {
         }
         if self
             .llm_sidecar
-            .recover_service_release_checkpoints(&mut self.world)
+            .recover_service_release_checkpoints(self.world.sidecar_mirror_mut())
             .map_err(|error| wake_handoff_error_trace("world_service", tick, error))?
         {
             return Ok(None);
@@ -222,13 +225,13 @@ impl ViewerRuntimeLiveServer {
         #[cfg(not(target_arch = "wasm32"))]
         if self
             .llm_sidecar
-            .retry_service_wait_admission(&mut self.world, &self.snapshot_config)
+            .retry_service_wait_admission(self.world.sidecar_mirror_mut(), &self.snapshot_config)
             .map_err(|error| wake_handoff_error_trace("world_service", tick, error))?
         {
             return Ok(None);
         }
         let Some(decision) = self.llm_sidecar.next_llm_decision(
-            &mut self.world,
+            self.world.sidecar_mirror_mut(),
             &self.snapshot_config,
             self.config.world_id.as_str(),
         ) else {

@@ -105,7 +105,9 @@ fn displaced_snapshot_ack_is_public_and_bound_to_the_old_published_cut() {
 
     let mut mirror = server.world.state().clone();
     mirror.reputation_scores.insert("a".into(), 100);
-    server.world = crate::world::new_with_state(mirror);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(mirror));
     let responses = initial_snapshot_responses(&mut server, ViewerStream::Snapshot);
     assert!(responses.iter().any(|reply| matches!(reply,
         ViewerResponse::AuthoritativeRecoveryError { error } if error.code == "source_unavailable"
@@ -125,7 +127,9 @@ fn initial_recovery_cursor_uses_verified_root_position_sequence_and_tick() {
     server.last_chain_committed_height = 41;
     let mut mirror = server.world.state().clone();
     mirror.time = 90;
-    server.world = crate::world::new_with_state(mirror);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(mirror));
     // An events-only connection requests a cursor without a snapshot body.
     // A divergent local compatibility mirror cannot define that cursor.
     let responses = initial_snapshot_responses(&mut server, ViewerStream::Events);
@@ -176,7 +180,9 @@ fn initial_recovery_refuses_unverified_or_mismatched_snapshot_source() {
             "diverged-snapshot" => {
                 let mut mirror = server.world.state().clone();
                 mirror.agents.get_mut("a").unwrap().state.pos.x_cm += 1;
-                server.world = crate::world::new_with_state(mirror);
+                server
+                    .world
+                    .replace_test_world(crate::world::new_with_state(mirror));
             }
             "diverged-non-spatial" => {
                 let mut mirror = server.world.state().clone();
@@ -185,7 +191,9 @@ fn initial_recovery_refuses_unverified_or_mismatched_snapshot_source() {
                     spatial_state_digest(&mirror),
                     spatial_state_digest(server.world.state())
                 );
-                server.world = crate::world::new_with_state(mirror);
+                server
+                    .world
+                    .replace_test_world(crate::world::new_with_state(mirror));
             }
             _ => {}
         }
@@ -268,7 +276,9 @@ fn stale_local_projection_or_reader_config_cannot_promote_remote_freshness() {
     let mut server = fixture();
     let mut changed = server.world.state().clone();
     changed.agents.get_mut("a").unwrap().state.pos.x_cm += 1;
-    server.world = crate::world::new_with_state(changed);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(changed));
     assert!(!server.world_view_source_authority("alice").current());
     let mut server = fixture();
     server

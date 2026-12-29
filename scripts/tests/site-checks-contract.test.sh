@@ -294,4 +294,73 @@ with tempfile.TemporaryDirectory(prefix="site-manual-contract-") as directory:
 print(f"manual profile contract: {positives} positive fixtures and {count} independent negative fixtures passed")
 PYTHON
 
+python3 - "$repo_root" <<'PYTHON'
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+repo = Path(sys.argv[1])
+hygiene_checker = repo / "scripts/site-html-hygiene-check.py"
+homepage_checker = repo / "scripts/site-homepage-claim-check.sh"
+
+assert 'site-html-hygiene-check.py' in homepage_checker.read_text(encoding="utf-8"), (
+    "site-homepage-claim-check.sh must invoke site-html-hygiene-check.py"
+)
+
+live_run = subprocess.run([sys.executable, str(hygiene_checker)], text=True, capture_output=True)
+if live_run.returncode != 0:
+    raise SystemExit(f"live site HTML hygiene check failed:\n{live_run.stdout}{live_run.stderr}")
+if "39 HTML files audited" not in live_run.stdout and "HTML files audited" not in live_run.stdout:
+    raise SystemExit(f"unexpected hygiene summary output: {live_run.stdout!r}")
+
+with tempfile.TemporaryDirectory(prefix="site-html-hygiene-contract-") as tmp:
+    site_copy = Path(tmp) / "site"
+    shutil.copytree(repo / "site", site_copy)
+
+    def run_hygiene(*extra_args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(hygiene_checker), "--site-root", str(site_copy), *extra_args],
+            text=True,
+            capture_output=True,
+        )
+
+    baseline = run_hygiene()
+    assert baseline.returncode == 0, baseline.stderr
+
+    # Legal JS template literals inside <script> and CSS tokens inside <style> must pass.
+    deck_page = site_copy / "deck/index.html"
+    deck_original = deck_page.read_text(encoding="utf-8")
+    deck_page.write_text(
+        deck_original
+        + "\n<script>const ok = `template-${1 + 1}`;</script>\n<style>.ok::after{content:'x';/* `ok` */}</style>\n",
+        encoding="utf-8",
+    )
+    assert run_hygiene().returncode == 0, "script/style backticks must not trigger false positives"
+    deck_page.write_text(deck_original, encoding="utf-8")
+
+    # Raw Markdown backticks in visible text or attributes across non-homepage directories must fail.
+    negative_targets = (
+        ("doc/en/viewer-manual.html", "<p>Unconverted `cargo test` code span</p>"),
+        ("deck/en/index.html", '<div title="Leaked `backtick` attribute">Deck</div>'),
+        ("social/xiaohongshu/player-boundary/player-boundary.html", "<span>裸反引号 `token` 残留</span>"),
+        ("story/index.html", "<script>const dangling = 1;\n<p>`masked`</p>"),
+    )
+    for rel_html, injected in negative_targets:
+        target = site_copy / rel_html
+        original = target.read_text(encoding="utf-8")
+        target.write_text(original + "\n" + injected + "\n", encoding="utf-8")
+        neg = run_hygiene()
+        if neg.returncode == 0 or f"site/{rel_html}" not in neg.stderr:
+            raise SystemExit(f"expected raw backtick failure for {rel_html}, got rc={neg.returncode}: {neg.stderr}")
+        target.write_text(original, encoding="utf-8")
+
+    # Floor count guard must reject truncated site trees.
+    too_high_floor = run_hygiene("--min-html-files", "999")
+    assert too_high_floor.returncode != 0 and "expected at least 999 HTML files" in too_high_floor.stderr
+
+print("site html hygiene contract: 39-page baseline, script/style exemptions, and negative backtick traps passed")
+PYTHON
+
 echo "site checks contract: passed"

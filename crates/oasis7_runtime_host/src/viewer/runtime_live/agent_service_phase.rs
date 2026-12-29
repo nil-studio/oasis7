@@ -210,7 +210,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                 profiled!(
                     64,
                     self.llm_sidecar
-                        .validate_hosted_restored_original(&self.world, &pending)
+                        .validate_hosted_restored_original(self.world.read_world(), &pending)
                 )?;
                 let crate::world_service::wire::WorldServicePayloadV1::Cognition(signed) =
                     &pending.payload
@@ -234,7 +234,8 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             } else {
                 if let Some(decision) = profiled!(
                     65,
-                    self.llm_sidecar.poll_hosted_provider_decision(&self.world)
+                    self.llm_sidecar
+                        .poll_hosted_provider_decision(self.world.read_world())
                 )? {
                     if matches!(
                         decision.decision,
@@ -285,7 +286,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             let _finalize = crate::viewer::runtime_live::stream_budget_diagnostics::phase(68);
             if pending.feedback_ack.is_none() {
                 self.llm_sidecar.checkpoint_service_feedback_consumption(
-                    &self.world,
+                    self.world.read_world(),
                     &pending,
                     &receipt,
                 )?;
@@ -315,7 +316,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             .ok_or("canonical service transport missing")?;
         if let HostedServicePhase::FeedbackAckView { pending, .. } = &phase {
             self.llm_sidecar
-                .validate_hosted_restored_original(&self.world, pending)?;
+                .validate_hosted_restored_original(self.world.read_world(), pending)?;
             let crate::world_service::WorldServicePayloadV1::Cognition(signed) = &pending.payload
             else {
                 return Err("ACK View original Cognition missing".into());
@@ -964,7 +965,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                     // Viewer cursor or a replacement for its verified snapshot.
                     self.llm_sidecar.provider_service_projection = Some(view.projection().clone());
                     self.llm_sidecar
-                        .refresh_observation_view(&self.world, &self.snapshot_config)?;
+                        .refresh_observation_view(self.world.read_world(), &self.snapshot_config)?;
                 }
                 self.llm_sidecar.hosted_service_phase = Some(HostedServicePhase::Finalize {
                     pending,
@@ -994,7 +995,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
         self.llm_sidecar.provider_service_projection = Some(view.projection().clone());
         self.replace_working_service_view(view);
         self.llm_sidecar
-            .refresh_observation_view(&self.world, &self.snapshot_config)
+            .refresh_observation_view(self.world.read_world(), &self.snapshot_config)
     }
     fn mark_hosted_feedback_delivered(
         &mut self,

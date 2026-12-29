@@ -6,7 +6,11 @@ function extractStructuredCode(source) {
   if (!source || typeof source !== "object") return null;
   const raw = String(
     source.code
+      || source.rejection_code
+      || source.rejectionCode
       || source.reason_code
+      || source.response?.rejection_code
+      || source.response?.rejectionCode
       || source.response?.reason_code
       || source.response?.code
       || "",

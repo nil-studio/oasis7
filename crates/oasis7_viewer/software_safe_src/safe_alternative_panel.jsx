@@ -10,6 +10,12 @@ import {
 } from "./safe_alternative_display.js";
 import { safeAlternativeStyles } from "./safe_alternative_styles.js";
 import { For, Show, createSignal } from "solid-js";
+import { createKeyedActionStore } from "./domain_models/keyed_action_store.js";
+import {
+  selectSafeAlternativeDraft,
+  selectSafeAlternativeState,
+  updateSafeAlternativeDraftIntent,
+} from "./domain_models/viewer_state_selectors.js";
 
 
 export function hasActiveSafeAlternativeState(coreObj) {
@@ -27,42 +33,29 @@ export function hasActiveSafeAlternativeState(coreObj) {
   );
 }
 
-function ensureSafeAltDraft(coreObj) {
-  const st = coreObj?.state;
-  if (!st || typeof st !== "object") return { goal: "", waypoints: "", arrival: "" };
-  if (!st.safeAlternativeDraft || typeof st.safeAlternativeDraft !== "object") {
-    st.safeAlternativeDraft = { goal: "", waypoints: "", arrival: "" };
-  }
-  return st.safeAlternativeDraft;
-}
+const SAFE_ALT_ACTION_KEY = "safe_alternative::command";
 
 export function SafeAlternativePanel(props) {
-  const initialDraft = ensureSafeAltDraft(props.core);
+  const initialDraft = selectSafeAlternativeDraft(props.core);
   const [goal, setGoalSignal] = createSignal(String(initialDraft.goal || ""));
   const [waypoints, setWaypointsSignal] = createSignal(String(initialDraft.waypoints || ""));
   const [arrival, setArrivalSignal] = createSignal(String(initialDraft.arrival || ""));
-  const setGoal = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).goal = s; setGoalSignal(s); };
-  const setWaypoints = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).waypoints = s; setWaypointsSignal(s); };
-  const setArrival = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).arrival = s; setArrivalSignal(s); };
-  const [error, setError] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
+  const setGoal = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ goal: s }, props.core); setGoalSignal(s); };
+  const setWaypoints = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ waypoints: s }, props.core); setWaypointsSignal(s); };
+  const setArrival = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ arrival: s }, props.core); setArrivalSignal(s); };
+  const actionStore = createKeyedActionStore();
+  const error = () => actionStore.lastError();
   const locale = () => {
     const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
     return String(raw || "en").trim().toLowerCase().startsWith("zh") ? "zh" : "en";
   };
-  const ui = () => props.core.state.safeAlternative;
-  const isBusy = () => busy() || Boolean(ui()?.busy);
-  const run = async (fn) => {
+  const ui = () => selectSafeAlternativeState(props.core);
+  const isBusy = () => actionStore.isBusy(SAFE_ALT_ACTION_KEY) || Boolean(ui()?.busy);
+  const run = (fn) => {
     if (isBusy()) return;
-    setBusy(true);
-    try {
-      setError("");
-      await fn();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
+    return actionStore.run(SAFE_ALT_ACTION_KEY, fn, {
+      formatThrownError: (e) => String(e),
+    });
   };
   const op = (operation, data) => props.core.safeAlternative.command({ operation, data });
   const expiry = () => Number(props.core.state.logicalTime) + 100;

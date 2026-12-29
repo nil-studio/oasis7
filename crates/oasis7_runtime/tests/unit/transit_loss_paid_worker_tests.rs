@@ -131,6 +131,7 @@ pub(in crate::world) fn paid_batches(
     let stage = prefix.unwrap_or_else(|| {
         StageLogicalLedger::new(LogicalUsage {
             calls: 2,
+            original_events: 3,
             fuel: 2 * limits.max_gas,
             input_bytes: 2 * site.effective.input_bytes,
             request_bytes: 2 * site.effective.request_bytes,
@@ -143,6 +144,7 @@ pub(in crate::world) fn paid_batches(
     let mut scope = stage.into_paid_scope(&mut ctx).unwrap();
     let mut runner = PaidSerialRuleRunner::new(worker, work()).unwrap();
     let mut verified = 0usize;
+    let mut at_terminal = false;
     let mut expected = before.used();
     let result = runner.stage_with_scope(&mut scope, worker.cancelled, |runner, budget| {
         let columns = ranges.map(|(min, max)| TerminalColumn { min, max });
@@ -191,6 +193,11 @@ pub(in crate::world) fn paid_batches(
             let rows: &FrozenRows = retained.borrow();
             staging.append(0, batch, &[rows.column(0).unwrap()], &mut Running)?;
         }
+        // Transit has exactly one original completion per frozen job.
+        // Never charge per batch or include subscriber-generated events.
+        at_terminal = true;
+        staging.with_budget(|paid| paid.charge_row_events(frozen.row_count(), cfg.max_rows))?;
+        expected.original_events += frozen.row_count() as u64;
         staging.stage_all(sink, &mut Running)
     });
 
@@ -200,7 +207,7 @@ pub(in crate::world) fn paid_batches(
     if let Some(kind) = failure {
         // A poisoned runner must not expose any of the provisional receipts.
         assert_eq!(result.unwrap_err().kind, kind);
-        assert_eq!(verified, 1);
+        assert_eq!(verified, if at_terminal { batches } else { 1 });
         assert!(runner.is_poisoned() && ctx.is_poisoned());
         assert!(runner.receipts().is_empty());
         assert!(runner.into_receipts().is_empty());
@@ -231,10 +238,10 @@ pub(in crate::world) fn run_tail(
     worker: &RawCommandWorker<'_>,
     memory: &MemoryBudget,
     ledger: StageLogicalLedger,
-    remaining_calls: u64,
+    expect_limit: bool,
 ) -> LogicalBudgetArithmetic {
     let baseline = memory.used();
-    let failure = (remaining_calls == 1).then_some(PaidRuleFailureKind::Logical(PortError::Limit));
+    let failure = expect_limit.then_some(PaidRuleFailureKind::Logical(PortError::Limit));
     let result = shadow(world, worker, memory, 2, 2, Some(ledger), failure);
     assert_eq!(memory.used(), baseline);
     result

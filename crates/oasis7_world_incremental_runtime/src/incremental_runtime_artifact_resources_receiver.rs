@@ -1,7 +1,9 @@
 //! Changed-only replay for the currently supported Runtime Artifact tick edit.
 use super::*;
 use crate::{
-    incremental_field_member::MemberRecordWriteContext,
+    incremental_field_member::{
+        MemberPayloadCodecV1, MemberRecordLimitsV1, MemberRecordWriteContext, read_member_record_v1,
+    },
     incremental_field_overlay::WorldFieldOverlayContextV1,
     incremental_field_overlay::WorldFieldOverlayErrorV1,
     incremental_field_read::WorldFieldReadContextV1,
@@ -28,6 +30,7 @@ use oasis7_formal_protocol::{
         ExecutionFence, ExecutionParent, ExecutionTransaction, PreparedTransition,
         TransactionLimits, TransitionRecordV1, TransitionVerifier,
     },
+    incremental_record_root::{RECORD_ROOT_BYTES, RecordRootRefV1},
     incremental_state::{MerkleNodeReader, StateNamespaceV1, StatePageWriter, StateRootV1},
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };

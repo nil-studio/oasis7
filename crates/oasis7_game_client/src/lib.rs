@@ -23,7 +23,7 @@ pub mod executor_gateway;
 #[cfg(unix)]
 mod identity_cli;
 #[cfg(unix)]
-pub mod identity_client;
+pub(crate) use oasis7_game_client_identity::identity_client;
 pub mod operation_lifecycle;
 #[cfg(unix)]
 mod participant_cli;
@@ -87,13 +87,13 @@ pub mod dev_test_operations;
 #[path = "dev_test_operations_stub.rs"]
 pub mod dev_test_operations;
 
-pub mod request_deadline;
+pub(crate) use oasis7_game_client_identity::request_deadline;
 
 #[cfg(unix)]
 pub mod dev_test_local_adapter;
 
-#[cfg(any(unix, test))]
-mod fresh_submit_timing;
+#[cfg(unix)]
+pub(crate) use oasis7_game_client_identity::fresh_submit_timing;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod game_read_api;
@@ -103,12 +103,6 @@ pub mod orthogonal_native_client;
 
 #[cfg(any(unix, windows))]
 pub mod orthogonal_native_cli;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub mod native_blob_download;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub mod native_blob_upload;
 
 pub mod native_tools;
 

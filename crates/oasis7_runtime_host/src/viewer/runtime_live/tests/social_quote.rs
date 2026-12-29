@@ -375,6 +375,7 @@ fn runtime_minimal_social_fact_and_edge_quotes_enforce_auth_and_remain_non_mutat
         .expect("seed agent");
     let evidence_event_id = server
         .world
+        .test_world()
         .journal()
         .events
         .first()

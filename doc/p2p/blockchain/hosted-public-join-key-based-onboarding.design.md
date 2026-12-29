@@ -877,7 +877,7 @@ P0 放量必须同时满足全部 P0 AC、NFR 安全不变量、真实支持矩�
 ### 17.6 机器身份前置回归
 `hosted_identity::machine_registration` 覆盖双开关、独立存储连接的公钥竞争、原回执重放/重启、提交前关闭注册、错 owner/服务域/用途/期限、公钥冲突、HTTP Origin/CSRF 和失败/取消后清理不解除原 operation。现有 native-key 撤销、冻结和会话派生测试继续适用，机器注册不另建凭据权限类别。原生注册回执不包含会话，重新签发登录仍须独立用途的有效证明。
 
-`oasis7_game_client::identity_client` 覆盖固定服务信任、逐字段挑战重算、加密身份重开/错误密码/拒绝覆盖、原件跨服务隔离、丢提交回包后重启的精确重放，以及无秘密的历史状态。CLI 集成测试验证真实 executable 使用私有 stdin 初始化并重开身份、重复初始化拒绝和本地状态查询；这些离线测试不访问注册服务。密码 envelope 和文件权限/无链接/认证篡改的共用回归分别由 `oasis7_secure_envelope` 与 `oasis7_client_storage` 承担。
+`oasis7_game_client_identity::identity_client` 覆盖固定服务信任、逐字段挑战重算、加密身份重开/错误密码/拒绝覆盖、原件跨服务隔离、丢提交回包后重启的精确重放，以及无秘密的历史状态。CLI 集成测试验证真实 executable 使用私有 stdin 初始化并重开身份、重复初始化拒绝和本地状态查询；这些离线测试不访问注册服务。密码 envelope 和文件权限/无链接/认证篡改的共用回归分别由 `oasis7_secure_envelope` 与 `oasis7_client_storage` 承担。
 
 这些是普通身份/协议测试，不代签生产启用、真实部署、游戏成果或两 Runtime 冷入场。完整入口仍按[冷入场场景](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry)及[独立试玩](../../testing/manual/agent-runtime-self-playtest.manual.md#st-02)验收，缺少前置时记录 blocked/not_run。
 

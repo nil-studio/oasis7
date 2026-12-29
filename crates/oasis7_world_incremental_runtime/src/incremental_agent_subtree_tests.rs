@@ -138,12 +138,11 @@ fn original_scalar_wire_streams_all_kinds_and_utf8_without_aggregation() {
         let got = read_agent_scalar_tree_v1(
             field,
             &id,
-            &mut ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut io(),
-            },
+            &mut crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut io(),
+            ),
             1 << 20,
             &mut sink,
             &mut || false,
@@ -231,12 +230,11 @@ fn complete_structure_keeps_per_agent_counts_and_does_not_certify_history() {
         &mut crate::incremental_field_read::WorldFieldReadContextV1 {
             root: &roots.state[0],
             state: &state,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut io(),
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut io(),
+            ),
             key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
             },

@@ -1,3 +1,4 @@
+import { Show, createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as core from "./legacy_core.js";
@@ -266,5 +267,56 @@ describe("Round 22 supply convoy cargo canisters, storm-front exposure vectors &
     expect(selectedTargets.at(-1)).toEqual({ kind: "agent", id: "agent-2" });
     expect(core.state.chatDraft.riskPosture).toBe("halt_on_risk");
     expect(prefilled.at(-1)?.posture).toBe("halt_on_risk");
+  });
+
+  it("keeps chat-composer focus handoff alive across BeaconCrisisInspectorCard unmount on selection switch while aborting if target drifts away", () => {
+    vi.useFakeTimers();
+    try {
+      const rs = buildRound22RenderState();
+      core.state.uiLocale = "zh";
+      core.state.auth = { ...(core.state.auth || {}), playerId: "player-cmd-01", boundAgentId: "agent-1" };
+      core.state.snapshot = {
+        model: {
+          agents: { "agent-1": rs.agents[1] },
+          locations: { "loc-1": rs.locations[1] },
+          agent_player_bindings: { "agent-1": "player-cmd-01" },
+        },
+        player_gameplay: { readable_site_beacons: rs.site_beacons, visible_spatial_crises: [] },
+      };
+      core.applySelection({ kind: "site_beacon", id: "bcn-south-alloy-buy" });
+      const [activeKind, setActiveKind] = createSignal("site_beacon");
+
+      const host = render(() => (
+        <Show
+          when={activeKind() !== "agent"}
+          fallback={(
+            <div id="viewer-details-panel">
+              <textarea id="agent-chat-message" />
+            </div>
+          )}
+        >
+          <BeaconCrisisInspectorCard
+            locale={() => "zh"}
+            renderState={() => rs}
+            onSelectTarget={(t) => {
+              core.applySelection(t, { preserveInteractionDrafts: true });
+              setActiveKind(t.kind);
+            }}
+          />
+        </Show>
+      ));
+
+      fireEvent.click(screen.getByTestId("beacon-draft-fulfillment-btn"));
+      // Inspector card unmounted synchronously, composer mounted in its place
+      expect(host.container.querySelector('[data-testid="beacon-draft-fulfillment-btn"]')).toBeNull();
+      const composer = host.container.querySelector("#viewer-details-panel #agent-chat-message");
+      expect(composer).not.toBeNull();
+      expect(document.activeElement).not.toBe(composer);
+
+      vi.advanceTimersByTime(35);
+      expect(document.activeElement).toBe(composer);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

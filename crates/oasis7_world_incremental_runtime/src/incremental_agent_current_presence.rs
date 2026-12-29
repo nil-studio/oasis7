@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
     incremental_field_read::WorldFieldReadContextV1,
-    incremental_inventory_value_read::InventoryValueReader,
 };
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard, RootSetV1},
@@ -68,13 +67,7 @@ where
             .map_err(ValueTreeError::Invalid)?
             .0;
         let exists = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut context.cancelled,
-            };
+            let mut records = crate::inventory_reader!(context);
             let resolved = point::resolve(
                 AgentSubtreeQualifiedRequestV1 {
                     cell: AgentSubtreeScalarRequestV1 {

@@ -79,6 +79,7 @@ fn compat_snapshot_projects_first_chat_unlock_preview_only_for_zero_liquid_witho
             primary_agent_id.as_str(),
             server
                 .world
+                .test_world()
                 .governance_execution_policy()
                 .epoch_length_ticks,
         )
@@ -103,6 +104,7 @@ fn compat_snapshot_projects_first_chat_unlock_preview_only_for_zero_liquid_witho
                 primary_agent_id.as_str(),
                 server
                     .world
+                    .test_world()
                     .governance_execution_policy()
                     .epoch_length_ticks,
             )
@@ -119,6 +121,7 @@ fn compat_snapshot_projects_first_chat_unlock_preview_only_for_zero_liquid_witho
             "missing-primary-agent",
             server
                 .world
+                .test_world()
                 .governance_execution_policy()
                 .epoch_length_ticks,
         )

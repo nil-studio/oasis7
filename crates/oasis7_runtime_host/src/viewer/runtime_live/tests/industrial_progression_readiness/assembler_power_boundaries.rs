@@ -49,14 +49,15 @@ fn runtime_gameplay_actions_enable_assembler_recipes_at_runtime_power_boundaries
         private_key.as_str(),
         62,
     );
-    let base_world = server.world.clone();
+    let base_world = server.world.test_world().clone();
 
     for case in cases {
-        server.world = base_world.clone();
+        server.world.replace_test_world(base_world.clone());
         seed_assembler_site_materials(&mut server, case.materials);
 
         server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(
                 agent_id.as_str(),
                 ResourceKind::Electricity,
@@ -73,6 +74,7 @@ fn runtime_gameplay_actions_enable_assembler_recipes_at_runtime_power_boundaries
 
         server
             .world
+            .test_world_mut()
             .set_agent_resource_balance(
                 agent_id.as_str(),
                 ResourceKind::Electricity,

@@ -99,6 +99,7 @@ fn runtime_provider_feedback_delivery_failure_survives_reload_without_readmissio
     .expect("runtime server");
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
 
@@ -159,17 +160,28 @@ fn runtime_provider_feedback_delivery_failure_survives_reload_without_readmissio
         "terminal feedback must be attempted"
     );
     assert_eq!(
-        server.world.pending_runtime_feedback().unwrap().len(),
+        server
+            .world
+            .test_world()
+            .pending_runtime_feedback()
+            .unwrap()
+            .len(),
         1,
         "failed feedback delivery must remain in the Runtime outbox"
     );
     assert_eq!(
-        server.world.cognition_in_flight_wakes().unwrap().len(),
+        server
+            .world
+            .test_world()
+            .cognition_in_flight_wakes()
+            .unwrap()
+            .len(),
         0,
         "feedback transport failure must not leave a Runtime wake in flight"
     );
     let exhausted_economy = server
         .world
+        .test_world()
         .cognition_economy()
         .expect("read economy after exhausted provider transport");
     assert!(
@@ -210,24 +222,28 @@ fn runtime_provider_feedback_delivery_failure_survives_reload_without_readmissio
             .as_nanos()
     ));
     std::fs::create_dir_all(&runtime_world_dir).expect("create Runtime world snapshot directory");
-    let runtime_snapshot = server.world.snapshot_with_chain_resource_context(
-        crate::runtime::ChainResourceDerivationContext {
-            world_id: "live-runtime-minimal",
-            chain_id: "runtime-chain",
-            genesis_ref: None,
-            created_at_height: server.world.journal().len() as u64,
-            manifest_height: server.world.journal().len() as u64,
-            commit_block_hash: None,
-            tick: server.world.state().time,
-        },
-        "runtime-live-test-world-config",
-        "runtime-live-test-generation",
-    );
+    let runtime_snapshot = server
+        .world
+        .test_world()
+        .snapshot_with_chain_resource_context(
+            crate::runtime::ChainResourceDerivationContext {
+                world_id: "live-runtime-minimal",
+                chain_id: "runtime-chain",
+                genesis_ref: None,
+                created_at_height: server.world.test_world().journal().len() as u64,
+                manifest_height: server.world.test_world().journal().len() as u64,
+                commit_block_hash: None,
+                tick: server.world.state().time,
+            },
+            "runtime-live-test-world-config",
+            "runtime-live-test-generation",
+        );
     runtime_snapshot
         .save_json(runtime_world_dir.join("snapshot.json"))
         .expect("persist Runtime snapshot with pending terminal feedback");
     server
         .world
+        .test_world()
         .journal()
         .save_json(runtime_world_dir.join("journal.json"))
         .expect("persist Runtime journal with pending terminal feedback");
@@ -240,7 +256,15 @@ fn runtime_provider_feedback_delivery_failure_survives_reload_without_readmissio
     );
     let mut restarted = restart_provider_server(runtime_config(), persisted_world, &lineage_path);
     let _ = restarted.enqueue_llm_action_from_sidecar();
-    assert_eq!(restarted.world.pending_runtime_feedback().unwrap().len(), 1);
+    assert_eq!(
+        restarted
+            .world
+            .test_world()
+            .pending_runtime_feedback()
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(
         decision_requests(),
         exhausted_requests,
@@ -255,6 +279,7 @@ fn runtime_provider_feedback_delivery_failure_survives_reload_without_readmissio
             let _ = restarted.enqueue_llm_action_from_sidecar();
             Ok(restarted
                 .world
+                .test_world()
                 .pending_runtime_feedback()
                 .unwrap()
                 .is_empty())
@@ -392,7 +417,7 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
         runtime_config().with_provider_lineage_store(lineage_path.clone()),
     )
     .expect("runtime server");
-    server.world = server.world.clone().with_cognition_scheduler(
+    let updated_world = server.world.test_world().clone().with_cognition_scheduler(
         serde_json::from_value(serde_json::json!({
             "schema_version": "scheduler-policy.v1",
             "max_total_wakes_per_tick": 8,
@@ -406,8 +431,10 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
         .expect("decode continuation scheduler policy"),
         8,
     );
+    server.world.replace_test_world(updated_world);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install Runtime provider capability fixture");
     let mut wait_trace = None;
@@ -436,7 +463,7 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
         "Wait must persist the exact Harness proposal before Runtime restart"
     );
     assert!(
-        server.world.cognition()["continuations"]
+        server.world.test_world().cognition()["continuations"]
             .as_array()
             .is_some_and(|continuations| continuations.iter().any(|value| {
                 matches!(
@@ -445,10 +472,11 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
                 )
             })),
         "provider Wait must leave a durable Runtime continuation: {}",
-        server.world.cognition()
+        server.world.test_world().cognition()
     );
     let wait_economy = server
         .world
+        .test_world()
         .cognition_economy()
         .expect("read cognition economy after provider Wait");
     assert_eq!(
@@ -475,8 +503,12 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
         1,
         "provider Wait settlement must emit one terminal settle receipt"
     );
-    server.world.step().expect("normal Runtime tick wakes Wait");
-    let restarted_world = server.world.clone();
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("normal Runtime tick wakes Wait");
+    let restarted_world = server.world.test_world().clone();
     let mut restarted = restart_provider_server(runtime_config(), restarted_world, &lineage_path);
     restarted
         .sync_runtime_wake_projection()
@@ -523,7 +555,7 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
     );
     assert_ne!(decisions[0].agent_turn_id, decisions[1].agent_turn_id);
     assert_ne!(decisions[0].agent_session_id, decisions[1].agent_session_id);
-    let cognition = restarted.world.cognition();
+    let cognition = restarted.world.test_world().cognition();
     let events = cognition["cognition_journal"]["events"]
         .as_array()
         .expect("Runtime cognition journal events");

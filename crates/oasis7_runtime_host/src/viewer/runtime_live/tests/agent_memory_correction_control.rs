@@ -66,7 +66,11 @@ pub(super) fn owner_server_with_config(
     server
         .handle_gameplay_action(claim)
         .expect("owner starter claim accepted");
-    server.world.step().expect("apply owner starter claim");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("apply owner starter claim");
     let mut chat = crate::viewer::AgentChatRequest {
         agent_id: agent_id.clone(),
         message: "work on the assigned task".into(),
@@ -84,11 +88,11 @@ pub(super) fn owner_server_with_config(
     chat.auth = Some(
         crate::viewer::sign_agent_chat_auth_proof(&chat, 1_002, &public_key, &private_key).unwrap(),
     );
-    let mut candidate = server.world.clone();
+    let mut candidate = server.world.test_world().clone();
     candidate
         .record_signed_local_agent_chat(&chat, &server.current_owner_authority())
         .expect("record canonical pending owner intent");
-    server.world = candidate;
+    server.world.replace_test_world(candidate);
     let starter_claim = server
         .world
         .state()
@@ -118,11 +122,11 @@ pub(super) fn owner_server_with_config(
         &public_key,
         &private_key,
     );
-    let mut candidate = server.world.clone();
+    let mut candidate = server.world.test_world().clone();
     candidate
         .apply_signed_delegation_control(&install, &server.current_owner_authority())
         .expect("install exact source owner grant");
-    server.world = candidate;
+    server.world.replace_test_world(candidate);
     (server, agent_id, public_key, private_key)
 }
 
@@ -299,7 +303,7 @@ fn owner_interrupt_cancels_only_exact_pending_intent_and_replay_is_read_only() {
 fn agency_control_owner_auth_is_bound_to_every_signed_field_and_never_mutates_on_denial() {
     let _provider_lock = lock_test_llm_env();
     let (mut server, agent_id, public_key, private_key) = owner_server(92);
-    let before = root_identity(&server.world);
+    let before = root_identity(server.world.test_world());
     let (intent_id, request_digest) = current_intent(&server, agent_id.as_str());
     let mut request = signed_agency_request(
         &server,
@@ -327,7 +331,7 @@ fn agency_control_owner_auth_is_bound_to_every_signed_field_and_never_mutates_on
             .validate_player_auth_nonce(PLAYER_ID, 1_002)
             .is_ok()
     );
-    assert_eq!(root_identity(&server.world), before);
+    assert_eq!(root_identity(server.world.test_world()), before);
 
     let (intruder_public, intruder_private) = test_signer(93);
     register_runtime_session(
@@ -360,7 +364,7 @@ fn agency_control_owner_auth_is_bound_to_every_signed_field_and_never_mutates_on
             .validate_player_auth_nonce("intruder-player", 1_101)
             .is_ok()
     );
-    assert_eq!(root_identity(&server.world), before);
+    assert_eq!(root_identity(server.world.test_world()), before);
 
     let mut forged = signed_agency_request(
         &server,
@@ -397,7 +401,7 @@ fn agency_control_owner_auth_is_bound_to_every_signed_field_and_never_mutates_on
             .validate_player_auth_nonce(PLAYER_ID, 1_002)
             .is_ok()
     );
-    assert_eq!(root_identity(&server.world), before);
+    assert_eq!(root_identity(server.world.test_world()), before);
 }
 
 #[test]
@@ -619,7 +623,7 @@ fn inspection_and_player_snapshot_share_owner_projection_but_unauthenticated_sna
 fn inaccessible_or_stale_memory_correction_does_not_consume_nonce_or_change_runtime() {
     let _provider_lock = lock_test_llm_env();
     let (mut server, agent_id, public_key, private_key) = owner_server(95);
-    let before = root_identity(&server.world);
+    let before = root_identity(server.world.test_world());
     let correction = signed_agency_request(
         &server,
         agent_id.as_str(),
@@ -647,7 +651,7 @@ fn inaccessible_or_stale_memory_correction_does_not_consume_nonce_or_change_runt
             .validate_player_auth_nonce(PLAYER_ID, 1_002)
             .is_ok()
     );
-    assert_eq!(root_identity(&server.world), before);
+    assert_eq!(root_identity(server.world.test_world()), before);
     let owner_corrections = server
         .llm_sidecar
         .agent_memory_corrections(agent_id.as_str());

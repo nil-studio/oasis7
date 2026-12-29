@@ -194,18 +194,17 @@ fn raw_module_body_needs_no_dto_and_closes_options_nested_vectors_and_cap_keys()
         bytes_remaining: 4 << 20,
     };
     let source = pages.clone();
-    let mut write = MemberRecordWriteContext {
-        sink: &mut pages,
-        memory: &memory,
-        io: &mut write_io,
-        key_work: &mut key_work,
-        limits: MemberRecordLimitsV1 {
+    let mut write = crate::test_context_support::member_write_context(
+        &mut pages,
+        &memory,
+        &mut write_io,
+        &mut key_work,
+        MemberRecordLimitsV1 {
             semantic_bytes: 1 << 20,
             payload_bytes: 1 << 20,
             record_bytes: 2 << 20,
         },
-        cancelled: || false,
-    };
+    );
     let count = write_member_record_v1(
         genesis::body_descriptor(),
         WorldFieldRecordKindV1::Entry,
@@ -227,12 +226,7 @@ fn raw_module_body_needs_no_dto_and_closes_options_nested_vectors_and_cap_keys()
         root,
         &count.field_key,
         (Some(old.value_root), Some(count.value_root)),
-        &mut ValueReadContext {
-            source: &source,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut io(),
-        },
+        &mut crate::test_context_support::ordinary_value_read_context(&source, &memory, &mut io()),
         &mut write,
         &mut || false,
         RecordTreeWritePolicyV1 {
@@ -404,12 +398,11 @@ fn recovery_family_cannot_open_an_ordinary_body() {
         &mut WorldFieldReadContextV1 {
             root: roots.state_root(StateNamespaceV1::Artifacts),
             state: &state,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut value_io,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut value_io,
+            ),
             key_work: &mut keys,
             semantic_bytes: 1 << 20,
             record_bytes: 2 << 20,
@@ -433,12 +426,11 @@ fn recovery_family_cannot_open_an_ordinary_body() {
         &mut WorldFieldReadContextV1 {
             root: recovery_body.root(),
             state: &state,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut value_io,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut value_io,
+            ),
             key_work: &mut keys,
             semantic_bytes: 1 << 20,
             record_bytes: 2 << 20,
@@ -670,18 +662,17 @@ pub(super) fn seed(
     let mut key_work = SemanticKeyBudget {
         bytes_remaining: 4 << 20,
     };
-    let mut write = MemberRecordWriteContext {
-        sink: pages,
+    let mut write = crate::test_context_support::member_write_context(
+        pages,
         memory,
-        io: &mut write_io,
-        key_work: &mut key_work,
-        limits: MemberRecordLimitsV1 {
+        &mut write_io,
+        &mut key_work,
+        MemberRecordLimitsV1 {
             semantic_bytes: 1 << 20,
             payload_bytes: 1 << 20,
             record_bytes: 2 << 20,
         },
-        cancelled: || false,
-    };
+    );
     prepare_artifact_config_genesis_v1(
         &ArtifactConfigSourceRefV1 {
             manifest: &manifest,
@@ -761,18 +752,17 @@ fn full_genesis_qualifies_exact_eight_fields_and_rejects_split_registry_columns(
     let mut key_work = SemanticKeyBudget {
         bytes_remaining: 4 << 20,
     };
-    let mut write = MemberRecordWriteContext {
-        sink: &mut pages,
-        memory: &memory,
-        io: &mut write_io,
-        key_work: &mut key_work,
-        limits: MemberRecordLimitsV1 {
+    let mut write = crate::test_context_support::member_write_context(
+        &mut pages,
+        &memory,
+        &mut write_io,
+        &mut key_work,
+        MemberRecordLimitsV1 {
             semantic_bytes: 1 << 20,
             payload_bytes: 1 << 20,
             record_bytes: 2 << 20,
         },
-        cancelled: || false,
-    };
+    );
     let field = ArtifactConfigFieldV1::RegistryRegisteredBy;
     let row = genesis::root_row(
         field.descriptor(),
@@ -786,12 +776,7 @@ fn full_genesis_qualifies_exact_eight_fields_and_rejects_split_registry_columns(
         roots.state[5].clone(),
         &row.field_key,
         (Some(by_key[row.field_key.as_bytes()]), Some(row.value_root)),
-        &mut ValueReadContext {
-            source: &source,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut io(),
-        },
+        &mut crate::test_context_support::ordinary_value_read_context(&source, &memory, &mut io()),
         &mut write,
         &mut || false,
         RecordTreeWritePolicyV1 {

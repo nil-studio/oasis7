@@ -156,13 +156,7 @@ pub fn read_agent_subtree_mailbox_head_overlay_v1<
             query,
             true,
             tx,
-            &mut InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: cancel,
-            },
+            &mut crate::inventory_reader!(context, cancel),
             error,
         )?;
         Ok(result)
@@ -228,13 +222,7 @@ pub fn change_agent_subtree_mailbox_reference_v1<
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ExecutionError::Memory)?;
         let mut combined = || cancel() || (write.cancelled)();
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: &mut combined,
-        };
+        let mut records = crate::inventory_reader!(context, &mut combined);
         let current = resolve(
             query,
             matches!(change, AgentSubtreeMailboxMutationV1::Pop { .. }),

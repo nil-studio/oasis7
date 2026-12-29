@@ -415,7 +415,15 @@ impl ViewerRuntimeLiveServer {
             .collect::<Vec<_>>();
         let rollback_ticket = intent.rollback_ticket.clone();
         let authorization_nonce = intent.nonce.clone();
-        let mut candidate_world = self.world.clone();
+        let mut candidate_world = self.world.local_world().cloned().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local authoritative rollback is unavailable in WorldService mirror mode",
+                None,
+                None,
+                None,
+            )
+        })?;
         let mut candidate_batches = self.authoritative_batches.clone();
         let mut candidate_challenges = self.authoritative_challenges.clone();
         let mut candidate_checkpoints = self.stable_checkpoints.clone();

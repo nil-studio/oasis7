@@ -1,6 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { keepFocusInDialog } from "./viewer_modal_focus.js";
@@ -223,26 +224,13 @@ export function StarterOcRequiredGate(props) {
   };
   let primaryButtonRef;
   let scheduledAutoConfirmAttempt = -1;
-  let focusTimer = null;
-  let autoConfirmTimer = null;
-  let autoCompleteTimer = null;
-  const clearFocusTimer = () => {
-    if (focusTimer != null) {
-      window.clearTimeout(focusTimer);
-      focusTimer = null;
-    }
-  };
-  const clearAutoConfirmTimer = () => {
-    if (autoConfirmTimer != null) {
-      window.clearTimeout(autoConfirmTimer);
-      autoConfirmTimer = null;
-    }
-  };
+  const timers = createScopedTimerRegistry();
+  const clearFocusTimer = () => timers.clearNamed("focus");
+  const clearAutoConfirmTimer = () => timers.clearNamed("autoConfirm");
   createEffect(() => {
     clearFocusTimer();
     if (gateOpen()) {
-      focusTimer = window.setTimeout(() => {
-        focusTimer = null;
+      timers.setNamedTimeout("focus", () => {
         primaryButtonRef?.focus();
       }, 0);
     }
@@ -251,22 +239,18 @@ export function StarterOcRequiredGate(props) {
     if (creditConfirmed()) {
       clearAutoConfirmTimer();
       scheduledAutoConfirmAttempt = -1;
-      if (autoCompleteTimer == null) {
-        autoCompleteTimer = window.setTimeout(() => {
+      if (!timers.hasNamed("autoComplete")) {
+        timers.setNamedTimeout("autoComplete", () => {
           completeStarterOcOnboarding();
           setAutoConfirmAttempts(0);
           setManualConfirmAttempts(0);
           setLastConfirmMode("auto");
           core.requestRender();
-          autoCompleteTimer = null;
         }, 1200);
       }
       return;
     }
-    if (autoCompleteTimer != null) {
-      window.clearTimeout(autoCompleteTimer);
-      autoCompleteTimer = null;
-    }
+    timers.clearNamed("autoComplete");
     if (!pendingCredit() || creditConfirmed()) {
       clearAutoConfirmTimer();
       scheduledAutoConfirmAttempt = -1;
@@ -287,8 +271,7 @@ export function StarterOcRequiredGate(props) {
     }
     clearAutoConfirmTimer();
     scheduledAutoConfirmAttempt = attempt;
-    autoConfirmTimer = window.setTimeout(() => {
-      autoConfirmTimer = null;
+    timers.setNamedTimeout("autoConfirm", () => {
       if (creditConfirmed() || !pendingCredit()) return;
       setLastConfirmMode("auto");
       renderGameplayAction(nextAction);
@@ -297,11 +280,7 @@ export function StarterOcRequiredGate(props) {
   });
 
   onCleanup(() => {
-    clearFocusTimer();
-    clearAutoConfirmTimer();
-    if (autoCompleteTimer != null) {
-      window.clearTimeout(autoCompleteTimer);
-    }
+    timers.dispose();
   });
 
   return (

@@ -5,7 +5,9 @@ fn runtime_gameplay_action_claim_first_agent_rejects_non_starter_recovers_stale_
 {
     let _guard = lock_test_llm_env();
     let mut server = minimal_llm_runtime_server();
-    server.world = crate::runtime::World::new_production_hardened();
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_production_hardened());
     assert!(server.world.state().agents.is_empty());
 
     // 1. Non-starter target is rejected without creating an Agent.
@@ -96,7 +98,11 @@ fn runtime_gameplay_action_claim_first_agent_rejects_non_starter_recovers_stale_
         None
     );
 
-    server.world.step().expect("apply first-agent claim");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("apply first-agent claim");
     let starter_agent = server
         .world
         .state()
@@ -114,7 +120,9 @@ fn runtime_gameplay_action_claim_first_agent_rejects_non_starter_recovers_stale_
 fn compat_snapshot_waits_for_claimed_first_agent_then_starter_oc_grants_first_llm_budget() {
     let _guard = lock_test_llm_env();
     let mut server = minimal_llm_runtime_server();
-    server.world = crate::runtime::World::new_production_hardened();
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_production_hardened());
     let (public_key, private_key) = test_signer(97);
     let register_ack = register_runtime_session(
         &mut server,
@@ -171,7 +179,11 @@ fn compat_snapshot_waits_for_claimed_first_agent_then_starter_oc_grants_first_ll
             .any(|action| action.action_id == "advance_step")
     );
 
-    server.world.step().expect("apply first-agent claim");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("apply first-agent claim");
     let ready_snapshot = server.compat_snapshot(Some("player-starter-oc"));
     let ready_gameplay = ready_snapshot
         .player_gameplay
@@ -207,11 +219,18 @@ fn compat_snapshot_waits_for_claimed_first_agent_then_starter_oc_grants_first_ll
         .handle_gameplay_action(starter_oc_request)
         .expect("starter OC claim accepted");
     assert_eq!(ack.action_id, crate::viewer::ACTION_CLAIM_STARTER_OC);
-    server.world.step().expect("apply starter OC claim");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("apply starter OC claim");
 
     let starter_agent_id = crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID;
     assert_eq!(
-        server.world.main_token_liquid_balance(starter_agent_id),
+        server
+            .world
+            .test_world()
+            .main_token_liquid_balance(starter_agent_id),
         100_000_000
     );
     let claim = server
@@ -236,7 +255,13 @@ fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
         .next()
         .cloned()
         .expect("seed agent");
-    assert_eq!(server.world.main_token_liquid_balance(agent_id.as_str()), 0);
+    assert_eq!(
+        server
+            .world
+            .test_world()
+            .main_token_liquid_balance(agent_id.as_str()),
+        0
+    );
 
     let (public_key, private_key) = test_signer(97);
     let register_ack = register_runtime_session(
@@ -269,9 +294,16 @@ fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
         .expect("starter OC claim action accepted");
     assert_eq!(ack.action_id, crate::viewer::ACTION_CLAIM_STARTER_OC);
 
-    server.world.step().expect("apply starter OC claim");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("apply starter OC claim");
     assert_eq!(
-        server.world.main_token_liquid_balance(agent_id.as_str()),
+        server
+            .world
+            .test_world()
+            .main_token_liquid_balance(agent_id.as_str()),
         100_000_000
     );
     let claim = server
@@ -302,10 +334,14 @@ fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
         .expect("repeat starter OC claim can be submitted for consensus rejection");
     server
         .world
+        .test_world_mut()
         .step()
         .expect("apply repeat starter OC rejection");
     assert_eq!(
-        server.world.main_token_liquid_balance(agent_id.as_str()),
+        server
+            .world
+            .test_world()
+            .main_token_liquid_balance(agent_id.as_str()),
         100_000_000
     );
     assert_eq!(
@@ -330,6 +366,7 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         .expect("seed agent");
     server
         .world
+        .test_world_mut()
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
             total_supply: 1_000_000_000_000,
             circulating_supply: 1_000_000_000_000,
@@ -337,10 +374,12 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         });
     server
         .world
+        .test_world_mut()
         .set_agent_reputation_score(claimer_agent_id.as_str(), 0)
         .expect("set reputation");
     server
         .world
+        .test_world_mut()
         .set_main_token_account_balance_with_restricted(
             claimer_agent_id.as_str(),
             0,
@@ -351,12 +390,17 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
     for target in ["agent-claim-target", "agent-claim-bound-other"] {
         server
             .world
+            .test_world_mut()
             .submit_action(crate::runtime::Action::RegisterAgent {
                 agent_id: target.to_string(),
                 pos: crate::geometry::GeoPos::new(0, 0, 0),
             });
     }
-    server.world.step().expect("register claim targets");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("register claim targets");
 
     let (public_key, private_key) = test_signer(88);
     let register_ack = register_runtime_session(
@@ -446,7 +490,7 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         .expect("claim action accepted");
     assert_eq!(ack.action_id, crate::viewer::ACTION_CLAIM_AGENT);
 
-    server.world.step().expect("apply claim");
+    server.world.test_world_mut().step().expect("apply claim");
     let claim = server
         .world
         .state()

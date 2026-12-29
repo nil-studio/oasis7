@@ -241,13 +241,7 @@ pub fn change_runtime_artifact_body_overlay_v1<
         work.spend(&mut cancelled)?;
 
         let (outer_key, outer_value, child_before) = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancelled,
-            };
+            let mut records = crate::inventory_reader!(context, &mut cancelled);
             let (outer_key, outer_value, _) =
                 required_member(field.descriptor(), transaction, &mut records, take_error)?;
             let child_before = decode_current_child(field, &outer_key, &outer_value, &mut records)?;
@@ -359,13 +353,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
         let set_record = RuntimeArtifactRecordV1::BuiltinModuleSet;
         let entry_record = RuntimeArtifactRecordV1::BuiltinReleaseEntry;
         let (outer_key, top_root) = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancelled,
-            };
+            let mut records = crate::inventory_reader!(context, &mut cancelled);
             let (outer_key, outer_value, _) =
                 required_member(field.descriptor(), transaction, &mut records, take_error)?;
             let top_root = decode_current_child(field, &outer_key, &outer_value, &mut records)?
@@ -376,13 +364,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
         let set_key = ("module_sets", change.module_set);
         let module_key = ("modules", change.module_id);
         let (set_root_before, set_value_before, set_count, top_count_root, top_count) = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancelled,
-            };
+            let mut records = crate::inventory_reader!(context, &mut cancelled);
             let top_count_root =
                 lookup_member_root(&top_root, record, &"module_sets.count", &mut records, work)?
                     .ok_or_else(invalid)?;
@@ -430,13 +412,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
         }
 
         let module_before = if let Some(set_root) = &set_root_before {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancelled,
-            };
+            let mut records = crate::inventory_reader!(context, &mut cancelled);
             read_nested_root(
                 set_root,
                 set_record,
@@ -597,13 +573,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
                         set_root_before.as_ref().ok_or_else(invalid)?,
                         set_record,
                         &"modules.count",
-                        &mut InventoryValueReader {
-                            values: &mut context.values,
-                            key_work: &mut *context.key_work,
-                            semantic_bytes: context.semantic_bytes,
-                            record_bytes: context.record_bytes,
-                            cancelled: &mut cancelled,
-                        },
+                        &mut crate::inventory_reader!(context, &mut cancelled),
                         work,
                     )?,
                     module_count_after,

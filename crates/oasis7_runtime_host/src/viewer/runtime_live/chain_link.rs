@@ -169,7 +169,7 @@ impl ViewerRuntimeLiveServer {
 
     #[cfg(test)]
     pub(super) fn install_test_recovery_view(&mut self, view: VerifiedWorldView) {
-        let candidate = RecoveryCandidate::capture(&self.world).unwrap();
+        let candidate = RecoveryCandidate::capture(self.world.read_world()).unwrap();
         self.install_recovery_candidate(view, candidate);
     }
 
@@ -404,50 +404,22 @@ impl ViewerRuntimeLiveServer {
         }
 
         for result in &prepared.intent_results {
-            use oasis7_client_api::world_service::{IntentOutcome, is_valid_intent_rejection_code};
-            let disposition = match &result.outcome {
-                IntentOutcome::Committed { .. } => Some((
-                    "committed",
-                    "original signed request has an authenticated canonical disposition",
-                    None,
-                    "inspect the committed view and receipt for actual effects",
-                )),
-                IntentOutcome::Rejected {
-                    reason,
-                    rejection_code,
-                } => {
-                    let public_reason = rejection_code
-                        .as_deref()
-                        .filter(|code| is_valid_intent_rejection_code(code))
-                        .unwrap_or_else(|| {
-                            super::world_service_link::world_service_error_kind_label(reason)
-                        })
-                        .to_owned();
-                    let hint = match public_reason.as_str() {
-                        "agent_already_exists" => {
-                            "target agent already exists; refresh the world view or enter via canonical participant admission"
-                        }
-                        "stale_base" => "refresh the world view and retry with the latest state",
-                        _ => {
-                            "inspect the rejection code and refresh the world view before retrying"
-                        }
-                    };
-                    Some((
-                        "rejected",
-                        "world service rejected the original signed request",
-                        Some(public_reason),
-                        hint,
-                    ))
+            use oasis7_client_api::world_service::IntentOutcome;
+            let public_disposition =
+                super::world_service_link::classify_public_intent_outcome(&result.outcome);
+            let effect = match &result.outcome {
+                IntentOutcome::Committed { .. } => {
+                    Some("original signed request has an authenticated canonical disposition")
                 }
-                IntentOutcome::Expired => Some((
-                    "expired",
-                    "world service expired the original signed request before commit",
-                    Some("world_service_intent_expired".to_owned()),
-                    "refresh the world view and submit a fresh signed request if still needed",
-                )),
+                IntentOutcome::Rejected { .. } => {
+                    Some("world service rejected the original signed request")
+                }
+                IntentOutcome::Expired => {
+                    Some("world service expired the original signed request before commit")
+                }
                 _ => None,
             };
-            if let Some((stage, effect, reason, hint)) = disposition {
+            if let Some(effect) = effect {
                 let (action_id, target_agent_id) = self
                     .pending_world_service_gameplay
                     .iter()
@@ -462,12 +434,12 @@ impl ViewerRuntimeLiveServer {
                     &result.correlation,
                     Self::make_player_gameplay_feedback(
                         action_id.as_deref().unwrap_or("world_service_intent"),
-                        stage,
+                        public_disposition.stage,
                         effect,
                         None,
                         target_agent_id,
-                        reason,
-                        Some(hint.into()),
+                        public_disposition.public_reason.map(str::to_owned),
+                        Some(public_disposition.hint.into()),
                         0,
                         0,
                     ),
@@ -528,7 +500,7 @@ impl ViewerRuntimeLiveServer {
             if previous_root.as_ref() == Some(&candidate.state_root) {
                 return Ok(ChainLinkedRuntimeDispatch::default());
             }
-            self.world = world;
+            self.world.install_verified_mirror(world);
             candidate
         };
         self.llm_sidecar.clear_stale_local_test_bindings(state);

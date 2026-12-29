@@ -129,6 +129,11 @@ impl World {
             &event_body,
             Some(CausedBy::Action(envelope.id)),
         )?;
+        let _ = self.persist_phase4_corridor_logistics_events(&[(
+            installed_event_id,
+            self.state.time,
+            event_body,
+        )])?;
         Ok(result_event)
     }
 

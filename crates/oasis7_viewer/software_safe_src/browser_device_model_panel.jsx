@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { modelConnectionStyles } from "./model_connection_styles.js";
+import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 
 // A separate capability/readiness surface; it never accepts a provider key or writes world state.
 export function BrowserDeviceModelPanel(props) {
@@ -7,34 +8,35 @@ export function BrowserDeviceModelPanel(props) {
   const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
   const [snapshot, setSnapshot] = createSignal(null), [availability, setAvailability] = createSignal("unchecked");
   const [busy, setBusy] = createSignal(false), [consent, setConsent] = createSignal(false), [error, setError] = createSignal("");
-  let active, unsubscribe, controller, generation = 0;
+  const epochTracker = createScopedEpochTracker();
+  let active, unsubscribe, controller;
   const refresh = () => setSnapshot(active?.snapshot() ?? null);
   createEffect(() => {
     const next = read(props.session);
-    generation++; controller?.abort(); unsubscribe?.();
+    epochTracker.invalidate(); controller?.abort(); unsubscribe?.();
     active = next; setAvailability("unchecked"); setBusy(false); setConsent(false); setError("");
     unsubscribe = next?.subscribe(refresh); refresh();
   });
-  onCleanup(() => { generation++; controller?.abort(); unsubscribe?.(); });
+  onCleanup(() => { epochTracker.dispose(); controller?.abort(); unsubscribe?.(); });
   const notice = (code) => code === "device_model_unsupported"
     ? tr("模型或任务语言/结构化输出不受支持。", "The model or task language/structured output is unsupported.")
     : tr("检查未完成或已停止。请核对设备、浏览器权限和可用资源，不会自动下载或回退。", "Check did not complete or was stopped. Review device, browser permissions and resources; no automatic download or fallback.");
   async function run(action) {
     if (busy() || !active) return;
-    const current = ++generation, session = active;
+    const isCurrent = epochTracker.next(), session = active;
     controller?.abort(); const operation = new AbortController(); controller = operation;
     setBusy(true); setError("");
     try {
       const result = await action(session, operation.signal);
-      if (current === generation && !operation.signal.aborted && typeof result === "string") setAvailability(result);
+      if (isCurrent() && !operation.signal.aborted && typeof result === "string") setAvailability(result);
     } catch (failure) {
-      if (current === generation && !operation.signal.aborted) setError(notice(failure?.code));
+      if (isCurrent() && !operation.signal.aborted) setError(notice(failure?.code));
     } finally {
-      if (current === generation) { setBusy(false); setConsent(false); refresh(); }
+      if (isCurrent()) { setBusy(false); setConsent(false); refresh(); }
     }
   }
   function stop() {
-    generation++; controller?.abort(); setBusy(false); setConsent(false); setError("");
+    epochTracker.invalidate(); controller?.abort(); setBusy(false); setConsent(false); setError("");
     props.onStop?.();
     refresh();
   }

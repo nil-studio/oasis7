@@ -124,13 +124,16 @@ fn canonical_goal_full_observer_public_snapshot_omits_raw_signed_input() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    server.world = observer;
-    let owner_before =
-        projection::from_authenticated_world(&server.world, Some("owner-agent"), &public)
-            .unwrap()
-            .canonical_agent_chat
-            .clone()
-            .unwrap();
+    server.world.replace_test_world(observer);
+    let owner_before = projection::from_authenticated_world(
+        server.world.test_world(),
+        Some("owner-agent"),
+        &public,
+    )
+    .unwrap()
+    .canonical_agent_chat
+    .clone()
+    .unwrap();
     let snapshot = server.compat_snapshot(None);
     assert!(
         !serde_json::to_string(&snapshot)
@@ -176,15 +179,18 @@ fn canonical_goal_full_observer_public_snapshot_omits_raw_signed_input() {
         original
     );
     assert_eq!(
-        serde_json::to_value(server.world.journal()).unwrap(),
+        serde_json::to_value(server.world.test_world().journal()).unwrap(),
         original_journal
     );
-    let owner_after =
-        projection::from_authenticated_world(&server.world, Some("owner-agent"), &public)
-            .unwrap()
-            .canonical_agent_chat
-            .clone()
-            .unwrap();
+    let owner_after = projection::from_authenticated_world(
+        server.world.test_world(),
+        Some("owner-agent"),
+        &public,
+    )
+    .unwrap()
+    .canonical_agent_chat
+    .clone()
+    .unwrap();
     assert_eq!(owner_before, owner_after);
     assert_eq!(
         owner_after.goal.unwrap().message,
@@ -356,7 +362,7 @@ fn canonical_goal_owner_browser_read_forwards_original_proof_and_isolates_sessio
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    server.world = world;
+    server.world.replace_test_world(world);
     server.config.world_id = identity.world_id.clone();
     server.config.world_service = Some(WorldServiceClientConfig {
         formal_read_trust: None,
@@ -817,7 +823,7 @@ fn configure_capability_consumer_server(
         .accept_view_response(signed_response, signed)
         .unwrap();
     server.config.world_id = "privacy-world".into();
-    server.world = world;
+    server.world.replace_test_world(world);
     server.config.world_service = Some(config);
     server.verified_world_view = Some(verified);
     server.session_policy = Default::default();
@@ -878,7 +884,9 @@ fn canonical_capability_rejects_stale_foreign_rotated_and_legacy_sources() {
                 "tick" => {
                     let mut state = server.world.state().clone();
                     state.time += 1;
-                    server.world = crate::world::new_with_state(state);
+                    server
+                        .world
+                        .replace_test_world(crate::world::new_with_state(state));
                 }
                 "revoked" => {
                     server.session_policy.revoke_session("owner", None).unwrap();

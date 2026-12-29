@@ -2,6 +2,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { BrowserByokSurface } from "./browser_byok_surface.jsx";
 import { createBrowserOwnerIdentity } from "./browser_game_identity.js";
 import { createPasskeyAccountClient, isInvalidAccountSession } from "./viewer_passkey_account_module.js";
+import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 
 function authenticatedAccount(session) {
   const id = session?.account?.account_id;
@@ -22,11 +23,11 @@ export function BrowserCanonicalEntry(props) {
   const identities = props.identityStore || createBrowserOwnerIdentity();
   const client = props.accountClient || createPasskeyAccountClient();
   const owners = new Map();
-  let alive = true, generation = 0, previousModel = null;
+  const epochTracker = createScopedEpochTracker();
+  let previousModel = null;
 
   async function refresh() {
-    const expected = ++generation;
-    const current = () => alive && expected === generation;
+    const current = epochTracker.next();
     // Unmount before waiting for the account. Abort old operations and discard
     // consent even if verification never completes or returns the same account.
     setBusy(true); setBinding(null); setAgentId(null); setError(""); setErrorCode("");
@@ -75,7 +76,7 @@ export function BrowserCanonicalEntry(props) {
     }
   }
   onMount(() => { void refresh(); });
-  onCleanup(() => { alive = false; generation += 1; previousModel = null; });
+  onCleanup(() => { epochTracker.dispose(); previousModel = null; });
   const participantState = () => {
     if (busy()) return "pending";
     if (agentId()) return "bound";

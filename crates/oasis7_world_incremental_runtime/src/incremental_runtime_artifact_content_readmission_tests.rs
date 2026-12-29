@@ -183,12 +183,11 @@ fn recovery_content_family_readmission_rejects_wrong_scope_and_feeds_ordinary_re
         &mut WorldFieldReadContextV1 {
             root: &roots.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut ordinary_reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut ordinary_reads,
+            ),
             key_work: &mut ordinary_keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
@@ -348,12 +347,11 @@ fn recovery_content_family_readmission_rejects_wrong_scope_and_feeds_ordinary_re
         &mut WorldFieldReadContextV1 {
             root: &prepared.record.after.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut receiver_reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages,
+                &memory,
+                &mut receiver_reads,
+            ),
             key_work: &mut receiver_keys,
             semantic_bytes: 4096,
             record_bytes: 8192,

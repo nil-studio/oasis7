@@ -11,10 +11,12 @@ fn seed_test_smelter_factory(server: &mut ViewerRuntimeLiveServer) -> Result<(),
         .ok_or_else(|| "test smelter fixture requires a seeded runtime agent".to_string())?;
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 100)
         .map_err(|err| format!("seed smelter electricity failed: {err:?}"))?;
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, 100)
         .map_err(|err| format!("seed smelter data failed: {err:?}"))?;
     let build = crate::viewer::gameplay_actions::runtime_factory_build_action(
@@ -24,42 +26,59 @@ fn seed_test_smelter_factory(server: &mut ViewerRuntimeLiveServer) -> Result<(),
         crate::viewer::FACTORY_SMELTER_MK1,
     )
     .ok_or_else(|| "test smelter fixture could not construct smelter build action".to_string())?;
-    server.world.submit_action(build);
+    server.world.test_world_mut().submit_action(build);
     server
         .world
+        .test_world_mut()
         .step()
         .map_err(|err| format!("test smelter build failed: {err:?}"))?;
-    if !server.world.has_factory(crate::viewer::FACTORY_SMELTER_MK1) {
+    if !server
+        .world
+        .test_world()
+        .has_factory(crate::viewer::FACTORY_SMELTER_MK1)
+    {
         server
             .world
+            .test_world_mut()
             .step()
             .map_err(|err| format!("test smelter build settlement failed: {err:?}"))?;
     }
-    if !server.world.has_factory(crate::viewer::FACTORY_SMELTER_MK1) {
+    if !server
+        .world
+        .test_world()
+        .has_factory(crate::viewer::FACTORY_SMELTER_MK1)
+    {
         return Err("test smelter fixture did not build the smelter".to_string());
     }
     let smelter_ledger = crate::runtime::MaterialLedgerId::site("site-smelter");
     for (material, amount) in [("iron_ore", 8), ("carbon_fuel", 2)] {
         server
             .world
+            .test_world_mut()
             .set_ledger_material_balance(smelter_ledger.clone(), material, amount)
             .map_err(|err| format!("seed smelter recipe material failed: {err:?}"))?;
     }
-    server.world.submit_action(RuntimeAction::ClaimStarterOc {
-        agent_id: agent_id.clone(),
-        player_id: "test-smelter-fixture-player".to_string(),
-        public_key: None,
-    });
     server
         .world
+        .test_world_mut()
+        .submit_action(RuntimeAction::ClaimStarterOc {
+            agent_id: agent_id.clone(),
+            player_id: "test-smelter-fixture-player".to_string(),
+            public_key: None,
+        });
+    server
+        .world
+        .test_world_mut()
         .step()
         .map_err(|err| format!("seed starter OC failed: {err:?}"))?;
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 0)
         .map_err(|err| format!("drain fixture electricity failed: {err:?}"))?;
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, 0)
         .map_err(|err| format!("drain fixture data failed: {err:?}"))?;
     Ok(())
@@ -123,6 +142,7 @@ fn runtime_schedule_recipe_quote_is_authenticated_read_only_and_exposes_player_p
     seed_test_smelter_factory(&mut server).expect("seed smelter factory");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -131,35 +151,41 @@ fn runtime_schedule_recipe_quote_is_authenticated_read_only_and_exposes_player_p
         .expect("seed electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
             16,
         )
         .expect("seed data");
-    server.world.set_resource_balance(
+    server.world.test_world_mut().set_resource_balance(
         oasis7_agent_api::world_action::ResourceKind::Electricity,
         32,
     );
     let site_ledger = crate::runtime::MaterialLedgerId::site("site-smelter");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "iron_ore", 8)
         .expect("seed local iron ore");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger, "carbon_fuel", 2)
         .expect("seed local carbon fuel");
     server
         .world
+        .test_world_mut()
         .set_material_balance("iron_ore", 20)
         .expect("seed world iron ore fallback");
     server
         .world
+        .test_world_mut()
         .set_material_balance("carbon_fuel", 20)
         .expect("seed world carbon fuel fallback");
     server
         .world
+        .test_world_mut()
         .upsert_recipe_profile(crate::runtime::RecipeProfileV1 {
             substitution_rules: Vec::new(),
             recipe_id: "recipe.smelter.iron_ingot".to_string(),
@@ -213,11 +239,16 @@ fn runtime_schedule_recipe_quote_is_authenticated_read_only_and_exposes_player_p
         2,
     )
     .expect("canonical runtime recipe plan");
-    server.world.submit_action(runtime_action);
-    server.world.step().expect("start scheduled recipe");
+    server.world.test_world_mut().submit_action(runtime_action);
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("start scheduled recipe");
 
     let started = server
         .world
+        .test_world()
         .journal()
         .events
         .last()
@@ -267,6 +298,7 @@ fn runtime_schedule_recipe_quote_is_authenticated_read_only_and_exposes_player_p
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_resource_balance(
                 agent_id.as_str(),
                 oasis7_agent_api::world_action::ResourceKind::Electricity
@@ -277,6 +309,7 @@ fn runtime_schedule_recipe_quote_is_authenticated_read_only_and_exposes_player_p
     assert_eq!(
         server
             .world
+            .test_world()
             .resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity),
         32,
         "the world electricity pool is not the recipe payer"
@@ -312,6 +345,7 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
     seed_test_smelter_factory(&mut server).expect("seed smelter factory");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -320,6 +354,7 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
         .expect("seed builder electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -328,22 +363,27 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
         .expect("seed low local data");
     server
         .world
+        .test_world_mut()
         .set_resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity, 0);
     let site_ledger = crate::runtime::MaterialLedgerId::site("site-smelter");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "iron_ore", 8)
         .expect("seed local iron ore");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger, "carbon_fuel", 2)
         .expect("seed local carbon fuel");
     server
         .world
+        .test_world_mut()
         .set_material_balance("iron_ore", 20)
         .expect("seed world iron ore fallback");
     server
         .world
+        .test_world_mut()
         .set_material_balance("carbon_fuel", 20)
         .expect("seed world carbon fuel fallback");
 
@@ -371,11 +411,16 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
         2,
     )
     .expect("canonical runtime recipe plan");
-    server.world.submit_action(runtime_action);
-    server.world.step().expect("start scheduled recipe");
+    server.world.test_world_mut().submit_action(runtime_action);
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("start scheduled recipe");
     assert!(matches!(
         server
             .world
+            .test_world()
             .journal()
             .events
             .last()
@@ -387,6 +432,7 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_resource_balance(
                 agent_id.as_str(),
                 oasis7_agent_api::world_action::ResourceKind::Electricity
@@ -397,6 +443,7 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
     assert_eq!(
         server
             .world
+            .test_world()
             .resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity),
         0,
         "global electricity remains irrelevant to the owner-held power debit"
@@ -436,6 +483,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     // 1. Auth proof, invalid signature, and non-canonical recipe alias gates leave world state untouched.
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -444,6 +492,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
         .expect("seed electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
@@ -494,13 +543,14 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     // 2. Drained builder electricity (0) fails even when world electricity pool has 32.
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
             0,
         )
         .expect("drain factory builder electricity");
-    server.world.set_resource_balance(
+    server.world.test_world_mut().set_resource_balance(
         oasis7_agent_api::world_action::ResourceKind::Electricity,
         32,
     );
@@ -531,6 +581,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     // 3. Builder-held electricity (32) authorizes quote and computes electricity_after (16) when world pool is 0.
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -539,6 +590,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
         .expect("seed builder electricity");
     server
         .world
+        .test_world_mut()
         .set_resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity, 0);
     let quote = server
         .handle_schedule_recipe_quote(signed_schedule_recipe_quote_request(
@@ -558,6 +610,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     // 4. Boundary shortfall (15 < 16) rejects without debiting world pool (100), and material depletion gates next.
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -566,13 +619,14 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
         .expect("seed insufficient builder electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Data,
             100,
         )
         .expect("seed high local data");
-    server.world.set_resource_balance(
+    server.world.test_world_mut().set_resource_balance(
         oasis7_agent_api::world_action::ResourceKind::Electricity,
         100,
     );
@@ -596,6 +650,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_resource_balance(
                 agent_id.as_str(),
                 oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -606,16 +661,28 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     assert_eq!(
         server
             .world
+            .test_world()
             .resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity),
         100
     );
-    assert!(!server.world.journal().events.iter().any(|event| matches!(
-        event.body,
-        crate::runtime::WorldEventBody::Domain(crate::runtime::DomainEvent::RecipeStarted { .. })
-    )));
+    assert!(
+        !server
+            .world
+            .test_world()
+            .journal()
+            .events
+            .iter()
+            .any(|event| matches!(
+                event.body,
+                crate::runtime::WorldEventBody::Domain(
+                    crate::runtime::DomainEvent::RecipeStarted { .. }
+                )
+            ))
+    );
 
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(
             agent_id.as_str(),
             oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -624,19 +691,23 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
         .expect("restore builder electricity");
     server
         .world
+        .test_world_mut()
         .set_material_balance("iron_ore", 0)
         .expect("clear world iron ore");
     server
         .world
+        .test_world_mut()
         .set_material_balance("carbon_fuel", 0)
         .expect("clear world carbon fuel");
     let site_ledger = crate::runtime::MaterialLedgerId::site("site-smelter");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger.clone(), "iron_ore", 0)
         .expect("clear local iron ore");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site_ledger, "carbon_fuel", 0)
         .expect("clear local carbon fuel");
     let material_err = server
@@ -655,6 +726,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     assert_eq!(
         server
             .world
+            .test_world()
             .agent_resource_balance(
                 agent_id.as_str(),
                 oasis7_agent_api::world_action::ResourceKind::Electricity,
@@ -665,6 +737,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
     assert_eq!(
         server
             .world
+            .test_world()
             .resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity),
         100
     );
@@ -732,15 +805,18 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
     use oasis7_agent_api::world_action::ResourceKind::Electricity;
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(&agent_id, Electricity, 132)
         .unwrap();
     let site = crate::runtime::MaterialLedgerId::site("site-smelter");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site.clone(), "iron_ore", 64)
         .unwrap();
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(site, "carbon_fuel", 20)
         .unwrap();
     let set_smelter = |srv: &mut ViewerRuntimeLiveServer, ppm: i64| {
@@ -756,7 +832,8 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
             f.spec.tags.push(tag);
         }
         f.durability_ppm = ppm;
-        srv.world = crate::world::new_with_state(state);
+        srv.world
+            .replace_test_world(crate::world::new_with_state(state));
     };
     set_smelter(&mut server, 499_999);
 

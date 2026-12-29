@@ -258,12 +258,17 @@ fn world_service_seeded_starter_agent_blocks_claim_first_agent_publish_and_submi
     server.config.world_service = Some(test_world_service_config(service.base_url(), "test-world"));
     server
         .world
+        .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
             agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
             pos: crate::viewer::runtime_live::test_first_agent_spawn_pos()
                 .expect("formal release starter spawn"),
         });
-    server.world.step().expect("seed unbound starter-agent-0");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("seed unbound starter-agent-0");
     assert!(
         server
             .world
@@ -528,8 +533,11 @@ fn world_service_async_chain_link_rejection_and_expiry_preserve_action_target_an
                     commit,
                 },
                 view: {
-                    let mut projection =
-                        crate::world_service::projection::from_world(&server.world, None).unwrap();
+                    let mut projection = crate::world_service::projection::from_world(
+                        server.world.test_world(),
+                        None,
+                    )
+                    .unwrap();
                     projection.runtime_binding = None;
                     projection
                 },
@@ -670,12 +678,17 @@ fn world_service_prepared_submission_blocks_stale_claim_before_http_and_preserve
     server.config.world_service = Some(ws_config.clone());
     server
         .world
+        .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
             agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
             pos: crate::viewer::runtime_live::test_first_agent_spawn_pos()
                 .expect("formal release starter spawn"),
         });
-    server.world.step().expect("seed unbound starter-agent-0");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("seed unbound starter-agent-0");
     server
         .session_policy
         .register_session("player-service", &public)
@@ -898,7 +911,8 @@ fn world_service_participant_admission_policy_survives_world_reconstruction_and_
             },
             view: {
                 let mut projection =
-                    crate::world_service::projection::from_world(&server.world, None).unwrap();
+                    crate::world_service::projection::from_world(server.world.test_world(), None)
+                        .unwrap();
                 projection.runtime_binding = None;
                 projection
             },

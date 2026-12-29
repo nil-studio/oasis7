@@ -95,10 +95,11 @@ fn runtime_transfer_material_quote_dispatch_is_signed_read_only_and_preserves_st
     let destination = crate::runtime::MaterialLedgerId::site("transfer-quote-destination");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(source.clone(), "iron_ingot", 40)
         .expect("seed transfer source");
     let state_before = server.world.state().clone();
-    let journal_before = server.world.journal().clone();
+    let journal_before = server.world.test_world().journal().clone();
 
     let request_json = signed_transfer_material_quote_request_json(
         agent_id.as_str(),
@@ -144,7 +145,7 @@ fn runtime_transfer_material_quote_dispatch_is_signed_read_only_and_preserves_st
     let repeated = read_transfer_material_quote_response(&peer);
     assert_eq!(repeated, response);
     assert_eq!(server.world.state(), &state_before);
-    assert_eq!(server.world.journal(), &journal_before);
+    assert_eq!(server.world.test_world().journal(), &journal_before);
 }
 
 #[test]
@@ -175,11 +176,13 @@ fn runtime_transfer_material_quote_surfaces_capacity_and_source_recommendations(
     let source = crate::runtime::MaterialLedgerId::site("transfer-capacity-source");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(source.clone(), "iron_ingot", 100)
         .expect("seed capacity source");
     for index in 0..2 {
         server
             .world
+            .test_world_mut()
             .submit_action(crate::runtime::Action::TransferMaterial {
                 requester_agent_id: agent_id.clone(),
                 from_ledger: source.clone(),
@@ -197,11 +200,12 @@ fn runtime_transfer_material_quote_surfaces_capacity_and_source_recommendations(
     }
     server
         .world
+        .test_world_mut()
         .step()
         .expect("start capacity-filling transits");
-    assert_eq!(server.world.pending_material_transits_len(), 2);
+    assert_eq!(server.world.test_world().pending_material_transits_len(), 2);
     let state_before = server.world.state().clone();
-    let journal_before = server.world.journal().clone();
+    let journal_before = server.world.test_world().journal().clone();
     let destination = crate::runtime::MaterialLedgerId::site("transfer-capacity-request");
     let (mut writer, peer) = test_writer_pair();
     let mut session = RuntimeLiveSession::new_with_playing(false);
@@ -266,7 +270,7 @@ fn runtime_transfer_material_quote_surfaces_capacity_and_source_recommendations(
         "reduce_amount_or_source_materials"
     );
     assert_eq!(server.world.state(), &state_before);
-    assert_eq!(server.world.journal(), &journal_before);
+    assert_eq!(server.world.test_world().journal(), &journal_before);
 }
 
 #[test]
@@ -291,11 +295,13 @@ fn runtime_transfer_material_quote_exempts_colocated_direct_handoff_from_saturat
     let assembler = crate::runtime::MaterialLedgerId::site("site-assembler");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter.clone(), "iron_ingot", 24)
         .unwrap();
     for idx in 0..2 {
         server
             .world
+            .test_world_mut()
             .submit_action(crate::runtime::Action::TransferMaterial {
                 requester_agent_id: agent_id.clone(),
                 from_ledger: crate::runtime::MaterialLedgerId::world(),
@@ -309,7 +315,7 @@ fn runtime_transfer_material_quote_exempts_colocated_direct_handoff_from_saturat
                 auto_reroute: false,
             });
     }
-    server.world.step().unwrap();
+    server.world.test_world_mut().step().unwrap();
     let (mut writer, peer) = test_writer_pair();
     let mut session = RuntimeLiveSession::new_with_playing(false);
     let req: crate::viewer::ViewerRequest =

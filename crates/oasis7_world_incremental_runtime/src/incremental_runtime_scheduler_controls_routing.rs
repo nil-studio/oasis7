@@ -77,13 +77,7 @@ pub fn read_qualified_runtime_routing_overlay_v1<
 ) -> Result<RuntimeSchedulerControlValueV1, WorldFieldOverlayErrorV1> {
     ctx.transaction.contribute(|tx| {
         tx.validate_guard(guard, live)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         point::parent_binding(request.family, tx, &records)?;
         let _admission = records
             .values
@@ -130,13 +124,7 @@ pub fn change_qualified_runtime_routing_column_v1<
             .map_err(ValueTreeError::Memory)?;
         let resolved = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut combined);
             resolve(
                 RuntimeRoutingRequestV1 {
                     column: change.column,

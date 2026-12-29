@@ -278,13 +278,7 @@ pub fn change_runtime_effect_membership_v1<
             .map_err(ValueTreeError::Memory)?;
         let (mut queue, mut item, mut before_neighbor, mut after_neighbor) = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             let queue = frontier(tx, &mut records, error)?;
             let ordinal = match &change {
                 RuntimeEffectMembershipChangeV1::RemovePending { ordinal, .. }

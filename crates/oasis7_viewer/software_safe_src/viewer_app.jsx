@@ -104,7 +104,7 @@ import { IndustrialStarterOutcomeCard } from "./industrial_starter_outcome_card.
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { render as mount } from "solid-js/web";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurface } from "./world_feed_integration.jsx";
 import { GlobalViewerLocaleSwitch, MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController, jumpToWorldSummarySection } from "./viewer_navigation.jsx";
@@ -786,7 +786,7 @@ function WorldSummaryPanel(props = {}) {
               && isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)
             }
           >
-            <HostedLoginForm locale={locale()} onAccountState={next => { if (core.state?.hostedLogin && typeof core.state.hostedLogin === "object") { core.state.hostedLogin.accountSignedIn = Boolean(next?.signedIn); core.state.hostedLogin.accountId = next?.accountId || null; } }} />
+            <HostedLoginForm locale={locale()} onAccountState={(next) => core.syncHostedAccountSignInIntent(next)} />
           </Show>
           <Show when={state.auth.available && state.auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE}>
             <div class="toolbar">

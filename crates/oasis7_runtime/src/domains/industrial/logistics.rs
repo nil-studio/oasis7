@@ -693,6 +693,7 @@ impl World {
 
     pub(crate) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
         let now = self.state.time;
+        let wave3_due_bodies = self.preview_phase4_wave3_due_transits(now);
         let due_jobs_for_wear: Vec<_> = if self
             .state
             .module_states
@@ -710,11 +711,28 @@ impl World {
         } else {
             Vec::new()
         };
+        let wave2_due_bodies =
+            if super::phase4_wave2_adapter::is_phase4_wave2_corridor_mode_active(&self.state) {
+                let mut cursor = (self.next_event_id, self.next_event_id_era);
+                self.prepare_due_material_transits_at(now)
+                    .bodies
+                    .into_iter()
+                    .map(|body| {
+                        let (id, next_id, next_era) =
+                            Self::preview_next_event_id(cursor.0, cursor.1);
+                        cursor = (next_id, next_era);
+                        (id, now, body)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let prev_next_event_id = self.next_event_id;
         self.install_staged_industrial(
             &super::staged_writes::StagedDueMaterialTransits { now: Some(now) },
             None,
         )?;
+        let wave3_persisted_ev = self.persist_phase4_wave3_transit_events(&wave3_due_bodies)?;
         if !due_jobs_for_wear.is_empty() {
             let mut preview_state = self.state.clone();
             let mut latest_encoded = None;
@@ -744,8 +762,17 @@ impl World {
                 )?;
             }
         }
+        if !wave2_due_bodies.is_empty() {
+            let _ = self.persist_phase4_corridor_logistics_events(&wave2_due_bodies)?;
+        }
         let added = self.next_event_id.saturating_sub(prev_next_event_id) as usize;
         let start = self.journal.events.len().saturating_sub(added);
-        Ok(self.journal.events[start..].to_vec())
+        Ok(self.reconstruct_wave3_due_transit_events(
+            now,
+            prev_next_event_id,
+            &wave3_due_bodies,
+            wave3_persisted_ev,
+            &self.journal.events[start..],
+        ))
     }
 }

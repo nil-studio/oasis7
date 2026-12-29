@@ -124,6 +124,7 @@ fn runtime_paused_start_play_polls_provider_and_pause_survives_reconnect() {
     provider_continuation_drains::install_cognition_scheduler(&mut server);
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("capability fixture");
     let (mut writer, _client) = test_writer_pair();

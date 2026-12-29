@@ -23,12 +23,15 @@ fn assert_unavailable(server: &mut ViewerRuntimeLiveServer) {
 #[test]
 fn subscribed_service_sample_uses_neither_filtered_events_nor_local_journal() {
     let mut server = fixture();
-    server.world.submit_action(RuntimeAction::RegisterAgent {
-        agent_id: "local-agent".into(),
-        pos: crate::GeoPos::new(1, 2, 3),
-    });
-    server.world.step().unwrap();
-    assert!(!server.world.journal().events.is_empty());
+    server
+        .world
+        .test_world_mut()
+        .submit_action(RuntimeAction::RegisterAgent {
+            agent_id: "local-agent".into(),
+            pos: crate::GeoPos::new(1, 2, 3),
+        });
+    server.world.test_world_mut().step().unwrap();
+    assert!(!server.world.test_world().journal().events.is_empty());
     let view = edited_view(&server, |reply| {
         reply.logical_tick = server.world.state().time;
         reply.view.state = server.world.state().clone();
@@ -98,6 +101,7 @@ fn metrics_cannot_use_an_unpublished_or_displaced_source() {
         .read_private_key_hex = hex::encode([8; 32]);
     assert_unavailable(&mut server);
     server.config.world_service = None;
+    server.world.sync_mode(false);
     assert_unavailable(&mut server);
 }
 
@@ -109,11 +113,17 @@ fn metrics_reject_same_cursor_count_changes_and_installation_drift() {
     server.replace_working_service_view(changed.clone());
     assert_unavailable(&mut server);
     // A matching local mutation cannot republish the changed count.
-    server.world = crate::world::new_with_state(changed.projection().state.clone());
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(
+            changed.projection().state.clone(),
+        ));
     assert_unavailable(&mut server);
     server.install_test_recovery_view(changed);
     assert_eq!(server.published_metric_counts(), Some((initial.time, 0)));
-    server.world = crate::world::new_with_state(initial);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(initial));
     assert_unavailable(&mut server);
     let mut drift = server
         .verified_world_view
@@ -123,7 +133,9 @@ fn metrics_reject_same_cursor_count_changes_and_installation_drift() {
         .state
         .clone();
     drift.time += 1;
-    server.world = crate::world::new_with_state(drift);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(drift));
     assert_unavailable(&mut server);
     server.verified_world_view = None;
     assert_unavailable(&mut server);
@@ -134,12 +146,15 @@ fn local_metrics_keep_the_existing_journal_and_subscription_contract() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    server.world.submit_action(RuntimeAction::RegisterAgent {
-        agent_id: "local-agent".into(),
-        pos: crate::GeoPos::new(1, 2, 3),
-    });
-    server.world.step().unwrap();
-    assert!(!server.world.journal().events.is_empty());
+    server
+        .world
+        .test_world_mut()
+        .submit_action(RuntimeAction::RegisterAgent {
+            agent_id: "local-agent".into(),
+            pos: crate::GeoPos::new(1, 2, 3),
+        });
+    server.world.test_world_mut().step().unwrap();
+    assert!(!server.world.test_world().journal().events.is_empty());
     assert!(runtime_metrics(&server, &RuntimeLiveSession::new()).is_none());
     let replies = initial_snapshot_responses(&mut server, ViewerStream::Metrics);
     let [
@@ -152,5 +167,8 @@ fn local_metrics_keep_the_existing_journal_and_subscription_contract() {
         panic!("expected one local metric response");
     };
     assert_eq!(*tick, server.world.state().time);
-    assert_eq!(metrics.total_actions, server.world.journal().len() as u64);
+    assert_eq!(
+        metrics.total_actions,
+        server.world.test_world().journal().len() as u64
+    );
 }

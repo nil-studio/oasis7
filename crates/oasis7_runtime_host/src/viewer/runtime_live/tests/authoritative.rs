@@ -40,6 +40,7 @@ fn configure_rollback_authorities(
     let governance = SigningKey::from_bytes(&[73; 32]);
     server
         .world
+        .test_world_mut()
         .set_rollback_authority_registry(
             crate::runtime::RollbackAuthorityRegistry::new([
                 crate::runtime::RollbackAuthorityRecord {
@@ -142,12 +143,12 @@ fn prepare_replay_target(
 fn commit_single_authoritative_batch(
     server: &mut ViewerRuntimeLiveServer,
 ) -> AuthoritativeBatchFinality {
-    let journal_start = server.world.journal().events.len();
-    server.script.enqueue(&mut server.world);
-    server.world.step().expect("runtime step");
+    let journal_start = server.world.test_world().journal().events.len();
+    server.script.enqueue(server.world.test_world_mut());
+    server.world.test_world_mut().step().expect("runtime step");
 
     let mut mapped_events = Vec::new();
-    for runtime_event in &server.world.journal().events[journal_start..] {
+    for runtime_event in &server.world.test_world().journal().events[journal_start..] {
         mapped_events.push(map_runtime_event(
             runtime_event,
             &server.snapshot_config,
@@ -501,7 +502,9 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
     );
     intent.reason.pop();
     generation.rollback_intents.insert(nonce.into(), intent);
-    server.world = crate::install_runtime_capabilities(restored.world);
+    server
+        .world
+        .replace_test_world(crate::install_runtime_capabilities(restored.world));
     server.rollback_intents = generation.rollback_intents;
     assert_eq!(
         server
@@ -511,7 +514,11 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
             .as_ref(),
         Some(&committed_receipt)
     );
-    server.world.step().expect("later world progress");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("later world progress");
     let now_ms = crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms();
     let mut request = crate::viewer::protocol::RollbackReceiptAccessRequest {
         authorization_nonce: nonce.to_string(),
@@ -555,7 +562,7 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
     let second = commit_single_authoritative_batch(&mut server);
     let world_before = server.world.snapshot();
     let state_before = server.world.state().clone();
-    let journal_before = server.world.journal().clone();
+    let journal_before = server.world.test_world().journal().clone();
     let batch_ids_before = server
         .authoritative_batches
         .iter()
@@ -594,13 +601,13 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
     );
     assert_eq!(server.world.snapshot(), world_before);
     assert_eq!(server.world.state(), &state_before);
-    assert_eq!(server.world.journal(), &journal_before);
+    assert_eq!(server.world.test_world().journal(), &journal_before);
     assert_eq!(server.authoritative_batches[2].batch_id, second.batch_id);
 
     let (on_call, governance) = configure_rollback_authorities(&mut server);
     let world_before = server.world.snapshot();
     let state_before = server.world.state().clone();
-    let journal_before = server.world.journal().clone();
+    let journal_before = server.world.test_world().journal().clone();
     let signed = signed_rollback_request(
         &server,
         &first.batch_id,
@@ -624,7 +631,7 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
         assert_eq!(error.code, code, "{error:?}");
         assert_eq!(server.world.snapshot(), world_before);
         assert_eq!(server.world.state(), &state_before);
-        assert_eq!(server.world.journal(), &journal_before);
+        assert_eq!(server.world.test_world().journal(), &journal_before);
         assert_eq!(
             server
                 .authoritative_batches
@@ -670,7 +677,7 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
     server.stable_checkpoints[1].snapshot.journal_len = original;
     assert_eq!(server.world.snapshot(), world_before);
     assert_eq!(server.world.state(), &state_before);
-    assert_eq!(server.world.journal(), &journal_before);
+    assert_eq!(server.world.test_world().journal(), &journal_before);
     assert_eq!(server.authoritative_batches.len(), batch_ids_before.len());
     assert_eq!(server.reorg_epoch, reorg_epoch_before);
 }
@@ -810,7 +817,7 @@ fn runtime_authoritative_recovery_reconnect_detects_reorg_epoch_mismatch() {
     let _ = server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
-    let initial_cursor = latest_runtime_event_seq(&server.world);
+    let initial_cursor = latest_runtime_event_seq(server.world.test_world());
     let (on_call, governance) = configure_rollback_authorities(&mut server);
     let request = signed_rollback_request(
         &server,

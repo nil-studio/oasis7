@@ -19,10 +19,12 @@ fn runtime_gameplay_snapshot_binds_a_deterministic_first_delivery_preview_to_eac
         .clone();
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, i64::MAX)
         .expect("fund mid-loop agent electricity");
     server
         .world
+        .test_world_mut()
         .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, i64::MAX)
         .expect("fund mid-loop agent data");
     let smelter_site_ledger = crate::runtime::MaterialLedgerId::site(
@@ -37,14 +39,17 @@ fn runtime_gameplay_snapshot_binds_a_deterministic_first_delivery_preview_to_eac
     );
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger.clone(), "iron_ingot", 200)
         .expect("seed mid-loop iron ingot");
     server
         .world
+        .test_world_mut()
         .set_ledger_material_balance(smelter_site_ledger, "copper_wire", 200)
         .expect("seed mid-loop copper wire");
     server
         .world
+        .test_world_mut()
         .set_resource_balance(ResourceKind::Electricity, 2_000);
 
     let gameplay = expect_player_gameplay(&mut server, "mid-loop specialization snapshot");

@@ -106,7 +106,9 @@ fn public_history_requires_publication_even_at_the_same_tick() {
     server.last_chain_committed_height -= 1;
     let mut drift = server.world.state().clone();
     drift.time += 1;
-    server.world = crate::world::new_with_state(drift);
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(drift));
     require_unavailable(&server);
 }
 

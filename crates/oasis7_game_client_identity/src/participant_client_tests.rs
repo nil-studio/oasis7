@@ -332,7 +332,7 @@ fn lost_commit_reply_restarts_with_same_business_original_and_fresh_admission() 
     // Feed the actual signed SDK settlement through the cold-entry transition,
     // then perform its real HTTP canonical read. The old confirmed-only guard
     // stopped before this read and could never finish participant admission.
-    let error = crate::cold_entry::participant_result(&result, "original-op", || {
+    let error = super::participant_result(&result, "original-op", || {
         restarted.current_owner("original-op", "login").map(|_| ())
     })
     .unwrap_err();
@@ -342,7 +342,7 @@ fn lost_commit_reply_restarts_with_same_business_original_and_fresh_admission() 
         Some("agent")
     );
     assert!(
-        crate::cold_entry::participant_result(&result, "original-op", || {
+        super::participant_result(&result, "original-op", || {
             let current = restarted.current_owner("original-op", "login")?;
             assert_eq!(current.receipt.account_id, "account");
             assert_eq!(current.owner.agent_id, "agent");
@@ -567,7 +567,7 @@ fn participant_signed_history_unavailable_blocks_without_resubmission_or_owner_r
     for progress in [first, second] {
         assert_eq!(progress.state, "blocked");
         assert_eq!(progress.next_action, "restore_original_history");
-        let stopped = crate::cold_entry::participant_result(&progress, "original-history", || {
+        let stopped = super::participant_result(&progress, "original-history", || {
             panic!("history unavailable cannot advance via current owner")
         })
         .unwrap()
@@ -694,7 +694,7 @@ fn owner_signed_invalid_receipt_blocks_cold_entry_without_submitting_or_replacin
         .owner_operation_status("participant", "original-task")
         .unwrap()
         .resource_scope;
-    let first = crate::cold_entry::execution::owner_result(
+    let first = super::owner_result(
         client.create_task_detailed("participant", "login", "original-task"),
         "task",
         "original-task",
@@ -715,7 +715,7 @@ fn owner_signed_invalid_receipt_blocks_cold_entry_without_submitting_or_replacin
         .unwrap();
     drop(client);
     let client = ParticipantClient::new(c, PASSWORD).unwrap();
-    let second = crate::cold_entry::execution::owner_result(
+    let second = super::owner_result(
         client.create_task_detailed("participant", "login", "original-task"),
         "task",
         "original-task",

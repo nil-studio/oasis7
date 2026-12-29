@@ -931,8 +931,8 @@ class Ownership(unittest.TestCase):
         for root, forbidden in (
             ('oasis7_protocol_tools', {'oasis7', 'oasis7_runtime', 'oasis7_node', 'oasis7_node_network', 'oasis7_node_replication', 'oasis7_node_types', 'oasis7_wasm_executor', 'wasmtime'}),
             ('oasis7_simulator', {'oasis7', 'oasis7_ops_tools', 'oasis7_runtime', 'wasmtime'}),
-            ('oasis7_model_provider', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_game_client_formal', 'oasis7_game_client_formal_verifier', 'oasis7_client_api', 'oasis7'}),
-            ('oasis7_agent_api', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_game_client_formal', 'oasis7_game_client_formal_verifier', 'oasis7_model_provider', 'oasis7'}),
+            ('oasis7_model_provider', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_game_client_identity', 'oasis7_game_client_formal', 'oasis7_game_client_formal_verifier', 'oasis7_client_api', 'oasis7'}),
+            ('oasis7_agent_api', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_game_client_identity', 'oasis7_game_client_formal', 'oasis7_game_client_formal_verifier', 'oasis7_model_provider', 'oasis7'}),
         ):
             pending, visited = [root], set()
             while pending:
@@ -1000,7 +1000,7 @@ class Ownership(unittest.TestCase):
     def test_signer_protocol_and_client_storage_are_independent_foundations(self):
         for root, forbidden in (
             ('oasis7_signer_protocol', {'oasis7_local_signer', 'oasis7_context', 'oasis7_secure_envelope', 'libc', 'nix', 'argon2', 'chacha20poly1305'}),
-            ('oasis7_client_storage', {'oasis7_game_client', 'oasis7_game_client_formal', 'oasis7_game_client_formal_verifier', 'oasis7', 'oasis7_distfs', 'oasis7_model_provider', 'reqwest'}),
+            ('oasis7_client_storage', {'oasis7_game_client', 'oasis7_game_client_identity', 'oasis7_game_client_formal', 'oasis7_game_client_formal_verifier', 'oasis7', 'oasis7_distfs', 'oasis7_model_provider', 'reqwest'}),
         ):
             pending, visited = [root], set()
             while pending:
@@ -1074,13 +1074,10 @@ class Ownership(unittest.TestCase):
         # the brittle dependency snapshot with architectural invariants.
         if 'url' in host_deps or 'oasis7_provider_decision' in host_deps:
             policy_path = ROOT / 'crates/oasis7_provider_decision/src/provider_transport_url.rs'
-            if not policy_path.is_file():
-                policy_path = ROOT / 'crates/oasis7_runtime_host/src/provider_transport_url.rs'
+            decision_lib = (ROOT / 'crates/oasis7_provider_decision/src/lib.rs').read_text()
             host_source = (ROOT / 'crates/oasis7_runtime_host/src/lib.rs').read_text()
-            self.assertTrue(
-                'pub mod provider_transport_url;' in host_source
-                or 'pub use oasis7_provider_decision::provider_transport_url;' in host_source,
-            )
+            self.assertIn('pub mod provider_transport_url;', decision_lib)
+            self.assertNotIn('pub use oasis7_provider_decision::provider_transport_url;', host_source)
             self.assertTrue(policy_path.is_file(), 'native provider URL owner missing')
             policy_source = policy_path.read_text()
             for required in (
@@ -1262,7 +1259,7 @@ class Ownership(unittest.TestCase):
         native = ROOT / 'crates/oasis7_runtime_world_host/src/lib.rs'
         source = native.read_text()
         host_reexport = (ROOT / 'crates/oasis7_runtime_host/src/lib.rs').read_text()
-        self.assertIn('pub use oasis7_runtime_world_host::{install_runtime_capabilities, world};', host_reexport)
+        self.assertIn('pub(crate) use oasis7_runtime_world_host::{install_runtime_capabilities, world};', host_reexport)
         self.assertIn('pub fn install_runtime_capabilities(', source)
         self.assertIn('pub fn load_authoritative_recovery_generation(', source)
         self.assertIn('HostModuleSourceCompiler', source)
@@ -1273,7 +1270,7 @@ class Ownership(unittest.TestCase):
             self.assertNotIn('pub fn install_runtime_capabilities(', umbrella)
         self.check_runtime_host_dependency_boundaries(lambda path: tomllib.loads(path.read_text()))
         self.assertIn('pub mod simulator_archive;', source)
-        self.assertIn('pub use oasis7_runtime_world_host::simulator_archive;', host_reexport)
+        self.assertIn('pub(crate) use oasis7_runtime_world_host::simulator_archive;', host_reexport)
         require_materialized_native_archive(ROOT)
         for package in ('oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_ops_tools', 'oasis7_provider_tools', 'oasis7_client_cli'):
             for rust in (ROOT / 'crates' / package / 'src').rglob('*.rs'):
@@ -1697,7 +1694,7 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
         }
         windows_client_crates = (
             'oasis7_client_storage', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal',
-            'oasis7_game_client', 'oasis7_client_cli',
+            'oasis7_game_client_identity', 'oasis7_game_client', 'oasis7_client_cli',
         )
         for crate in windows_client_crates:
             data = tomllib.loads((ROOT / 'crates' / crate / 'Cargo.toml').read_text(encoding='utf-8'))

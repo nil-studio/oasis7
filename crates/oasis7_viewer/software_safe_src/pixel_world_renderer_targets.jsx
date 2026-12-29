@@ -1,9 +1,9 @@
 import { createMemo, For } from 'solid-js';
 import { toCanvasPoint } from './pixel_world_hotspot_projection.js';
-import { hasPositiveViewportBox } from './runtime_primitives/viewport_geometry_primitive.js';
+import { hasPositiveViewportBox, normalizeFiniteCameraTelemetry } from './runtime_primitives/viewport_geometry_primitive.js';
 import { pixelWorldVisualState } from './pixel_world_visual_clarity.jsx';
 import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectionMatches } from './pixel_world_identity.js';
-import { isLocaleZh } from './legacy_core.js';
+import { isLocaleZh } from './domain_models/viewer_state_selectors.js';
 import { forwardRendererTargetPointer } from './pixel_world_renderer_target_input.js';
 
 const RENDERER_TARGET_SIZE_PX = 44;
@@ -82,14 +82,20 @@ export function moduleTargetOffsets(visualState, size = { width: 960, height: 54
 // presentation. The backing point is converted to the CSS stage after camera
 // pan/zoom and co-anchor offsets are applied in renderer coordinates.
 export function rendererEntityTargetStyle(entity, worldBounds, size, camera, screenOffset, rendererSize = size) {
-  const width = Number(size?.width), height = Number(size?.height);
-  if (!(width > 0 && height > 0)) {
+  if (!hasPositiveViewportBox(size, Number.EPSILON)) {
     return { left: '0%', top: '0%', width: `${RENDERER_TARGET_SIZE_PX}px`, height: `${RENDERER_TARGET_SIZE_PX}px`, transform: 'translate(-50%, -50%)', display: 'none' };
   }
-  const rendererWidth = Number(rendererSize?.width) > 0 ? Number(rendererSize.width) : width;
-  const rendererHeight = Number(rendererSize?.height) > 0 ? Number(rendererSize.height) : height;
-  const idLength = new TextEncoder().encode(entity.id || '').length;
-  const point = toCanvasPoint(entity.pos, worldBounds, width, height, camera)
+  const width = Number(size.width), height = Number(size.height);
+  const validRendererSize = hasPositiveViewportBox(rendererSize, Number.EPSILON);
+  const rendererWidth = validRendererSize ? Number(rendererSize.width) : width;
+  const rendererHeight = validRendererSize ? Number(rendererSize.height) : height;
+  const normalizedCamera = normalizeFiniteCameraTelemetry(camera);
+  const rawOffsetX = Number(screenOffset?.x);
+  const rawOffsetY = Number(screenOffset?.y);
+  const offsetX = Number.isFinite(rawOffsetX) ? rawOffsetX : 0;
+  const offsetY = Number.isFinite(rawOffsetY) ? rawOffsetY : 0;
+  const idLength = new TextEncoder().encode(entity?.id || '').length;
+  const point = toCanvasPoint(entity?.pos, worldBounds, width, height, camera)
     || toCanvasPoint({ x_cm: 36 + (idLength * 29) % Math.max(40, width - 72), y_cm: 44 + (idLength * 17) % Math.max(48, height - 88) }, { width_cm: width, depth_cm: height }, width, height, camera);
   const scale = Math.max(1, Math.floor(Math.min(rendererWidth / 640, rendererHeight / 360)));
   const snap = (value, pan, css, frame) => {
@@ -100,8 +106,11 @@ export function rendererEntityTargetStyle(entity, worldBounds, size, camera, scr
     const q = (value * frame / css - offset) / scale;
     return (Math.floor(q - t + Math.floor(t + 0.5) + 0.5) * scale + offset) * css / frame;
   };
-  const x = snap(point.x, Number(camera?.pan_x_px ?? camera?.panX) || 0, width, rendererWidth) + (Number(screenOffset?.x) || 0);
-  const y = snap(point.y, Number(camera?.pan_y_px ?? camera?.panY) || 0, height, rendererHeight) + (Number(screenOffset?.y) || 0);
+  const x = snap(point.x, normalizedCamera.effectivePanXPx, width, rendererWidth) + offsetX;
+  const y = snap(point.y, normalizedCamera.effectivePanYPx, height, rendererHeight) + offsetY;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return { left: '0%', top: '0%', width: `${RENDERER_TARGET_SIZE_PX}px`, height: `${RENDERER_TARGET_SIZE_PX}px`, transform: 'translate(-50%, -50%)', display: 'none' };
+  }
   const halfTarget = RENDERER_TARGET_SIZE_PX / 2;
   return { left: `${x / width * 100}%`, top: `${y / height * 100}%`, width: `${RENDERER_TARGET_SIZE_PX}px`, height: `${RENDERER_TARGET_SIZE_PX}px`, transform: 'translate(-50%, -50%)', display: x + halfTarget <= 0 || y + halfTarget <= 0 || x - halfTarget >= width || y - halfTarget >= height ? 'none' : undefined };
 }

@@ -534,7 +534,8 @@ impl ParticipantClient {
         self.create_task_detailed(participant, login, operation)
             .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn create_task_detailed(
+    #[doc(hidden)]
+    pub fn create_task_detailed(
         &self,
         participant: &str,
         login: &str,
@@ -598,7 +599,8 @@ impl ParticipantClient {
         self.claim_starter_detailed(participant, login, operation)
             .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn claim_starter_detailed(
+    #[doc(hidden)]
+    pub fn claim_starter_detailed(
         &self,
         participant: &str,
         login: &str,
@@ -652,7 +654,8 @@ impl ParticipantClient {
         self.prepare_goal_detailed(participant, login, operation, content)
             .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn prepare_goal_detailed(
+    #[doc(hidden)]
+    pub fn prepare_goal_detailed(
         &self,
         participant: &str,
         login: &str,
@@ -752,7 +755,8 @@ impl ParticipantClient {
         self.publish_prepared_goal_detailed(participant, login, operation, prepare_operation)
             .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn publish_prepared_goal_detailed(
+    #[doc(hidden)]
+    pub fn publish_prepared_goal_detailed(
         &self,
         participant: &str,
         login: &str,

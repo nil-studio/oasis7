@@ -122,7 +122,7 @@ mod tests {
                 .unwrap();
             assert!(!server.auto_play_paused);
             let before_time = server.world.state().time;
-            let before_events = server.world.journal().len();
+            let before_events = server.world.test_world().journal().len();
             let mut output = Vec::new();
             let result = if runtime_failure {
                 server.block_runtime_control(
@@ -158,7 +158,7 @@ mod tests {
                 "blocked path must terminate the connection if its confirmed enabled state cannot be superseded; runtime_failure={runtime_failure}"
             );
             assert_eq!(server.world.state().time, before_time);
-            assert_eq!(server.world.journal().len(), before_events);
+            assert_eq!(server.world.test_world().journal().len(), before_events);
             assert_eq!(
                 server.control_state.revision,
                 LIVE_CONTROL_STATE_MAX_REVISION

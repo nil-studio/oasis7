@@ -115,23 +115,30 @@ fn server_with_candidates(
             .agents
             .insert(candidate.id.to_string(), AgentCell::new(agent, now));
     }
-    server.world = crate::runtime::World::new_with_state(state);
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_with_state(state));
     bind_agent_for_snapshot(&mut server, primary_agent_id.as_str());
     server
         .world
+        .test_world_mut()
         .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..crate::runtime::GovernanceExecutionPolicy::default()
         })
         .expect("set governance policy");
     let scaled_balance = u128::from(balance) * 1_000_000_000;
-    server.world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: scaled_balance,
-        circulating_supply: scaled_balance,
-        ..MainTokenSupplyState::default()
-    });
     server
         .world
+        .test_world_mut()
+        .set_main_token_supply(MainTokenSupplyState {
+            total_supply: scaled_balance,
+            circulating_supply: scaled_balance,
+            ..MainTokenSupplyState::default()
+        });
+    server
+        .world
+        .test_world_mut()
         .set_main_token_account_balance(primary_agent_id.as_str(), scaled_balance, 0)
         .expect("seed main token balance");
 
@@ -218,7 +225,9 @@ fn slot_1_claim_choice_filters_orders_and_deduplicates_without_mutating_state() 
         "candidate-claimed".to_string(),
         AgentCell::new(claimed_agent, now),
     );
-    server.world = crate::runtime::World::new_with_state(state);
+    server
+        .world
+        .replace_test_world(crate::runtime::World::new_with_state(state));
     bind_agent_for_snapshot(&mut server, primary_agent_id.as_str());
 
     let before = server.world.state().clone();

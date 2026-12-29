@@ -9,6 +9,7 @@ autotests = false
 oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_game_client_formal_verifier = { path = "../oasis7_game_client_formal_verifier" }
+oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
 oasis7_client_api = { package = "oasis7_client_gateway", path = "../oasis7_client_gateway" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde_ignored = "0.1"
@@ -56,9 +57,8 @@ name = "catalog_and_identity_cli"
 path = "tests/catalog_and_identity_cli.rs"
 
 [dev-dependencies]
+oasis7_game_client_identity = { path = "../oasis7_game_client_identity", features = ["test-support"] }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
-rcgen = "0.13.2"
-rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 
 [package.metadata.ci]
 schema_version = 1

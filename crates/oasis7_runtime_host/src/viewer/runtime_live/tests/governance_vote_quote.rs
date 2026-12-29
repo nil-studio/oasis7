@@ -48,6 +48,7 @@ fn runtime_governance_vote_quote_is_authenticated_non_mutating_and_serializes_pl
         .expect("seed agent");
     server
         .world
+        .test_world_mut()
         .submit_action(RuntimeAction::OpenGovernanceProposal {
             proposer_agent_id: agent_id.clone(),
             proposal_key: "proposal.viewer-governance-quote".to_string(),
@@ -58,7 +59,11 @@ fn runtime_governance_vote_quote_is_authenticated_non_mutating_and_serializes_pl
             quorum_weight: 3,
             pass_threshold_bps: 6_000,
         });
-    server.world.step().expect("open governance proposal");
+    server
+        .world
+        .test_world_mut()
+        .step()
+        .expect("open governance proposal");
     let (public_key, private_key) = test_signer(43);
     register_runtime_session(
         &mut server,

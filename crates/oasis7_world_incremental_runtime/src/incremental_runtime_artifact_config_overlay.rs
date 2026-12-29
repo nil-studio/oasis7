@@ -320,13 +320,7 @@ where
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut context.values,
-            key_work: &mut *context.key_work,
-            semantic_bytes: context.semantic_bytes,
-            record_bytes: context.record_bytes,
-            cancelled: &mut context.cancelled,
-        };
+        let mut records = crate::inventory_reader!(context);
         Ok(retained.retain(
             resolve(
                 request,
@@ -385,13 +379,7 @@ where
         });
         let resolved = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             resolve(request, tx, &mut records, error, &mut compare)?
         };
         let expected = change.expected.matches(&resolved.value, compare.is_equal());

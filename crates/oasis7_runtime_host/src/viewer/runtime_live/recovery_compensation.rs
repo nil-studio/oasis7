@@ -141,29 +141,50 @@ impl ViewerRuntimeLiveServer {
                 crate::runtime::RollbackCompensationState::Rejected
             }
         };
-        let previous = self.world.clone();
+        let previous = self.world.local_world().cloned().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local rollback compensation is unavailable in WorldService mirror mode",
+                Some(source.source_batch_id.clone()),
+                None,
+                None,
+            )
+        })?;
         let previous_nonces = self.consumed_rollback_operator_nonces.clone();
         self.consumed_rollback_operator_nonces
             .insert(request.authorization.nonce.clone());
-        if let Err(err) = self.world.transition_rollback_compensation_case(
-            request.authorization_nonce.as_str(),
-            &source,
-            next,
-        ) {
-            self.world = previous;
+        let transition_result = match self.world.local_world_mut() {
+            Some(local_world) => local_world.transition_rollback_compensation_case(
+                request.authorization_nonce.as_str(),
+                &source,
+                next,
+            ),
+            None => {
+                self.consumed_rollback_operator_nonces = previous_nonces;
+                return Err(recovery_error(
+                    "world_service_mode_required",
+                    "local rollback compensation is unavailable in WorldService mirror mode",
+                    Some(source.source_batch_id.clone()),
+                    None,
+                    None,
+                ));
+            }
+        };
+        if let Err(err) = transition_result {
+            let _ = self.world.replace_local_world(previous);
             self.consumed_rollback_operator_nonces = previous_nonces;
             return Err(rollback_runtime_error(err, source.source_batch_id.clone()));
         }
         let ack = match self.get_rollback_receipt(request.authorization_nonce) {
             Ok(ack) => ack,
             Err(error) => {
-                self.world = previous;
+                let _ = self.world.replace_local_world(previous);
                 self.consumed_rollback_operator_nonces = previous_nonces;
                 return Err(error);
             }
         };
         if let Err(error) = self.persist_current_recovery_generation(&ack) {
-            self.world = previous;
+            let _ = self.world.replace_local_world(previous);
             self.consumed_rollback_operator_nonces = previous_nonces;
             return Err(error);
         }
@@ -196,14 +217,32 @@ impl ViewerRuntimeLiveServer {
             "oasis7:rollback-compensation-public:v1:{}:{}",
             source.source_batch_id, source.source_event_id
         )));
-        let previous = self.world.clone();
+        let previous = self.world.local_world().cloned().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local rollback attribution is unavailable in WorldService mirror mode",
+                Some(source.source_batch_id.clone()),
+                None,
+                None,
+            )
+        })?;
         let previous_nonces = self.consumed_rollback_operator_nonces.clone();
         let previous_readiness = self.rollback_readiness.clone();
         self.consumed_rollback_operator_nonces
             .insert(request.authorization.nonce.clone());
+        let Some(local_world) = self.world.local_world_mut() else {
+            self.consumed_rollback_operator_nonces = previous_nonces;
+            return Err(recovery_error(
+                "world_service_mode_required",
+                "local rollback attribution is unavailable in WorldService mirror mode",
+                Some(source.source_batch_id.clone()),
+                None,
+                None,
+            ));
+        };
         let mutation = match request.resolution {
             crate::viewer::protocol::RollbackAttributionResolution::Player { player_id } => {
-                self.world.resolve_rollback_action_attribution(
+                local_world.resolve_rollback_action_attribution(
                     request.authorization_nonce.as_str(),
                     &source,
                     player_id,
@@ -214,17 +253,16 @@ impl ViewerRuntimeLiveServer {
                     },
                 )
             }
-            crate::viewer::protocol::RollbackAttributionResolution::SystemAuthored => {
-                self.world.resolve_rollback_action_as_system_authored(
+            crate::viewer::protocol::RollbackAttributionResolution::SystemAuthored => local_world
+                .resolve_rollback_action_as_system_authored(
                     request.authorization_nonce.as_str(),
                     &source,
-                )
-            }
+                ),
         };
         let changed = match mutation {
             Ok(changed) => changed,
             Err(err) => {
-                self.world = previous;
+                let _ = self.world.replace_local_world(previous);
                 self.consumed_rollback_operator_nonces = previous_nonces;
                 return Err(rollback_runtime_error(err, source.source_batch_id.clone()));
             }
@@ -236,7 +274,7 @@ impl ViewerRuntimeLiveServer {
         let ack = match self.reevaluate_rollback_readiness(request.authorization_nonce, None) {
             Ok(ack) => ack,
             Err(error) => {
-                self.world = previous;
+                let _ = self.world.replace_local_world(previous);
                 self.consumed_rollback_operator_nonces = previous_nonces;
                 self.rollback_readiness = previous_readiness;
                 return Err(error);

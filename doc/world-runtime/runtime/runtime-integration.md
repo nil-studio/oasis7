@@ -168,7 +168,7 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 
 **执行时硬限制。** 在 Tick 预算中先为后续 FIFO、到期处理与提交保留额度。按计划、组、实例和单次调用各自的上限同时验收，预付扫描、排序、哈希、编解码、调用、事件和订阅的工作量。每次调用按[计量表](../wasm/wasm-interface.md#sr2-metering-contract)独立向上取整后累计，显式设置正的 fuel 限额。逻辑预算按固定串行顺序和引用释放点计入同时存活的源索引、中间列、终端暂存、输入输出、在途 Worker 与事务，禁止按单批额度重复支用。沿用[资源预算](../design.md#des-runtime-resource-budget-v2)的单模块线性内存 16 MiB 和实例池预分配 64 MiB 上限，另验并行和进程树实际峰值。
 
-**区分逻辑调用和进程开销。** 当前[受限 Worker](../../../crates/oasis7_wasm_executor/src/bounded_worker.rs)逐次启动进程，[子进程](../../../crates/oasis7_wasm_executor/src/bounded_worker_child.rs)新建执行器，[该模式](../../../crates/oasis7_wasm_executor/src/lib.rs)关闭磁盘编译缓存。在各项额度允许且字节上限不先触发时，4,096 行、每批 256 行，四节点计划需 64 次调用，逐行需 16,384 次，同义单模块只需 16 次。即使四节点并行度提高，调用数仍是 64。优先合并总是一起演进的小算式，仅为需要独立治理、替换或复用的步骤拆模块。
+**区分逻辑调用和进程开销。** 当前[受限 Worker](../../../crates/oasis7_wasm_executor/src/bounded_worker.rs)（响应解码与共享回执处理拆入 [bounded_worker_response.rs](../../../crates/oasis7_wasm_executor/src/bounded_worker_response.rs)）逐次启动进程，[子进程](../../../crates/oasis7_wasm_executor/src/bounded_worker_child.rs)新建执行器，[该模式](../../../crates/oasis7_wasm_executor/src/lib.rs)关闭磁盘编译缓存。在各项额度允许且字节上限不先触发时，4,096 行、每批 256 行，四节点计划需 64 次调用，逐行需 16,384 次，同义单模块只需 16 次。即使四节点并行度提高，调用数仍是 64。优先合并总是一起演进的小算式，仅为需要独立治理、替换或复用的步骤拆模块。
 
 若启动、编译或工件传输占主导，另行验证有界 Worker 池及不可变编译产物复用。按工件、引擎兼容键、配置与隔离要求区分缓存。每次新建 Store、实例、内存与燃料预算，验证取消、回收和调用间隔离。现有一次一进程的成本是基线，不能预支池化收益。
 

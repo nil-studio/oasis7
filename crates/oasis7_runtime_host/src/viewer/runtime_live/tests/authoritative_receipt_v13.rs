@@ -32,7 +32,7 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
         .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
 
-    let journal = server.world.journal().clone();
+    let journal = server.world.test_world().journal().clone();
     let mut snapshot = server.world.snapshot();
     let outcome = snapshot
         .rollback_nonce_outcomes
@@ -58,7 +58,9 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
             )
         })
         .collect::<Vec<_>>();
-    server.world = crate::world::from_snapshot(snapshot, journal).expect("restore census fixture");
+    server.world.replace_test_world(
+        crate::world::from_snapshot(snapshot, journal).expect("restore census fixture"),
+    );
 
     let now_ms = crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms();
     for (index, (batch_id, event_id, _, _)) in sources.iter().enumerate() {
@@ -92,6 +94,7 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
 
     let outcome = server
         .world
+        .test_world()
         .rollback_nonce_outcome(rollback_nonce)
         .expect("resolved outcome");
     for (index, (batch_id, event_id, action_id, status)) in sources.iter().enumerate() {
@@ -142,7 +145,7 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("restart server");
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    restarted.world = persisted.world;
+    restarted.world.replace_test_world(persisted.world);
     restarted.rollback_intents = generation.rollback_intents;
     restarted.reorg_epoch = generation.reorg_epoch;
     restarted.rollback_readiness = generation.rollback_readiness;

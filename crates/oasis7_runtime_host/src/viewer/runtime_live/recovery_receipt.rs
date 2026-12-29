@@ -231,7 +231,15 @@ impl ViewerRuntimeLiveServer {
                 ack.session_pubkey.clone(),
             )
         })?;
-        let candidate_world = self.world.clone();
+        let candidate_world = self.world.local_world().cloned().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local recovery persistence is unavailable in WorldService mirror mode",
+                ack.stable_batch_id.clone(),
+                ack.player_id.clone(),
+                ack.session_pubkey.clone(),
+            )
+        })?;
         match self.commit_authoritative_recovery_envelope(&candidate_world, &metadata) {
             Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::Committed(_)) => Ok(()),
             Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::NotCommitted {
@@ -265,8 +273,16 @@ impl ViewerRuntimeLiveServer {
         &self,
         authorization_nonce: String,
     ) -> Result<AuthoritativeRecoveryAck<u64>, AuthoritativeRecoveryError> {
-        let outcome = self
-            .world
+        let local_world = self.world.local_world().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local rollback receipt is unavailable in WorldService mirror mode",
+                None,
+                None,
+                None,
+            )
+        })?;
+        let outcome = local_world
             .rollback_nonce_outcome(&authorization_nonce)
             .ok_or_else(|| {
                 recovery_error(
@@ -307,8 +323,7 @@ impl ViewerRuntimeLiveServer {
                 )
             })?;
         let now_ms = current_unix_time_ms();
-        let current_state_root = self
-            .world
+        let current_state_root = local_world
             .execution_state_identity()
             .map(|identity| identity.state_root_hash)
             .ok();
@@ -326,8 +341,8 @@ impl ViewerRuntimeLiveServer {
                     && !record.strict_audit_evidence_digest.is_empty()
                     && current_state_root.as_deref() == Some(outcome.target_state_root.as_str())
                     && self.reorg_epoch == outcome.committed_reorg_epoch
-                    && self.world.first_tick_consensus_drift().is_none()
-                    && self.world.verify_tick_consensus_chain().is_ok()
+                    && local_world.first_tick_consensus_drift().is_none()
+                    && local_world.verify_tick_consensus_chain().is_ok()
                     && outcome.dispositions.iter().all(|entry| {
                         entry.compensation.as_ref().is_none_or(|case| {
                             matches!(
@@ -339,7 +354,7 @@ impl ViewerRuntimeLiveServer {
                     })
                     && record.strict_audit_evidence.as_ref().is_some_and(|audit| {
                         super::recovery_audit::verify_strict_audit_evidence(
-                            &self.world,
+                            local_world,
                             audit,
                             now_ms,
                         )
@@ -437,8 +452,16 @@ impl ViewerRuntimeLiveServer {
                 None,
             )
         })?;
-        let outcome = self
-            .world
+        let local_world = self.world.local_world().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local rollback readiness is unavailable in WorldService mirror mode",
+                None,
+                None,
+                None,
+            )
+        })?;
+        let outcome = local_world
             .rollback_nonce_outcome(&authorization_nonce)
             .ok_or_else(|| {
                 recovery_error(
@@ -478,8 +501,7 @@ impl ViewerRuntimeLiveServer {
                 source_event_id: entry.source_event_id,
             })
             .collect::<Vec<_>>();
-        let current_state_root = self
-            .world
+        let current_state_root = local_world
             .execution_state_identity()
             .map(|identity| identity.state_root_hash)
             .map_err(|err| {
@@ -493,7 +515,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         if let Some(audit) = audit_evidence.as_ref() {
             let valid = super::recovery_audit::verify_strict_audit_evidence(
-                &self.world,
+                local_world,
                 audit,
                 current_unix_time_ms(),
             )
@@ -518,11 +540,11 @@ impl ViewerRuntimeLiveServer {
         let evidence = crate::runtime::RollbackReadinessEvidence {
             target_root_matches: current_state_root == outcome.target_state_root,
             epoch_matches: self.reorg_epoch == outcome.committed_reorg_epoch,
-            drift_free: self.world.first_tick_consensus_drift().is_none(),
-            consensus_chain_valid: self.world.verify_tick_consensus_chain().is_ok(),
+            drift_free: local_world.first_tick_consensus_drift().is_none(),
+            consensus_chain_valid: local_world.verify_tick_consensus_chain().is_ok(),
             receipt_retrievable: true,
         };
-        let mut blockers = match self.world.rollback_readiness(
+        let mut blockers = match local_world.rollback_readiness(
             authorization_nonce.as_str(),
             affected_events.as_slice(),
             &evidence,
@@ -626,7 +648,15 @@ impl ViewerRuntimeLiveServer {
                 None,
             )
         })?;
-        let candidate_world = self.world.clone();
+        let candidate_world = self.world.local_world().cloned().ok_or_else(|| {
+            recovery_error(
+                "world_service_mode_required",
+                "local rollback readiness commit is unavailable in WorldService mirror mode",
+                None,
+                None,
+                None,
+            )
+        })?;
         match self.commit_authoritative_recovery_envelope(&candidate_world, &metadata) {
             Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::Committed(_)) => {
                 self.rollback_readiness = candidate_readiness;

@@ -20,12 +20,9 @@ fn typed_page_transfer_lists_separate_raw_edges_and_refuses_page_or_original_quo
             &mut WorldFieldReadContextV1 {
                 root: &roots.state[0],
                 state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages, &memory, &mut reads,
+                ),
                 key_work: &mut keys,
                 semantic_bytes: 4096,
                 record_bytes: 8192,
@@ -165,12 +162,9 @@ fn actual_final_unique_page_put_io_or_cancel_never_returns_a_completed_set() {
             &mut WorldFieldReadContextV1 {
                 root: &roots.state[0],
                 state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages, &memory, &mut reads,
+                ),
                 key_work: &mut keys,
                 semantic_bytes: 4096,
                 record_bytes: 8192,
@@ -209,12 +203,9 @@ fn actual_final_unique_page_put_io_or_cancel_never_returns_a_completed_set() {
             &mut WorldFieldReadContextV1 {
                 root: &roots.state[0],
                 state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages, &memory, &mut reads,
+                ),
                 key_work: &mut keys,
                 semantic_bytes: 4096,
                 record_bytes: 8192,

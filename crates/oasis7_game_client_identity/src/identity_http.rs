@@ -8,9 +8,9 @@ pub(super) fn now_ms() -> u64 {
 }
 pub(super) fn validate_config(config: &IdentityClientConfig) -> Result<(), String> {
     let url = reqwest::Url::parse(&config.endpoint).map_err(|_| "invalid identity endpoint")?;
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     let loopback = false;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let loopback = config.test_loopback
         && url
             .host_str()
@@ -39,10 +39,10 @@ pub(super) fn validate_config(config: &IdentityClientConfig) -> Result<(), Strin
     Ok(())
 }
 const MAX_RETRY_AFTER_SECS: u64 = 300;
-pub(crate) const DEFAULT_COOLDOWN_SECS: u64 = 1;
+pub const DEFAULT_COOLDOWN_SECS: u64 = 1;
 
 #[derive(Debug, Clone)]
-pub(crate) enum IdentityHttpError {
+pub enum IdentityHttpError {
     HttpStatus {
         status: u16,
         error_code: String,
@@ -54,7 +54,7 @@ pub(crate) enum IdentityHttpError {
 }
 
 impl IdentityHttpError {
-    pub(crate) fn into_message(self) -> String {
+    pub fn into_message(self) -> String {
         match self {
             Self::HttpStatus { message, .. } | Self::Transport(message) | Self::Other(message) => {
                 message
@@ -69,10 +69,7 @@ pub(crate) fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<
     Some(Duration::from_secs(secs.clamp(1, MAX_RETRY_AFTER_SECS)))
 }
 
-pub(crate) fn discovery_status_error(
-    prefix: &str,
-    response: &reqwest::blocking::Response,
-) -> String {
+pub fn discovery_status_error(prefix: &str, response: &reqwest::blocking::Response) -> String {
     if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
         if let Some(retry_after) = parse_retry_after(response.headers()) {
             return format!(

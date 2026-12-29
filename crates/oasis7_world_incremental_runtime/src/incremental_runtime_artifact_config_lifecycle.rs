@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     incremental_field_member::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
-    incremental_inventory_value_read::InventoryValueReader,
 };
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
@@ -59,13 +58,7 @@ where
             .map_err(ValueTreeError::Memory)?;
         let before = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             overlay::resolve_record(
                 change.field,
                 change.key,

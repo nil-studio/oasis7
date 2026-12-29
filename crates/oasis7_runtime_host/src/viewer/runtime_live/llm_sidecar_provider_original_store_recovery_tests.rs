@@ -176,7 +176,7 @@ fn hosted_terminal_receipt_fence_precedes_projection_settlement_and_feedback() {
         oasis7_simulator::WorldScenario::Minimal,
     ))
     .unwrap();
-    let (pending, receipt) = service_receipt(cognition, &server.world);
+    let (pending, receipt) = service_receipt(cognition, server.world.test_world());
     // B is independently accepted by this authority, but this attempt has
     // already durably committed A. Finalization must reject B before effects.
     owner

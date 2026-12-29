@@ -12,7 +12,7 @@ fn fixture() -> (
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    let base_world = server.world.clone();
+    let base_world = server.world.test_world().clone();
     let (session, original, listener) = reset_fixture(&mut server, &base_world);
     (server, session, original, listener)
 }
@@ -22,7 +22,7 @@ fn reset_fixture(
     base_world: &RuntimeWorld,
 ) -> (RuntimeLiveSession, GameplayActionRequest, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    server.world = base_world.clone();
+    server.world.replace_test_world(base_world.clone());
     server.session_policy = RuntimeSessionPolicy::default();
     server.session_revoke_metadata.clear();
     server.llm_sidecar.player_auth_last_nonce.clear();
@@ -113,7 +113,8 @@ fn reset_fixture(
             },
             view: {
                 let mut projection =
-                    crate::world_service::projection::from_world(&server.world, None).unwrap();
+                    crate::world_service::projection::from_world(server.world.test_world(), None)
+                        .unwrap();
                 projection.runtime_binding = None;
                 projection
             },
@@ -311,7 +312,7 @@ fn original_lookup_after_restart_uses_signed_registration_and_never_submits() {
     let mut host =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    let base_world = host.world.clone();
+    let base_world = host.world.test_world().clone();
     for revoke_before_publish in [false, true] {
         let (mut session, original, listener) = reset_fixture(&mut host, &base_world);
         let server = host;
@@ -390,7 +391,7 @@ fn original_lookup_denies_asserted_foreign_revoked_and_tampered_contexts_without
     let mut host =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    let base_world = host.world.clone();
+    let base_world = host.world.test_world().clone();
     for failure in [
         "asserted",
         "foreign",
@@ -457,7 +458,7 @@ fn original_lookup_overload_history_and_mismatched_receipts_never_become_rejecti
     let mut host =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
-    let base_world = host.world.clone();
+    let base_world = host.world.test_world().clone();
     for response in ["overload", "history", "mismatch"] {
         let (mut session, original, listener) = reset_fixture(&mut host, &base_world);
         let server = host;

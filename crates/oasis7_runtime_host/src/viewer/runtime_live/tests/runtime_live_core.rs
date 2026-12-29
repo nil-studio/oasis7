@@ -205,6 +205,7 @@ fn hosted_local_mock_seeded_agent_negotiates_prompt_control_result_capability() 
     );
     server
         .world
+        .test_world_mut()
         .install_test_provider_capability_fixture("agent-0")
         .expect("install proof-bearing Hosted local-mock capability context");
 
@@ -990,7 +991,7 @@ fn assert_unnegotiated_prompt_writes_do_not_change_state(
             "prompt_profiles": server.llm_sidecar.prompt_profiles,
             "player_auth_last_nonce": server.llm_sidecar.player_auth_last_nonce,
             "agent_player_bindings": server.llm_sidecar.agent_player_bindings,
-            "capability_contexts": server.world.capability_invocation_contexts(),
+            "capability_contexts": server.world.test_world().capability_invocation_contexts(),
             "provider_contexts_empty": server.llm_sidecar.provider_contexts_empty(),
             "result_ledger_len": server.prompt_control_authority.result_ledger.len(),
             "pending_virtual_events": format!("{:?}", server.pending_virtual_events),

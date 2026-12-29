@@ -18,11 +18,16 @@ fn projection_server(service: bool) -> ViewerRuntimeLiveServer {
             .unwrap(),
         );
     });
-    server.world = crate::world::new_with_state(view.projection().state.clone());
+    server
+        .world
+        .replace_test_world(crate::world::new_with_state(
+            view.projection().state.clone(),
+        ));
     if service {
         server.install_test_recovery_view(view);
     } else {
         server.config.world_service = None;
+        server.world.sync_mode(false);
         server.verified_world_view = None;
         server.published_recovery_projection = None;
         server
@@ -158,7 +163,7 @@ fn post_ack_settled_recipe_populates_outcome_dispatch_and_harvest_header() {
     let mut owner = register(&mut server);
     server.advance_owner_acknowledged_seq("owner", "a");
     let mut snap = server.world.snapshot();
-    let mut journal = server.world.journal().clone();
+    let mut journal = server.world.test_world().journal().clone();
     let next_id = snap.last_event_id.saturating_add(1);
     journal.events.push(crate::runtime::WorldEvent {
         id: next_id,
@@ -184,7 +189,9 @@ fn post_ack_settled_recipe_populates_outcome_dispatch_and_harvest_header() {
     snap.journal_len = journal.events.len();
     snap.last_event_id = next_id;
     snap.journal_commitment.clear();
-    server.world = crate::world::from_snapshot(snap, journal).unwrap();
+    server
+        .world
+        .replace_test_world(crate::world::from_snapshot(snap, journal).unwrap());
     let pg = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]
@@ -284,7 +291,7 @@ fn subsurface_projection_masks_unrevealed_and_promotes_revealed_pivot() {
     let mut server = projection_server(false);
     let mut owner = register(&mut server);
     let mut snap = server.world.snapshot();
-    let journal = server.world.journal().clone();
+    let journal = server.world.test_world().journal().clone();
     let mut reg = SubsurfaceDiscoveryRegistryV1 {
         rule_version: SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 {
             rule_manifest_version: 1,
@@ -306,7 +313,9 @@ fn subsurface_projection_masks_unrevealed_and_promotes_revealed_pivot() {
         },
     );
     snap.state.store_subsurface_discovery_registry(&reg);
-    server.world = crate::world::from_snapshot(snap.clone(), journal.clone()).unwrap();
+    server
+        .world
+        .replace_test_world(crate::world::from_snapshot(snap.clone(), journal.clone()).unwrap());
     let unrevealed_pg = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]
@@ -345,7 +354,9 @@ fn subsurface_projection_masks_unrevealed_and_promotes_revealed_pivot() {
         },
     );
     snap.state.store_subsurface_discovery_registry(&reg);
-    server.world = crate::world::from_snapshot(snap, journal).unwrap();
+    server
+        .world
+        .replace_test_world(crate::world::from_snapshot(snap, journal).unwrap());
     let revealed_pg = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]
@@ -414,7 +425,7 @@ fn service_record_derives_badges_and_isolates_owner_private_callsign() {
     snap.state
         .set_agent_custom_callsign("a", "owner", "Iron Vanguard")
         .unwrap();
-    let mut journal = server.world.journal().clone();
+    let mut journal = server.world.test_world().journal().clone();
     let next_id = snap.last_event_id.saturating_add(1);
     journal.events.push(crate::runtime::WorldEvent {
         id: next_id,
@@ -440,7 +451,9 @@ fn service_record_derives_badges_and_isolates_owner_private_callsign() {
     snap.journal_len = journal.events.len();
     snap.last_event_id = next_id;
     snap.journal_commitment.clear();
-    server.world = crate::world::from_snapshot(snap, journal).unwrap();
+    server
+        .world
+        .replace_test_world(crate::world::from_snapshot(snap, journal).unwrap());
 
     let owner_pg = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
@@ -470,8 +483,10 @@ fn service_record_derives_badges_and_isolates_owner_private_callsign() {
     let claim = transferred.state.agent_claims.get_mut("a").unwrap();
     claim.claim_owner_id = "new_owner".into();
     claim.control_source.as_mut().unwrap().acquisition_sequence = 2;
-    let journal = server.world.journal().clone();
-    server.world = crate::world::from_snapshot(transferred, journal).unwrap();
+    let journal = server.world.test_world().journal().clone();
+    server
+        .world
+        .replace_test_world(crate::world::from_snapshot(transferred, journal).unwrap());
     let post_transfer = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]
@@ -521,8 +536,10 @@ fn cliffhanger_window_bounds_and_owner_scoping() {
                 ready_at: 100,
             },
         );
-        let journal = server.world.journal().clone();
-        server.world = crate::world::from_snapshot(snap, journal).unwrap();
+        let journal = server.world.test_world().journal().clone();
+        server
+            .world
+            .replace_test_world(crate::world::from_snapshot(snap, journal).unwrap());
         let pg = wire(&ViewerResponse::Snapshot {
             snapshot: server.compat_snapshot_for_session(&mut owner),
         })["snapshot"]["player_gameplay"]
@@ -583,8 +600,10 @@ fn async_relief_echoes_sanitized_and_feed_harvest_count() {
         },
     );
     snap.state.store_spatial_beacon_registry(&registry);
-    let journal = server.world.journal().clone();
-    server.world = crate::world::from_snapshot(snap, journal).unwrap();
+    let journal = server.world.test_world().journal().clone();
+    server
+        .world
+        .replace_test_world(crate::world::from_snapshot(snap, journal).unwrap());
     let pg = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]
@@ -642,7 +661,10 @@ fn signed_custom_callsign_roundtrips_journal_and_rejects_non_owner() {
             .unwrap()["visible_custom_callsign"],
         "Vanguard"
     );
-    s.world = crate::world::from_snapshot(s.world.snapshot(), s.world.journal().clone()).unwrap();
+    let updated_world =
+        crate::world::from_snapshot(s.world.snapshot(), s.world.test_world().journal().clone())
+            .unwrap();
+    s.world.replace_test_world(updated_world);
     let pg = wire(&ViewerResponse::Snapshot {
         snapshot: s.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]
@@ -673,7 +695,7 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
     use oasis7_runtime::DomainEvent::{MaterialTransferred, RecipeCompleted};
     let mut s = projection_server(false);
     let mut owner = register(&mut s);
-    let (mut snap, mut jr) = (s.world.snapshot(), s.world.journal().clone());
+    let (mut snap, mut jr) = (s.world.snapshot(), s.world.test_world().journal().clone());
     snap.state
         .agents
         .get_mut("a")
@@ -734,7 +756,8 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
     }
     (snap.journal_len, snap.last_event_id) = (jr.events.len(), id + 1);
     snap.journal_commitment.clear();
-    s.world = crate::world::from_snapshot(snap, jr).unwrap();
+    s.world
+        .replace_test_world(crate::world::from_snapshot(snap, jr).unwrap());
     let pg = wire(&ViewerResponse::Snapshot {
         snapshot: s.compat_snapshot_for_session(&mut owner),
     })["snapshot"]["player_gameplay"]

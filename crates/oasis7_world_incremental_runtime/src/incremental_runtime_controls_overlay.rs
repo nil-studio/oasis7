@@ -38,13 +38,7 @@ pub fn read_runtime_control_overlay_v1<
     max_text_bytes: u64,
     output: &mut impl Write,
 ) -> Result<RuntimeControlReadV1, WorldFieldOverlayErrorV1> {
-    let mut records = InventoryValueReader {
-        values: &mut ctx.values,
-        key_work: &mut *ctx.key_work,
-        semantic_bytes: ctx.semantic_bytes,
-        record_bytes: ctx.record_bytes,
-        cancelled: &mut ctx.cancelled,
-    };
+    let mut records = crate::inventory_reader!(ctx);
     let error = &mut ctx.take_state_error;
     ctx.transaction.contribute(|tx| {
         if records.values.class != MemoryClass::Ordinary || !tx.uses_budget(records.values.memory) {
@@ -119,13 +113,7 @@ pub fn change_runtime_control_overlay_v1<
         };
         let (key, current) = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut combined);
             let (key, id, length) = required_member(field.descriptor(), tx, &mut records, error)?;
             let value = read_value(
                 field,

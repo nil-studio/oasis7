@@ -211,6 +211,39 @@ const STRUCTURED_GAMEPLAY_REASON_CODES = {
       "Refresh the world snapshot to verify current state and available actions; never resend an unknown request as a fresh action.",
     ],
   },
+  insufficient_resource: {
+    label: ["资源不足", "Insufficient Resource"],
+    message: [
+      "当前可用资源不足，无法完成该玩法动作。",
+      "Insufficient resources available to complete this gameplay action.",
+    ],
+    hint: [
+      "请先补充所需资源或调整动作规模，刷新快照后再试。",
+      "Replenish the required resources or adjust the action scope, then refresh the snapshot before retrying.",
+    ],
+  },
+  factory_not_found: {
+    label: ["设施不存在", "Factory Not Found"],
+    message: [
+      "目标设施在权威世界状态中不存在或尚未同步。",
+      "The target factory does not exist in the authoritative world state or has not synced yet.",
+    ],
+    hint: [
+      "请刷新世界快照核对当前设施列表与归属状态，再选择可用设施。",
+      "Refresh the world snapshot to verify available factories and ownership before selecting a target.",
+    ],
+  },
+  invalid_amount: {
+    label: ["数量无效", "Invalid Amount"],
+    message: [
+      "提交的数量参数无效或超出允许范围。",
+      "The submitted amount is invalid or out of the allowed range.",
+    ],
+    hint: [
+      "请检查动作数量参数（需为有效的正数且在允许范围内）后重新提交。",
+      "Verify that the action amount is a valid positive value within the allowed range before retrying.",
+    ],
+  },
   action_rejected: {
     label: ["动作被拒绝", "Action Rejected"],
     message: [
@@ -238,6 +271,15 @@ export function normalizeStructuredGameplayCode(value) {
   }
   if (compact.includes("worldserviceintentexpired") || lower.includes("world_service_intent_expired") || lower.includes("intent_expired") || lower.includes("intent expired")) {
     return "world_service_intent_expired";
+  }
+  if ((compact.includes("insufficientresource") || lower.includes("insufficient_resource") || lower.includes("insufficient resource")) && !lower.includes("electricity") && !compact.includes("electricity")) {
+    return "insufficient_resource";
+  }
+  if (compact.includes("factorynotfound") || lower.includes("factory_not_found") || lower.includes("factory not found")) {
+    return "factory_not_found";
+  }
+  if (compact.includes("invalidamount") || lower.includes("invalid_amount") || lower.includes("invalid amount")) {
+    return "invalid_amount";
   }
   if (lower === "action_rejected" || compact === "actionrejected") {
     return "action_rejected";

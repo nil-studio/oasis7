@@ -108,11 +108,19 @@ impl ViewerRuntimeLiveServer {
                         ),
                     }
                     !self.world.state().agents.is_empty()
-                        && !self.world.capability_invocation_contexts().is_empty()
+                        && !self
+                            .world
+                            .read_world()
+                            .capability_invocation_contexts()
+                            .is_empty()
                 } else {
                     !self.hosted_local_mock_test_lane_active
                         || (!self.world.state().agents.is_empty()
-                            && !self.world.capability_invocation_contexts().is_empty())
+                            && !self
+                                .world
+                                .read_world()
+                                .capability_invocation_contexts()
+                                .is_empty())
                 };
                 if version >= 2 {
                     // Local mock recovery still inspects the starter binding

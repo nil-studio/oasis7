@@ -1,4 +1,5 @@
 import { scheduleCanonicalGoalPending, applyCommittedChatAck, canonicalAckMatches } from "./viewer_canonical_goal_module.js";
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 export function createViewerSemanticQueueChatModule({
   state,
@@ -197,11 +198,14 @@ export function createViewerSemanticQueueChatModule({
         feedback.canonicalRetryCount = 0;
         feedback.stage = "sent"; feedback.effect = "agent_chat request sent; waiting for ack";
         state.lastChatFeedback = feedback;
-        sendJson({ type: "agent_chat", request });
-        scheduleAgentChatAckTimeout(feedback);
-        state.chatDraft.message = "";
-        state.chatDraft.dirty = false;
-        render();
+        sendGuardedJson(sendJson, { type: "agent_chat", request }, {
+          onAfterSend: () => {
+            scheduleAgentChatAckTimeout(feedback);
+            state.chatDraft.message = "";
+            state.chatDraft.dirty = false;
+            render();
+          },
+        });
       },
     });
     render();
