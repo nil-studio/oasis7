@@ -1064,12 +1064,12 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn("contains(github.event.pull_request.body, '[compare-callback-crossover]')",job)
         self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-meter]')",job)
         probe = self.load_probe(job)
-        env = dict(os.environ,ARTIFACT_METER="false",CALLBACK_CROSSOVER="true",REQUEST_DIGEST="false",PREPARATION_STACK="false",
+        env = dict(os.environ,FRAME_OWNERSHIP="false",ARTIFACT_METER="false",CALLBACK_CROSSOVER="true",REQUEST_DIGEST="false",PREPARATION_STACK="false",
                    ARTIFACT_REPLAY="true",REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",
                    TIERED="false",FIXED_RUN="false",RESERVE="true",ADAPTER="false",CHARGE="true",
                    SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true",BOUND_SOURCE="false")
         guard = job[job.index('          if [[ "${ARTIFACT_METER:-false}"'):job.index('          if [[ "$TIERED"')]
-        for bad in (dict(ARTIFACT_METER="true",CALLBACK_CROSSOVER="false"),dict(ARTIFACT_REPLAY="false"),dict(PREPARATION_STACK="true"),dict(REQUEST_DIGEST="true")):
+        for bad in (dict(FRAME_OWNERSHIP="true"),dict(ARTIFACT_METER="true",CALLBACK_CROSSOVER="false"),dict(ARTIFACT_REPLAY="false"),dict(PREPARATION_STACK="true"),dict(REQUEST_DIGEST="true")):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,**bad},capture_output=True).returncode,0)
         block = job[job.index("            local arm=stream"):job.index("            local position=last")]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n}\nmeasure "$1"'
@@ -1097,6 +1097,16 @@ class RulePlanShortTests(unittest.TestCase):
             enabled = subprocess.run(["bash","-euc",cmd,"_",arm],env=dict(env,ARTIFACT_METER="true"),
                                      capture_output=True,text=True,check=True)
             self.assertEqual(enabled.stdout,args.stdout+"--setenv=OASIS7_BENCH_ARTIFACT_METER="+mode+"\n")
+            control = subprocess.run(["bash","-euc",cmd,"_",arm],
+                                     env=dict(env,ARTIFACT_METER="true",FRAME_OWNERSHIP="true"),
+                                     capture_output=True,text=True,check=True)
+            frame = "owned-sequence" if arm.startswith("base") else "sequence"
+            self.assertEqual(control.stdout,args.stdout+"--setenv=OASIS7_BENCH_ARTIFACT_METER="+frame+"\n")
+            probe["frame_control"] = True
+            self.assertEqual(probe["check_sequence"](name,[f"artifact-meter={frame} calls=2 bytes=7"]),(2,7))
+            with self.assertRaises(ValueError):
+                probe["check_sequence"](name,["artifact-meter=groups calls=2 bytes=7"])
+            probe["frame_control"] = False
             line = f"artifact-meter={mode} calls=2 bytes=7"
             self.assertEqual(probe["check_sequence"](name,[line]),(2,7))
             other = "groups" if mode=="sequence" else "sequence"
@@ -1106,6 +1116,19 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(len({pair for order in orders for pair in zip(order,order[1:])}),30)
         for left,right in zip(orders[:3],orders[3:],strict=True):
             self.assertEqual(left,right[::-1])
+
+    def test_frame_comparison_separates_subscriptions_from_rule_batches(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-frame-ownership]')",job)
+        count = self.load_probe(job)["call_inventory"]
+        row = dict(scenario_id="edge",row_count=257,batch_rows=256,node_count=4,subscriber_fanout=2,
+                   steady_state_ticks=1,host_ticks=[dict(batches=8)],worker_ticks=[dict(calls=10,spawns=10)],
+                   worker_calls=10)
+        self.assertEqual(count([row])["edge"],dict(ticks=1,rule_batches=8,subscriptions=2,calls=10))
+        for bad in (dict(row_count=256),dict(subscriber_fanout=1),dict(worker_calls=8),
+                    dict(worker_ticks=[]),dict(host_ticks=[dict(batches=10)])):
+            with self.assertRaises(ValueError):
+                count([dict(row,**bad)])
 
     def test_worker_digest_changes_only_the_write_schedule(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
