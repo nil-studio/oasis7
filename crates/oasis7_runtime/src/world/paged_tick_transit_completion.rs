@@ -35,6 +35,7 @@ impl<'a> TransitCredit<'a> {
 }
 
 type Due = (u64, MaterialTransitPriority, ActionId);
+type PaidDueJobs = ReservedValue<Vec<MaterialTransitJobState>>;
 fn add(a: usize, b: usize) -> Result<usize> {
     a.checked_add(b).ok_or_else(invalid)
 }
@@ -90,28 +91,45 @@ impl TransitRows<'_> {
         Ok(fee.retain(std::collections::BinaryHeap::from(due).into_sorted_vec()))
     }
 
+    fn due_job_ref(
+        &self,
+        key: ActionId,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<&MaterialTransitJobState> {
+        pay_id_lookup(self.pending.len(), ctx)?;
+        pay_id_lookup(self.base.pending_material_transits.len(), ctx)?;
+        self.pending
+            .get(&key)
+            .or_else(|| self.base.pending_material_transits.get(&key))
+            .ok_or_else(invalid)
+    }
+
+    fn due_job_fields(
+        row: &MaterialTransitJobState,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<MemoryReservation> {
+        owned_fee(
+            [&row.requester_agent_id, &row.kind],
+            [&row.from_ledger, &row.to_ledger],
+            [row.route_id.as_deref(), row.path_id.as_deref()],
+            &row.route_ids,
+            maximum
+                .checked_sub(size_of::<MaterialTransitJobState>())
+                .ok_or_else(invalid)?,
+            ctx,
+        )
+    }
+
     fn due_job(
         &self,
         key: ActionId,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<ReservedValue<MaterialTransitJobState>> {
-        pay_id_lookup(self.pending.len(), ctx)?;
-        pay_id_lookup(self.base.pending_material_transits.len(), ctx)?;
-        let row = self
-            .pending
-            .get(&key)
-            .or_else(|| self.base.pending_material_transits.get(&key))
-            .ok_or_else(invalid)?;
+        let row = self.due_job_ref(key, ctx)?;
         let mut fee = reserve(size_of::<MaterialTransitJobState>(), maximum, ctx)?;
-        let mut child = owned_fee(
-            [&row.requester_agent_id, &row.kind],
-            [&row.from_ledger, &row.to_ledger],
-            [row.route_id.as_deref(), row.path_id.as_deref()],
-            &row.route_ids,
-            maximum.checked_sub(fee.bytes()).ok_or_else(invalid)?,
-            ctx,
-        )?;
+        let mut child = Self::due_job_fields(row, maximum, ctx)?;
         fee.merge(&mut child).map_err(|_| invalid())?;
         Ok(fee.retain(row.clone()))
     }
@@ -221,6 +239,42 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    /// Freeze the same ordered base + FIFO overlay as native settlement.
+    /// A row limit is a logical refusal. Physical failures poison the frame.
+    /// Keep the vector and each owned job charged through terminal validation.
+    pub(in crate::world) fn freeze_due_transit_jobs(
+        &self,
+        max_rows: usize,
+        maximum: usize,
+    ) -> Result<Option<PaidDueJobs>> {
+        let now = self.clock.time();
+        let due = self.contribute(|ctx| self.transit.census(now, maximum, ctx))?;
+        if due.len() > max_rows {
+            return Ok(None);
+        }
+        type Row = MaterialTransitJobState;
+        let mut fee = self.contribute(|ctx| {
+            reserve(
+                add(size_of::<Vec<Row>>(), mul(due.len(), size_of::<Row>())?)?,
+                maximum,
+                ctx,
+            )
+        })?;
+        let mut jobs = Vec::with_capacity(due.len());
+        for &(_, _, id) in due.iter() {
+            // The vector already owns the inline job storage. Charge only
+            // the dynamic fields before cloning each admitted row.
+            self.contribute(|ctx| {
+                let row = self.transit.due_job_ref(id, ctx)?;
+                let mut fields = TransitRows::due_job_fields(row, maximum, ctx)?;
+                fee.merge(&mut fields).map_err(|_| invalid())?;
+                jobs.push(row.clone());
+                Ok(())
+            })?;
+        }
+        Ok(Some(fee.retain(jobs)))
+    }
+
     /// Fix the source range before routing. A reducer may append its own
     /// audit events, but those cannot become additional source transits.
     // dark: #8600
@@ -685,6 +739,105 @@ mod tests {
     }
 
     #[test]
+    fn paid_snapshot_reads_the_private_fifo_overlay_and_releases_rows() {
+        use super::super::{super::build_factory::tests::with_frame_owner, tests::transfer};
+        let mut source = fixture();
+        source.submit_action(transfer(
+            MaterialLedgerId::site("target"),
+            100,
+            Some("a-route"),
+            false,
+        ));
+        let (owner, ()) = with_frame_owner(
+            source,
+            || false,
+            |frame, memory| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let _bodies = frame
+                    .contribute_material_transfer(&front, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(frame.transit.pending.len(), 1);
+                let now = frame.clock.time();
+                let before = memory.used();
+                let id = *frame.transit.pending.keys().next().unwrap();
+                assert!(
+                    !frame
+                        .transit
+                        .base
+                        .pending_material_transits
+                        .contains_key(&id)
+                );
+                // The real FIFO transfer is in flight. Exercise the exact due
+                // boundary on the same private row without publishing a Tick.
+                assert!(frame.transit.pending[&id].ready_at > now);
+                assert!(
+                    frame
+                        .freeze_due_transit_jobs(1, MAX)
+                        .unwrap()
+                        .unwrap()
+                        .is_empty()
+                );
+                frame.transit.pending.get_mut(&id).unwrap().ready_at = now;
+                assert!(frame.freeze_due_transit_jobs(0, MAX).unwrap().is_none());
+                assert_eq!(memory.used(), before);
+                let native = frame
+                    .contribute(|ctx| frame.transit.due_job(id, MAX, ctx))
+                    .unwrap();
+                let one_job = memory.used() - before;
+                drop(native);
+                let snapshot = frame.freeze_due_transit_jobs(1, MAX).unwrap().unwrap();
+                assert_eq!(snapshot.len(), 1);
+                assert_eq!(snapshot[0].job_id, id);
+                assert_eq!(
+                    memory.used() - before,
+                    one_job + size_of::<Vec<MaterialTransitJobState>>()
+                );
+                frame.transit.pending.get_mut(&id).unwrap().ready_at = now + 1;
+                assert_eq!(snapshot[0].ready_at, now);
+                drop(snapshot);
+                assert_eq!(memory.used(), before);
+                assert!(frame.transit.industry.settlements.is_empty());
+            },
+        );
+        assert!(
+            owner
+                .state()
+                .world
+                .state
+                .pending_material_transits
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn paid_snapshot_drops_earlier_rows_when_the_last_lookup_exceeds_the_cap() {
+        use super::super::super::build_factory::tests::with_frame_owner;
+        let mut source = world();
+        // Due order is 8, 9, 3. Only the final job exceeds the per-value cap.
+        source
+            .state
+            .pending_material_transits
+            .get_mut(&3)
+            .unwrap()
+            .kind = "x".repeat(8192);
+        let (owner, ()) = with_frame_owner(
+            source,
+            || false,
+            |frame, memory| {
+                let before = memory.used();
+                assert!(frame.freeze_due_transit_jobs(3, 4096).is_err());
+                assert_eq!(memory.used(), before);
+                frame
+                    .control
+                    .with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
+                assert!(frame.transit.industry.settlements.is_empty());
+            },
+        );
+        assert!(owner.state().world.journal.events.is_empty());
+    }
+
+    #[test]
     fn transit_loss_projection_rejects_an_underfunded_last_row_without_publication() {
         use super::super::super::build_factory::tests::with_frame_owner;
         let (owner, ()) = with_frame_owner(
@@ -740,13 +893,8 @@ mod tests {
                 let before = memory.used();
                 let mut input = Vec::new();
                 {
-                    let due = frame
-                        .contribute(|ctx| frame.transit.census(now, MAX, ctx))
-                        .unwrap();
-                    for &(_, _, id) in due.iter() {
-                        let job = frame
-                            .contribute(|ctx| frame.transit.due_job(id, MAX, ctx))
-                            .unwrap();
+                    let jobs = frame.freeze_due_transit_jobs(3, MAX).unwrap().unwrap();
+                    for job in jobs.iter() {
                         input.push(LossInput {
                             id: job.job_id,
                             amount: job.amount,
