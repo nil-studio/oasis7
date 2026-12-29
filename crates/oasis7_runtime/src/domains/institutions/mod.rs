@@ -10,6 +10,7 @@ pub use oasis7_runtime_paged_domain_steps::domains::institutions::escrow_adapter
 pub(crate) mod gameplay_alliance_admission;
 pub(crate) mod gameplay_meta_admission;
 pub(crate) mod gameplay_proposal_admission;
+pub(crate) mod gameplay_tally;
 pub(crate) mod gameplay_vote_admission;
 pub(crate) mod governance_authorization;
 mod governance_candidate_projection;
