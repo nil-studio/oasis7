@@ -9,20 +9,31 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { st
   let opening;
   const open = () => {
     if (!indexedDB?.open) return Promise.reject(new BrowserGameStorageError("indexeddb_unavailable"));
-    if (!opening) opening = new Promise((resolve, reject) => {
-      let request;
-      try { request = indexedDB.open("oasis7-browser-game-v1", 1); }
-      catch { reject(new BrowserGameStorageError("indexeddb_unavailable")); return; }
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains("records")) request.result.createObjectStore("records");
-      };
-      request.onsuccess = () => { const db = request.result;
-        db.onversionchange = () => { db.close(); opening = undefined; };
-        resolve(db);
-      };
-      request.onerror = () => reject(new BrowserGameStorageError("indexeddb_unavailable"));
-      request.onblocked = () => reject(new BrowserGameStorageError("indexeddb_blocked"));
-    });
+    if (!opening) {
+      let attempt;
+      let syncFailed = false;
+      attempt = new Promise((resolve, reject) => {
+        const failOpen = (code) => {
+          syncFailed = true;
+          if (attempt !== undefined && opening === attempt) opening = undefined;
+          reject(new BrowserGameStorageError(code));
+        };
+        let request;
+        try { request = indexedDB.open("oasis7-browser-game-v1", 1); }
+        catch { failOpen("indexeddb_unavailable"); return; }
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains("records")) request.result.createObjectStore("records");
+        };
+        request.onsuccess = () => { const db = request.result;
+          db.onversionchange = () => { db.close(); if (opening === attempt) opening = undefined; };
+          resolve(db);
+        };
+        request.onerror = () => failOpen("indexeddb_unavailable");
+        request.onblocked = () => failOpen("indexeddb_blocked");
+      });
+      if (!syncFailed) opening = attempt;
+      return attempt;
+    }
     return opening;
   };
   const transaction = async (key, mutate) => {

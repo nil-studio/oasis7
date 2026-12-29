@@ -68,7 +68,11 @@ export function createBrowserModelSession({ accountId, storage, locks, fetchImpl
     async beginExecution(revision) {
       if (disposed || checking || documentRef?.visibilityState !== "visible" || navigatorRef?.onLine === false) throw new BrowserModelStoreError("page_inactive");
       cancel();
+      const currentGeneration = ++generation;
       const started = await store.beginProbe(revision);
+      if (disposed || currentGeneration !== generation || documentRef?.visibilityState !== "visible" || navigatorRef?.onLine === false) {
+        throw new BrowserModelStoreError("stopped");
+      }
       executionRevision = started.revision;
       return () => store.credential(started.revision);
     },
