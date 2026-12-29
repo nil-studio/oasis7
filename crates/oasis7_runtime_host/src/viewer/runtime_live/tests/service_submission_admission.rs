@@ -935,7 +935,7 @@ fn world_service_participant_admission_policy_survives_world_reconstruction_and_
     let recovered_prepared = PreparedChainLinkedRuntimeUpdate::service_read(
         ws_config.read_authority().ok(),
         Some(&verified_view),
-        verified_view,
+        verified_view.clone(),
         Vec::new(),
         Vec::new(),
     )
