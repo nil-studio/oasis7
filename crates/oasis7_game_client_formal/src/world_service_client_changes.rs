@@ -1,6 +1,8 @@
 //! Ordinary Changes consume privately verified cursor lineage.
 use super::*;
-use crate::formal_business::{VerifiedFormalChangesCursorV1, VerifiedFormalChangesPageV1};
+use oasis7_game_client_formal_verifier::formal_business::{
+    VerifiedFormalChangesCursorV1, VerifiedFormalChangesPageV1,
+};
 
 impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     pub fn formal_changes_cursor(

@@ -178,12 +178,10 @@ fn private_goal_prepare_valid_signature_does_not_grant_foreign_or_stale_control(
 
 #[test]
 fn private_goal_prepare_batch_still_rechecks_every_current_control_field() {
-    #[cfg(feature = "signature-metrics")]
     signature_metrics::begin_scope();
     with_owner_signature_verification_batch(
         private_goal_prepare_valid_signature_does_not_grant_foreign_or_stale_control,
     );
-    #[cfg(feature = "signature-metrics")]
     {
         let metrics = signature_metrics::take_summary();
         assert!(metrics.memo_hits > 0);
@@ -341,7 +339,6 @@ fn scoped_goal_chain_nested_repeats_crypto_but_never_skips_receipt_semantics() {
     )
     .unwrap();
     let mut scope = StrictOwnerSignatureScope::default();
-    #[cfg(feature = "signature-metrics")]
     signature_metrics::begin_scope();
     verify_prepare_response_with_signature_scope(&original, &response, &pin, &mut scope).unwrap();
     verify_prepare_response_with_signature_scope(&original, &response, &pin, &mut scope).unwrap();
@@ -355,7 +352,6 @@ fn scoped_goal_chain_nested_repeats_crypto_but_never_skips_receipt_semantics() {
         ),
         (4, 2, 2, 2)
     );
-    #[cfg(feature = "signature-metrics")]
     assert_eq!(signature_metrics::take_summary().strict_attempts, 2);
     let mut bad = receipt;
     bad.reference_salt = "ab".repeat(32);

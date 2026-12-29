@@ -64,7 +64,7 @@ pub fn public_response(
     }
 }
 
-pub use oasis7_game_client_formal::membership::AuthenticatedMembershipObservation;
+pub use oasis7_game_client_formal_verifier::membership::AuthenticatedMembershipObservation;
 
 #[cfg(test)]
 #[path = "membership_tests.rs"]

@@ -40,6 +40,7 @@ oasis7_chain_live_services = { path = "../oasis7_chain_live_services" }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
 oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
+oasis7_game_client_formal_verifier = { path = "../oasis7_game_client_formal_verifier" }
 oasis7_client_storage = { path = "../oasis7_client_storage" }
 zeroize = "1"
 libc = "0.2"

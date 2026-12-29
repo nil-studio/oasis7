@@ -49,7 +49,7 @@ pub mod provider_context;
 pub mod provider_material;
 pub mod provider_material_codec;
 pub mod verified_view {
-    pub use oasis7_game_client_formal::verified_world_view::{
+    pub use oasis7_game_client_formal_verifier::verified_world_view::{
         CONTROLLED_PREREQUISITE_READ_SCOPE, ReadEvidencePolicy,
     };
     pub use oasis7_world_projection::VerifiedWorldView;

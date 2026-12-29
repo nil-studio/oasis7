@@ -9,7 +9,7 @@ use oasis7_agent_api::game::{
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 mod signature_memo;
-#[cfg(feature = "signature-metrics")]
+#[cfg(test)]
 pub mod signature_metrics;
 pub use signature_memo::with_owner_signature_verification_batch;
 
@@ -141,18 +141,18 @@ impl PreparedOwnerSignature {
     }
     /// Verifies precisely the owned bytes returned by canonical_bytes, with no serialization.
     pub fn verify_strict(&self) -> Result<(), String> {
-        #[cfg(feature = "signature-metrics")]
+        #[cfg(test)]
         let mut metrics = signature_metrics::Call::new();
         let public_key = self.key.to_bytes();
         if signature_memo::contains(&public_key, &self.signature, &self.canonical_bytes) {
-            #[cfg(feature = "signature-metrics")]
+            #[cfg(test)]
             {
                 metrics.memo_hit();
                 metrics.success();
             }
             return Ok(());
         }
-        #[cfg(feature = "signature-metrics")]
+        #[cfg(test)]
         metrics.strict_attempt(&public_key, &self.signature, &self.canonical_bytes);
         let result = verify_owner_signature_bytes_strict_v1(
             &self.key,
@@ -162,7 +162,7 @@ impl PreparedOwnerSignature {
         .map_err(str::to_owned);
         if result.is_ok() {
             signature_memo::record_success(public_key, self.signature, &self.canonical_bytes);
-            #[cfg(feature = "signature-metrics")]
+            #[cfg(test)]
             metrics.success();
         }
         result
@@ -188,7 +188,7 @@ pub fn prepare_owner_signature_strict<T: Serialize>(
     // Old public verify counts malformed envelopes/weak keys/encoding failures as
     // one failed call, with zero strict attempts. Successful prepare is counted
     // only by verify_strict, so the wrapper never double counts.
-    #[cfg(feature = "signature-metrics")]
+    #[cfg(test)]
     if result.is_err() {
         drop(signature_metrics::Call::new());
     }

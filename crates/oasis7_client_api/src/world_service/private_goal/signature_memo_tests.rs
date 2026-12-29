@@ -146,7 +146,6 @@ fn tuple_and_byte_capacity_fall_back_to_actual_strict_verification() {
     });
 }
 #[test]
-#[cfg(feature = "signature-metrics")]
 fn metrics_separate_memo_success_from_real_crypto_attempts() {
     use super::super::signature_metrics::{begin_scope, take_summary};
     let key = SigningKey::from_bytes(&[11; 32]);
