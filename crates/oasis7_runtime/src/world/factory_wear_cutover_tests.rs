@@ -41,10 +41,16 @@ use crate::{
         sequencer::LocalFlockSequencer,
     },
     world::{
+        ActiveRuleBinding,
         capability_authorization_command_stage::IndexedCommandControl,
         paged_actions::tests::{
             Pages, bootstrap_with_roots, limits, no_stop, pages, parent, quota, work,
         },
+        rule_plan_stage_dispatch::{
+            OrdinaryRuleGroupTarget, PreparedRuleStagePlan, RuleStageId, StageLogicalLedger,
+            execute_ordinary_rule_plan_group,
+        },
+        rules::factory_wear_rule_adapter::FactoryWearDomainAdapter,
         stage_s1_batch::{
             FactoryGenesis, FactoryInput, FactoryParent, FactoryProfile, FactoryStorage,
         },
@@ -147,17 +153,6 @@ fn build_cutover_base_world() -> World {
 
 #[test]
 fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
-    use std::cell::RefCell;
-
-    use crate::world::{
-        ActiveRuleBinding,
-        rule_plan_stage_dispatch::{
-            OrdinaryRuleGroupTarget, PreparedRuleStagePlan, RuleStageId, StageLogicalLedger,
-            execute_ordinary_rule_plan_group,
-        },
-        rules::factory_wear_rule_adapter::FactoryWearDomainAdapter,
-    };
-
     with_installed_worker(|memory, _| {
         let dir = temp_distfs_dir("ordinary_stage_admission");
         hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
@@ -169,7 +164,8 @@ fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
         let mut ledger = StageLogicalLedger::new(plan.host_usage());
         let mut sandbox = CountingSandbox::new();
         let world = fx.world_at(1);
-        let adapter = RefCell::new(FactoryWearDomainAdapter::new(world, world.state.time));
+        let forbidden =
+            || -> FactoryWearDomainAdapter<'static> { panic!("rejected target opened the source") };
         let wrong = OrdinaryRuleGroupTarget {
             stage: RuleStageId::PostFifoTransit,
             group_index: 0,
@@ -180,7 +176,7 @@ fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
         for other in [fx.world_at(0), fx.world_at(2)] {
             assert!(matches!(
                 execute_ordinary_rule_plan_group(
-                    other, &prepared, wrong, &adapter, &mut ledger, &mut sandbox,
+                    other, &prepared, wrong, forbidden, &mut ledger, &mut sandbox,
                     |_| panic!("unexpected event count"),
                 ),
                 Err(WorldError::DistributedValidationFailed { reason })
@@ -192,7 +188,7 @@ fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
                 world,
                 &prepared,
                 wrong,
-                &adapter,
+                forbidden,
                 &mut ledger,
                 &mut sandbox,
                 |_| panic!("unexpected event count"),
@@ -201,14 +197,14 @@ fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
         ));
         // Rejections leave the entire logical budget and single-use source available.
         assert_eq!(ledger, StageLogicalLedger::new(plan.host_usage()));
-        let receipt = execute_ordinary_rule_plan_group(
+        let (receipt, adapter) = execute_ordinary_rule_plan_group(
             world,
             &prepared,
             OrdinaryRuleGroupTarget {
                 stage: RuleStageId::PreFifo,
                 ..wrong
             },
-            &adapter,
+            || FactoryWearDomainAdapter::new(world, world.state.time),
             &mut ledger,
             &mut sandbox,
             |a| Ok(a.staged_event_bodies().len() as u64),
@@ -216,14 +212,89 @@ fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
         .unwrap();
         assert_eq!((receipt.calls_made, receipt.emitted_events), (0, 0));
         assert_eq!(sandbox.rule_plan_calls, 0);
-        assert!(
-            adapter
-                .into_inner()
-                .into_staged()
-                .unwrap()
-                .frozen_rows()
-                .is_empty()
+        assert!(adapter.into_staged().unwrap().frozen_rows().is_empty());
+    });
+}
+
+#[test]
+fn ordinary_group_keeps_completed_charges_but_withholds_unfunded_results() {
+    use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage};
+
+    with_installed_worker(|memory, _| {
+        let dir = temp_distfs_dir("ordinary_stage_event_limit");
+        hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
+        let mut base = build_cutover_base_world();
+        base.state.time = 1;
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&base, &dir, 8, 4, 1);
+        let ActiveRuleBinding::GovernedPlan(plan) = fx.mint_binding_at(memory, 2, 2) else {
+            panic!("expected governed activation");
+        };
+        let prepared = PreparedRuleStagePlan::new(&plan).unwrap();
+        let world = fx.world_at(2);
+        let target = OrdinaryRuleGroupTarget {
+            stage: RuleStageId::PreFifo,
+            group_index: 0,
+            read_point_cardinality: world.state.factories.len() as u64,
+        };
+        let limits = LogicalUsage {
+            calls: 3,
+            original_events: 2,
+            ..plan.host_usage()
+        };
+        let run = |ledger: &mut StageLogicalLedger, sandbox: &mut CountingSandbox| {
+            execute_ordinary_rule_plan_group(
+                world,
+                &prepared,
+                target,
+                || FactoryWearDomainAdapter::new(world, world.state.time),
+                ledger,
+                sandbox,
+                |a| {
+                    assert!(a.is_staged());
+                    assert_eq!(a.staged_event_bodies().len(), 2);
+                    Ok(a.staged_event_bodies().len() as u64)
+                },
+            )
+        };
+
+        // Earlier work consumed one event. All three batches run, but the
+        // final pair of events no longer fits and no staged adapter escapes.
+        let mut short = StageLogicalLedger::new(limits);
+        let prior = LogicalUsage {
+            original_events: 1,
+            ..Default::default()
+        };
+        let reservation = short.reserve(prior).unwrap();
+        short.settle(reservation, prior).unwrap();
+        let mut sandbox = CountingSandbox::new();
+        assert!(matches!(
+            run(&mut short, &mut sandbox),
+            Err(WorldError::DistributedValidationFailed { reason })
+                if reason.contains("original_events budget exceeded")
+        ));
+        assert_eq!(sandbox.rule_plan_calls, 3);
+        let charged = short.accounting().used();
+        assert_eq!((charged.calls, charged.original_events), (3, 1));
+        assert_eq!(short.accounting().outstanding(), LogicalUsage::default());
+
+        // Replay on a fresh candidate at the exact limit. All non-event
+        // debits must match the failed candidate, including wire sizes.
+        let mut exact = StageLogicalLedger::new(limits);
+        let (receipt, adapter) = run(&mut exact, &mut sandbox).unwrap();
+        assert_eq!(sandbox.rule_plan_calls, 6);
+        assert_eq!((receipt.calls_made, receipt.emitted_events), (3, 2));
+        assert_eq!(
+            adapter.into_staged().unwrap().staged_event_bodies().len(),
+            2
         );
+        assert_eq!(
+            exact.accounting().used(),
+            LogicalUsage {
+                original_events: 2,
+                ..charged
+            }
+        );
+        assert_eq!(exact.accounting().outstanding(), LogicalUsage::default());
     });
 }
 

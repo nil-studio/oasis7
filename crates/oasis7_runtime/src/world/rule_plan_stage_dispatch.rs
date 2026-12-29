@@ -511,6 +511,11 @@ impl StageLogicalLedger {
             inner: LogicalBudgetArithmetic::new(limit),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn accounting(&self) -> LogicalBudgetArithmetic {
+        self.inner
+    }
 }
 
 impl LogicalBudgetPort for StageLogicalLedger {
@@ -711,16 +716,18 @@ pub(crate) fn derive_ordinary_stage_binding(
 
 /// Execute one single-node, single-sink governed `RulePlan` group on an ordinary
 /// [`World`] under unified live artifact authentication, logical budgeting, and
-/// `original_events` accounting.
+/// `original_events` accounting. Keep the sink private through the last check:
+/// a staged group is only available together with its accepted receipt. Earlier
+/// charges remain on the caller's ledger even when the candidate must be dropped.
 pub(crate) fn execute_ordinary_rule_plan_group<A, F>(
     world: &World,
     prepared: &PreparedRuleStagePlan<'_>,
     target: OrdinaryRuleGroupTarget,
-    adapter: &RefCell<A>,
+    make_adapter: impl FnOnce() -> A,
     ledger: &mut StageLogicalLedger,
     sandbox: &mut dyn ModuleSandbox,
     count_emitted_events: F,
-) -> Result<OrdinaryRuleGroupExecutionReceipt, WorldError>
+) -> Result<(OrdinaryRuleGroupExecutionReceipt, A), WorldError>
 where
     A: SourcePort + SinkPort,
     F: FnOnce(&A) -> Result<u64, WorldError>,
@@ -932,8 +939,9 @@ where
         live_bytes: proj_group.live_bytes,
     };
 
-    let mut src_port = SharedDomainPort(adapter);
-    let mut sink_port = SharedDomainPort(adapter);
+    let adapter = RefCell::new(make_adapter());
+    let mut src_port = SharedDomainPort(&adapter);
+    let mut sink_port = SharedDomainPort(&adapter);
     let mut runner = StageSandboxNodeRunner {
         sandbox,
         ctx: &mut ctx,
@@ -973,12 +981,8 @@ where
         )));
     }
 
-    let emitted_events = {
-        let borrowed = adapter
-            .try_borrow()
-            .map_err(|_| reject("governed RulePlan adapter borrow conflict"))?;
-        count_emitted_events(&borrowed)?
-    };
+    let adapter = adapter.into_inner();
+    let emitted_events = count_emitted_events(&adapter)?;
     if emitted_events > proj_group.original_events {
         return Err(reject(
             "governed RulePlan original_events group bound exceeded",
@@ -999,14 +1003,15 @@ where
         ))
     })?;
 
-    Ok(OrdinaryRuleGroupExecutionReceipt {
+    let receipt = OrdinaryRuleGroupExecutionReceipt {
         stage,
         group_index,
         execution_id: binding.execution,
         candidate_read_point: binding.candidate_read_point,
         calls_made: runner.calls_made,
         emitted_events,
-    })
+    };
+    Ok((receipt, adapter))
 }
 
 #[cfg(test)]
