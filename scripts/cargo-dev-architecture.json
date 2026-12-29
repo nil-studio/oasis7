@@ -3025,7 +3025,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3038,7 +3038,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the chain command and local node profile tied to the native network host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3051,7 +3051,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the full process test tier inclusive of the required tier and forward it to the host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3064,7 +3064,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep local viewer test builds and their host fixtures on the same required tier.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3077,7 +3077,7 @@
           "crates/oasis7_chain_entry/Cargo.toml",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward the executable engine selection and retain the provider restart fixture.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3091,7 +3091,7 @@
           "default",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3105,7 +3105,7 @@
           "default",
           "oasis7_chain_runtime/default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3119,7 +3119,7 @@
           "default",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve both shipping entry capabilities and the host default feature identity in the ECS graph.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3133,7 +3133,7 @@
           "node-libp2p",
           "oasis7_chain_runtime/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the chain command and local node profile tied to the native network host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3147,7 +3147,7 @@
           "test_tier_full",
           "oasis7_chain_runtime/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the full process test tier inclusive of the required tier and forward it to the host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3161,7 +3161,7 @@
           "test_tier_full",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the full process test tier inclusive of the required tier and forward it to the host.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3175,7 +3175,7 @@
           "test_tier_required",
           "oasis7_chain_runtime/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep local viewer test builds and their host fixtures on the same required tier.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3189,7 +3189,7 @@
           "wasmtime",
           "oasis7_chain_runtime/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward the executable engine selection and retain the provider restart fixture.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3206,7 +3206,7 @@
           "<unconditional>",
           "oasis7_chain_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward node and engine capabilities from the executable without enabling them in minimal builds.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3223,7 +3223,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Use the node-selected transport in the host process test without enabling libp2p by default.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3240,7 +3240,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the provider restart fixture on the explicit runtime feature set.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3257,7 +3257,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_wasm_executor"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the executable provider restart fixture on the host-selected Wasm engine.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -3274,7 +3274,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the local server TLS consumer from enabling the world service default feature.",
         "owner_role": "repository_health_engineer",
         "issue": 11322,
@@ -5488,6 +5488,9 @@
         },
         {
           "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_task_read_api"
         }
       ],
       "kinds": [
@@ -11478,6 +11481,318 @@
         "default",
         "lightweight",
         "wasm32",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "task-read-api",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_task_read_api",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        },
+        {
+          "name": "action_seed_codegen"
+        },
+        {
+          "name": "oasis7_local_wal"
+        },
+        {
+          "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_transport_storage"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_cas"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_client_storage"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_context"
+        },
+        {
+          "name": "oasis7_custody_core"
+        },
+        {
+          "name": "oasis7_dev_test_worker"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_executable_image"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_hosted_access"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_local_signer"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_net_core"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_observability"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_provider_local_bridge"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_wasm_build"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "oasis7_wasm_materializer"
+        },
+        {
+          "name": "oasis7_wasm_orchestrator"
+        },
+        {
+          "name": "oasis7_wasm_rule_sdk"
+        },
+        {
+          "name": "oasis7_wasm_router"
+        },
+        {
+          "name": "oasis7_wasm_store"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_owned_graph"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "pixel_world_bridge"
+        },
+        {
+          "name": "reqwest"
+        },
+        {
+          "name": "scenario_test_runner"
+        },
+        {
+          "name": "tokio"
+        },
+        {
+          "name": "wasm_build_suite"
+        },
+        {
+          "name": "wasm_module_observe"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "host",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "Read-only bindings and bounded wire parsing over agent and client contracts, without the gateway, SDK or host capabilities."
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "host",
         "unit-tests"
       ],
       "test_kinds": [

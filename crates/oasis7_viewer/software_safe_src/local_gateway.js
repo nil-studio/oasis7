@@ -58,7 +58,7 @@ const STATUS_COPY = {
   verifying_world: () => pickCopy("正在核对世界与签名…", "Verifying world and signatures…"),
   retained_after_op: n => pickCopy(
     "还有 " + n + " 个操作待确认，请稍后恢复。",
-    n + " action(s) still awaiting confirmation; resume shortly.",
+    (n === 1 ? "1 action" : n + " actions") + " still awaiting confirmation; resume shortly.",
   ),
   delegated_ready: () => pickCopy("已授权，可以建造冶炼炉。", "Authorized. Ready to build the smelter."),
   verified_pending_refreshed: () => pickCopy("已核对待确认操作并刷新资源。", "Verified pending actions and refreshed resources."),
@@ -88,7 +88,7 @@ const STATUS_COPY = {
   ),
   startup_read_unavailable: () => pickCopy(
     "本地世界网关暂时不可达。请确认启动器仍在运行，然后点击“刷新资源”重试。",
-    "Local world gateway is temporarily unreachable. Confirm the Launcher is running, then click "Refresh Resources" to retry.",
+    "Local world gateway is temporarily unreachable. Confirm the Launcher is running, then click \"Refresh Resources\" to retry.",
   ),
   owner_key_missing: () => pickCopy(
     "此浏览器配置中缺少原本地世界签名密钥。请使用绑定时的原浏览器配置从启动器重新打开。",
@@ -140,7 +140,8 @@ function draw(snapshot) {
     : continuation.retained
     ? pickCopy(
       "本机还有 " + continuation.retained + " 个原件待确认。请点击“恢复待确认操作”。",
-      continuation.retained + " signed original(s) pending confirmation on this device. Click \"Resume Pending Actions\".",
+      (continuation.retained === 1 ? "1 signed original" : continuation.retained + " signed originals")
+        + " pending confirmation on this device. Click \"Resume Pending Actions\".",
     )
     : "";
 }

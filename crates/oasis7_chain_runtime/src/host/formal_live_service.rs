@@ -71,7 +71,8 @@ mod issuer;
 mod participant;
 #[path = "formal_live_participant_owner.rs"]
 mod participant_owner;
-const MAX_REQUEST_BODY: usize = 256 * 1024;
+use oasis7_task_read_api::wire::MAX_REQUEST_BODY;
+pub(super) use oasis7_task_read_api::wire::parse_strict;
 const MAX_HTTP_HEADER: usize = 8 * 1024;
 const MAX_HTTP_REPLY: usize = 8 * 1024 * 1024;
 const MAX_NODE_ERROR_CHARS: usize = 384;
@@ -211,6 +212,7 @@ impl Default for FormalLiveState {
 }
 
 pub(crate) struct FormalLiveService {
+    decode_task: crate::task_read::formal::Decoder,
     node_id: String,
     world: WorldIdentity,
     signer: SigningKey,
@@ -243,8 +245,10 @@ impl FormalLiveService {
         history: Arc<dyn FormalLiveHistoryResolver>,
         state: FormalLiveState,
         admission_gate: Arc<Mutex<()>>,
+        decode_task: crate::task_read::formal::Decoder,
     ) -> Self {
         Self {
+            decode_task,
             node_id,
             world,
             signer,
@@ -846,23 +850,6 @@ impl FormalLiveService {
 #[path = "formal_live_service_anchor_helpers.rs"]
 mod anchor_helpers;
 use anchor_helpers::{anchor_ref, same_anchor, validate_anchor_ref};
-
-pub(super) fn parse_strict<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
-    if body.is_empty() || body.len() > MAX_REQUEST_BODY {
-        return Err("request body is empty or exceeds the 256 KiB bound".into());
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(body);
-    let mut ignored = false;
-    let request = serde_ignored::deserialize(&mut decoder, super::mark_ignored_field(&mut ignored))
-        .map_err(|_| "invalid JSON request".to_owned())?;
-    decoder
-        .end()
-        .map_err(|_| "invalid trailing JSON request data".to_owned())?;
-    if ignored {
-        return Err("unsupported request field".into());
-    }
-    Ok(request)
-}
 
 fn now_unix_ms() -> u64 {
     SystemTime::now()

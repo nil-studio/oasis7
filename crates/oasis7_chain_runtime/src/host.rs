@@ -96,8 +96,6 @@ pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_sec
 pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
 pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
-pub(crate) use oasis7_chain_live_services::http_json::mark_ignored_field;
-
 pub use oasis7_chain_host_services::RuntimePaths;
 
 /// Parsed native host configuration. Parse once, inspect paths, then run.
@@ -117,8 +115,8 @@ impl RuntimeConfig {
 }
 
 /// Run a parsed host configuration, returning failures to the caller.
-pub fn run(config: RuntimeConfig) -> Result<(), String> {
-    run_chain_runtime(config.0)
+pub fn run(config: RuntimeConfig, reads: crate::task_read::Decoders) -> Result<(), String> {
+    run_configured(config.0, reads)
 }
 
 #[derive(Debug)]
@@ -197,11 +195,20 @@ pub(crate) fn stop_storage_metrics_worker(worker: &mut StorageMetricsWorker) {
     }
 }
 
-/// Dispatch command-line arguments without terminating the calling process.
-///
-/// The caller owns tracing initialization, argument collection, and exit status.
-pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
-    if let Some(result) = identity_receipt::dispatch(raw_args.iter().map(String::as_str)) {
+#[cfg(all(test, unix))]
+pub(crate) fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
+    run_cli_with_reads(raw_args, crate::task_read_adapter::DECODERS)
+}
+
+/// Dispatch arguments without terminating the calling process. The executable
+/// supplies trusted decoders once, before reading node or participant input.
+pub fn run_cli_with_reads(
+    raw_args: Vec<String>,
+    reads: crate::task_read::Decoders,
+) -> Result<(), String> {
+    if let Some(result) =
+        identity_receipt::dispatch_with_reads(raw_args.iter().map(String::as_str), reads)
+    {
         if let Err(err) = result {
             error!(error = %err, "identity command failed");
             return Err(err);
@@ -239,7 +246,7 @@ pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
         apply_network_tier_manifest_defaults(&mut prune_options);
         prune_default_peer_record_receiver(&prune_options)
     } else {
-        run_chain_runtime(options)
+        run_configured(options, reads)
     };
     if let Err(err) = result {
         error!(error = %err, "oasis7_chain_runtime failed");
@@ -248,9 +255,17 @@ pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(all(test, unix))]
 pub(crate) fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
+    run_configured(options, crate::task_read_adapter::DECODERS)
+}
+
+pub(crate) fn run_configured(
+    options: CliOptions,
+    reads: crate::task_read::Decoders,
+) -> Result<(), String> {
     // The standalone node keeps its original diagnostic and exit policy.
-    run_chain_runtime_mode(options, false).map_err(|error| match error {
+    run_chain_runtime_mode(options, false, reads).map_err(|error| match error {
         LocalServerError::WorldWriterLock(message) | LocalServerError::Other(message) => message,
     })
 }
@@ -258,6 +273,7 @@ pub(crate) fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
 pub(crate) fn run_chain_runtime_mode(
     options: CliOptions,
     local: bool,
+    reads: crate::task_read::Decoders,
 ) -> Result<(), LocalServerError> {
     if options.initialize_peer_record_publication {
         let mut initialization_options = options;
@@ -273,7 +289,7 @@ pub(crate) fn run_chain_runtime_mode(
     }
     cli::validate_local_participant_options(&options)?;
     if let Some(config_path) = options.formal_live_config.as_deref() {
-        return startup_execution::run_formal_live(config_path).map_err(Into::into);
+        return startup_execution::run_formal_live(config_path, reads).map_err(Into::into);
     }
     let mut options = options;
     apply_network_tier_manifest_defaults(&mut options);
@@ -627,6 +643,7 @@ pub(crate) fn run_chain_runtime_mode(
         Arc::clone(&storage_metrics),
         feedback_submit_signer,
         runtime_authority_binding,
+        reads.ordinary,
     )?;
 
     let parent_closed = if local {

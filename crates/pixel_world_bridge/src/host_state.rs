@@ -23,6 +23,8 @@ mod world_bounds;
 #[path = "host_world_view.rs"]
 mod world_view;
 
+#[cfg(test)]
+use commercial_surface::shared_gameplay_i18n_catalog;
 use commercial_surface::{
     build_commercial_surface, has_published_goal, localized_blocker_label, localized_goal_title,
     localized_objective_detail,

@@ -4,6 +4,9 @@ pub use oasis7_client_api::*;
 
 pub mod world_service;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod task_read;
+
 #[cfg(test)]
 mod progression_quote_contract;
 

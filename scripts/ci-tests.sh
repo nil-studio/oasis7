@@ -252,7 +252,7 @@ build_oasis7_viewer_binary() {
   local features="$1"
   local viewer_manifest viewer_binary
   viewer_manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime -p oasis7_runtime_host --bin oasis7_session_worker \
+  if run_cargo build -p oasis7_chain_entry -p oasis7_runtime_host --bin oasis7_session_worker \
     --features "$features" --message-format=json > "$viewer_manifest"; then
     :
   else
@@ -502,7 +502,7 @@ run_oasis7_full_tier_tests() {
 run_oasis7_production_mock_guard() {
   local manifest
   manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime -p oasis7_launcher_backend --bin oasis7_chain_runtime --bin oasis7_game_launcher --features wasmtime --message-format=json > "$manifest"; then
+  if run_cargo build -p oasis7_chain_entry -p oasis7_launcher_backend --bin oasis7_chain_runtime --bin oasis7_game_launcher --features wasmtime --message-format=json > "$manifest"; then
     :
   else
     local status=$?

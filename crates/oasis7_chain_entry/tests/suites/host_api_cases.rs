@@ -1,6 +1,7 @@
 #![cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 
-use oasis7_chain_runtime::{RuntimeConfig, run_cli};
+use oasis7_chain_runtime::{RuntimeConfig, run_cli_with_reads};
+use oasis7_client_gateway::task_read::DECODERS;
 use std::path::Path;
 
 #[test]
@@ -26,9 +27,9 @@ fn parsed_configuration_exposes_resolved_paths() {
 
 #[test]
 fn cli_errors_return_without_terminating_the_library_caller() {
-    assert!(run_cli(vec!["--unknown-library-option".into()]).is_err());
+    assert!(run_cli_with_reads(vec!["--unknown-library-option".into()], DECODERS).is_err());
     assert!(RuntimeConfig::parse(["--unknown-library-option"].into_iter()).is_err());
-    assert!(run_cli(vec!["--help".into()]).is_ok());
+    assert!(run_cli_with_reads(vec!["--help".into()], DECODERS).is_ok());
 }
 
 #[cfg(unix)]

@@ -177,6 +177,18 @@ class ProductionGraph(unittest.TestCase):
             self.assertEqual((self.out / path / entry).resolve(), ecs.ROOT / path / entry)
         self.assertEqual(self.node("crates/oasis7_launcher_backend")["library"], "")
 
+    def test_chain_binary_uses_a_separate_package_without_duplicating_the_host(self):
+        name = "oasis7_chain_runtime"
+        owner = "crates/oasis7_chain_entry"
+        self.assertEqual(self.targets[name], "//" + owner + ":" + name)
+        for hosted in (False, True):
+            entry = self.node(owner, hosted=hosted)
+            host = self.node("crates/" + name, hosted=hosted)
+            self.assertEqual(entry["local"][name], "crates/" + name)
+            self.assertEqual(host["binaries"], {})
+            self.assertEqual(host["library"], "src/lib.rs")
+            self.assertTrue({"default", "wasmtime", "node-libp2p"} <= set(host["features"]))
+
     def test_profiles_only_change_declared_fields(self):
         for path in sorted((self.out / "crates").iterdir()):
             package = path.relative_to(self.out)
@@ -212,12 +224,13 @@ class ProductionGraph(unittest.TestCase):
         # dependency names miss transitive edges via the formal proof reader.
         gateway = "crates/oasis7_client_gateway"
         protected = {"crates/oasis7_" + name for name in (
-            "client_api", "game_client_formal", "game_client_formal_verifier", "world_projection",
+            "chain_runtime", "runtime_host", "world_service",
+            "client_api", "task_read_api", "game_client_formal", "game_client_formal_verifier", "world_projection",
             "world_state", "world_state_records", "world_state_effects",
             "world_state_owned_graph",
         )}
         consumers = {"crates/oasis7_" + name for name in (
-            "game_client", "launcher_backend", "chain_runtime",
+            "game_client", "launcher_backend", "chain_entry",
         )}
 
         def check(edges):
@@ -242,22 +255,38 @@ class ProductionGraph(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "reached shared verification"):
                     check(leaked)
 
-    def test_chain_names_base_and_native_gateway_separately(self):
-        workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
-        chain = ecs.manifest(ecs.ROOT / "crates/oasis7_chain_runtime/Cargo.toml")
-        api, gateway = "oasis7_client_api", "oasis7_client_gateway"
+    def test_read_contract_has_no_gateway_or_host_dependency(self):
+        for hosted in (False, True):
+            with self.subTest(hosted=hosted):
+                port = "crates/oasis7_task_read_api"
+                self.assertEqual(set(self.node(port, hosted=hosted)["local"].values()), {
+                    "crates/oasis7_agent_api", "crates/oasis7_client_api",
+                })
+                for consumer in ("chain_runtime", "client_gateway"):
+                    self.assertIn(port, self.node("crates/oasis7_" + consumer,
+                                                  hosted=hosted)["local"].values())
+
+    def test_gateway_assembly_belongs_to_the_native_entry_only(self):
+        gateway = "oasis7_client_gateway"
         native = 'cfg(not(target_arch = "wasm32"))'
-        clients = {(cfg, kind, alias): spec["path"]
-                   for cfg, section in [("", chain), *chain["target"].items()]
-                   for kind in ecs.SECTIONS for alias, spec in section.get(kind, {}).items()
-                   if isinstance(spec, dict) and spec.get("package", alias) in {api, gateway}}
-        self.assertEqual(clients, {("", "dependencies", api): "../" + api,
-                                   (native, "dependencies", gateway): "../" + gateway})
-        # #11322 still has concrete node reads. Retire the native edge and this
-        # expectation together when the program owns their assembly.
-        _, edges = ecs.enabled_edges(chain, workspace, ["default"])
-        for name in (api, gateway):
-            self.assertEqual(edges["dependencies", name]["path"], "../" + name)
+
+        def declarations(owner):
+            doc = ecs.manifest(ecs.ROOT / "crates" / owner / "Cargo.toml")
+            return {(cfg, kind, alias): spec["path"]
+                    for cfg, section in [("", doc), *doc.get("target", {}).items()]
+                    for kind in (*ecs.SECTIONS, "dev-dependencies")
+                    for alias, spec in section.get(kind, {}).items()
+                    if isinstance(spec, dict) and spec.get("package", alias) == gateway}
+
+        self.assertEqual(declarations("oasis7_chain_entry"),
+                         {(native, "dependencies", gateway): "../" + gateway})
+        self.assertEqual(declarations("oasis7_chain_runtime"),
+                         {(native, "dev-dependencies", gateway): "../" + gateway})
+        for hosted in (False, True):
+            host = self.node("crates/oasis7_chain_runtime", hosted=hosted)
+            self.assertEqual(host["local"]["oasis7_client_api"], "crates/oasis7_client_api")
+            entry = self.node("crates/oasis7_chain_entry", hosted=hosted)
+            self.assertEqual(entry["local"][gateway], "crates/" + gateway)
 
     def test_native_task_clients_follow_harness_feature_selection(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
@@ -312,20 +341,14 @@ class ProductionGraph(unittest.TestCase):
                          for area in ("crates", "vendor")
                          for path in (root / area).glob("*/BUILD.bazel")}
                 hosts.check(nodes)
-                # Retire the chain's direct gateway edge. No replacement
-                # edge or exact count of remaining routes is required.
-                chain = nodes["crates/oasis7_chain_runtime"]["local"]
-                for name, dep in list(chain.items()):
-                    if dep == "crates/oasis7_client_gateway":
-                        del chain[name]
-                hosts.check(nodes)
-                # Reintroducing the same target through a renamed package
-                # on a different host must fail, even at equal edge count.
-                service = nodes["crates/oasis7_world_service"]["local"]
-                service["stable_reader"] = "crates/oasis7_client_gateway"
-                with self.assertRaisesRegex(
-                        AssertionError, r"#11320.*world_service -> client_gateway"):
-                    hosts.check(nodes)
+                for host, issue in (("chain_runtime", "#11322"), ("runtime_host", "#11321"),
+                                    ("world_service", "#11320")):
+                    with self.subTest(host=host):
+                        deps = nodes["crates/oasis7_" + host]["local"]
+                        with mock.patch.dict(deps, stable_reader="crates/oasis7_client_gateway"):
+                            with self.assertRaisesRegex(
+                                    AssertionError, f"{issue}.*{host} -> client_gateway"):
+                                hosts.check(nodes)
 
     def test_alias_and_feature_selection_use_production_manifests(self):
         original = ecs.manifest
@@ -410,6 +433,7 @@ class ProductionGraph(unittest.TestCase):
     def test_providers_and_world_hosts_keep_separate_responsibilities(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         for root, forbidden in (
+            ("task_read_api", "world_service"),
             ("provider_decision", "runtime"),
             ("provider_decision", "agent_harness"),
             ("runtime_world_host", "model_provider"),

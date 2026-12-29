@@ -10,6 +10,9 @@ oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde.workspace = true
 oasis7_client_api = { path = "../oasis7_client_api" }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_task_read_api = { path = "../oasis7_task_read_api" }
+
 [dev-dependencies]
 hex.workspace = true
 serde_json.workspace = true

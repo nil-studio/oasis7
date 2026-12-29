@@ -1085,7 +1085,7 @@ fn assert_task_quote_drift_err<T, E: std::fmt::Debug>(
 #[test]
 fn ordinary_and_formal_reads_preserve_the_original_signed_images() {
     use crate::task_read::formal::Operation;
-    use crate::task_read_adapter::{formal::adapt, ordinary};
+    use crate::task_read_adapter::DECODERS;
     use oasis7_client_api::world_service::{
         FormalReadAnchorRefV1, ReadWorldViewRequest, VIEW_JSON_PATH,
         participant_discovery::{
@@ -1099,6 +1099,7 @@ fn ordinary_and_formal_reads_preserve_the_original_signed_images() {
         FormalTaskReadV1, TaskReadOperationV1,
     };
 
+    let ordinary = DECODERS.ordinary;
     for recipe in [false, true] {
         let f = fixture(recipe);
         let (path, value) = f.quote(recipe, false);
@@ -1123,6 +1124,12 @@ fn ordinary_and_formal_reads_preserve_the_original_signed_images() {
             TASK_RECIPE_QUOTE_PATH
         };
         assert!(ordinary(other, &bytes).is_err());
+        let mut trailing = bytes.clone();
+        trailing.extend_from_slice(b" {}");
+        assert!(ordinary(path, &trailing).is_err());
+        let mut unknown = value.clone();
+        unknown["unrecognized"] = serde_json::Value::Bool(true);
+        assert!(ordinary(path, &serde_json::to_vec(&unknown).unwrap()).is_err());
         assert!(ordinary(FORMAL_TASK_READ_PATH, &bytes).is_err());
 
         let scope = FormalGoalSnapshotV1 {
@@ -1163,7 +1170,14 @@ fn ordinary_and_formal_reads_preserve_the_original_signed_images() {
         };
         let request = FormalTaskReadV1 { scope, operation };
         let outer = request_digest(FORMAL_TASK_READ_PATH, &request).unwrap();
-        let formal = adapt(request);
+        let mut query = serde_json::json!({
+            "access": crate::world_service_api::owner_view_sample(),
+            "request": request,
+        });
+        let encoded = serde_json::to_vec(&query).unwrap();
+        let formal = (DECODERS.formal)(&encoded).unwrap().request;
+        query["unrecognized"] = serde_json::Value::Bool(true);
+        assert!((DECODERS.formal)(&serde_json::to_vec(&query).unwrap()).is_err());
         assert_eq!(
             request_digest(FORMAL_TASK_READ_PATH, &formal).unwrap(),
             outer

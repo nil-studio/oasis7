@@ -8,6 +8,9 @@ function bytes(value) {
 function key(secret, usage) {
   return crypto.subtle.importKey('raw', bytes(secret), {name:'HMAC', hash:'SHA-256'}, false, [usage]);
 }
+export async function issuanceDigest(settings) {
+  return hex(await crypto.subtle.digest('SHA-256', encode(settings)));
+}
 export async function directoryKeyFingerprint(secret) {
   return hex(await crypto.subtle.digest('SHA-256', bytes(secret)));
 }

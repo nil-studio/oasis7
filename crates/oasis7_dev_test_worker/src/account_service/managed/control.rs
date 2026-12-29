@@ -6,6 +6,7 @@ use crate::account_service::{
         adapter::{open, service_key, sign, target::verify_directory},
         lifecycle::{
             Action, Outcome, Principal, Record, Slot,
+            replacement::{APPROVAL, Approval},
             site::{Decision, Fresh, Reservation},
         },
     },
@@ -13,6 +14,8 @@ use crate::account_service::{
     platform::kek_hex,
 };
 use worker::Request;
+
+pub(in crate::account_service) mod issuance;
 
 pub(in crate::account_service) const COMMAND: &str = "oasis7.accounts.control.request.v1";
 pub(in crate::account_service) const ANSWER: &str = "oasis7.accounts.control.result.v1";
@@ -38,6 +41,7 @@ extern "C" {
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::account_service) enum Kind {
+    Preflight,
     Apply,
     Lookup,
 }
@@ -142,7 +146,7 @@ impl Local {
             || message.expires_at_unix <= at
             || message.expires_at_unix > message.checked_at.saturating_add(30)
             || message.expires_at_unix > message.actor.expires_at_unix
-            || (message.kind == Kind::Apply
+            || (message.kind != Kind::Lookup
                 && (message.actor.subject != intent.subject
                     || intent.revision != local.revision
                     || matches!(message.record.outcome, Outcome::Confirmed { .. })))
@@ -222,9 +226,9 @@ pub(in crate::account_service) fn inputs(
         &anchor.journal,
     )
     .map_err(|_| UNKNOWN)?;
-    let (site, _) = local.checked(&rows, now())?;
+    let (site, book) = local.checked(&rows, now())?;
     Ok((
-        template(env, &site)?,
+        issuance::policy(env, &site, book.publication())?,
         Some(site.first().intent.command.environment.clone()),
     ))
 }
@@ -291,7 +295,7 @@ fn prepare(
             Decision::Commit(proposal) => {
                 let next = b.transition(&site, &proposal)?;
                 if matches!(intent.command.action, Action::Restore {}) {
-                    let policy = template(env, &proposal.next)?;
+                    let policy = issuance::policy(env, &proposal.next, next.publication())?;
                     next.view(&proposal.next, &policy, at)?;
                     deadline =
                         deadline.min(proposal.next.original_limits().map_err(|_| UNKNOWN)?.1);
@@ -300,13 +304,27 @@ fn prepare(
             }
         }
     } else {
-        if msg.kind != Kind::Apply
+        if msg.kind == Kind::Lookup
             || local.settings.minimum_version != 1
+            || secret(env, issuance::CONSUMERS).is_some()
             || !local.settings.versions.is_empty()
         {
             return Err(UNKNOWN);
         }
+        let approval = Approval::read(secret(env, APPROVAL));
+        if authority.replacement.is_some() {
+            let until = approval.as_ref().ok_or(UNKNOWN)?.until;
+            deadline = deadline
+                .min(until)
+                .min(local.proof.unused_until.ok_or(UNKNOWN)?);
+            if msg.kind == Kind::Preflight
+                && until.min(local.proof.unused_until.ok_or(UNKNOWN)?) <= at.saturating_add(30)
+            {
+                return Err(UNKNOWN);
+            }
+        }
         let fresh = Fresh {
+            approval,
             unused_slot: &local.proof.slot,
             attested_revision: local.proof.revision,
             expires_at_unix: local.proof.unused_until.ok_or(UNKNOWN)?,
@@ -351,7 +369,7 @@ pub(in crate::account_service) async fn handle(
     let message: Message = parse_bounded_json(payload.as_bytes(), 15000).map_err(|_| UNKNOWN)?;
     local.authorize(&message, now())?;
     let intent = &message.record.intent;
-    if message.kind == Kind::Apply && !matches!(intent.command.action, Action::Stop {}) {
+    if message.kind != Kind::Lookup && !matches!(intent.command.action, Action::Stop {}) {
         let directory = verify_directory(
             raw,
             env,
@@ -380,7 +398,18 @@ pub(in crate::account_service) async fn handle(
     } else {
         None
     };
+    if message.kind == Kind::Preflight && (previous.is_some() || a.replacement.is_none()) {
+        return Err(UNKNOWN);
+    }
     let change = prepare(&local, env, &message, previous.as_ref(), at)?;
+    if message.kind == Kind::Preflight {
+        let reply = serde_json::to_string(&Answer {
+            message,
+            outcome: None,
+        })
+        .map_err(|_| UNKNOWN)?;
+        return sign(&material, ANSWER, &reply).await.map_err(|_| UNKNOWN);
+    }
     let tx = Transaction {
         id: &local.proof.actor_id,
         revision: local.proof.revision.to_string(),

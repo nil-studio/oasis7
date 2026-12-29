@@ -118,7 +118,7 @@ node node_modules/wrangler/bin/wrangler.js versions deploy CREATED_VERSION_ID@10
 2. **查看结果**。点“刷新环境状态”回到 `/accounts/admin/environments/{id}/lifecycle`，核对环境 ID、操作号和版本变化。新建成功显示“已启用”，初始版本从 0 变到 1。环境目录为空。有该环境维护权的管理员可回到“账号目录”登记账号。新建环境不创建游戏身份，不签发消费令牌。
 3. **处理未决操作**。看到“准备中”“停用中”或“恢复中”时，用“核对原操作”查询同一笔回执。断线后从环境列表重新进入。不要刷新 POST、换资源或重复申请。长期未确认时，将环境 ID、操作号和提交时间交给运营者核查，原资源仍保留。停用中会阻断新的目录操作，直连消费仍可能可用。
 4. **停用**。在环境详情输入完整环境 ID，点“停用环境”并再次确认。核对“已停用”和递增的版本。目录、用量和历史保留，原消费凭据、授权和会话失效。
-5. **恢复**。输入原 ID，点“恢复管理”。确认版本再次递增，回到目录核对历史账号。原预算和期限不变。消费须另行换发凭据并重新授权，当前网关不提供此功能。已过期、额度受限或无可用日志容量时向运营者核对。
+5. **恢复**。输入原 ID，点“恢复管理”。确认版本再次递增，回到目录核对历史账号。原预算和期限不变。消费须由[运营者换发凭据](#运营者如何发放和换发消费凭据)并由目录维护者重新授权。已过期、额度受限或无可用日志容量时向运营者核对。
 
 ### 运营者如何准备隔离站点
 
@@ -202,9 +202,34 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 
 启用后用平台管理员和独立的目录维护者分别登录。按[验收手册](../../doc/testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)检查回执、跨站隔离和停用后的直连拒绝。发生历史缺失、配置回退或无法确定资源归属时，先隔离入口，按外部可信记录核对。禁止删除表、复用旧 ID 或重发未决操作。
 
+### 运营者如何发放和换发消费凭据
+
+适用于统一后台新建且已确认启用的独立站点。日常平台管理和账号维护均无发放权限。每次启用期间最多提交一个批次，每批 1–16 位调用者。第一批确定计费身份范围，以后只能为其中的调用者换发。先核对环境、服务、预算、期限和启用版本。
+
+1. 保留空白 `ACCOUNT_SERVICE_POLICY` 模板和既有控制配置。发放不修改网关、目录或控制的 `revision`，不改变 `ACCOUNT_SITE_AUTHORITY.versions` 的空映射。使用已验证的 `build/environment_target.mjs`，确认旧代码已退出。向独立运营任务提供名为 `ACCOUNT_ISSUANCE` 的 Service Binding，指向该站点的 `AccountIssuance`。不要将此绑定交给网关、浏览器或公网路由。
+2. 目标和运营任务单独配置该站专用的 `ACCOUNT_ISSUANCE_KEY`。每位调用者的消费令牌仅在目标保存为 `ACCOUNT_SERVICE_CONSUMER_` 前缀的 Secret，另通过获准渠道交给对应调用者。每项使用独立的随机 32 字节小写十六进制值，不能与控制、目录、密封或其他站点的密钥复用。
+3. 在目标设置 `ACCOUNT_SITE_CONSUMERS`，示例如下。仅在首次绑定成功后设置。将指纹替换为发放密钥原始 32 字节的 SHA-256 小写十六进制值，到期秒数改为服务有效期内的未来时刻。每次换发递增批次 `generation` 和相应调用者在 `versions` 中的版本，并替换令牌值。更换 Secret 名称不能替代轮换。
+
+```json
+{
+  "issuer_key_sha256": "REPLACE_WITH_FINGERPRINT",
+  "generation": 2,
+  "versions": {"runner": 1},
+  "credentials": [
+    {"caller_id":"runner","token_secret":"ACCOUNT_SERVICE_CONSUMER_RUNNER","expires_at_unix":0,"revoked":false}
+  ]
+}
+```
+
+4. 在受控任务内调用 [confirmIssuance](platform/account_operator.mjs)。`target` 从本次批准的清单取得，包含实际 DO 的 `actor_id`、`environment`、`service_id`、控制证明的 `release` 与 `revision`、当前启用版本 `lifecycle_version`、批次 `generation` 以及 `settings_sha256`。最后一项用 [issuanceDigest](platform/environment_rpc.mjs) 对目标 `ACCOUNT_SITE_CONSUMERS` 的原始 JSON 字符串计算，保留完全相同的字节。运营任务无需读取消费令牌。不要从外部请求构造目标。
+5. 执行一次 `await confirmIssuance(env, 'apply', target)`。返回 `true` 表示该批次已提交。响应丢失或结果为 `false` 时用原目标执行 `await confirmIssuance(env, 'lookup', target)`。只有 `true` 才能确认当前批次和实际值一致。未确认时保持隔离并核查发布记录，勿重放或改投其他站点。禁止记录原始请求、凭据或绑定内容。
+6. 由目录维护者另行登记并新增授权。验证客户端可用及累计用量。旧凭据仍会被拒绝。停用后先恢复管理，再换发、重新授权并使用新会话。恢复按最后提交的配置核对，即使待发批次未完成，也无需重新提供旧令牌。日常换发不延长服务期限或增加预算。
+
+在已构建的 Worker 目录执行 `node --test tests/account-issuance.test.mjs tests/account-registry.test.mjs`，可复核回执丢失、并发提交、两站共用网关和换发前后的隔离行为。首次发放后禁止回退至无法读取该批次记录的代码。
+
 ### 一次性退役旧账号站点
 
-此操作会中断该站全部服务，不能用作日常停用或重置。旧目录、授权、令牌、会话和未决操作作废，旧库封存，不删除数据或注销游戏身份。以下仅说明退役流程，保留 ID 的空站初始化还未开放。
+此操作会中断该站全部服务，不能用作日常停用或重置。旧目录、授权、令牌、会话和未决操作作废，旧库封存，不删除数据或注销游戏身份。新站须按[保留 ID 初始化步骤](#用保留-id-初始化空站)独立办理。
 
 1. 按测试、B1、正式逐站取得批准。核实 Worker、DO 和路由独占。默认入口还可能承载 `/mcp` 或其他业务，共用或归属不明时停止。列出域名、workers.dev、预览和版本地址、私有绑定、直连和自动发布来源。
 2. 先从部署之外阻断所有访问和旧版本回切，等待在途请求结束。移除旧网关路由和私有调用绑定，撤销旧站 Access 授权、消费和服务凭据。保持外部封锁，不把任何请求重定向到新站。
@@ -218,6 +243,48 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 node --test tests/account-retired.test.mjs
 npx --no-install wrangler deploy platform/account_retired.mjs --env test --dry-run --outdir build/dry-retired
 ```
+
+### 用保留 ID 初始化空站
+
+此操作仅适用于替换 `test`、`technical-preview-b1` 和 `production` 的旧账号站点。普通“新增环境”不能使用这三个 ID。请先在隔离部署验证，真实切换仍须按站批准。
+
+**预置新站。** 先在新网关同一版清单里为三个 ID 分别预留独立来源和资源。不要逐站修改全局权限版本。每个来源只列一个 ID，只关联一个空白目标，使用独立的新服务 ID、命名空间、Worker、密钥和 HTTPS 地址。不得把旧站再加入静态目录或空闲资源。按上面的步骤准备控制、目录和密封配置。
+
+在该来源以及目标 `ACCOUNT_SITE_AUTHORITY.authority` 内加入相同的 `replacement` 对象。示例中的值必须按实际站点替换。指定的 `operator` 需为受信 Access 发行方内的稳定主体 ID，也须在两端的 `operators` 中。目录维护者和其他平台管理员不能替代该主体初始化。
+
+```json
+{
+  "environment": "test",
+  "operator": "approved-access-subject",
+  "retired_worker": "previous-test-worker",
+  "retired_namespace": "previous-test-namespace",
+  "retired_origin": "https://previous-test.example.test",
+  "retired_service_id": "previous-test-service"
+}
+```
+
+**逐站批准。** 先按[旧站退役步骤](#一次性退役旧账号站点)封锁并核实所有旧入口，完成外部退役记录。新目标须有独立的未使用资源证明。运营者在新目标、再在统一网关配置相同的 `ACCOUNT_REPLACEMENT_APPROVAL` JSON，每次只办理一站。以下占位值不能直接使用。
+
+```json
+{
+  "environment": "test",
+  "service_id": "fresh-test-service",
+  "receipt": "REPLACE_WITH_RETIREMENT_RECORD_DIGEST",
+  "retired_at": 0,
+  "approved_at": 0,
+  "until": 0,
+  "max_calls": 0,
+  "expires_at_unix": 0
+}
+```
+
+- `receipt` 填外部退役记录的非零 64 位小写十六进制摘要。服务只校验两端配置一致性，无法自行证明 Cloudflare 已撤回旧版本。禁止将凭据和会话写入记录。
+- 时间均为 Unix 秒。退役后才可批准，窗口从 `approved_at` 到 `until` 最多 900 秒。登录、批准及目标空闲证明均预留超过 30 秒。每调用者次数和服务到期时间须另批并在两端上限内，到期时间不能早于批准窗口结束。
+- 在两端使用同一受控发布，核实旧实例退出。不得将旧配置、旧服务预算或旧受众复制到新站。不要在首次初始化前配置消费批次。
+
+**操作与核对。** 指定运营者从统一入口进入“环境管理”，选择“待初始化”的真实 ID。核对预算和到期时间，手动输入完整 ID，点击“初始化空目录”。服务在登记前向目标做签名预检。只有看到操作已确认、版本从 0 到 1、目录为空才能继续。此后按需登记账号、[发放消费凭据](#运营者如何发放和换发消费凭据)和单独授权。
+
+若结果未确认，只用“核对原操作”。预检通过仍可能发生传输故障，查不到回执不能认定未提交。长期未决时隔离该资源并按原操作号核查，不改投、不重发、不清库。撤下临时批准前先冻结新提交，等在途请求结束，再撤网关和目标配置并核对旧实例已退出。仅更改配置无法证明即时撤销。保留静态计划、控制证明、原账本及退役记录。撤下临时批准后仍可核对回执、停用和恢复。
 
 ## 测试与正式账号服务部署
 

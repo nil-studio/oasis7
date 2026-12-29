@@ -81,6 +81,7 @@ impl DurableObject for DevTestAccounts {
             "/_private/account-directory"
                 | "/_private/account-operation"
                 | "/_private/account-control"
+                | "/_private/account-issuance"
         ) {
             return crate::account_service::private(&self.raw, &self.env, request).await;
         }

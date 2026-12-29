@@ -3,7 +3,7 @@
 //! The current executor also signs the context and every quote selection.
 use super::*;
 use crate::task_read::{
-    Delivery, Evidence,
+    Delivery, Evidence, PinnedQuery,
     formal::{Operation, Request},
 };
 use oasis7_agent_api::world_action::MaterialLedgerId;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 impl FormalLiveService {
     pub(in super::super::super) fn handle_formal_task_read(&self, body: &[u8]) -> HttpReply {
         let path = FORMAL_TASK_READ_PATH;
-        let Ok(query) = crate::task_read_adapter::formal::decode(body) else {
+        let Ok(query) = (self.decode_task)(body) else {
             return raw_error(
                 path,
                 body,

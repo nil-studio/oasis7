@@ -74,7 +74,7 @@
         "elapsed_ms": 8000
       },
       {
-        "package": "oasis7_chain_runtime",
+        "package": "oasis7_chain_entry",
         "target_kind": "bin",
         "target_name": "oasis7_chain_runtime",
         "variant": "required",
@@ -83,7 +83,7 @@
         "elapsed_ms": 7
       },
       {
-        "package": "oasis7_chain_runtime",
+        "package": "oasis7_chain_entry",
         "target_kind": "bin",
         "target_name": "oasis7_local_server",
         "variant": "required",
@@ -101,7 +101,7 @@
         "elapsed_ms": 339785
       },
       {
-        "package": "oasis7_chain_runtime",
+        "package": "oasis7_chain_entry",
         "target_kind": "test",
         "target_name": "host_api",
         "variant": "required",

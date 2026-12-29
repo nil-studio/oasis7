@@ -28,6 +28,11 @@ export class AccountDirectory extends WorkerEntrypoint {
   runOperation() { return null; }
 }
 
+export class AccountIssuance extends WorkerEntrypoint {
+  fetch(request) { return gone(request); }
+  issue() { return null; }
+}
+
 export class AccountControl extends WorkerEntrypoint {
   fetch(request) { return gone(request); }
   control() { return null; }

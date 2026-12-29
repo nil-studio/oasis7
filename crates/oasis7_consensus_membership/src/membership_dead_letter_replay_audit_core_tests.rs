@@ -1,9 +1,4 @@
 pub(super) use std::fs;
-pub(super) use std::path::PathBuf;
-pub(super) use std::sync::Arc;
-pub(super) use std::time::{SystemTime, UNIX_EPOCH};
-
-pub(super) use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
 
 pub(super) use crate::{
     FileMembershipRevocationDeadLetterReplayPolicyAuditStore,
@@ -19,9 +14,8 @@ pub(super) use crate::{
     InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceStateStore,
     InMemoryMembershipRevocationDeadLetterReplayStateStore,
     InMemoryMembershipRevocationScheduleCoordinator, MembershipRevocationAlertDeadLetterReason,
-    MembershipRevocationAlertDeadLetterRecord, MembershipRevocationAlertDeadLetterStore,
-    MembershipRevocationAlertDeliveryMetrics, MembershipRevocationAlertSeverity,
-    MembershipRevocationAnomalyAlert, MembershipRevocationDeadLetterReplayPolicy,
+    MembershipRevocationAlertDeadLetterStore, MembershipRevocationAlertDeliveryMetrics,
+    MembershipRevocationDeadLetterReplayPolicy,
     MembershipRevocationDeadLetterReplayPolicyAdoptionAuditDecision,
     MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord,
     MembershipRevocationDeadLetterReplayPolicyAuditStore,
@@ -36,53 +30,14 @@ pub(super) use crate::{
     MembershipRevocationDeadLetterReplayRollbackGovernancePolicy,
     MembershipRevocationDeadLetterReplayRollbackGovernanceState,
     MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore,
-    MembershipRevocationDeadLetterReplayRollbackGuard, MembershipRevocationPendingAlert,
-    MembershipSyncClient,
+    MembershipRevocationDeadLetterReplayRollbackGuard,
 };
 
-pub(super) fn sample_client() -> MembershipSyncClient {
-    let network: Arc<dyn DistributedNetwork + Send + Sync> = Arc::new(InMemoryNetwork::new());
-    MembershipSyncClient::new(network)
-}
+pub(super) use crate::test_support::sample_client;
 
-pub(super) fn temp_membership_dir(prefix: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
-    std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
-}
+pub(super) use crate::test_support::temp_membership_dir;
 
-pub(super) fn sample_dead_letter(
-    world_id: &str,
-    node_id: &str,
-    detected_at_ms: i64,
-    attempt: usize,
-    reason: MembershipRevocationAlertDeadLetterReason,
-) -> MembershipRevocationAlertDeadLetterRecord {
-    MembershipRevocationAlertDeadLetterRecord {
-        world_id: world_id.to_string(),
-        node_id: node_id.to_string(),
-        dropped_at_ms: detected_at_ms,
-        reason,
-        pending_alert: MembershipRevocationPendingAlert {
-            alert: MembershipRevocationAnomalyAlert {
-                world_id: world_id.to_string(),
-                node_id: node_id.to_string(),
-                detected_at_ms,
-                severity: MembershipRevocationAlertSeverity::Warn,
-                code: "reconcile_diverged".to_string(),
-                message: "membership revocation reconcile diverged".to_string(),
-                drained: 1,
-                diverged: 1,
-                rejected: 0,
-            },
-            attempt,
-            next_retry_at_ms: detected_at_ms,
-            last_error: None,
-        },
-    }
-}
+pub(super) use crate::test_support::sample_dead_letter;
 
 pub(super) fn unhealthy_metrics() -> MembershipRevocationAlertDeliveryMetrics {
     MembershipRevocationAlertDeliveryMetrics {

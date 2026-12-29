@@ -164,6 +164,7 @@ fn parse_oc_amount_u128(raw: &str) -> Result<u128, String> {
             return Err(format!("invalid --amount value `{raw}`"));
         }
         let (whole_str, frac_str) = match human.split_once('.') {
+            Some((_, "")) => return Err(format!("invalid --amount value `{raw}`")),
             Some((w, f)) => (w, f),
             None => (human, ""),
         };
@@ -186,6 +187,9 @@ fn parse_oc_amount_u128(raw: &str) -> Result<u128, String> {
             .checked_mul(MAIN_TOKEN_OC_ATOMIC_SCALE)
             .and_then(|v| v.checked_add(frac * pad))
             .ok_or_else(|| format!("invalid --amount value `{raw}`"));
+    }
+    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("invalid --amount value `{raw}`"));
     }
     trimmed
         .parse::<u128>()
@@ -610,5 +614,17 @@ mod oc_amount_cli_tests {
             parse_oc_amount_u128("10000000000oc").unwrap(),
             10_000_000_000_000_000_000_u128
         );
+    }
+
+    #[test]
+    fn rejects_trailing_dot_and_signed_oc_amounts() {
+        for invalid in [
+            "10.OC", "10.oc", ".5OC", "+100", "+100OC", "-1", "1.2.3OC", "",
+        ] {
+            assert!(
+                parse_oc_amount_u128(invalid).is_err(),
+                "expected `{invalid}` to be rejected"
+            );
+        }
     }
 }

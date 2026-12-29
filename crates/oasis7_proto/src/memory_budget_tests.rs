@@ -257,3 +257,31 @@ fn assert_memory_budget_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn scoped_frames_share_capacity_without_cloning_the_pool() {
+    let pool = MemoryBudget::new(128, 32).unwrap();
+    let peer = pool.clone();
+    let refs = Arc::strong_count(&pool.0);
+    let outer = pool.borrow_ordinary_frame(64).unwrap();
+    let inner = peer.borrow_ordinary_frame(32).unwrap();
+    assert_eq!(Arc::strong_count(&pool.0), refs);
+    assert_eq!(peer.used(), 96);
+    for bytes in [1, usize::MAX] {
+        assert_eq!(
+            peer.borrow_ordinary_frame(bytes).unwrap_err(),
+            pool.reserve_ordinary(bytes).unwrap_err()
+        );
+    }
+    drop(outer);
+    assert_eq!(peer.used(), 32);
+    let recovery = peer.reserve(65, MemoryClass::Recovery).unwrap();
+    assert_eq!(
+        pool.borrow_ordinary_frame(0).unwrap_err(),
+        peer.reserve_ordinary(0).unwrap_err()
+    );
+    drop(inner);
+    assert_eq!(pool.used(), 65);
+    drop(recovery);
+    assert_eq!(peer.used(), 0);
+}

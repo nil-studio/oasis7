@@ -165,14 +165,44 @@ struct RecordedHttpRequest {
     body: Vec<u8>,
 }
 
+fn parse_content_length(header: &str) -> Result<usize, String> {
+    let mut parsed: Option<usize> = None;
+    for line in header.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if !name.trim().eq_ignore_ascii_case("content-length") {
+            continue;
+        }
+        let raw = value.trim();
+        if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("invalid Content-Length header `{raw}`"));
+        }
+        let len = raw
+            .parse::<usize>()
+            .map_err(|_| format!("Content-Length header overflow `{raw}`"))?;
+        if let Some(prev) = parsed
+            && prev != len
+        {
+            return Err("conflicting duplicate Content-Length headers".to_string());
+        }
+        parsed = Some(len);
+    }
+    Ok(parsed.unwrap_or(0))
+}
+
 fn read_http_request(stream: &mut TcpStream) -> Result<RecordedHttpRequest, String> {
+    read_http_request_from_reader(stream)
+}
+
+fn read_http_request_from_reader(reader: &mut impl Read) -> Result<RecordedHttpRequest, String> {
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 2048];
     let mut header_end = None;
-    let mut content_length = 0_usize;
+    let mut expected_end = None;
 
     loop {
-        let bytes = stream
+        let bytes = reader
             .read(&mut chunk)
             .map_err(|err| format!("read request failed: {err}"))?;
         if bytes == 0 {
@@ -184,27 +214,26 @@ fn read_http_request(stream: &mut TcpStream) -> Result<RecordedHttpRequest, Stri
             if let Some(boundary) = header_end {
                 let header = std::str::from_utf8(&buffer[..boundary])
                     .map_err(|err| format!("request header was not utf8: {err}"))?;
-                content_length = header
-                    .lines()
-                    .find_map(|line| {
-                        let (name, value) = line.split_once(':')?;
-                        if name.eq_ignore_ascii_case("content-length") {
-                            value.trim().parse::<usize>().ok()
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or(0);
+                let content_length = parse_content_length(header)?;
+                let body_start = boundary
+                    .checked_add(4)
+                    .ok_or_else(|| "request header offset overflow".to_string())?;
+                let body_end = body_start
+                    .checked_add(content_length)
+                    .ok_or_else(|| "request content-length overflow".to_string())?;
+                expected_end = Some((body_start, body_end));
             }
         }
-        if let Some(boundary) = header_end
-            && buffer.len() >= boundary + 4 + content_length
+        if let Some((_, body_end)) = expected_end
+            && buffer.len() >= body_end
         {
             break;
         }
     }
 
     let boundary = header_end.ok_or_else(|| "request missing header boundary".to_string())?;
+    let (body_start, body_end) =
+        expected_end.ok_or_else(|| "request missing framed body range".to_string())?;
     let header = std::str::from_utf8(&buffer[..boundary])
         .map_err(|err| format!("request header was not utf8: {err}"))?;
     let mut lines = header.lines();
@@ -226,7 +255,10 @@ fn read_http_request(stream: &mut TcpStream) -> Result<RecordedHttpRequest, Stri
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
         }
     }
-    let body = buffer[(boundary + 4)..(boundary + 4 + content_length)].to_vec();
+    let body = buffer
+        .get(body_start..body_end)
+        .ok_or_else(|| "request body truncated before content-length".to_string())?
+        .to_vec();
     Ok(RecordedHttpRequest {
         method,
         path,
@@ -261,4 +293,44 @@ fn write_json_response(
     stream
         .write_all(response.as_bytes())
         .map_err(|err| format!("write response failed: {err}"))
+}
+
+#[cfg(test)]
+mod framing_tests {
+    use super::read_http_request_from_reader;
+    use std::io::Cursor;
+
+    #[test]
+    fn read_http_request_rejects_truncated_body() {
+        let raw = b"POST /v1/world-simulator/decision HTTP/1.1\r\nContent-Length: 100\r\n\r\n{}";
+        let err = read_http_request_from_reader(&mut Cursor::new(&raw[..]))
+            .expect_err("truncated body must fail instead of panicking");
+        assert!(err.contains("truncated before content-length"), "{err}");
+    }
+
+    #[test]
+    fn read_http_request_rejects_overflowing_content_length() {
+        let raw = format!(
+            "POST /v1/provider/info HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+            usize::MAX
+        );
+        let err = read_http_request_from_reader(&mut Cursor::new(raw.as_bytes()))
+            .expect_err("usize::MAX content-length must fail overflow check");
+        assert!(err.contains("overflow"), "{err}");
+    }
+
+    #[test]
+    fn read_http_request_rejects_invalid_and_conflicting_content_length() {
+        let malformed = b"POST /v1/provider/info HTTP/1.1\r\nContent-Length: abc\r\n\r\n";
+        assert!(read_http_request_from_reader(&mut Cursor::new(&malformed[..])).is_err());
+
+        let conflicting =
+            b"POST /v1/provider/info HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 2\r\n\r\n{}";
+        let err = read_http_request_from_reader(&mut Cursor::new(&conflicting[..]))
+            .expect_err("conflicting duplicate content-length must fail");
+        assert!(
+            err.contains("conflicting duplicate Content-Length"),
+            "{err}"
+        );
+    }
 }

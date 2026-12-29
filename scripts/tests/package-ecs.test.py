@@ -1735,13 +1735,15 @@ class PackageTests(unittest.TestCase):
         for key in ("ENDPOINT", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"):
             self.assertIn("BAZEL_REMOTE_S3_" + key + ": ${{ secrets.R2_" + key + " }}", service)
         self.assertIn("github.job == 'native-trusted' && github.ref_protected && job.services.bazelcache.id", text)
-        before_gh, gh_rel = text.split("  publish-game-client-github-release:\n", 1)
+        before_gh, gh_section = text.split("  prepare-game-client-tag:\n", 1)
+        prep_tag, gh_rel = gh_section.split("  publish-game-client-github-release:\n", 1)
         self.assertNotIn("contents: write", before_gh)
-        self.assertIn("    permissions:\n      contents: write\n      actions: read\n", gh_rel)
-        for forbidden in ("id-token:", "packages:", "environment:", "aliyun/", "secrets.", "--clobber", "await-preview-full"):
-            self.assertNotIn(forbidden, gh_rel)
-        for required in ("needs: [package, native-trusted]", "inputs.retained_release == '' && !inputs.rollback_preview", "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"):
-            self.assertIn(required, gh_rel)
+        for section, perm, forbidden, required in (
+            (prep_tag, "    permissions:\n      contents: write\n", ("id-token:", "packages:", "environment:", "aliyun/", "secrets.", "actions/checkout", "await-preview-full"), ("needs: plan", "needs.plan.result == 'success' && needs.plan.outputs.preview == 'true'", "inputs.retained_release == '' && !inputs.rollback_preview", "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", 'git/ref/tags/$tag', 'git/refs')),
+            (gh_rel, "    permissions:\n      contents: write\n      actions: read\n", ("id-token:", "packages:", "environment:", "aliyun/", "secrets.", "--clobber", "await-preview-full"), ("needs: [prepare-game-client-tag, package, native-trusted]", "needs.prepare-game-client-tag.result == 'success'", "inputs.retained_release == '' && !inputs.rollback_preview", "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "--verify-tag")),
+        ):
+            self.assertIn(perm, section)
+            self.assertTrue(all(f not in section for f in forbidden) and all(r in section for r in required))
         self.assertIn("needs: [plan, web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)
         self.assertNotIn("canonical_only_web", text)

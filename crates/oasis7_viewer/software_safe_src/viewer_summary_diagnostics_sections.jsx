@@ -278,10 +278,10 @@ export function RuntimeTransportAndExecutionLanes(props) {
         <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-transport-raw">
           <summary>{tr(locale(), "查看环境与渲染器原始参数", "View raw transport & renderer strings")}</summary>
           <div class="badge-row diagnostics-telemetry-disclosure__badges">
-            <Badge>{`ws=${state.wsUrl || "-"}`}</Badge>
-            <Badge>{`entryReason=${state.viewerReason || "-"}`}</Badge>
-            <Badge>{`renderer=${state.renderer || "n/a"}`}</Badge>
-            <Badge>{`controlProfile=${state.controlProfile || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`ws=${state.wsUrl || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`entryReason=${state.viewerReason || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`renderer=${state.renderer || "n/a"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`controlProfile=${state.controlProfile || "-"}`}</Badge>
           </div>
         </details>
       </Show>

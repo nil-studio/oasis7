@@ -26,12 +26,13 @@ REVIEWED = {
         "runtime_world_host": set(),
     },
     "#11322": {
-        "chain_runtime": {"client_gateway"},
+        "chain_runtime": set(),
         "chain_host_services": set(),
         "chain_live_services": set(),
     },
 }
 ISOLATED = (
+    ({"task_read_api"}, SDK | {"chain_runtime", "runtime_host", "world_service"}, "#11322"),
     ({"provider_decision"}, {"agent_harness", "runtime", "runtime_kernel", "world_service", "world_state"}, "#11319"),
     ({"runtime_world_host"}, {"agent_harness", "model_provider", "provider_decision"}, "#11321"),
     ({"runtime", "world_gameplay_projection", "game_client_formal", "game_client_formal_verifier", "client_api"}, SDK, "#11319"),

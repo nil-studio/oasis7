@@ -1,3 +1,7 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::action_receipt_support::{
@@ -8,6 +12,70 @@ use super::action_receipt_support::{
 use super::{
     matches_locale_script, normalize_gameplay_token, obj, str_key, string_key, tr, zh_or_published,
 };
+
+const RAW_SHARED_GAMEPLAY_I18N_CATALOG: &str =
+    include_str!("../../oasis7_viewer/software_safe_src/shared_gameplay_i18n_catalog.js");
+const SHARED_CATALOG_PREFIX: &str = "export const SHARED_GAMEPLAY_I18N_CATALOG = ";
+
+pub(super) type BilingualPair = [String; 2];
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct SharedGoalCopy {
+    pub(super) title: BilingualPair,
+    pub(super) objective: BilingualPair,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RawSharedGameplayCatalog {
+    pub(super) schema_version: u32,
+    pub(super) goals_by_id: BTreeMap<String, SharedGoalCopy>,
+    pub(super) goal_kind_aliases: BTreeMap<String, String>,
+    pub(super) bridge_sub_goal_ids: Vec<String>,
+    pub(super) bridge_goals_by_kind: BTreeMap<String, SharedGoalCopy>,
+    pub(super) bridge_default_goal: SharedGoalCopy,
+    pub(super) blocker_labels: BTreeMap<String, BilingualPair>,
+    #[cfg(test)]
+    pub(super) causality_labels: BTreeMap<String, BilingualPair>,
+    pub(super) action_labels_by_id: BTreeMap<String, BilingualPair>,
+    pub(super) bridge_action_overrides_by_token: BTreeMap<String, BilingualPair>,
+}
+
+pub(super) struct ParsedSharedGameplayCatalog {
+    pub(super) raw: RawSharedGameplayCatalog,
+    pub(super) bridge_sub_goal_ids: BTreeSet<String>,
+    pub(super) actions_by_token: BTreeMap<String, BilingualPair>,
+}
+
+pub(super) fn shared_gameplay_i18n_catalog() -> &'static ParsedSharedGameplayCatalog {
+    static CATALOG: OnceLock<ParsedSharedGameplayCatalog> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let trimmed = RAW_SHARED_GAMEPLAY_I18N_CATALOG.trim();
+        let json_body = trimmed
+            .strip_prefix(SHARED_CATALOG_PREFIX)
+            .and_then(|rest| rest.strip_suffix(';'))
+            .expect("shared_gameplay_i18n_catalog.js must wrap a strict JSON object literal");
+        let raw: RawSharedGameplayCatalog = serde_json::from_str(json_body)
+            .expect("shared_gameplay_i18n_catalog.js JSON payload must deserialize");
+        assert_eq!(
+            raw.schema_version, 1,
+            "unsupported shared_gameplay_i18n_catalog schemaVersion"
+        );
+        let bridge_sub_goal_ids = raw.bridge_sub_goal_ids.iter().cloned().collect();
+        let mut actions_by_token = BTreeMap::new();
+        for (action_id, pair) in &raw.action_labels_by_id {
+            actions_by_token.insert(normalize_gameplay_token(Some(action_id)), pair.clone());
+        }
+        for (token, pair) in &raw.bridge_action_overrides_by_token {
+            actions_by_token.insert(normalize_gameplay_token(Some(token)), pair.clone());
+        }
+        ParsedSharedGameplayCatalog {
+            raw,
+            bridge_sub_goal_ids,
+            actions_by_token,
+        }
+    })
+}
 
 fn pick_known_agent_id(candidate_ids: Vec<Option<String>>, agents: &[Value]) -> Option<String> {
     candidate_ids.into_iter().flatten().find(|candidate| {
@@ -175,183 +243,68 @@ fn build_action_receipt(locale: &str, gameplay: &Value) -> Value {
     })
 }
 
-pub(super) fn localized_goal_title(locale: &str, gameplay: &Value) -> String {
-    let published = str_key(gameplay, "goalTitle");
+fn resolve_bridge_goal_copy(gameplay: &Value) -> &'static SharedGoalCopy {
+    let catalog = shared_gameplay_i18n_catalog();
     let goal_id = str_key(gameplay, "goalId").unwrap_or("");
     let blocker_kind = str_key(gameplay, "blockerKind").unwrap_or("");
-    if goal_id == "first_session_loop.configure_llm_access" || blocker_kind == "llm_required" {
-        return zh_or_published(
-            locale,
-            published,
-            "执行玩法前请先配置模型访问",
-            "Configure LLM access before gameplay execution",
-        );
-    }
-    if goal_id == "first_session_loop.recover_runtime_sync"
-        || blocker_kind == "runtime_sync_unavailable"
+    if blocker_kind == "llm_required"
+        && let Some(copy) = catalog
+            .raw
+            .goals_by_id
+            .get("first_session_loop.configure_llm_access")
     {
-        return zh_or_published(
-            locale,
-            published,
-            "恢复已确认运行时同步",
-            "Recover committed runtime sync",
-        );
+        return copy;
     }
-    if goal_id == "post_onboarding.stabilize_first_line_after_output" {
-        return zh_or_published(
-            locale,
-            published,
-            "将首次产出巩固为韧性产线",
-            "Harden your first output into resilient production",
-        );
+    if blocker_kind == "runtime_sync_unavailable"
+        && let Some(copy) = catalog
+            .raw
+            .goals_by_id
+            .get("first_session_loop.recover_runtime_sync")
+    {
+        return copy;
     }
-    match normalize_gameplay_token(str_key(gameplay, "goalKind")).as_str() {
-        "recovercapability" => zh_or_published(
-            locale,
-            published,
-            "恢复可持续能力",
-            "Recover sustainable capability",
-        ),
-        "turnmaterialflowintooutput" => zh_or_published(
-            locale,
-            published,
-            "将物料流转化为实际产出",
-            "Turn material flow into output",
-        ),
-        "startfactoryrun" => zh_or_published(
-            locale,
-            published,
-            "启动首次工厂生产",
-            "Start your first factory run",
-        ),
-        "establishfirstcapability" => zh_or_published(
-            locale,
-            published,
-            "建立第一项可持续工业能力",
-            "Establish your first sustainable capability",
-        ),
-        "stabilizefirstline" => zh_or_published(
-            locale,
-            published,
-            "稳定第一条生产线",
-            "Stabilize the first production line",
-        ),
-        "choosefirstexpansiontradeoff" | "choosemidlooppath" => zh_or_published(
-            locale,
-            published,
-            "选择下一条扩张路径",
-            "Choose the next expansion path",
-        ),
-        "createfirstworldfeedback" => zh_or_published(
-            locale,
-            published,
-            "确认第一条世界反馈",
-            "Confirm the first world feedback",
-        ),
-        _ => zh_or_published(
-            locale,
-            published,
-            "进入世界，建立第一条能力链",
-            "Enter the world and build the first capability chain",
-        ),
+    if catalog.bridge_sub_goal_ids.contains(goal_id)
+        && let Some(copy) = catalog.raw.goals_by_id.get(goal_id)
+    {
+        return copy;
     }
+    let normalized_kind = normalize_gameplay_token(str_key(gameplay, "goalKind"));
+    if let Some(copy) = catalog.raw.bridge_goals_by_kind.get(&normalized_kind) {
+        return copy;
+    }
+    if let Some(aliased_goal_id) = catalog.raw.goal_kind_aliases.get(&normalized_kind)
+        && let Some(copy) = catalog.raw.goals_by_id.get(aliased_goal_id)
+    {
+        return copy;
+    }
+    if !goal_id.is_empty()
+        && let Some(copy) = catalog.raw.goals_by_id.get(goal_id)
+    {
+        return copy;
+    }
+    &catalog.raw.bridge_default_goal
+}
+
+pub(super) fn localized_goal_title(locale: &str, gameplay: &Value) -> String {
+    let published = str_key(gameplay, "goalTitle");
+    let copy = resolve_bridge_goal_copy(gameplay);
+    zh_or_published(locale, published, &copy.title[0], &copy.title[1])
 }
 
 pub(super) fn has_published_goal(gameplay: &Value) -> bool {
-    str_key(gameplay, "goalTitle").is_some_and(|title| !title.trim().is_empty())
-        || matches!(
-            normalize_gameplay_token(str_key(gameplay, "goalKind")).as_str(),
-            "recovercapability"
-                | "turnmaterialflowintooutput"
-                | "startfactoryrun"
-                | "stabilizefirstline"
-                | "establishfirstcapability"
-                | "choosefirstexpansiontradeoff"
-                | "choosemidlooppath"
-                | "createfirstworldfeedback"
-        )
+    if str_key(gameplay, "goalTitle").is_some_and(|title| !title.trim().is_empty()) {
+        return true;
+    }
+    let catalog = &shared_gameplay_i18n_catalog().raw;
+    let kind = normalize_gameplay_token(str_key(gameplay, "goalKind"));
+    catalog.goal_kind_aliases.contains_key(&kind)
+        || catalog.bridge_goals_by_kind.contains_key(&kind)
 }
 
 pub(super) fn localized_objective_detail(locale: &str, gameplay: &Value) -> String {
     let published = str_key(gameplay, "objective").or_else(|| str_key(gameplay, "progressDetail"));
-    let goal_id = str_key(gameplay, "goalId").unwrap_or("");
-    let blocker_kind = str_key(gameplay, "blockerKind").unwrap_or("");
-    if goal_id == "first_session_loop.configure_llm_access" || blocker_kind == "llm_required" {
-        return zh_or_published(
-            locale,
-            published,
-            "当前世界需要激活可用的模型提供方后，才能执行玩法控制。",
-            "This world requires an active LLM provider before gameplay controls are allowed.",
-        );
-    }
-    if goal_id == "first_session_loop.recover_runtime_sync"
-        || blocker_kind == "runtime_sync_unavailable"
-    {
-        return zh_or_published(
-            locale,
-            published,
-            "重试首轮世界反馈循环前，请先恢复已确认的运行时数据流。",
-            "Repair the committed runtime feed before retrying the first world-feedback loop.",
-        );
-    }
-    if goal_id == "post_onboarding.stabilize_first_line_after_output" {
-        return zh_or_published(
-            locale,
-            published,
-            "仅有一次可见产出还不够；保持首条产线持续运转，直到能从中断中恢复为可重复能力。",
-            "One visible output is not enough. Keep the first line alive until it survives interruption and resumes as a repeatable capability.",
-        );
-    }
-    match normalize_gameplay_token(str_key(gameplay, "goalKind")).as_str() {
-        "recovercapability" => zh_or_published(
-            locale,
-            published,
-            "先恢复阻塞点，再确认生产线重新具备可经营能力。",
-            "Recover the blocker first, then confirm the line is operable again.",
-        ),
-        "turnmaterialflowintooutput" => zh_or_published(
-            locale,
-            published,
-            "不要停留在单次采集；把资源流推进为可见的工业产出。",
-            "Do not stop at one-off harvesting; push the resource flow into visible output.",
-        ),
-        "startfactoryrun" => zh_or_published(
-            locale,
-            published,
-            "将已建成的工厂投入运转，转化为可重复的工业能力。",
-            "Turn the factory you built into a running, repeatable capability.",
-        ),
-        "establishfirstcapability" => zh_or_published(
-            locale,
-            published,
-            "首局引导循环已完成；建立第一项可持续工业成果，而非重复新手引导。",
-            "The first-session action loop is complete. Create your first sustainable industrial result instead of repeating the tutorial.",
-        ),
-        "stabilizefirstline" => zh_or_published(
-            locale,
-            published,
-            "先稳定第一条产线，再决定扩张、恢复或分工。",
-            "Stabilize the first line before choosing expansion, recovery, or specialization.",
-        ),
-        "choosefirstexpansiontradeoff" | "choosemidlooppath" => zh_or_published(
-            locale,
-            published,
-            "比较下一步带来的用途、弹性和分支价值，再推进。",
-            "Compare the next move's use, resilience, and branch value before advancing.",
-        ),
-        "createfirstworldfeedback" => zh_or_published(
-            locale,
-            published,
-            "先拿到一条明确世界反馈，再继续后续工业选择。",
-            "Get one clear world feedback signal before continuing industrial choices.",
-        ),
-        _ => zh_or_published(
-            locale,
-            published,
-            "先让 Agent、路线和资源关系变得可读，再推进下一步。",
-            "Read the agent, route, and resource relationship before pushing the next move.",
-        ),
-    }
+    let copy = resolve_bridge_goal_copy(gameplay);
+    zh_or_published(locale, published, &copy.objective[0], &copy.objective[1])
 }
 
 fn localized_next_action_label(locale: &str, gameplay: &Value) -> String {
@@ -364,67 +317,22 @@ fn localized_next_action_label(locale: &str, gameplay: &Value) -> String {
     {
         return published.to_string();
     }
+    let catalog = shared_gameplay_i18n_catalog();
     let action_id = normalize_gameplay_token(
         str_key(recommended_action, "actionId")
             .or_else(|| str_key(recommended_action, "protocolAction")),
     );
-    let label_token = normalize_gameplay_token(str_key(recommended_action, "label"));
-    match action_id.as_str() {
-        "claimfirstagent" => return tr(locale, "认领第一个 Agent", "Claim first Agent"),
-        "claimstarteroc" => return tr(locale, "领取第一笔启动 OC", "Claim starter OC"),
-        "releaseagentclaim" => return tr(locale, "释放 Agent 认领控制权", "Release Agent claim"),
-        "advancestep" | "livecontrolstep" => {
-            return tr(locale, "推进世界一步", "Advance 1 step");
-        }
-        "requestsnapshot" => return tr(locale, "刷新世界快照", "Refresh world snapshot"),
-        "resumeplay" | "livecontrolplay" => return tr(locale, "继续运行世界", "Resume live play"),
-        "pauseplay" | "livecontrolpause" => return tr(locale, "暂停世界运行", "Pause live play"),
-        "chatfirstagent" | "agentchat" => {
-            return tr(
-                locale,
-                "向选中 Agent 发送消息",
-                "Message the selected agent",
-            );
-        }
-        "reprioritize" | "promptcontrolapply" => {
-            return tr(
-                locale,
-                "调整该 Agent 的短期目标",
-                "Replace this Agent's short-term goal",
-            );
-        }
-        "buildfactoryassemblermk1" => {
-            return tr(
-                locale,
-                "排队建造一型装配机",
-                "Queue Assembler MK1 construction",
-            );
-        }
-        "buildfactoryminermk1" => {
-            return tr(locale, "排队建造一型采矿机", "Queue Miner MK1 construction");
-        }
-        "buildfactoryradiationpowermk1" => {
-            return tr(
-                locale,
-                "排队建造一型辐射电站",
-                "Queue Radiation Power Plant MK1 construction",
-            );
-        }
-        "buildfactorythermalpowermk1" => {
-            return tr(
-                locale,
-                "排队建造一型碳热电站",
-                "Queue Carbon Thermal Power Plant MK1 construction",
-            );
-        }
-        _ => {}
+    if let Some(pair) = catalog.actions_by_token.get(&action_id) {
+        return tr(locale, &pair[0], &pair[1]);
     }
-    if action_id == "buildfactorysmeltermk1" || label_token.contains("smeltermk1") {
-        return tr(
-            locale,
-            "排队建造一型冶炼炉",
-            "Queue Smelter MK1 construction",
-        );
+    let label_token = normalize_gameplay_token(str_key(recommended_action, "label"));
+    if label_token.contains("smeltermk1")
+        && let Some(pair) = catalog
+            .raw
+            .action_labels_by_id
+            .get("build_factory_smelter_mk1")
+    {
+        return tr(locale, &pair[0], &pair[1]);
     }
     match str_key(recommended_action, "executeKind") {
         Some("gameplay_action") => tr(
@@ -449,8 +357,13 @@ fn localized_next_action_label(locale: &str, gameplay: &Value) -> String {
 }
 
 pub(super) fn localized_blocker_label(locale: &str, gameplay: &Value) -> Option<String> {
-    if str_key(gameplay, "blockerKind") == Some("runtime_snapshot_empty_entities") {
-        return Some(tr(locale, "认领第一个 Agent", "Claim the first Agent"));
+    let catalog = &shared_gameplay_i18n_catalog().raw;
+    if str_key(gameplay, "blockerKind") == Some("runtime_snapshot_empty_entities")
+        && let Some(pair) = catalog
+            .blocker_labels
+            .get("runtime_snapshot_empty_entities")
+    {
+        return Some(tr(locale, &pair[0], &pair[1]));
     }
     if let Some(published) = str_key(gameplay, "blockerLabel")
         && matches_locale_script(locale, published)
@@ -458,12 +371,11 @@ pub(super) fn localized_blocker_label(locale: &str, gameplay: &Value) -> Option<
         return Some(published.to_string());
     }
     match str_key(gameplay, "blockerKind") {
-        Some("material_shortage") => Some(tr(locale, "物料不足", "Missing Material")),
-        Some("power_shortage") => Some(tr(locale, "供电不足", "Power Shortage")),
-        Some("governance_gate") => Some(tr(locale, "治理门槛", "Governance Gate")),
-        Some("llm_required") => Some(tr(locale, "需要 LLM", "LLM Required")),
-        Some("starter_oc_required") => Some(tr(locale, "需领取启动 OC", "Starter OC Required")),
-        Some(kind) => Some(kind.to_string()),
+        Some(kind) => catalog
+            .blocker_labels
+            .get(kind)
+            .map(|pair| tr(locale, &pair[0], &pair[1]))
+            .or_else(|| Some(kind.to_string())),
         None => None,
     }
 }

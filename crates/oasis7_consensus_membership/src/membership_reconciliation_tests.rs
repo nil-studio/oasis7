@@ -1,9 +1,4 @@
 use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
 
 use crate::{
     InMemoryMembershipRevocationAlertSink, InMemoryMembershipRevocationScheduleCoordinator,
@@ -13,13 +8,10 @@ use crate::{
     MembershipRevocationAlertSink, MembershipRevocationAnomalyAlert,
     MembershipRevocationReconcilePolicy, MembershipRevocationReconcileSchedulePolicy,
     MembershipRevocationReconcileScheduleState, MembershipRevocationScheduleCoordinator,
-    MembershipRevocationScheduleStateStore, MembershipSyncClient, error::WorldError,
+    MembershipRevocationScheduleStateStore, error::WorldError,
 };
 
-fn sample_client() -> MembershipSyncClient {
-    let network: Arc<dyn DistributedNetwork + Send + Sync> = Arc::new(InMemoryNetwork::new());
-    MembershipSyncClient::new(network)
-}
+use crate::test_support::sample_client;
 
 fn sample_keyring() -> MembershipDirectorySignerKeyring {
     let mut keyring = MembershipDirectorySignerKeyring::new();
@@ -44,13 +36,7 @@ fn sample_alert(world_id: &str, node_id: &str, code: &str) -> MembershipRevocati
     }
 }
 
-fn temp_membership_dir(prefix: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
-    std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
-}
+use crate::test_support::temp_membership_dir;
 
 #[test]
 fn deduplicate_revocation_alerts_suppresses_within_window() {

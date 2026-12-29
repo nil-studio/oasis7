@@ -410,3 +410,60 @@ fn skipped_artifact_replay_is_rejected_before_publishing_widths() {
         assert_eq!(meter.0.borrow().reuse_counts(), (0, 0));
     }
 }
+
+#[test]
+fn artifact_replay_holds_a_borrowed_frame_only_during_the_encoded_group() {
+    use std::{
+        cell::Cell,
+        panic::{AssertUnwindSafe, catch_unwind},
+    };
+    struct Frame<'a>(&'a Cell<usize>);
+    impl Drop for Frame<'_> {
+        fn drop(&mut self) {
+            assert_eq!(self.0.replace(0), 512);
+        }
+    }
+
+    for fail in [None, Some(1), Some(3)] {
+        for unwind in [false, true] {
+            let live = Cell::new(0);
+            let mut completed = false;
+            let mut group = 0;
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                CanonicalCborArtifactRun {
+                    work: &mut work(100, 100, 64),
+                    cancelled: &mut || false,
+                    bytes: &[23, 24],
+                    slot: None,
+                    depth: 0,
+                    completed: &mut completed,
+                }
+                .replay(
+                    &mut group,
+                    |index, run| {
+                        assert_eq!(live.get(), if *index % 2 == 0 { 0 } else { 512 });
+                        if Some(*index) == fail {
+                            if unwind {
+                                panic!("fail inside the frame");
+                            }
+                            return Err(Error::ResourceLimited("injected"));
+                        }
+                        *index += 1;
+                        run.replay(|_, _| Ok(()))
+                    },
+                    |_, bytes| {
+                        assert_eq!(live.replace(bytes), 0);
+                        Ok(Frame(&live))
+                    },
+                )
+            }));
+            assert_eq!(live.get(), 0);
+            assert_eq!(completed, fail.is_none());
+            assert_eq!(group, fail.unwrap_or(4));
+            assert_eq!(result.is_err(), unwind && fail.is_some());
+            if let Ok(inner) = result {
+                assert_eq!(inner.is_ok(), completed);
+            }
+        }
+    }
+}

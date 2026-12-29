@@ -7,6 +7,7 @@ pub(super) fn run_owner_with_fixed_trust(
     request_digest: &str,
     expected_config_digest: &str,
     expected_read_trust_digest: Option<&str>,
+    decode_task: crate::task_read::formal::Decoder,
 ) -> Result<(), String> {
     let (root, _, socket_path) = paths(config_path, operation_id)?;
     let operation_root = prepare_operation_root(&root, operation_id)?;
@@ -184,7 +185,7 @@ pub(super) fn run_owner_with_fixed_trust(
             return Err(error);
         }
     };
-    if let Err(error) = runtime.start() {
+    if let Err(error) = runtime.start_with_decoder(decode_task) {
         snapshot.state = "failed".into();
         snapshot.last_error = Some(bounded_reason(&error));
         write_owner_record(&state_path, snapshot)?;

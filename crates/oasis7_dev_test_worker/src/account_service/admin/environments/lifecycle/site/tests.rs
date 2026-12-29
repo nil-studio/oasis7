@@ -32,6 +32,7 @@ pub(in crate::account_service) fn local() -> Authority {
         max_calls: 64,
         expires_at_unix: 800,
         keys_ready: true,
+        replacement: None,
     }
 }
 
@@ -74,6 +75,7 @@ pub(in crate::account_service) fn pending(version: u64) -> Record {
             slot: local().slot,
             service_id: "service".into(),
             accepted_at: 100 + version * 10,
+            retirement: None,
         },
         outcome: Outcome::Pending {},
     }
@@ -90,6 +92,7 @@ pub(in crate::account_service) fn proof(record: &Record) -> Reservation<'_> {
 
 pub(in crate::account_service) fn fresh(a: &Authority) -> Fresh<'_> {
     Fresh {
+        approval: None,
         unused_slot: &a.slot,
         attested_revision: 1,
         expires_at_unix: 130,

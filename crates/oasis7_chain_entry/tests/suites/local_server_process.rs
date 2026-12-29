@@ -100,30 +100,36 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     let keys = root.join("keys");
     std::fs::create_dir(&keys).unwrap();
     std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o700)).unwrap();
-    oasis7_chain_runtime::run_cli(vec![
-        "provision-identity".into(),
-        "--config-dir".into(),
-        keys.display().to_string(),
-        "--node-id".into(),
-        "local-process".into(),
-    ])
+    oasis7_chain_runtime::run_cli_with_reads(
+        vec![
+            "provision-identity".into(),
+            "--config-dir".into(),
+            keys.display().to_string(),
+            "--node-id".into(),
+            "local-process".into(),
+        ],
+        oasis7_client_gateway::task_read::DECODERS,
+    )
     .unwrap();
     let world = root.join("preview");
-    oasis7_chain_runtime::run_cli(vec![
-        "initialize-preview-world".into(),
-        "--root".into(),
-        world.display().to_string(),
-        "--key-dir".into(),
-        keys.display().to_string(),
-        "--world-id".into(),
-        "local-process".into(),
-        "--node-id".into(),
-        "local-process".into(),
-        "--genesis-nonce".into(),
-        "ab".repeat(32),
-        "--status-bind".into(),
-        "127.0.0.1:7319".into(),
-    ])
+    oasis7_chain_runtime::run_cli_with_reads(
+        vec![
+            "initialize-preview-world".into(),
+            "--root".into(),
+            world.display().to_string(),
+            "--key-dir".into(),
+            keys.display().to_string(),
+            "--world-id".into(),
+            "local-process".into(),
+            "--node-id".into(),
+            "local-process".into(),
+            "--genesis-nonce".into(),
+            "ab".repeat(32),
+            "--status-bind".into(),
+            "127.0.0.1:7319".into(),
+        ],
+        oasis7_client_gateway::task_read::DECODERS,
+    )
     .unwrap();
     #[derive(serde::Deserialize)]
     struct PublicPins {
