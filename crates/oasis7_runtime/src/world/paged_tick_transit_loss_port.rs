@@ -155,7 +155,7 @@ where
             else {
                 return Err(PortError::InvalidData);
             };
-            let _ = frame
+            frame
                 .contribute(|ctx| {
                     ctx.charge_work(2, 128)?;
                     let _ = ctx.construct_tick_domain_event_body(
