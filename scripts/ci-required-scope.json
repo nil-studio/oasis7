@@ -1229,6 +1229,7 @@
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
+    "oasis7_task_read_api",
     "oasis7_client_gateway",
     "oasis7_game_client_formal_verifier",
     "oasis7_game_client_formal",
@@ -2926,6 +2927,9 @@
     "oasis7_chain_host_services": {
       "ordinary_package": true
     },
+    "oasis7_task_read_api": {
+      "ordinary_package": true
+    },
     "oasis7_client_gateway": {
       "ordinary_package": true
     },
@@ -3581,6 +3585,9 @@
     ],
     "oasis7_wasm_executor": [
       "workspace_support"
+    ],
+    "oasis7_task_read_api": [
+      "oasis7_required"
     ],
     "oasis7_client_gateway": [
       "oasis7_required"

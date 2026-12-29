@@ -212,7 +212,7 @@ class ProductionGraph(unittest.TestCase):
         # dependency names miss transitive edges via the formal proof reader.
         gateway = "crates/oasis7_client_gateway"
         protected = {"crates/oasis7_" + name for name in (
-            "client_api", "game_client_formal", "game_client_formal_verifier", "world_projection",
+            "client_api", "task_read_api", "game_client_formal", "game_client_formal_verifier", "world_projection",
             "world_state", "world_state_records", "world_state_effects",
             "world_state_owned_graph",
         )}
@@ -241,6 +241,17 @@ class ProductionGraph(unittest.TestCase):
                 leaked[reader] = edges[reader] | {"intermediate"}
                 with self.assertRaisesRegex(AssertionError, "reached shared verification"):
                     check(leaked)
+
+    def test_read_contract_has_no_gateway_or_host_dependency(self):
+        for hosted in (False, True):
+            with self.subTest(hosted=hosted):
+                port = "crates/oasis7_task_read_api"
+                self.assertEqual(set(self.node(port, hosted=hosted)["local"].values()), {
+                    "crates/oasis7_agent_api", "crates/oasis7_client_api",
+                })
+                for consumer in ("chain_runtime", "client_gateway"):
+                    self.assertIn(port, self.node("crates/oasis7_" + consumer,
+                                                  hosted=hosted)["local"].values())
 
     def test_chain_names_base_and_native_gateway_separately(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
@@ -410,6 +421,7 @@ class ProductionGraph(unittest.TestCase):
     def test_providers_and_world_hosts_keep_separate_responsibilities(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         for root, forbidden in (
+            ("task_read_api", "world_service"),
             ("provider_decision", "runtime"),
             ("provider_decision", "agent_harness"),
             ("runtime_world_host", "model_provider"),

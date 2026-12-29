@@ -95,6 +95,7 @@ base_scope = [
     "crates/oasis7_simulator/scenarios",
     "crates/oasis7_browser_game_client",
     "crates/oasis7_client_api",
+    "crates/oasis7_task_read_api",
     "crates/oasis7_client_gateway",
     "crates/oasis7_agent_api",
     "crates/oasis7_wasm_abi",

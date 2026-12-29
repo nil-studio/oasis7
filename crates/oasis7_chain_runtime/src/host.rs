@@ -96,8 +96,6 @@ pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_sec
 pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
 pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
-pub(crate) use oasis7_chain_live_services::http_json::mark_ignored_field;
-
 pub use oasis7_chain_host_services::RuntimePaths;
 
 /// Parsed native host configuration. Parse once, inspect paths, then run.

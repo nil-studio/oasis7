@@ -1,19 +1,18 @@
 //! Concrete wire requests and response validation. This module cannot read
 //! a world, open a private store or sign a response through the read contract.
-use crate::task_read::{Binding, Delivery, Evidence, Outcome, Payload, Selection, Target};
+use crate::world_service::{task_factory_quote::*, task_recipe_quote::*};
 use oasis7_client_api::world_service::SignedReadRequest;
-use oasis7_client_gateway::world_service::{task_factory_quote::*, task_recipe_quote::*};
+use oasis7_task_read_api::{Binding, Delivery, Evidence, Outcome, Payload, Selection, Target};
 
 use std::borrow::Borrow;
 
-pub(crate) const DECODERS: crate::task_read::Decoders = crate::task_read::Decoders {
+pub const DECODERS: oasis7_task_read_api::Decoders = oasis7_task_read_api::Decoders {
     ordinary,
     #[cfg(unix)]
     formal: formal::decode,
 };
 
-// These local types can live in the outer program even when neither the DTO
-// nor the contract trait belongs to that package. Preserve the signed image.
+// Share rendering between owned and borrowed requests without altering the signed image.
 #[derive(serde::Serialize)]
 #[serde(transparent)]
 struct Factory<T>(T);
@@ -22,7 +21,7 @@ struct Factory<T>(T);
 struct Recipe<T>(T);
 
 fn ordinary(path: &str, body: &[u8]) -> Result<Box<dyn Selection>, String> {
-    use crate::world_service_api::parse;
+    use oasis7_task_read_api::wire::parse;
     match path {
         TASK_FACTORY_QUOTE_PATH => {
             let proof = parse(body)?;
@@ -40,15 +39,15 @@ fn ordinary(path: &str, body: &[u8]) -> Result<Box<dyn Selection>, String> {
 
 #[cfg(unix)]
 mod formal {
-    use crate::formal_live_service::parse_strict;
-    use crate::task_read::formal::{Operation, Query, Request};
+    use crate::world_service::participant_discovery::formal_owner_authority::{
+        FormalTaskReadV1, TaskReadOperationV1,
+    };
     use oasis7_client_api::world_service::participant_discovery::{
         ParticipantOwnerControlResponseV1, ParticipantOwnerViewRequestV1,
         formal_owner_authority::FormalGoalSnapshotV1,
     };
-    use oasis7_client_gateway::world_service::participant_discovery::formal_owner_authority::{
-        FormalTaskReadV1, TaskReadOperationV1,
-    };
+    use oasis7_task_read_api::formal::{Operation, Query, Request};
+    use oasis7_task_read_api::wire::parse_strict;
 
     #[derive(serde::Serialize)]
     #[serde(transparent)]

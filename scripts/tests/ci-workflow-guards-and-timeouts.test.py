@@ -1528,6 +1528,7 @@ class WindowsClientQualification(unittest.TestCase):
             ('oasis7_domain_types', 'crates/oasis7_domain_types/src/lib.rs'),
             ('oasis7_proto', 'crates/oasis7_proto/src/lib.rs'),
             ('oasis7_client_api', 'crates/oasis7_client_api/src/lib.rs'),
+            ('oasis7_task_read_api', 'crates/oasis7_task_read_api/src/wire.rs'),
             ('oasis7_formal_bft', 'crates/oasis7_formal_bft/src/lib.rs'),
             ('oasis7_formal_execution', 'crates/oasis7_formal_execution/src/lib.rs'),
             ('oasis7_formal_incremental', 'crates/oasis7_formal_incremental/src/lib.rs'),
