@@ -20,10 +20,12 @@ pub struct ChunkBounds {
 }
 
 pub fn chunk_grid_dims(dimensions: (i64, i64, i64)) -> (i32, i32, i32) {
+    let axis =
+        |dim: i64, chunk: i64| i32::try_from(ceil_div_i64(dim.max(0), chunk)).unwrap_or(i32::MAX);
     (
-        ceil_div_i64(dimensions.0.max(0), CHUNK_SIZE_X_CM) as i32,
-        ceil_div_i64(dimensions.1.max(0), CHUNK_SIZE_Y_CM) as i32,
-        ceil_div_i64(dimensions.2.max(0), CHUNK_SIZE_Z_CM) as i32,
+        axis(dimensions.0, CHUNK_SIZE_X_CM),
+        axis(dimensions.1, CHUNK_SIZE_Y_CM),
+        axis(dimensions.2, CHUNK_SIZE_Z_CM),
     )
 }
 
@@ -55,9 +57,10 @@ pub fn chunk_coord_of(pos: GeoPos, dimensions: (i64, i64, i64)) -> Option<ChunkC
         return None;
     }
 
-    let x = clamp_chunk_index((pos.x_cm / CHUNK_SIZE_X_CM) as i32, gx);
-    let y = clamp_chunk_index((pos.y_cm / CHUNK_SIZE_Y_CM) as i32, gy);
-    let z = clamp_chunk_index((pos.z_cm / CHUNK_SIZE_Z_CM) as i32, gz);
+    let to_idx = |coord_cm: i64, chunk: i64| i32::try_from(coord_cm / chunk).unwrap_or(i32::MAX);
+    let x = clamp_chunk_index(to_idx(pos.x_cm, CHUNK_SIZE_X_CM), gx);
+    let y = clamp_chunk_index(to_idx(pos.y_cm, CHUNK_SIZE_Y_CM), gy);
+    let z = clamp_chunk_index(to_idx(pos.z_cm, CHUNK_SIZE_Z_CM), gz);
     Some(ChunkCoord { x, y, z })
 }
 
@@ -93,10 +96,10 @@ pub fn chunk_seed(world_seed: u64, coord: ChunkCoord) -> u64 {
 }
 
 fn ceil_div_i64(value: i64, divisor: i64) -> i64 {
-    if value <= 0 {
+    if value <= 0 || divisor <= 0 {
         return 0;
     }
-    (value + divisor - 1) / divisor
+    ((value - 1) / divisor) + 1
 }
 
 fn clamp_chunk_index(index: i32, grid: i32) -> i32 {
@@ -196,6 +199,40 @@ mod coordinate_tests {
                 GeoPos::new(i64::MIN, i64::MIN, i64::MIN),
             ),
             i64::MAX
+        );
+    }
+
+    #[test]
+    fn ceil_div_i64_handles_i64_max_without_overflow() {
+        assert_eq!(ceil_div_i64(0, CHUNK_SIZE_X_CM), 0);
+        assert_eq!(ceil_div_i64(-10, CHUNK_SIZE_X_CM), 0);
+        assert_eq!(ceil_div_i64(10, 0), 0);
+        assert_eq!(ceil_div_i64(1, CHUNK_SIZE_X_CM), 1);
+        assert_eq!(ceil_div_i64(CHUNK_SIZE_X_CM, CHUNK_SIZE_X_CM), 1);
+        assert_eq!(ceil_div_i64(CHUNK_SIZE_X_CM + 1, CHUNK_SIZE_X_CM), 2);
+        assert_eq!(ceil_div_i64(i64::MAX, CHUNK_SIZE_X_CM), 4_611_686_018_428);
+    }
+
+    #[test]
+    fn chunk_grid_dims_and_coord_of_saturate_instead_of_wrapping_i32() {
+        let huge_x = (i64::from(i32::MAX) + 1) * CHUNK_SIZE_X_CM;
+        let dims = (huge_x, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM);
+        assert_eq!(chunk_grid_dims(dims), (i32::MAX, 1, 1));
+        assert_eq!(
+            chunk_coord_of(GeoPos::new(0, 0, 0), dims),
+            Some(ChunkCoord { x: 0, y: 0, z: 0 })
+        );
+        assert_eq!(
+            chunk_coord_of(GeoPos::new(huge_x, 0, 0), dims),
+            Some(ChunkCoord {
+                x: i32::MAX - 1,
+                y: 0,
+                z: 0,
+            })
+        );
+        assert_eq!(
+            chunk_grid_dims((i64::MAX, i64::MAX, i64::MAX)),
+            (i32::MAX, i32::MAX, i32::MAX)
         );
     }
 }
