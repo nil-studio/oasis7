@@ -70,10 +70,10 @@ fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
     let (world, b, src, sink) = (sample_due_world(), binding(), src_desc(), sink_desc());
     let mut ad = TransitLossDomainAdapter::new(&world, 10);
     assert_eq!(ad.freeze(&b, &src, 2, 8), Err(PortError::Limit));
-    assert!(ad.frozen_binding.is_none() && ad.frozen_jobs.is_empty());
+    assert!(ad.frozen_binding.is_none() && ad.frozen_job_count() == 0);
     let f = ad.freeze(&b, &src, 3, 8).unwrap();
     let pending = &world.state.pending_material_transits;
-    for &job in &ad.frozen_jobs {
+    for job in ad.frozen_jobs.iter() {
         assert!(std::ptr::eq(job, pending.get(&job.job_id).unwrap()));
     }
     assert_eq!(f.row_count(), 3);

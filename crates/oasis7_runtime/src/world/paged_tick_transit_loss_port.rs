@@ -16,7 +16,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_wasm_abi::rule_plan::{RuleDescriptorRefV1, RuleHashV1};
-use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort, SourcePort};
+use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, DomainEventParts};
 use sha2::{Digest, Sha256};
 
@@ -44,6 +44,7 @@ const MULTI_STAGE_OVERLAY_DOMAIN: &[u8] = b"oasis7.runtime.multi_stage.overlay.v
 /// private [`TickFrame`].
 pub(in crate::world) struct PagedTransitLossRulePort<'a> {
     world: &'a World,
+    maximum: usize,
     adapter: Option<TransitLossDomainAdapter<'a>>,
     staged_result: Option<StagedTransitLossPostFifo>,
     pub(in crate::world) freeze_calls: usize,
@@ -53,9 +54,10 @@ pub(in crate::world) struct PagedTransitLossRulePort<'a> {
 }
 
 impl<'a> PagedTransitLossRulePort<'a> {
-    pub(in crate::world) fn new(world: &'a World) -> Self {
+    pub(in crate::world) fn new(world: &'a World, maximum: usize) -> Self {
         Self {
             world,
+            maximum,
             adapter: None,
             staged_result: None,
             freeze_calls: 0,
@@ -111,25 +113,16 @@ where
         {
             return Err(PortError::Refused);
         }
-        let world = self.world;
-        let tick_time = frame.clock.time();
-        let pending_count = world.state.pending_material_transits.len();
-        frame
-            .contribute(|ctx| {
-                ctx.qualify_owned_control_allocations()?;
-                ctx.charge_work(
-                    (pending_count.saturating_add(2)) as u64,
-                    (pending_count.saturating_mul(64)) as u64,
-                )?;
-                Ok(())
-            })
-            .map_err(|err| match err {
-                PagedActionError::Page(_) => PortError::Limit,
-                _ => PortError::Refused,
-            })?;
-
-        let mut adapter = TransitLossDomainAdapter::new(world, tick_time);
-        let frozen = adapter.freeze(binding, source, max_rows, max_columns)?;
+        let mut adapter = TransitLossDomainAdapter::new(self.world, frame.clock.time());
+        let frozen = adapter.freeze_paged(binding, source, max_rows, max_columns, || {
+            frame
+                .freeze_due_transit_jobs(max_rows, self.maximum)
+                .map_err(|err| match err {
+                    PagedActionError::Page(_) => PortError::Limit,
+                    _ => PortError::Refused,
+                })?
+                .ok_or(PortError::Limit)
+        })?;
         self.freeze_calls = self.freeze_calls.saturating_add(1);
         self.seen_read_points.push(binding.candidate_read_point);
         self.adapter = Some(adapter);
@@ -186,10 +179,10 @@ pub(in crate::world) struct MultiStagePagedRulePort<'a> {
 }
 
 impl<'a> MultiStagePagedRulePort<'a> {
-    pub(in crate::world) fn new(world: &'a World, maximum_spatial_bytes: usize) -> Self {
+    pub(in crate::world) fn new(world: &'a World, maximum: usize) -> Self {
         Self {
-            factory_wear: PagedFactoryWearRulePort::with_maximum(world, maximum_spatial_bytes),
-            transit_loss: PagedTransitLossRulePort::new(world),
+            factory_wear: PagedFactoryWearRulePort::with_maximum(world, maximum),
+            transit_loss: PagedTransitLossRulePort::new(world, maximum),
         }
     }
 }

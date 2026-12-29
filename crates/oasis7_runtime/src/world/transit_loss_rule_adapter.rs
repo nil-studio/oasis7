@@ -11,6 +11,7 @@
 //!   `MaterialTransitCompleted` event construction, `LogisticsSlaMetrics` updates, and
 //!   private candidate application before module subscription routing.
 
+use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::{
     ModuleSandbox,
     rule_plan::{
@@ -170,12 +171,37 @@ impl StagedTransitLossPostFifo {
     }
 }
 
+/// Ordinary execution can borrow from the immutable World. The paged
+/// candidate is mutable between calls, so its paid snapshot owns each row.
+type PaidTransitJobs = ReservedValue<Vec<MaterialTransitJobState>>;
+
+enum FrozenTransitJobs<'a> {
+    Borrowed(Vec<&'a MaterialTransitJobState>),
+    Paid(PaidTransitJobs),
+}
+
+impl FrozenTransitJobs<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Borrowed(jobs) => jobs.len(),
+            Self::Paid(jobs) => jobs.len(),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &MaterialTransitJobState> {
+        (0..self.len()).map(move |i| match self {
+            Self::Borrowed(jobs) => jobs[i],
+            Self::Paid(jobs) => &jobs[i],
+        })
+    }
+}
+
 /// Host-owned `SourcePort` + `SinkPort` domain adapter for `transit_loss_v1`.
 pub(crate) struct TransitLossDomainAdapter<'a> {
     world: &'a World,
     tick_time: WorldTime,
     frozen_binding: Option<ExecutionBinding>,
-    frozen_jobs: Vec<&'a MaterialTransitJobState>,
+    frozen_jobs: FrozenTransitJobs<'a>,
     staged: bool,
     staged_event_bodies: Vec<WorldEventBody>,
     staged_sla_metrics: Option<LogisticsSlaMetrics>,
@@ -187,7 +213,7 @@ impl<'a> TransitLossDomainAdapter<'a> {
             world,
             tick_time,
             frozen_binding: None,
-            frozen_jobs: Vec::new(),
+            frozen_jobs: FrozenTransitJobs::Borrowed(Vec::new()),
             staged: false,
             staged_event_bodies: Vec::new(),
             staged_sla_metrics: None,
@@ -203,7 +229,7 @@ impl<'a> TransitLossDomainAdapter<'a> {
     }
 
     fn is_ready_to_apply(&self) -> bool {
-        self.staged || (self.frozen_binding.is_some() && self.frozen_jobs.is_empty())
+        self.staged || (self.frozen_binding.is_some() && self.frozen_jobs.len() == 0)
     }
 
     pub(crate) fn staged_event_bodies(&self) -> &[WorldEventBody] {
@@ -232,12 +258,7 @@ impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
         max_rows: usize,
         max_columns: usize,
     ) -> Result<FrozenRows, PortError> {
-        if self.frozen_binding.is_some() || *source != transit_loss_source_descriptor_v1() {
-            return Err(PortError::Refused);
-        }
-        if max_columns < TRANSIT_LOSS_SOURCE_COLUMNS {
-            return Err(PortError::Limit);
-        }
+        self.check_source(source, max_columns)?;
 
         // Keep only references into this immutable read point. Bound the
         // collection before each allocation, even for a huge pending set.
@@ -260,6 +281,54 @@ impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
         }
         // Job IDs break ties within an admitted read point. No sort scratch.
         due_jobs.sort_unstable_by_key(|job| (job.ready_at, job.priority, job.job_id));
+        self.freeze_ordered(
+            binding,
+            FrozenTransitJobs::Borrowed(due_jobs),
+            max_rows,
+            max_columns,
+        )
+    }
+}
+
+impl<'a> TransitLossDomainAdapter<'a> {
+    fn check_source(
+        &self,
+        source: &RuleDescriptorRefV1,
+        max_columns: usize,
+    ) -> Result<(), PortError> {
+        if self.frozen_binding.is_some() || *source != transit_loss_source_descriptor_v1() {
+            return Err(PortError::Refused);
+        }
+        if max_columns < TRANSIT_LOSS_SOURCE_COLUMNS {
+            return Err(PortError::Limit);
+        }
+        Ok(())
+    }
+
+    pub(in crate::world) fn freeze_paged(
+        &mut self,
+        binding: &ExecutionBinding,
+        source: &RuleDescriptorRefV1,
+        max_rows: usize,
+        max_columns: usize,
+        load: impl FnOnce() -> Result<PaidTransitJobs, PortError>,
+    ) -> Result<FrozenRows, PortError> {
+        self.check_source(source, max_columns)?;
+        self.freeze_ordered(
+            binding,
+            FrozenTransitJobs::Paid(load()?),
+            max_rows,
+            max_columns,
+        )
+    }
+
+    fn freeze_ordered(
+        &mut self,
+        binding: &ExecutionBinding,
+        due_jobs: FrozenTransitJobs<'a>,
+        max_rows: usize,
+        max_columns: usize,
+    ) -> Result<FrozenRows, PortError> {
         let row_count = due_jobs.len();
 
         let mut col_amount = Vec::new();
@@ -275,7 +344,7 @@ impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
             .try_reserve_exact(row_count)
             .map_err(|_| PortError::Limit)?;
 
-        for job in &due_jobs {
+        for job in due_jobs.iter() {
             if job.amount < 0
                 || job.distance_km < 0
                 || !(0..=TRANSIT_LOSS_BPS_MAX_U64 as i64).contains(&job.loss_bps)
