@@ -100,7 +100,7 @@ fn paged_transit_loss_port_matches_native_and_enforces_fail_closed_guards() {
     let b = sample_binding();
     let src = transit_loss_source_descriptor_v1();
     let sink_desc = transit_loss_sink_descriptor_v1();
-    let mut port = PagedTransitLossRulePort::new(frame.agents.projection_base());
+    let mut port = PagedTransitLossRulePort::new(&owner.state().world);
 
     let frozen = port.freeze_group(&frame, &b, &src, 16, 8).expect("freeze");
     assert_eq!((frozen.row_count(), frozen.column_count()), (3, 3));
@@ -132,7 +132,7 @@ fn paged_transit_loss_port_matches_native_and_enforces_fail_closed_guards() {
     );
 
     // Over-limit loss must fail closed without staging.
-    let mut bad_port = PagedTransitLossRulePort::new(frame.agents.projection_base());
+    let mut bad_port = PagedTransitLossRulePort::new(&owner.state().world);
     let _ = bad_port.freeze_group(&frame, &b, &src, 16, 8).unwrap();
     let over = FrozenRows::try_new(3, vec![vec![501, 0, 0]], 16, 4).unwrap();
     assert_eq!(
@@ -157,7 +157,7 @@ fn multi_stage_paged_port_routes_by_descriptor_and_rejects_unknown() {
     let frame = TickFrame::begin(&owner, &control).unwrap();
 
     let b = sample_binding();
-    let mut multi = MultiStagePagedRulePort::new(frame.agents.projection_base(), 1 << 20);
+    let mut multi = MultiStagePagedRulePort::new(&owner.state().world, 1 << 20);
     let fw_rows = multi
         .freeze_group(&frame, &b, &factory_wear_source_descriptor_v1(), 16, 8)
         .expect("factory-wear freeze");
