@@ -281,6 +281,20 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                         callee_rel = uses_match.group(1).removeprefix('./')
                         self.assertTrue((ROOT / callee_rel).is_file())
                         continue
+                    if job_name == 'rule-plan-short':
+                        job = jobs[job_name]
+                        flag = "github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[run-committed-10000]')"
+                        timeout = "${{ " + flag + " && 240 || " + str(max_minutes) + " }}"
+                        self.assertEqual(re.findall(r'^    timeout-minutes: (.*)$', job, re.M), [timeout])
+                        self.assertIn("      COMMITTED_LONG: ${{ " + flag + " }}\n", job)
+                        long_step = "      - name: Verify uninterrupted committed ticks at and over the batch limit\n"
+                        long_step += "        if: env.COMMITTED_LONG == 'true'\n        timeout-minutes: 150\n"
+                        self.assertEqual(job.count(long_step), 1)
+                        for step in re.findall(r'^        timeout-minutes:[ \t]*(.*)$', job.replace(long_step, ''), re.M):
+                            self.assertRegex(step, r'^[1-9]\d*$')
+                            self.assertLess(int(step), max_minutes)
+                        resolved_actuals[rel_path][job_name] = 240
+                        continue
                     if job_name == 'workspace-support-other':
                         contexts = workspace_support_timeout_cases(jobs[job_name])
                         self.assertLessEqual(max(contexts.values()), max_minutes)

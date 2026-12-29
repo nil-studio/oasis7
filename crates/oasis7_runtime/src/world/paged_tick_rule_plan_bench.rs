@@ -614,6 +614,43 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     let mut artifact_digests = BTreeMap::new();
     let mut scenarios = Vec::new();
 
+    // A separate process owns one uninterrupted boundary run. Do not
+    // multiply a long sample by the short callback permutations.
+    if let Some(rows) = std::env::var_os("OASIS7_BENCH_COMMITTED_ROWS") {
+        if cfg.long_steady_ticks != 10_000
+            || cfg.batch_rows != 256
+            || std::env::var_os("OASIS7_BENCH_ADVANCING_BOUNDARY").is_none()
+        {
+            return Err("committed probe requires 10000 ticks and the 256-row boundary".into());
+        }
+        let row_scales: &'static [usize] = match rows.to_str() {
+            Some("256") => &[256],
+            Some("257") => &[257],
+            _ => return Err("expected 256 or 257 committed rows".into()),
+        };
+        let stop = AtomicBool::new(false);
+        let flag = std::hint::black_box(&stop);
+        let worker = advancing::AdvancingWorker {
+            sealed_worker,
+            cancel: move || flag.load(Ordering::Acquire),
+            shared_stop: Some(flag),
+        };
+        advancing::measure_suite(
+            worker,
+            RulePlanBenchRunConfig { row_scales, ..cfg },
+            &mut artifact_digests,
+            &mut scenarios,
+        );
+        return write_bench_report_json(
+            "oasis7.rule_plan.committed_shared.v1",
+            rustc_version,
+            worker_sha256,
+            artifact_digests,
+            &scenarios,
+            out_path,
+        );
+    }
+
     // 1. 4-mode power-allocation matrix across all configured row scales (`0..=4096`)
     //    on `diamond_fanin`. `NativeV0` and `WasmSynonymous1Mod` share the 1-module
     //    governed manifest digest (`state_root_after` byte-identical), while
