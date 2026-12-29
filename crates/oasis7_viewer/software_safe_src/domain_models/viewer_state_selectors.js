@@ -1,4 +1,5 @@
 import * as legacyCore from "../legacy_core.js";
+import { createScopedTimerRegistry } from "../runtime_primitives/scoped_timers_primitive.js";
 
 // Re-export legacy_core capabilities through the L2 domain facade so L3 (.jsx)
 // views never couple directly to `./legacy_core.js` while Vitest mocks on
@@ -178,4 +179,33 @@ export function updateSafeAlternativeDraftIntent(patch = {}, coreOverride = lega
   if ("waypoints" in patch) draft.waypoints = String(patch.waypoints ?? "");
   if ("arrival" in patch) draft.arrival = String(patch.arrival ?? "");
   return draft;
+}
+
+const uiFocusHandoffTimers = createScopedTimerRegistry();
+
+export function cancelChatComposerFocusHandoffIntent() {
+  return uiFocusHandoffTimers.clearNamed("focusChatComposer");
+}
+
+/**
+ * Schedules a cross-surface focus handoff into the Agent Chat composer owned by
+ * the L2 domain coordinator so unmounting the originating inspector card
+ * (`site_beacon` / `spatial_crisis` -> `agent`) does not cancel the handoff,
+ * while abandoning focus if selection moves away from the target agent before firing.
+ */
+export function scheduleChatComposerFocusHandoffIntent(
+  {
+    agentId = null,
+    delayMs = 30,
+    selector = "#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message",
+  } = {},
+  coreOverride = legacyCore,
+) {
+  return uiFocusHandoffTimers.setNamedTimeout("focusChatComposer", () => {
+    const st = resolveStateContainer(coreOverride);
+    if (st?.selectedKind && st.selectedKind !== "agent") return;
+    if (agentId && st?.selectedId && st.selectedId !== agentId) return;
+    if (typeof document === "undefined") return;
+    document.querySelector(selector)?.focus?.();
+  }, delayMs);
 }

@@ -109,7 +109,7 @@ export function PixelWorldCanvasRenderer(props) {
       },
     });
     onCleanup(() => {
-      metricRefreshGeneration += 1;
+      metricRefreshEpoch.dispose();
       cancelAnimationFrame(frame);
       stopSlotObserver();
       resizeObserver?.disconnect();

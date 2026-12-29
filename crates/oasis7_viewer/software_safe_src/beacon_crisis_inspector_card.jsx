@@ -1,7 +1,6 @@
 import { InlineHelpTip } from "./viewer_ui_cards.jsx";
 import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
-import { For, Show, createMemo, onCleanup } from "solid-js";
-import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
+import { For, Show, createMemo } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import {
   describeSiteBeaconSummary,
@@ -93,9 +92,6 @@ export function BeaconCrisisInspectorCard(props) {
     }
   };
 
-  const timers = createScopedTimerRegistry();
-  onCleanup(() => timers.dispose());
-
   const prefillAgentDraftAndSelect = (agentId, draftMessage, riskPosture = null) => {
     if (!agentId) return;
     selectTarget({ kind: "agent", id: agentId });
@@ -106,9 +102,7 @@ export function BeaconCrisisInspectorCard(props) {
       ...(riskPosture ? { riskPosture } : {}),
     });
     props.onDraftPrefilled?.(draftMessage, riskPosture);
-    timers.setNamedTimeout("focusChat", () => {
-      document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message")?.focus?.();
-    }, 30);
+    core.scheduleChatComposerFocusHandoffIntent({ agentId });
   };
 
   return (
