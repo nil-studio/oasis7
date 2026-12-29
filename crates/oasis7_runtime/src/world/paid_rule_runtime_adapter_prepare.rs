@@ -202,6 +202,7 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> super::super::PreparationArtifac
             |(page, poisoned), bytes| {
                 backing.replay_frame(traced, poisoned, || {
                     page.charge_and_reserve_protected_ordinary(&floor, bytes)
+                        .map(OrdinaryReservation::downgrade)
                 })
             },
         )
@@ -229,7 +230,7 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareArtifact<'_, '_, '_, B, P
                     .replay_checked(TRACED, poisoned, |v, b| meter.charge(v, b))
             },
             |(meter, poisoned), bytes| {
-                backing.replay_frame(TRACED, poisoned, || meter.charge_and_reserve(bytes))
+                backing.replay_frame(TRACED, poisoned, || meter.charge_frame(bytes))
             },
         )
     }
@@ -263,12 +264,12 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareRun<'_, '_, '_, B, P> {
 #[cfg(any(test, feature = "test-support"))]
 impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
     #[inline]
-    fn replay_frame(
+    fn replay_frame<T>(
         &self,
         traced: bool,
         poisoned: &mut bool,
-        admit: impl FnOnce() -> Result<OrdinaryReservation, ControlPageError>,
-    ) -> Result<host::MeteredFrame<MemoryReservation>, CanonicalCborStreamError> {
+        admit: impl FnOnce() -> Result<T, ControlPageError>,
+    ) -> Result<host::MeteredFrame<T>, CanonicalCborStreamError> {
         let backing = self;
         let reserve = || {
             if backing.is_stopped() {
@@ -285,9 +286,7 @@ impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
                 if *poisoned {
                     return Err(ControlPageError::Poisoned);
                 }
-                admit()
-                    .map(OrdinaryReservation::downgrade)
-                    .inspect_err(|_| *poisoned = true)
+                admit().inspect_err(|_| *poisoned = true)
             });
             backing
                 .record(result)
