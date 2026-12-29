@@ -142,6 +142,31 @@ pub(crate) fn collect_cold_jsonl_lines(
     Ok(lines)
 }
 
+pub(crate) fn append_jsonl_record<T: Serialize>(path: &Path, record: &T) -> Result<(), WorldError> {
+    let line = serde_json::to_string(record)?;
+    append_jsonl_line(path, line.as_str())
+}
+
+pub(crate) fn read_jsonl_records<T: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> Result<Vec<T>, WorldError> {
+    read_jsonl_lines(path)?
+        .into_iter()
+        .map(|line| Ok(serde_json::from_str(line.as_str())?))
+        .collect()
+}
+
+pub(crate) fn write_jsonl_records<T: Serialize>(
+    path: &Path,
+    records: &[T],
+) -> Result<(), WorldError> {
+    let lines = records
+        .iter()
+        .map(serde_json::to_string)
+        .collect::<Result<Vec<_>, _>>()?;
+    write_jsonl_lines(path, lines.as_slice())
+}
+
 pub(crate) fn read_jsonl_lines(path: &Path) -> Result<Vec<String>, WorldError> {
     if !path.exists() {
         return Ok(Vec::new());
