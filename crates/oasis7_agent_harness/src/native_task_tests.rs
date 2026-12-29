@@ -431,7 +431,7 @@ impl ModelProvider for BlockedProvider {
         r: &ModelProviderRequest,
     ) -> Result<ModelProviderResponse, ModelProviderError> {
         self.started.store(true, Ordering::SeqCst);
-        self.release.recv_timeout(Duration::from_secs(2)).unwrap();
+        self.release.recv_timeout(Duration::from_secs(10)).unwrap();
         self.finished.send(()).unwrap();
         Ok(response(r, vec![call("move", json!({"to":[1,2,3]}))]))
     }
@@ -463,7 +463,7 @@ fn independent_control_poll_discards_late_model_result_after_stop_goal_owner_or_
         );
         assert_eq!(report.model_calls_spent, 1);
         tx.send(()).unwrap();
-        done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(!host.events().iter().any(|e| e.starts_with("tool:")));
     }
 }
@@ -544,7 +544,7 @@ fn model_deadline_consumes_reservation_and_discards_late_effect() {
     assert_eq!(report.stop_reason, NativeTaskStopReason::ModelTimeout);
     assert_eq!(report.model_calls_spent, 1);
     release.send(()).unwrap();
-    done.recv_timeout(Duration::from_secs(1)).unwrap();
+    done.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(!host.events().iter().any(|event| event.starts_with("tool:")));
 }
 

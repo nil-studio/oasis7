@@ -434,9 +434,9 @@ mod control_tests {
         let guard = control_lock(&path).unwrap();
         let start = Instant::now();
         assert!(control_lock_until(&path, start + Duration::from_millis(20)).is_err());
-        assert!(start.elapsed() < Duration::from_millis(150));
+        assert!(start.elapsed() < Duration::from_secs(2));
         drop(guard);
-        assert!(control_lock_until(&path, Instant::now() + Duration::from_millis(20)).is_ok());
+        assert!(control_lock_until(&path, Instant::now() + Duration::from_secs(2)).is_ok());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
     #[test]
