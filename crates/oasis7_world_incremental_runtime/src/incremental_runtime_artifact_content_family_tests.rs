@@ -230,12 +230,9 @@ fn borrowed_genesis_actual_merkle_roots_require_both_metadata_and_every_raw_orig
         let mut ctx = WorldFieldReadContextV1 {
             root: &selected.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
@@ -302,12 +299,9 @@ fn changed_only_receiver_inherits_old_raws_and_rejects_metadata_and_bad_new_refe
         let mut ctx = WorldFieldReadContextV1 {
             root: &roots.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
@@ -378,18 +372,17 @@ fn changed_only_receiver_inherits_old_raws_and_rejects_metadata_and_bad_new_refe
                 kind,
                 key_text,
                 MemberPayloadRefV1::Bytes(&bytes),
-                &mut MemberRecordWriteContext {
-                    sink: &mut pages,
-                    memory: &memory,
-                    io: &mut io(),
-                    key_work: &mut keys,
-                    limits: MemberRecordLimitsV1 {
+                &mut crate::test_context_support::member_write_context(
+                    &mut pages,
+                    &memory,
+                    &mut io(),
+                    &mut keys,
+                    MemberRecordLimitsV1 {
                         semantic_bytes: 4096,
                         payload_bytes: 4096,
                         record_bytes: 8192,
                     },
-                    cancelled: || false,
-                },
+                ),
             )
             .unwrap();
             Some(row.value_root)
@@ -437,12 +430,9 @@ fn changed_only_receiver_inherits_old_raws_and_rejects_metadata_and_bad_new_refe
         let mut ctx = WorldFieldReadContextV1 {
             root: &prepared.record.after.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
@@ -562,12 +552,9 @@ fn shared_transaction_keyed_reads_changes_and_noops_pass_changed_receiver_then_r
         &mut WorldFieldReadContextV1 {
             root: &roots.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
@@ -626,30 +613,26 @@ fn shared_transaction_keyed_reads_changes_and_noops_pass_changed_receiver_then_r
         let mut sink = Sink(&extra);
         let mut read = WorldFieldOverlayContextV1 {
             transaction: &mut tx,
-            values: ValueReadContext {
-                source: &combined,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &combined, &memory, &mut reads,
+            ),
             key_work: &mut read_keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
             take_state_error: || None,
             cancelled: || false,
         };
-        let mut write = MemberRecordWriteContext {
-            sink: &mut sink,
-            memory: &memory,
-            io: &mut writes,
-            key_work: &mut write_keys,
-            limits: MemberRecordLimitsV1 {
+        let mut write = crate::test_context_support::member_write_context(
+            &mut sink,
+            &memory,
+            &mut writes,
+            &mut write_keys,
+            MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: 4096,
                 record_bytes: 8192,
             },
-            cancelled: || false,
-        };
+        );
         let mut work = RuntimeArtifactOriginalWorkV1 {
             objects_remaining: 2,
             bytes_remaining: 4096,
@@ -749,12 +732,9 @@ fn shared_transaction_keyed_reads_changes_and_noops_pass_changed_receiver_then_r
         &mut WorldFieldReadContextV1 {
             root: &prepared.record.after.state[0],
             state: &pages,
-            values: ValueReadContext {
-                source: &combined,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &combined, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
@@ -796,12 +776,9 @@ fn shared_transaction_keyed_reads_changes_and_noops_pass_changed_receiver_then_r
         &mut WorldFieldReadContextV1 {
             root: &prepared.record.after.state[0],
             state: &combined,
-            values: ValueReadContext {
-                source: &combined,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &combined, &memory, &mut reads,
+            ),
             key_work: &mut keys,
             semantic_bytes: 4096,
             record_bytes: 8192,

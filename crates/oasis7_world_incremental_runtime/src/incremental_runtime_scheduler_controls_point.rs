@@ -128,13 +128,7 @@ pub fn read_qualified_runtime_scheduler_scalar_overlay_v1<
 ) -> Result<RuntimeSchedulerControlValueV1, WorldFieldOverlayErrorV1> {
     ctx.transaction.contribute(|tx| {
         tx.validate_guard(guard, live)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         parent_binding(request.qualification, tx, &records)?;
         let _admission = records
             .values
@@ -190,13 +184,7 @@ pub fn change_qualified_runtime_scheduler_scalar_v1<
             .map_err(ValueTreeError::Memory)?;
         let (key, current) = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut combined);
             let mut compare = Compare::new(change.expected.text().as_bytes());
             let (key, current) = resolve(
                 RuntimeSchedulerScalarRequestV1 {

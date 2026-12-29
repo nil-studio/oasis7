@@ -82,13 +82,7 @@ pub fn create_agent_subtree_v1<
             .map_err(oasis7_formal_protocol::incremental_execution::ExecutionError::Memory)?;
         {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(context, &mut combined);
             let resolved = point::resolve(
                 AgentSubtreeQualifiedRequestV1 {
                     cell: AgentSubtreeScalarRequestV1 {

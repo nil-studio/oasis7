@@ -245,18 +245,17 @@ fn borrowed_genesis_preserves_independent_string_keys_and_byte_reference_kind() 
     prepare_runtime_artifact_content_genesis_v1(
         &registered,
         &originals,
-        &mut MemberRecordWriteContext {
-            sink: &mut Discard,
-            memory: &memory,
-            io: &mut io,
-            key_work: &mut keys,
-            limits: MemberRecordLimitsV1 {
+        &mut crate::test_context_support::member_write_context(
+            &mut Discard,
+            &memory,
+            &mut io,
+            &mut keys,
+            MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: 4096,
                 record_bytes: 8192,
             },
-            cancelled: || false,
-        },
+        ),
         &mut records,
         &mut work,
         &mut |original, bytes| {

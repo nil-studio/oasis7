@@ -285,12 +285,11 @@ fn actual_missing_agent_state_or_value_page_never_returns_structure_or_page_set(
             &mut crate::incremental_field_read::WorldFieldReadContextV1 {
                 root: &roots.state[0],
                 state: &state,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io(),
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages,
+                    &memory,
+                    &mut io(),
+                ),
                 key_work: &mut crate::incremental_semantic_key::SemanticKeyBudget {
                     bytes_remaining: 1 << 20,
                 },

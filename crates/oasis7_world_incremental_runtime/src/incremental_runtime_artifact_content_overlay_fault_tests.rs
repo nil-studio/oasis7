@@ -55,12 +55,9 @@ fn getter_and_noop_final_poll_and_actual_put_poison_successful_prefix() {
             };
             let mut read = WorldFieldOverlayContextV1 {
                 transaction: &mut tx,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut reads,
-                },
+                values: crate::test_context_support::ordinary_value_read_context(
+                    &pages, &memory, &mut reads,
+                ),
                 key_work: &mut keys,
                 semantic_bytes: 4096,
                 record_bytes: 8192,
@@ -197,30 +194,26 @@ fn getter_and_noop_final_poll_and_actual_put_poison_successful_prefix() {
         },
         &mut WorldFieldOverlayContextV1 {
             transaction: &mut tx,
-            values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut reads,
-            },
+            values: crate::test_context_support::ordinary_value_read_context(
+                &pages, &memory, &mut reads,
+            ),
             key_work: &mut read_keys,
             semantic_bytes: 4096,
             record_bytes: 8192,
             take_state_error: || None,
             cancelled: || false,
         },
-        &mut MemberRecordWriteContext {
-            sink: &mut sink,
-            memory: &memory,
-            io: &mut writes,
-            key_work: &mut write_keys,
-            limits: MemberRecordLimitsV1 {
+        &mut crate::test_context_support::member_write_context(
+            &mut sink,
+            &memory,
+            &mut writes,
+            &mut write_keys,
+            MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: 4096,
                 record_bytes: 8192,
             },
-            cancelled: || false,
-        },
+        ),
         &mut RuntimeArtifactOriginalWorkV1 {
             objects_remaining: 0,
             bytes_remaining: 0,

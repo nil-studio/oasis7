@@ -176,12 +176,11 @@ fn run(mode: Mode, channel: bool, stop: Option<u64>) -> u64 {
     };
     let mut context = WorldFieldOverlayContextV1 {
         transaction: &mut tx,
-        values: ValueReadContext {
-            source: &source,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut read_io,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &source,
+            &memory,
+            &mut read_io,
+        ),
         key_work: &mut read_keys,
         semantic_bytes: 1 << 20,
         record_bytes: 2 << 20,

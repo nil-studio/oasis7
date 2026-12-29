@@ -151,13 +151,7 @@ macro_rules! define_value_read_transition_receiver_v1 {
                 {
                     return Err(invalid().into());
                 }
-                let mut records = InventoryValueReader {
-                    values: &mut context.values,
-                    key_work: &mut *context.key_work,
-                    semantic_bytes: context.semantic_bytes,
-                    record_bytes: context.record_bytes,
-                    cancelled: &mut context.cancelled,
-                };
+                let mut records = crate::inventory_reader!(context);
                 let format = records.key(
                     field,
                     WorldFieldRecordKindV1::Entry,

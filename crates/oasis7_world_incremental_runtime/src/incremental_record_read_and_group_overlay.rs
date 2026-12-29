@@ -105,19 +105,13 @@ macro_rules! define_world_field_record_read_v1 {
             let field = key.kind.descriptor()?;
             let meta = (WorldFieldKeyV1::new(field, WorldFieldRecordKindV1::Metadata, None).map_err(ValueTreeError::Invalid)?, 0);
             let (marker, outer_key) = {
-                let mut records = InventoryValueReader {
-                    values: &mut ctx.values, key_work: ctx.key_work,
-                    semantic_bytes: ctx.semantic_bytes, record_bytes: ctx.record_bytes, cancelled: &mut ctx.cancelled,
-                };
+                let mut records = crate::inventory_reader!(ctx);
                 (records.key(field, WorldFieldRecordKindV1::Entry, &(RECORD_FORMAT_KEY, ()))?, outer_key(key, &mut records)?)
             };
             let meta_root = ctx.lookup(&meta.0)?.ok_or(ValueTreeError::Invalid(concat!($domain, " metadata missing")))?;
             let marker_root = ctx.lookup(&marker.0)?.ok_or(ValueTreeError::Invalid(concat!($domain, " format missing")))?;
             let root = ctx.lookup(&outer_key.0)?;
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values, key_work: ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes, record_bytes: ctx.record_bytes, cancelled: &mut ctx.cancelled,
-            };
+            let mut records = crate::inventory_reader!(ctx);
             records.presence(&meta_root, &meta.0, 0)?;
             value($record_cell, &marker_root, &marker, &mut records, 0, &mut std::io::sink())?;
             let child = root.map(|r| outer(key.kind, &outer_key, &r, &mut records)).transpose()?;
@@ -143,10 +137,7 @@ macro_rules! define_world_field_record_read_v1 {
             }
             let _workspace = ctx.values.memory.reserve(8192, ctx.values.class)?;
             let child = $inspect_fn(request.key, ctx)?.ok_or(ValueTreeError::Invalid(concat!($domain, " qualified record absent")))?;
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values, key_work: ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes, record_bytes: ctx.record_bytes, cancelled: &mut ctx.cancelled,
-            };
+            let mut records = crate::inventory_reader!(ctx);
             let outer = outer_key(request.key, &mut records)?;
             let digest = WorldFieldKeyV1::from_bytes(outer.0.as_bytes()).map_err(ValueTreeError::Invalid)?
                 .semantic_key.ok_or(ValueTreeError::Invalid(concat!($domain, " qualified owner")))?;
@@ -161,10 +152,7 @@ macro_rules! define_world_field_record_read_v1 {
                 take_state_error: &mut ctx.take_state_error, cancelled: &mut ctx.cancelled,
             };
             let root = inner.lookup(&key.0)?.ok_or(ValueTreeError::Invalid(concat!($domain, " required cell missing")))?;
-            let mut records = InventoryValueReader {
-                values: &mut inner.values, key_work: inner.key_work,
-                semantic_bytes: inner.semantic_bytes, record_bytes: inner.record_bytes, cancelled: &mut inner.cancelled,
-            };
+            let mut records = crate::inventory_reader!(inner);
             let value = value(request.cell, &root, &key, &mut records, max_payload, output)?;
             inner.check()?;
             Ok(value)

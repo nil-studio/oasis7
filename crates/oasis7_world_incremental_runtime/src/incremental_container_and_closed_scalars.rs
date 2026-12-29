@@ -235,10 +235,7 @@ macro_rules! define_closed_scalars_change_fn_v1 {
                 let mut roots = [None; $SLOTS];
                 let (outer, child) = {
                     let mut combined = || cancel() || (write.cancelled)();
-                    let mut records = InventoryValueReader {
-                        values: &mut context.values, key_work: context.key_work,
-                        semantic_bytes: context.semantic_bytes, record_bytes: context.record_bytes, cancelled: &mut combined,
-                    };
+                    let mut records = crate::inventory_reader!(context, &mut combined);
                     let (outer, child) = { let ($tx_cur, $rec_cur, $err_cur) = (&mut *tx, &mut records, &mut *error); $current_expr }?;
                     for i in 0..slot_count {
                         if !({ let $idx_act = i; $active_expr }) { continue; }
@@ -279,10 +276,7 @@ macro_rules! define_closed_scalars_change_fn_v1 {
                 mutations.sort_by(|a, b| a.key.cmp(&b.key));
                 let delta = {
                     let mut combined = || cancel() || (write.cancelled)();
-                    let mut records = InventoryValueReader {
-                        values: &mut context.values, key_work: context.key_work,
-                        semantic_bytes: context.semantic_bytes, record_bytes: context.record_bytes, cancelled: &mut combined,
-                    };
+                    let mut records = crate::inventory_reader!(context, &mut combined);
                     inner_tree::build(child, mutations, &mut records, $change.max_pending_node_bytes)?
                 };
                 let row = {

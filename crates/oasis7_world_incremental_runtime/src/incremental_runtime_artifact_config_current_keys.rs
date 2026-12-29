@@ -72,13 +72,7 @@ fn read_current_registry_id_v1<
             )
             .map_err(ValueTreeError::Memory)?;
         let expected = require_registry_entry_key_v1(field, key_bytes)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let metadata =
             WorldFieldKeyV1::new(field.descriptor(), WorldFieldRecordKindV1::Metadata, None)
                 .map_err(ValueTreeError::Invalid)?;

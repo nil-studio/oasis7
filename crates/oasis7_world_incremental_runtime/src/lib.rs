@@ -152,3 +152,24 @@ pub mod incremental_value_read_family_qualification;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub mod incremental_world_field_records_family;
+
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! inventory_reader {
+    ($ctx:ident, $cancelled:expr) => {
+        $crate::incremental_inventory_value_read::InventoryValueReader {
+            values: &mut $ctx.values,
+            key_work: &mut *$ctx.key_work,
+            semantic_bytes: $ctx.semantic_bytes,
+            record_bytes: $ctx.record_bytes,
+            cancelled: $cancelled,
+        }
+    };
+    ($ctx:ident) => {
+        $crate::inventory_reader!($ctx, &mut $ctx.cancelled)
+    };
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use inventory_reader;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod test_context_support;

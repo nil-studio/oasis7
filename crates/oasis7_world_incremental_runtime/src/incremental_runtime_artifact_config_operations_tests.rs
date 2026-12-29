@@ -89,12 +89,11 @@ fn ordinary_same_transaction_creates_changes_reads_and_independently_receives() 
     };
     let mut overlay = WorldFieldOverlayContextV1 {
         transaction: &mut tx,
-        values: ValueReadContext {
-            source: &source,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut value_io,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &source,
+            &memory,
+            &mut value_io,
+        ),
         key_work: &mut read_keys,
         semantic_bytes: 1 << 20,
         record_bytes: 2 << 20,
@@ -149,18 +148,17 @@ fn ordinary_same_transaction_creates_changes_reads_and_independently_receives() 
     // Retain this live transaction to exercise the subsequent write/commit.
     drop(record);
     drop(active);
-    let mut write = MemberRecordWriteContext {
-        sink: &mut pages,
-        memory: &memory,
-        io: &mut write_io,
-        key_work: &mut write_keys,
-        limits: MemberRecordLimitsV1 {
+    let mut write = crate::test_context_support::member_write_context(
+        &mut pages,
+        &memory,
+        &mut write_io,
+        &mut write_keys,
+        MemberRecordLimitsV1 {
             semantic_bytes: 1 << 20,
             payload_bytes: 1 << 20,
             record_bytes: 2 << 20,
         },
-        cancelled: || false,
-    };
+    );
     let address = ArtifactConfigAddressV1 {
         section: "record",
         ordinal: None,
@@ -488,12 +486,11 @@ fn ordinary_same_transaction_creates_changes_reads_and_independently_receives() 
     let mut receiver = WorldFieldReadContextV1 {
         root: sealed.record.after.state_root(StateNamespaceV1::Artifacts),
         state: &state,
-        values: ValueReadContext {
-            source: &source,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut value_io,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &source,
+            &memory,
+            &mut value_io,
+        ),
         key_work: &mut read_keys,
         semantic_bytes: 1 << 20,
         record_bytes: 2 << 20,
@@ -559,18 +556,17 @@ fn ordinary_same_transaction_creates_changes_reads_and_independently_receives() 
     let expected = crate::incremental_json_records::prepare_json_subtree_v1(
         genesis::json_profile(),
         &expected_json,
-        &mut MemberRecordWriteContext {
-            sink: &mut pages,
-            memory: &memory,
-            io: &mut write_io,
-            key_work: &mut write_keys,
-            limits: MemberRecordLimitsV1 {
+        &mut crate::test_context_support::member_write_context(
+            &mut pages,
+            &memory,
+            &mut write_io,
+            &mut write_keys,
+            MemberRecordLimitsV1 {
                 semantic_bytes: 1 << 20,
                 payload_bytes: 1 << 20,
                 record_bytes: 2 << 20,
             },
-            cancelled: || false,
-        },
+        ),
         &mut write_work().json,
     )
     .unwrap();
@@ -644,30 +640,28 @@ fn module_lifecycle_original_current_rejects_stale_guard_and_cannot_seal() {
     };
     let mut overlay = WorldFieldOverlayContextV1 {
         transaction: &mut tx,
-        values: ValueReadContext {
-            source: &source,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            io: &mut value_io,
-        },
+        values: crate::test_context_support::ordinary_value_read_context(
+            &source,
+            &memory,
+            &mut value_io,
+        ),
         key_work: &mut keys,
         semantic_bytes: 1 << 20,
         record_bytes: 2 << 20,
         take_state_error: || state_error.borrow_mut().take(),
         cancelled: || false,
     };
-    let mut write = MemberRecordWriteContext {
-        sink: &mut pages,
-        memory: &memory,
-        io: &mut write_io,
-        key_work: &mut write_keys,
-        limits: MemberRecordLimitsV1 {
+    let mut write = crate::test_context_support::member_write_context(
+        &mut pages,
+        &memory,
+        &mut write_io,
+        &mut write_keys,
+        MemberRecordLimitsV1 {
             semantic_bytes: 1 << 20,
             payload_bytes: 1 << 20,
             record_bytes: 2 << 20,
         },
-        cancelled: || false,
-    };
+    );
     let stale = overlay.transaction.guard();
     let original = replace_current_module_lifecycle_artifact_config_v1(
         ModuleLifecycleArtifactConfigEditV1::Active {

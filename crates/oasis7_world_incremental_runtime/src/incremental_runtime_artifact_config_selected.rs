@@ -68,13 +68,7 @@ where
         let mut child = None;
         let mut present = None;
         {
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut ctx.cancelled,
-            };
+            let mut records = crate::inventory_reader!(ctx);
             for field in fields.into_iter().take(count) {
                 let meta = WorldFieldKeyV1::new(
                     field.descriptor(),

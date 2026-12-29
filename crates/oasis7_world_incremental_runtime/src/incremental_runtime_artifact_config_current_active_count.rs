@@ -81,13 +81,7 @@ where
                 Ok(())
             },
         )?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let metadata = WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)
             .map_err(ValueTreeError::Invalid)?;
         let id = lookup(tx, &metadata, &mut records, &mut ctx.take_state_error)?

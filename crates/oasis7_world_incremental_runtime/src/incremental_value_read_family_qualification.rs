@@ -80,10 +80,7 @@ macro_rules! define_value_read_family_ops_v1 {
                     let key = WorldFieldKeyV1::new(field, b.kind, b.semantic_key).map_err(ValueTreeError::Invalid)?;
                     if root.namespace != kind.namespace() || entry.namespace != kind.namespace() || key.as_bytes() != entry.key { return Err(invalid()); }
                     let mut c = cancelled.borrow_mut();
-                    let mut r = InventoryValueReader {
-                        values: &mut ctx.values, key_work: &mut *ctx.key_work,
-                        semantic_bytes: ctx.semantic_bytes, record_bytes: ctx.record_bytes, cancelled: &mut **c,
-                    };
+                    let mut r = crate::inventory_reader!(ctx, &mut **c);
                     r.values.verify_closure(&entry.value, r.record_bytes, &mut *r.cancelled)?;
                     if b.kind == WorldFieldRecordKindV1::Metadata {
                         if metadata[idx] { return Err(invalid()); }

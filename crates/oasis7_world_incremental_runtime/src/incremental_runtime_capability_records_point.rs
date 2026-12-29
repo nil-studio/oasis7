@@ -186,13 +186,7 @@ pub fn read_qualified_runtime_capability_overlay_v1<
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let resolved = resolve(
             request.key,
             request.qualification,
@@ -249,13 +243,7 @@ pub fn change_qualified_runtime_capability_cell_v1<
             .map_err(ValueTreeError::Memory)?;
         let (resolved, key, before) = {
             let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: &mut *ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut combined,
-            };
+            let mut records = crate::inventory_reader!(ctx, &mut combined);
             let resolved = resolve(
                 change.request.key,
                 change.request.qualification,

@@ -121,13 +121,7 @@ where
             .memory
             .reserve(8192, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
+        let mut records = crate::inventory_reader!(ctx);
         let (_, value) = resolve(field, key, tx, &mut records, &mut ctx.take_state_error)?;
         if (records.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
@@ -174,13 +168,7 @@ where
             change.field(),
             change.key(),
             tx,
-            &mut InventoryValueReader {
-                values: &mut ctx.values,
-                key_work: ctx.key_work,
-                semantic_bytes: ctx.semantic_bytes,
-                record_bytes: ctx.record_bytes,
-                cancelled: &mut cancel,
-            },
+            &mut crate::inventory_reader!(ctx, &mut cancel),
             &mut ctx.take_state_error,
         )?;
         if current != change.expected() {

@@ -68,13 +68,7 @@ where
             .map_err(ValueTreeError::Invalid)?
             .0;
         let exists = {
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut context.cancelled,
-            };
+            let mut records = crate::inventory_reader!(context);
             let resolved = point::resolve(
                 AgentSubtreeQualifiedRequestV1 {
                     cell: AgentSubtreeScalarRequestV1 {
