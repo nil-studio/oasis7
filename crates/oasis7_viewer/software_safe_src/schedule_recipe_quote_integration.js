@@ -2,6 +2,8 @@ import { createScheduleRecipeQuoteRequestModule } from "./schedule_recipe_quote_
 import { createScheduleRecipeQuoteStateModule } from "./schedule_recipe_quote_state.js";
 
 export function createScheduleRecipeQuoteIntegration(getDependencies) {
-  const dependencies = getDependencies();
+  let generation = 0;
+  const generationTracker = { current: () => generation, bump: () => ++generation };
+  const dependencies = { ...getDependencies(), generationTracker };
   return { ...createScheduleRecipeQuoteStateModule(dependencies), ...createScheduleRecipeQuoteRequestModule(dependencies) };
 }

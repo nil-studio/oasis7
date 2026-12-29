@@ -459,7 +459,7 @@ const canonicalOwnerRead = createCanonicalOwnerReadModule({ state, sendJson, sig
 const safeAlternative = createSafeAlternativeModule({ state, sendJson, render, refreshOwner: () => canonicalOwnerRead.refresh(undefined, true) });
 const viewerAgentChatAuthModule = createViewerAgentChatAuthModule({ buildAuthEnvelope, nextAuthNonce, signAuthPayload, state });
 
-function resetViewerProtocolForConnection() { canonicalOwnerRead.reset(); viewerPromptControlModule?.resetForConnection(); liveControlState.reset(); }
+function resetViewerProtocolForConnection() { canonicalOwnerRead.reset(); viewerPromptControlModule?.resetForConnection(); liveControlState.reset(); quoteProtocolFacade.resetForConnection(); }
 function promptControlReadinessError(agentId, options) { return viewerPromptControlModule.readinessError(agentId, options); }
 function attachPromptControlIdentity(request) { return viewerPromptControlModule.attachIdentity(request); }
 

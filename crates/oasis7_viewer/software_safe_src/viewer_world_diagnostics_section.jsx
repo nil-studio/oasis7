@@ -232,7 +232,7 @@ export function WorldDiagnosticsSection(props) {
           <Badge class="badge badge--warn">
             {isZh() ? `恢复错误：${state.auth.recoveryErrorCode || "-"}` : `recoveryError=${state.auth.recoveryErrorCode || "-"}`}
           </Badge>
-          <Badge>{state.auth.recoveryErrorMessage || "-"}</Badge>
+          <Badge>{state.auth.recoveryErrorCode === "control_lost" ? tr(locale(), "Agent 控制权已失效；请重新认证并刷新当前绑定后再试。", "Agent control was lost; re-authenticate and refresh the current binding before retrying.") : (state.auth.recoveryErrorMessage || "-")}</Badge>
         </div>
       </Show>
       <Show when={showRebindNotice()}>
