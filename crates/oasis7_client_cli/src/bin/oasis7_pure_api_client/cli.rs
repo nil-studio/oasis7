@@ -65,19 +65,35 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
             }
         }
         "tactical-digest" => {
-            let mut since_tick = None;
+            let mut opts = super::canonical_chat::TacticalDigestOptions::default();
             while let Some(flag) = args.peek() {
                 match flag {
                     "--since-tick" => {
                         args.next();
-                        since_tick =
+                        opts.since_tick =
                             Some(parse_u64_flag(args.value("--since-tick")?, "--since-tick")?);
+                    }
+                    "--agent-id"
+                    | "--player-id"
+                    | "--private-key-hex"
+                    | "--public-key-hex"
+                    | "--registration-grant-file" => {
+                        let f = args.next().expect("peeked flag");
+                        let v = Some(args.value(&f)?);
+                        match f.as_str() {
+                            "--agent-id" => opts.agent_id = v,
+                            "--player-id" => opts.player_id = v,
+                            "--private-key-hex" => opts.private_key_hex = v,
+                            "--public-key-hex" => opts.public_key_hex = v,
+                            _ => opts.registration_grant_file = v,
+                        }
                     }
                     "-h" | "--help" => return Err(usage()),
                     _ => return Err(format!("unknown tactical-digest flag `{flag}`")),
                 }
             }
-            Command::TacticalDigest { since_tick }
+            opts.validate()?;
+            Command::TacticalDigest(opts)
         }
         "step" => {
             let mut count = 1usize;

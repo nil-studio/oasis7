@@ -33,6 +33,7 @@ use crate::veteran_doctrine_and_corridor::{
 };
 
 pub const WORLD_RULE_STATUS_TACTICAL_DIGEST_KEY_V1: &str = "phase4_wave2_tactical_digest";
+pub const M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY: &str = "m4.phase4_corridor_credited_ticks.v1";
 const STORAGE_POWER_MODULE_ID: &str = "m1.power.storage";
 const STORAGE_POWER_CAPACITY: i64 = 1_000;
 const MILESTONE_PREVIEW_MIN_BPS: u32 = 7_000;
@@ -72,6 +73,15 @@ fn mk_cd(kind: &str, subject_id: String, remaining_ticks: u64) -> TacticalWindow
         remaining_ticks,
     }
 }
+fn mk_tr(id: String, t: u64, act: String, out: String, imp: String) -> TacticalReportTripletV1 {
+    TacticalReportTripletV1 {
+        receipt_id: id,
+        settled_at_tick: t,
+        action_label: act,
+        outcome_label: out,
+        impact_label: imp,
+    }
+}
 
 fn storm_countdowns(
     reg: Option<&SpatialBeaconRegistryV1>,
@@ -98,14 +108,13 @@ fn storm_countdowns(
         .collect()
 }
 
-fn runway_band(power_level: i64, idle_cost: i64) -> String {
-    let lvl = power_level.max(0);
-    let (surv, delta) = if idle_cost > 0 {
-        (u64::try_from(lvl / idle_cost).ok(), -idle_cost)
+fn runway_band(power: i64, idle: i64) -> String {
+    let (s, d) = if idle > 0 {
+        (u64::try_from(power.max(0) / idle).ok(), -idle)
     } else {
         (None, 0)
     };
-    format!("{:?}", classify_power_runway_band(surv, delta)).to_ascii_lowercase()
+    format!("{:?}", classify_power_runway_band(s, d)).to_ascii_lowercase()
 }
 
 fn storage_power_level(state: &WorldState, agent_id: &str) -> Option<i64> {
@@ -113,28 +122,23 @@ fn storage_power_level(state: &WorldState, agent_id: &str) -> Option<i64> {
         .module_instances
         .iter()
         .filter(|(_, i)| i.active && i.module_id == STORAGE_POWER_MODULE_ID)
-        .map(|(id, _)| id.as_str())
+        .map(|(k, _)| k.as_str())
         .collect();
     if keys.is_empty() && state.module_states.contains_key(STORAGE_POWER_MODULE_ID) {
         keys.push(STORAGE_POWER_MODULE_ID);
     }
     keys.sort_unstable();
-    for key in keys {
-        let Some(raw) = state.module_states.get(key) else {
-            continue;
-        };
-        let parsed = serde_cbor::from_slice::<Value>(raw)
+    keys.into_iter().find_map(|k| {
+        let raw = state.module_states.get(k)?;
+        let v = serde_cbor::from_slice::<Value>(raw)
             .ok()
-            .or_else(|| serde_json::from_slice::<Value>(raw).ok());
-        if let Some(level) = parsed
-            .as_ref()
-            .and_then(|m| m.get("agents")?.get(agent_id)?.get("level")?.as_i64())
-            && (0..=STORAGE_POWER_CAPACITY).contains(&level)
-        {
-            return Some(level);
-        }
-    }
-    None
+            .or_else(|| serde_json::from_slice::<Value>(raw).ok())?;
+        v.get("agents")?
+            .get(agent_id)?
+            .get("level")?
+            .as_i64()
+            .filter(|l| (0..=STORAGE_POWER_CAPACITY).contains(l))
+    })
 }
 
 fn role_tag(dc: Option<&VeteranDoctrineAndCorridorLedgerV1>, subj: &str) -> String {
@@ -297,29 +301,6 @@ pub fn project_tactical_digest_from_world_state_v1(
         .flatten();
     let mut countdowns = storm_countdowns(spatial_reg.as_ref(), now);
 
-    if !query.is_authorized_owner_or_executor {
-        countdowns.retain(|c| c.remaining_ticks > 0 && c.kind == "storm_warning");
-        countdowns.sort_by(|a, b| {
-            a.remaining_ticks
-                .cmp(&b.remaining_ticks)
-                .then_with(|| a.subject_id.cmp(&b.subject_id))
-        });
-        let mut digest = TacticalDigestV1 {
-            world_id: query.world_id.to_string(),
-            source_cut_tick: now,
-            since_tick,
-            prior_outcome_unknown_count: 0,
-            recent_triplets: Vec::new(),
-            pinned_dilemmas: Vec::new(),
-            fleet_status: Vec::new(),
-            active_countdowns: countdowns,
-            next_milestone_preview: None,
-            truncated: false,
-        };
-        enforce_tactical_digest_budget_v1(&mut digest).ok()?;
-        return Some(digest);
-    }
-
     let owner_revoked = matches!(query.authoritative_owner_id, Some(None));
     let resolved_owner: Option<String> = match query.authoritative_owner_id {
         Some(Some(o)) => Some(o.trim().to_string()).filter(|s| !s.is_empty()),
@@ -335,8 +316,12 @@ pub fn project_tactical_digest_from_world_state_v1(
     let (mut fleet, mut triplets, mut dilemmas, mut milestones) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut unknown_count: u32 = 0;
-
-    if let Some(subj) = query.subject_agent_id {
+    if !query.is_authorized_owner_or_executor {
+        countdowns.retain(|c| c.remaining_ticks > 0 && c.kind == "storm_warning");
+    }
+    if query.is_authorized_owner_or_executor
+        && let Some(subj) = query.subject_agent_id
+    {
         if let Some(ag) = state.agents.get(subj) {
             let power = storage_power_level(state, subj)
                 .unwrap_or_else(|| ag.state.resources.get(ResourceKind::Electricity));
@@ -427,46 +412,52 @@ pub fn project_tactical_digest_from_world_state_v1(
                     }
                 }
             }
+            let cred_ticks: BTreeMap<String, u64> = state
+                .module_states
+                .get(M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY)
+                .and_then(|b| decode_blob(b))
+                .unwrap_or_default();
+            let in_cor = |cid: &str| {
+                dc_led.corridors.get(cid).is_some_and(|c| {
+                    c.template.provider_principal_id == subj
+                        || c.template.receiver_principal_id == subj
+                })
+            };
             for (_, del) in dc_led.corridor_delivery_receipts.values() {
-                if del.delivered_at_tick >= since_tick
-                    && del.delivered_at_tick <= now
-                    && let Some(cor) = dc_led.corridors.get(&del.corridor_id)
-                    && (cor.template.provider_principal_id == subj
-                        || cor.template.receiver_principal_id == subj)
-                {
-                    triplets.push(TacticalReportTripletV1 {
-                        receipt_id: del.request_id.clone(),
-                        settled_at_tick: del.delivered_at_tick,
-                        action_label: format!(
-                            "corridor:{}:cp{}",
-                            del.corridor_id, del.checkpoint_index
-                        ),
-                        outcome_label: format!("delivered[{}, {})", del.unit_start, del.unit_end),
-                        impact_label: format!("+{} Data", del.paid_to_provider_data),
-                    });
+                let ct = cred_ticks
+                    .get(&del.request_id)
+                    .copied()
+                    .unwrap_or(del.delivered_at_tick);
+                if (since_tick..=now).contains(&ct) && in_cor(&del.corridor_id) {
+                    let act = format!("corridor:{}:cp{}", del.corridor_id, del.checkpoint_index);
+                    let out = format!("delivered[{}, {})", del.unit_start, del.unit_end);
+                    triplets.push(mk_tr(
+                        del.request_id.clone(),
+                        ct,
+                        act,
+                        out,
+                        format!("+{} Data", del.paid_to_provider_data),
+                    ));
                 }
             }
             for (req_id, (_, tail)) in &dc_led.corridor_tail_receipts {
-                if tail.settled_at_tick >= since_tick
-                    && tail.settled_at_tick <= now
-                    && let Some(cor) = dc_led.corridors.get(&tail.corridor_id)
-                    && (cor.template.provider_principal_id == subj
-                        || cor.template.receiver_principal_id == subj)
-                {
-                    triplets.push(TacticalReportTripletV1 {
-                        receipt_id: req_id.clone(),
-                        settled_at_tick: tail.settled_at_tick,
-                        action_label: format!(
-                            "corridor_tail:{}:cp{}",
-                            tail.corridor_id, tail.checkpoint_index
-                        ),
-                        outcome_label: format!("{:?}", tail.disposition),
-                        impact_label: format!(
-                            "refund={} comp={}",
-                            tail.refunded_to_receiver_price_data,
-                            tail.compensated_to_receiver_collateral_data
-                        ),
-                    });
+                if (since_tick..=now).contains(&tail.settled_at_tick) && in_cor(&tail.corridor_id) {
+                    let act = format!(
+                        "corridor_tail:{}:cp{}",
+                        tail.corridor_id, tail.checkpoint_index
+                    );
+                    let imp = format!(
+                        "refund={} comp={}",
+                        tail.refunded_to_receiver_price_data,
+                        tail.compensated_to_receiver_collateral_data
+                    );
+                    triplets.push(mk_tr(
+                        req_id.clone(),
+                        tail.settled_at_tick,
+                        act,
+                        format!("{:?}", tail.disposition),
+                        imp,
+                    ));
                 }
             }
             for cor in dc_led.corridors.values() {

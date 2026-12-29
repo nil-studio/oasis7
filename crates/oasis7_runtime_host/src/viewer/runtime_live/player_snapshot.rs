@@ -91,7 +91,7 @@ impl ViewerRuntimeLiveServer {
             None => ViewerResponse::Snapshot { snapshot },
         };
         if !self.config.uses_world_service() {
-            let local_owner_agent = (!self.chain_link_enabled())
+            let ag = (!self.chain_link_enabled())
                 .then_some(session.current_player_id.as_deref())
                 .flatten()
                 .map(str::trim)
@@ -103,34 +103,31 @@ impl ViewerRuntimeLiveServer {
                 _ => None,
             };
             let fw = pg.and_then(|g| g.flywheel.as_deref());
-            let live_owner = local_owner_agent
-                .and_then(|ag| self.world.current_agent_owner(ag).map(|o| o.player_id));
-            let policies = fw
+            let own = ag.and_then(|a| self.world.current_agent_owner(a).map(|o| o.player_id));
+            let pols = fw
                 .map(|f| f.standing_policies.clone())
-                .or_else(|| {
-                    local_owner_agent.and_then(|ag| self.world.agent_standing_policies(ag).ok())
-                })
+                .or_else(|| ag.and_then(|a| self.world.agent_standing_policies(a).ok()))
                 .unwrap_or_default();
-            let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
+            let q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
                 world_id: &self.config.world_id,
-                subject_agent_id: local_owner_agent,
-                authoritative_owner_id: Some(live_owner.as_deref()),
-                is_authorized_owner_or_executor: local_owner_agent.is_some(),
+                subject_agent_id: ag,
+                authoritative_owner_id: Some(own.as_deref()),
+                is_authorized_owner_or_executor: ag.is_some(),
                 since_tick: 0,
                 idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
-                standing_policies: &policies,
+                standing_policies: &pols,
                 dilemma_inbox: fw.map(|f| &f.dilemma_inbox),
             };
             if pg.is_some()
                 && let Some(td) =
                     crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
                         self.world.state(),
-                        &td_q,
+                        &q,
                     )
                 && let Ok(td_val) = serde_json::to_value(td)
             {
                 let mut val = serde_json::to_value(&response)
-                    .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+                    .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;
                 val["snapshot"]["player_gameplay"]["tactical_digest"] = td_val;
                 return write_frame(writer, &val);
             }

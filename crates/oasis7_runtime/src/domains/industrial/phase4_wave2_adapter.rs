@@ -13,8 +13,9 @@ use oasis7_agent_api::world_action::{Action, GeoPos, MaterialLedgerId, ResourceK
 use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::merit_reputation_tracks::{
     CorridorReliabilitySampleV1, M4_PHASE4_MERIT_REPUTATION_STATE_KEY as KEY_MR,
-    MeritReputationLedgerV1 as MrLed,
+    MeritReputationLedgerV1 as MrLed, authoritative_principal_tenure_generation,
 };
+use oasis7_world_state::phase4_wave2_tactical_digest::M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY;
 use oasis7_world_state::veteran_doctrine_and_corridor::{
     CorridorActivationReceiptV1, CorridorDeliveryReceiptV1, DeliverCorridorUnitsInputV1,
     M4_PHASE4_DOCTRINE_CORRIDOR_STATE_KEY as KEY_DC, SettleCorridorCheckpointTailInputV1,
@@ -69,9 +70,25 @@ pub(crate) fn is_phase4_wave2_corridor_mode_active(state: &WorldState) -> bool {
 }
 
 pub(crate) fn extract_corridor_logistics_evidence(
-    settled_at_tick: u64,
+    t: u64,
     body: &WorldEventBody,
 ) -> Option<PersistedCorridorLogisticsEvidenceV1> {
+    let mk = |f: &MaterialLedgerId,
+              to: &MaterialLedgerId,
+              k: &String,
+              rid: &Option<String>,
+              rids: Vec<String>,
+              a: i64| {
+        PersistedCorridorLogisticsEvidenceV1 {
+            settled_at_tick: t,
+            from_ledger: f.clone(),
+            to_ledger: to.clone(),
+            kind: k.clone(),
+            route_id: rid.clone(),
+            route_ids: rids,
+            arrived_amount: a,
+        }
+    };
     match body {
         WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
             from_ledger,
@@ -81,15 +98,14 @@ pub(crate) fn extract_corridor_logistics_evidence(
             route_id,
             route_ids,
             ..
-        }) => Some(PersistedCorridorLogisticsEvidenceV1 {
-            settled_at_tick,
-            from_ledger: from_ledger.clone(),
-            to_ledger: to_ledger.clone(),
-            kind: kind.clone(),
-            route_id: route_id.clone(),
-            route_ids: route_ids.clone(),
-            arrived_amount: *received_amount,
-        }),
+        }) => Some(mk(
+            from_ledger,
+            to_ledger,
+            kind,
+            route_id,
+            route_ids.clone(),
+            *received_amount,
+        )),
         WorldEventBody::Domain(DomainEvent::MaterialTransferred {
             transfer_id: Some(_),
             from_ledger,
@@ -99,15 +115,14 @@ pub(crate) fn extract_corridor_logistics_evidence(
             distance_km: 0,
             route_id,
             ..
-        }) => Some(PersistedCorridorLogisticsEvidenceV1 {
-            settled_at_tick,
-            from_ledger: from_ledger.clone(),
-            to_ledger: to_ledger.clone(),
-            kind: kind.clone(),
-            route_id: route_id.clone(),
-            route_ids: Vec::new(),
-            arrived_amount: *amount,
-        }),
+        }) => Some(mk(
+            from_ledger,
+            to_ledger,
+            kind,
+            route_id,
+            Vec::new(),
+            *amount,
+        )),
         _ => None,
     }
 }
@@ -165,65 +180,55 @@ fn overlapping_spatial_storm_ids_for_corridor(
         return Ok(Vec::new());
     }
     let reg = state.spatial_beacon_registry()?;
-    let mut target_chunks = BTreeSet::new();
-    let mut target_edge: Option<&str> = None;
-
+    let (mut chunks, mut edge) = (BTreeSet::new(), None);
+    let add_led = |chunks: &mut BTreeSet<_>, l: &MaterialLedgerId| {
+        if let Some(ch) = state.ledger_spatial_chunk_at(l, state.time) {
+            chunks.insert(ch);
+        }
+    };
     match subject {
         CorridorSubjectKindV1::ColocatedElectricityDelivery { location_id } => {
-            for env in reg.site_environments.values() {
-                if &env.location_id == location_id {
-                    target_chunks.insert(env.chunk_coord);
-                }
-            }
-            if target_chunks.is_empty() {
+            chunks.extend(
+                reg.site_environments
+                    .values()
+                    .filter(|e| &e.location_id == location_id)
+                    .map(|e| e.chunk_coord),
+            );
+            if chunks.is_empty() {
                 for pid in [prov, recv] {
-                    if let Some(ch) =
-                        state.ledger_spatial_chunk_at(&MaterialLedgerId::agent(pid), state.time)
-                    {
-                        target_chunks.insert(ch);
-                    }
+                    add_led(&mut chunks, &MaterialLedgerId::agent(pid));
                 }
             }
         }
         CorridorSubjectKindV1::TerminalMaterialTransfer { route_id, .. } => {
-            target_edge = Some(route_id.as_str());
-            let (from_l, to_l) = state.logistics_routes.get(route_id).map_or_else(
+            edge = Some(route_id.as_str());
+            let (fl, tl) = state.logistics_routes.get(route_id).map_or_else(
                 || (MaterialLedgerId::agent(prov), MaterialLedgerId::agent(recv)),
                 |r| (r.from_ledger.clone(), r.to_ledger.clone()),
             );
-            for led in [&from_l, &to_l] {
-                if let Some(ch) = state.ledger_spatial_chunk_at(led, state.time) {
-                    target_chunks.insert(ch);
-                }
-            }
+            add_led(&mut chunks, &fl);
+            add_led(&mut chunks, &tl);
         }
     }
-
-    let mut matched = Vec::new();
-    for crisis in reg.spatial_crises_v2.values() {
-        if crisis.modifier == CrisisRuleModifier::identity() {
-            continue;
-        }
-        let end_tick = crisis
-            .resolved_at_tick
-            .map_or(crisis.active_until_tick, |r| {
-                r.min(crisis.active_until_tick)
-            });
-        if end_tick <= crisis.active_from_tick
-            || crisis.active_from_tick >= closes
-            || end_tick <= opens
-        {
-            continue;
-        }
-        let spatial_hit = match &crisis.anchor {
-            SpatialCrisisAnchor::LogisticsEdge(edge_id) => target_edge == Some(edge_id.as_str()),
-            SpatialCrisisAnchor::Chunk(ch) => target_chunks.contains(ch),
-        };
-        if spatial_hit {
-            matched.push(crisis.crisis_id.clone());
-        }
-    }
-    Ok(matched)
+    Ok(reg
+        .spatial_crises_v2
+        .values()
+        .filter(|c| {
+            let end_t = c
+                .resolved_at_tick
+                .map_or(c.active_until_tick, |r| r.min(c.active_until_tick));
+            let hit = match &c.anchor {
+                SpatialCrisisAnchor::LogisticsEdge(e) => edge == Some(e.as_str()),
+                SpatialCrisisAnchor::Chunk(ch) => chunks.contains(ch),
+            };
+            c.modifier != CrisisRuleModifier::identity()
+                && end_t > c.active_from_tick
+                && c.active_from_tick < closes
+                && end_t > opens
+                && hit
+        })
+        .map(|c| c.crisis_id.clone())
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,39 +403,36 @@ impl World {
             if prov == FAST_CORRIDOR_ESCROW_AGENT_ID || recv == FAST_CORRIDOR_ESCROW_AGENT_ID {
                 return Err(w2_err("corridor_escrow_cannot_be_principal"));
             }
-            let get_ag = |id: &String| {
+            let data_bal = |id: &String| -> Result<i64, WorldError> {
                 tx.state
                     .agents
                     .get(id)
+                    .map(|a| a.state.resources.get(ResourceKind::Data))
                     .ok_or_else(|| WorldError::AgentNotFound {
                         agent_id: id.clone(),
                     })
             };
-            let (prov_ag, recv_ag) = (get_ag(&prov)?, get_ag(&recv)?);
-
+            let (prov_bal, recv_bal) = (data_bal(&prov)?, data_bal(&recv)?);
             let rec = dc
                 .activate_corridor_template_v1(request_id, template, tx.state.time)
                 .map_err(w2_err)?;
-
-            let recv_total_u128 = rec
+            let fees = u128::from(rec.locked_operational_fee_data)
+                + u128::from(rec.locked_closure_fee_data);
+            let recv_u128 = rec
                 .locked_receiver_price_data
-                .checked_add(u128::from(rec.locked_operational_fee_data))
-                .and_then(|v| v.checked_add(u128::from(rec.locked_closure_fee_data)))
+                .checked_add(fees)
                 .ok_or_else(|| w2_err("receiver_hold_overflow"))?;
             let recv_debit =
-                i64::try_from(recv_total_u128).map_err(|_| w2_err("receiver_hold_exceeds_i64"))?;
+                i64::try_from(recv_u128).map_err(|_| w2_err("receiver_hold_exceeds_i64"))?;
             let prov_debit = i64::try_from(rec.locked_provider_collateral_data)
                 .map_err(|_| w2_err("provider_collateral_exceeds_i64"))?;
-
-            if recv_ag.state.resources.get(ResourceKind::Data) < recv_debit {
-                return Err(WorldError::ResourceBalanceInvalid {
-                    reason: format!("receiver `{recv}` insufficient Data for corridor hold"),
-                });
-            }
-            if prov_ag.state.resources.get(ResourceKind::Data) < prov_debit {
-                return Err(WorldError::ResourceBalanceInvalid {
-                    reason: format!("provider `{prov}` insufficient Data for corridor collateral"),
-                });
+            for (who, have, need) in [(&recv, recv_bal, recv_debit), (&prov, prov_bal, prov_debit)]
+            {
+                if have < need {
+                    return Err(WorldError::ResourceBalanceInvalid {
+                        reason: format!("principal `{who}` insufficient Data"),
+                    });
+                }
             }
 
             if recv_debit > 0 || prov_debit > 0 {
@@ -478,42 +480,23 @@ impl World {
                     let rec = dc
                         .deliver_corridor_checkpoint_range_v1(req.to_units_input(tx.state.time))
                         .map_err(w2_err)?;
-                    let p_loc = tx.state.agent_location_authorities.get(&prov);
-                    let r_loc = tx.state.agent_location_authorities.get(&recv);
-                    let anchor = tx.state.location_anchors.get(&location_id);
-                    if anchor.is_some() || p_loc.is_some() || r_loc.is_some() {
-                        let anchor_ok = anchor.is_none_or(|a| a.active);
-                        if !anchor_ok
-                            || p_loc.is_none_or(|l| !l.active || l.location_id != location_id)
-                            || r_loc.is_none_or(|l| !l.active || l.location_id != location_id)
-                        {
+                    let (pl, rl, anc) = (
+                        tx.state.agent_location_authorities.get(&prov),
+                        tx.state.agent_location_authorities.get(&recv),
+                        tx.state.location_anchors.get(&location_id),
+                    );
+                    if anc.is_some() || pl.is_some() || rl.is_some() {
+                        let at_loc = |l: Option<&_>| l.is_some_and(|x| x.active && x.location_id == location_id);
+                        if !anc.is_none_or(|a| a.active) || !at_loc(pl) || !at_loc(rl) {
                             return Err(w2_err("principals_not_colocated_at_corridor_location"));
                         }
-                    } else {
-                        let p_pos = tx.state.agents.get(&prov).map(|a| a.state.pos);
-                        let r_pos = tx.state.agents.get(&recv).map(|a| a.state.pos);
-                        if p_pos.is_none() || p_pos != r_pos {
-                            return Err(w2_err("principals_not_colocated_in_space"));
-                        }
+                    } else if tx.state.agents.get(&prov).map(|a| a.state.pos).is_none_or(|p| Some(p) != tx.state.agents.get(&recv).map(|a| a.state.pos)) {
+                        return Err(w2_err("principals_not_colocated_in_space"));
                     }
-                    let avail_e = tx
-                        .state
-                        .agents
-                        .get(&prov)
-                        .map_or(0, |a| a.state.resources.get(ResourceKind::Electricity));
-                    if avail_e < units_i64 {
-                        return Err(WorldError::ResourceBalanceInvalid {
-                            reason: format!(
-                                "provider `{prov}` insufficient Electricity for delivery"
-                            ),
-                        });
+                    if tx.state.agents.get(&prov).map_or(0, |a| a.state.resources.get(ResourceKind::Electricity)) < units_i64 {
+                        return Err(WorldError::ResourceBalanceInvalid { reason: format!("provider `{prov}` insufficient Electricity") });
                     }
-                    tx.transfer_resource_journaled(
-                        &prov,
-                        &recv,
-                        ResourceKind::Electricity,
-                        units_i64,
-                    )?;
+                    tx.transfer_resource_journaled(&prov, &recv, ResourceKind::Electricity, units_i64)?;
                     rec
                 }
                 CorridorSubjectKindV1::TerminalMaterialTransfer {
@@ -620,6 +603,14 @@ impl World {
                 payout_i64,
             )?;
             tx.save_w2(KEY_DC, format!("p4-corridor-del-{}", req.request_id), &dc)?;
+            let mut cred: BTreeMap<String, u64> =
+                tx.load_w2(M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY)?;
+            cred.insert(req.request_id.clone(), tx.state.time);
+            tx.save_w2(
+                M4_PHASE4_CORRIDOR_CREDITED_TICKS_KEY,
+                format!("p4-corridor-cred-{}", req.request_id),
+                &cred,
+            )?;
             Ok(rec)
         })
     }
@@ -725,7 +716,7 @@ impl World {
             if mr.mode.is_active() {
                 let po = resolve_principal_source_owner_id(&tx.state, &prov);
                 let ro = resolve_principal_source_owner_id(&tx.state, &recv);
-                let p_gen = mr.current_tenure_generation(&prov);
+                let p_gen = sync_merit_tenure_gen(&tx.state, &mut mr, &prov)?;
                 mr.record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
                     receipt_id: format!("cor-tail:{}:{}", req.corridor_id, req.checkpoint_index),
                     provider_principal_id: prov,
@@ -774,8 +765,8 @@ impl World {
             }
             let fo = resolve_principal_source_owner_id(&tx.state, &input.from_agent_id);
             let to = resolve_principal_source_owner_id(&tx.state, &input.to_agent_id);
-            let fg = mr.current_tenure_generation(&input.from_agent_id);
-            let tg = mr.current_tenure_generation(&input.to_agent_id);
+            let fg = sync_merit_tenure_gen(&tx.state, &mut mr, &input.from_agent_id)?;
+            let tg = sync_merit_tenure_gen(&tx.state, &mut mr, &input.to_agent_id)?;
             mr.record_exchange_transfer_leg_v1(AssetTransferLegSampleV1 {
                 receipt_id: input.receipt_id.clone(),
                 from_principal_id: input.from_agent_id,
@@ -793,6 +784,19 @@ impl World {
             tx.save_w2(KEY_MR, format!("p4-merit-exch-{}", input.receipt_id), &mr)
         })
     }
+}
+
+fn sync_merit_tenure_gen(
+    state: &WorldState,
+    mr: &mut MrLed,
+    principal_id: &str,
+) -> Result<u64, WorldError> {
+    let g = authoritative_principal_tenure_generation(state, mr, principal_id);
+    if g > mr.current_tenure_generation(principal_id) {
+        mr.rotate_principal_tenure_generation_v1(principal_id, g)
+            .map_err(w2_err)?;
+    }
+    Ok(g)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), test))]

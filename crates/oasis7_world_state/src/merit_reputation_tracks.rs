@@ -26,6 +26,23 @@ pub fn world_phase4_wave2_merit_reputation_mode(state: &WorldState) -> Phase4Wav
         .unwrap_or_default()
 }
 
+pub fn authoritative_principal_tenure_generation(
+    state: &WorldState,
+    ledger: &MeritReputationLedgerV1,
+    principal_id: &str,
+) -> u64 {
+    let state_gen = if let Some(owner) = state.resolved_agent_owner(principal_id) {
+        owner.generation.max(1)
+    } else if let Some(live) = state.resolve_live_agent_ownership(principal_id) {
+        live.owner_generation.max(1)
+    } else if let Some(&seq) = state.agent_claim_acquisition_sequences.get(principal_id) {
+        seq.saturating_add(1).max(1)
+    } else {
+        1
+    };
+    state_gen.max(ledger.current_tenure_generation(principal_id))
+}
+
 pub fn resolve_wave2_acquisition_reputation_at(
     state: &WorldState,
     agent_id: &str,
@@ -34,10 +51,14 @@ pub fn resolve_wave2_acquisition_reputation_at(
     let raw = state
         .module_states
         .get(M4_PHASE4_MERIT_REPUTATION_STATE_KEY)?;
-    let ledger = serde_json::from_slice::<MeritReputationLedgerV1>(raw).ok()?;
+    let mut ledger = serde_json::from_slice::<MeritReputationLedgerV1>(raw).ok()?;
     if !ledger.mode.is_active() {
         return None;
     }
+    let auth_gen = authoritative_principal_tenure_generation(state, &ledger, agent_id);
+    ledger
+        .principal_tenure_generations
+        .insert(agent_id.to_string(), auth_gen);
     let report = ledger
         .evaluate_agent_acquisition_qualification_v1(
             agent_id,

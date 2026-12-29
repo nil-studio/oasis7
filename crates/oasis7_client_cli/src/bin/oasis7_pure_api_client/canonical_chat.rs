@@ -537,3 +537,186 @@ pub(super) fn retry(
 
 #[path = "canonical_chat_pending.rs"]
 mod pending;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct TacticalDigestOptions {
+    pub since_tick: Option<u64>,
+    pub agent_id: Option<String>,
+    pub player_id: Option<String>,
+    pub private_key_hex: Option<String>,
+    pub public_key_hex: Option<String>,
+    pub registration_grant_file: Option<String>,
+}
+
+impl TacticalDigestOptions {
+    pub fn validate(&self) -> Result<(), String> {
+        let any = self.player_id.is_some()
+            || self.private_key_hex.is_some()
+            || self.public_key_hex.is_some()
+            || self.agent_id.is_some()
+            || self.registration_grant_file.is_some();
+        if any && (self.player_id.is_none() || self.private_key_hex.is_none()) {
+            return Err(
+                "authenticated tactical-digest requires --player-id and --private-key-hex".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn run_tactical_digest(
+    addr: &str,
+    client: &str,
+    timeout: Duration,
+    opts: TacticalDigestOptions,
+) -> Result<(), String> {
+    let mut conn = ViewerConnection::connect_for_player_snapshot(addr, client, timeout)?;
+    if let (Some(pid), Some(pk)) = (opts.player_id.as_deref(), opts.private_key_hex.as_deref()) {
+        auth_tactical_digest(&mut conn, timeout, pid, pk, &opts)?;
+    }
+    conn.send(&ViewerRequest::RequestSnapshot)?;
+    let res = conn.collect_until(timeout, terminal_snapshot, "tactical-digest snapshot")?;
+    let snap = latest_snapshot_value(&res).ok_or("snapshot response missing payload")?;
+    print_json(
+        &oasis7_pure_api_client_support::extract_and_slice_tactical_digest_from_snapshot(
+            &snap,
+            opts.since_tick,
+        )?,
+    )
+}
+
+fn auth_tactical_digest(
+    conn: &mut ViewerConnection,
+    timeout: Duration,
+    pid: &str,
+    pk: &str,
+    opts: &TacticalDigestOptions,
+) -> Result<(), String> {
+    let (dl, key) = (
+        Instant::now() + timeout,
+        owner_public_key(pk, opts.public_key_hex.as_deref())?,
+    );
+    let reconn = AuthoritativeReconnectSyncRequest {
+        player_id: pid.into(),
+        session_pubkey: Some(key.clone()),
+        last_known_log_cursor: None,
+        expected_reorg_epoch: None,
+    };
+    conn.send(&ViewerRequest::AuthoritativeRecovery {
+        command: AuthoritativeRecoveryCommand::ReconnectSync { request: reconn },
+    })?;
+    let rec = conn.collect_until(
+        remaining(dl)?,
+        terminal_recovery,
+        "tactical-digest reconnect",
+    )?;
+    let (epoch, ack_ag) = match &rec.last().ok_or("missing reconnect")?.response {
+        ViewerResponse::AuthoritativeRecoveryAck { ack }
+            if ack.status == oasis7_proto::viewer::AuthoritativeRecoveryStatus::CatchUpReady
+                && ack.player_id.as_deref() == Some(pid)
+                && ack.session_pubkey.as_deref() == Some(key.as_str())
+                && opts
+                    .agent_id
+                    .as_deref()
+                    .is_none_or(|a| ack.agent_id.as_deref().is_none_or(|b| a == b)) =>
+        {
+            (ack.reorg_epoch, ack.agent_id.clone())
+        }
+        _ => {
+            let grant = opts
+                .registration_grant_file
+                .as_deref()
+                .map(std::fs::read_to_string)
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            let req = build_signed_session_register_request(
+                pid,
+                pk,
+                Some(&key),
+                opts.agent_id.clone(),
+                grant,
+            )?;
+            conn.send(&ViewerRequest::AuthoritativeRecovery {
+                command: AuthoritativeRecoveryCommand::RegisterSession { request: req },
+            })?;
+            let reg = conn.collect_until(
+                remaining(dl)?,
+                terminal_recovery,
+                "tactical-digest register",
+            )?;
+            match &reg.last().ok_or("missing register")?.response {
+                ViewerResponse::AuthoritativeRecoveryAck { ack }
+                    if ack.status
+                        == oasis7_proto::viewer::AuthoritativeRecoveryStatus::SessionRegistered
+                        && ack.player_id.as_deref() == Some(pid) =>
+                {
+                    (ack.reorg_epoch, ack.agent_id.clone())
+                }
+                _ => return Err("tactical-digest session authentication rejected".into()),
+            }
+        }
+    };
+    if !conn.hello_ack["capabilities"]
+        .as_array()
+        .is_some_and(|v| v.iter().any(|c| c == "canonical_agent_chat_v1"))
+    {
+        return Ok(());
+    }
+    let ag = opts
+        .agent_id
+        .clone()
+        .or(ack_ag)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("world-service tactical-digest authentication requires --agent-id")?;
+    conn.send(&ViewerRequest::RequestCanonicalAgentOwnerReadContext {
+        agent_id: ag.clone(),
+    })?;
+    let ctxs = conn.collect_until(
+        remaining(dl)?,
+        |v| matches!(v, ViewerResponse::CanonicalAgentOwnerReadContext { .. }),
+        "owner ctx",
+    )?;
+    let ctx = match &ctxs.last().ok_or("missing owner ctx")?.response {
+        ViewerResponse::CanonicalAgentOwnerReadContext { context } => {
+            serde_json::from_value::<OwnerContext>(context.clone()).map_err(|e| e.to_string())?
+        }
+        _ => return Err("canonical owner context rejected".into()),
+    };
+    let inp = ChatInput {
+        agent_id: &ag,
+        player_id: pid,
+        message: "",
+        private_key_hex: pk,
+        public_key_hex: opts.public_key_hex.as_deref(),
+        intent_tick: None,
+        intent_seq: None,
+    };
+    validate_context(&ctx, &inp, &key, epoch, &conn.hello_ack)?;
+    let signed = authority::sign_read_request(VIEW_PATH, ctx.request.clone(), pk)?;
+    let (orig, dig) = (
+        serde_json::to_value(&signed).map_err(|e| e.to_string())?,
+        authority::request_digest(VIEW_PATH, &signed)?,
+    );
+    conn.send(&ViewerRequest::CanonicalAgentOwnerRead {
+        request: orig.clone(),
+    })?;
+    let reads = conn.collect_until(
+        remaining(dl)?,
+        |v| matches!(v, ViewerResponse::CanonicalAgentOwnerView { .. }),
+        "owner view",
+    )?;
+    match &reads.last().ok_or("missing owner view")?.response {
+        ViewerResponse::CanonicalAgentOwnerView {
+            version,
+            request_digest,
+            request,
+            view,
+        } if request == &orig && request_digest == &dig => validate_view(
+            &ctx,
+            &serde_json::from_value::<ProjectionVersion>(version.clone())
+                .map_err(|e| e.to_string())?,
+            view,
+        ),
+        _ => Err("authenticated owner read rejected".into()),
+    }
+}
