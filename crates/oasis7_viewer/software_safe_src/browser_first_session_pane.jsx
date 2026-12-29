@@ -50,6 +50,9 @@ export function BrowserFirstSessionPane(props) {
   if (!offerId() || !value.starter.offers?.[offerId()]) {
    const id = Object.keys(value.starter.offers || {})[0] || ""; setOfferId(id);
    setSlotId(value.starter.offers?.[id]?.available_slots?.[0] || "");
+  } else {
+   const availableSlots = value.starter.offers[offerId()]?.available_slots ?? [];
+   if (!availableSlots.includes(slotId())) setSlotId(availableSlots[0] || "");
   }
  }
  async function act(action) {
@@ -265,7 +268,7 @@ export function BrowserFirstSessionPane(props) {
      </Show>
      <p>{tr("这是世界业务授权，和浏览器执行签名身份不同。原生授权限制对象、动作、电力及期限；首批的精确配方、单批和一次提交由本浏览器许可进一步限制。", "This is world action authority, separate from the browser executor signer. Native grants limit object, action, electricity and validity; this browser further limits the first recipe, batch and single original submission.")}</p>
     </Show>
-    <label><input type="checkbox" checked={consent()} onChange={(event) => setConsent(event.currentTarget.checked)} />{tr("我确认上述具体对象、范围和操作", "I confirm this exact object, scope and action")}</label>
+    <label><input type="checkbox" checked={consent()} disabled={setupOnly() ? busy() || draft()?.type !== "grant" : disabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{tr("我确认上述具体对象、范围和操作", "I confirm this exact object, scope and action")}</label>
     <button type="button" disabled={(setupOnly() ? busy() || draft()?.type !== "grant" : disabled()) || !consent()} onClick={() => void executeDraft()}>{tr("提交这次玩家操作", "Submit this player operation")}</button>
    </Show>
    <Show when={preview()}>

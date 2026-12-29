@@ -66,7 +66,13 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
         throw Object.assign(new Error("read transport interrupted"), { code: "read_unavailable" });
       }
       throw error;
-    } finally { clearTimeout(timer); if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); } }
+    } finally {
+      clearTimeout(timer);
+      if (reader) {
+        void reader.cancel().catch(() => {});
+        try { reader.releaseLock(); } catch {}
+      }
+    }
   };
   return { bounded, call, deadline, check, remaining: () => {
     const value = Math.floor(deadline - performance.now());

@@ -282,7 +282,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       });
     } finally {
       if (starting === expected) starting = null;
-      if (generation === expected) { credential = null; credentialRevision = undefined; runGeneration = null; formalModelPermit = null; await modelSession.stop(); }
+      if (generation === expected) { credential = null; credentialRevision = undefined; runGeneration = null; formalModelPermit = null; try { await modelSession.stop(); } catch {} }
     }
   }
   async function playerOperation(mode, options = {}) {
