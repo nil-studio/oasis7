@@ -92,7 +92,6 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
         .unwrap();
     w.state.time = 6;
     w.activate_fast_corridor_journaled("act-e1", t).unwrap();
-
     w.state.time = 25;
     let tail = |id: &str, cp: u8| SettleFastCorridorTailRequestV1 {
         request_id: id.into(),

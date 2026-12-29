@@ -168,7 +168,6 @@ mod tests {
     fn world_service_committed_projection_carries_audience_scoped_tactical_digest() {
         assert_eq!((pq(None), pq(Some("since_tick=123"))), (Ok(0), Ok(123)));
         assert!(pq(Some("since_tick=abc")).is_err() && pq(Some("since_tick=1&extra=2")).is_err());
-
         let (sk7, pk7, pk8) = (hex::encode([7_u8; 32]), pk_hex(7), pk_hex(8));
         let mut w = oasis7_runtime::World::new();
         w.submit_action(oasis7_runtime::Action::RegisterAgent {
@@ -176,7 +175,6 @@ mod tests {
             pos: GeoPos::new(0, 0, 0),
         });
         w.step().unwrap();
-
         let mut dis_ag = json!({"id": "7", "module_states": {KEY_DC: [1, 2, 3]}});
         let dis_st = serde_json::to_value(w.state()).unwrap();
         attach_tactical_digest_to_game_read_observation(
@@ -189,7 +187,6 @@ mod tests {
             dis_ag.get("tactical_digest").is_none()
                 && dis_ag["module_states"].get(KEY_DC).is_none()
         );
-
         w.enable_phase4_wave2_doctrine_corridor_and_merit().unwrap();
         w.state
             .agents
@@ -242,13 +239,11 @@ mod tests {
             )
             .unwrap(),
         );
-
         let mut st_j = serde_json::to_value(w.state()).unwrap();
         st_j["starter_oc_claims"]["7"] = json!({"agent_id": "7", "player_id": "owner", "public_key": pk7, "amount": 1, "claimed_at": 0});
         st_j["module_states"][KEY_DC] = json!(serde_json::to_vec(&dc).unwrap());
         st_j["module_states"][KEY_FR] = json!(serde_json::to_vec(&fr).unwrap());
         st_j["module_states"][KEY_SB] = json!(reg.encode_bytes());
-
         let w = oasis7_runtime::World::new_with_state(serde_json::from_value(st_j).unwrap());
         let mut snap = w.snapshot();
         snap.cognition["agent_delegation"] = serde_json::from_str(UNK_LEDGER).unwrap();
@@ -257,7 +252,6 @@ mod tests {
             .unwrap();
         w.install_capability_agent_identity("7", "owner", 1)
             .unwrap();
-
         let del: AgentSignerDelegationChangeV1 = serde_json::from_value(json!({
             "world_id":"runtime-world","branch_id":"main","agent_id":"7","owner_binding":"owner",
             "agent_identity_generation":1,"generation":1,"delegate_public_key":pk8,"revoked":false,"nonce":1
@@ -266,7 +260,6 @@ mod tests {
             &oasis7_world_service::authority::sign_read_request("delegation", del, &sk7).unwrap(),
         )
         .unwrap();
-
         let op =
             oasis7_world_service::projection::from_committed_world(&w, Some("7"), &pk7).unwrap();
         assert!(
@@ -302,7 +295,6 @@ mod tests {
                 .iter()
                 .any(|c| c.kind == "pioneer_window" && c.remaining_ticks == 30)
         );
-
         let vtd = resolve_tactical_digest_from_state_or_rule_status(
             &op.state,
             op.world_rule_status.as_ref(),
@@ -317,7 +309,6 @@ mod tests {
             ),
             (1, 2, "runtime-world")
         );
-
         let dp =
             oasis7_world_service::projection::from_committed_world(&w, Some("7"), &pk8).unwrap();
         let dj = serde_json::to_value(&dp).unwrap();
@@ -336,7 +327,6 @@ mod tests {
                 && dtd.next_milestone_preview.is_none()
                 && dtd.active_countdowns.len() == 1
         );
-
         let pp = oasis7_world_service::projection::from_committed_world(&w, None, "").unwrap();
         let ptd = resolve_tactical_digest_from_state_or_rule_status(
             &pp.state,

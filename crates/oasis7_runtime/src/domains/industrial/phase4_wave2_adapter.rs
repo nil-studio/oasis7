@@ -485,11 +485,13 @@ impl World {
                         tx.state.agent_location_authorities.get(&recv),
                         tx.state.location_anchors.get(&location_id),
                     );
-                    if anc.is_some() || pl.is_some() || rl.is_some() {
-                        let at_loc = |l: Option<&_>| l.is_some_and(|x| x.active && x.location_id == location_id);
-                        if !anc.is_none_or(|a| a.active) || !at_loc(pl) || !at_loc(rl) {
-                            return Err(w2_err("principals_not_colocated_at_corridor_location"));
-                        }
+                    if (anc.is_some() || pl.is_some() || rl.is_some())
+                        && (!anc.is_none_or(|a| a.active)
+                            || ![pl, rl]
+                                .into_iter()
+                                .all(|l| l.is_some_and(|x| x.active && x.location_id == location_id)))
+                    {
+                        return Err(w2_err("principals_not_colocated_at_corridor_location"));
                     } else if tx.state.agents.get(&prov).map(|a| a.state.pos).is_none_or(|p| Some(p) != tx.state.agents.get(&recv).map(|a| a.state.pos)) {
                         return Err(w2_err("principals_not_colocated_in_space"));
                     }
