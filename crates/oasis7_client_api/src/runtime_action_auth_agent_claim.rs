@@ -44,17 +44,19 @@ pub(super) fn validate_canonical_user_pk_account_id(
     Ok(pubkey_hex)
 }
 
+pub(super) struct AgentClaimInlineFields<'a> {
+    pub(super) claimer: &'a str,
+    pub(super) target: &'a str,
+    pub(super) owner_account_id: Option<&'a str>,
+    pub(super) chain_id: Option<&'a str>,
+    pub(super) nonce: Option<u64>,
+    pub(super) public_key: Option<&'a str>,
+    pub(super) signature: Option<&'a str>,
+}
+
 pub(super) fn agent_claim_inline_fields(
     action: &runtime::Action,
-) -> Option<(
-    &str,
-    &str,
-    Option<&str>,
-    Option<&str>,
-    Option<u64>,
-    Option<&str>,
-    Option<&str>,
-)> {
+) -> Option<AgentClaimInlineFields<'_>> {
     match action {
         runtime::Action::ClaimAgent {
             claimer_agent_id,
@@ -73,15 +75,15 @@ pub(super) fn agent_claim_inline_fields(
             nonce,
             public_key,
             signature,
-        } => Some((
-            claimer_agent_id.as_str(),
-            target_agent_id.as_str(),
-            owner_account_id.as_deref(),
-            chain_id.as_deref(),
-            *nonce,
-            public_key.as_deref(),
-            signature.as_deref(),
-        )),
+        } => Some(AgentClaimInlineFields {
+            claimer: claimer_agent_id.as_str(),
+            target: target_agent_id.as_str(),
+            owner_account_id: owner_account_id.as_deref(),
+            chain_id: chain_id.as_deref(),
+            nonce: *nonce,
+            public_key: public_key.as_deref(),
+            signature: signature.as_deref(),
+        }),
         _ => None,
     }
 }
@@ -91,8 +93,14 @@ pub(super) fn validate_agent_claim_inline_context(
     validated_chain_id: Option<&str>,
     controller_nonce: Option<u64>,
 ) -> Result<(), MainTokenActionAuthError> {
-    let Some((claimer, target, owner_opt, act_chain_id, act_nonce, _, _)) =
-        agent_claim_inline_fields(action)
+    let Some(AgentClaimInlineFields {
+        claimer,
+        target,
+        owner_account_id: owner_opt,
+        chain_id: act_chain_id,
+        nonce: act_nonce,
+        ..
+    }) = agent_claim_inline_fields(action)
     else {
         return Ok(());
     };
@@ -148,7 +156,12 @@ pub(super) fn validate_agent_claim_account_and_inline_proof(
     public_key: Option<&str>,
     proof_signature: Option<&str>,
 ) -> Result<(), MainTokenActionAuthError> {
-    let Some((_, _, owner_opt, _, _, inline_pk, inline_sig)) = agent_claim_inline_fields(action)
+    let Some(AgentClaimInlineFields {
+        owner_account_id: owner_opt,
+        public_key: inline_pk,
+        signature: inline_sig,
+        ..
+    }) = agent_claim_inline_fields(action)
     else {
         return Ok(());
     };
@@ -278,8 +291,14 @@ pub fn sign_release_agent_claim_action(
 pub fn extract_inline_agent_claim_auth_proof(
     action: &runtime::Action,
 ) -> Result<Option<MainTokenActionAuthProof>, MainTokenActionAuthError> {
-    let Some((_, _, owner_opt, chain_opt, nonce_opt, pk_opt, sig_opt)) =
-        agent_claim_inline_fields(action)
+    let Some(AgentClaimInlineFields {
+        owner_account_id: owner_opt,
+        chain_id: chain_opt,
+        nonce: nonce_opt,
+        public_key: pk_opt,
+        signature: sig_opt,
+        ..
+    }) = agent_claim_inline_fields(action)
     else {
         return Ok(None);
     };
