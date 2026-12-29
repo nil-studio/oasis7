@@ -41,6 +41,7 @@ impl FeedbackAnnounceBridge {
         world_id: &str,
         network: Arc<dyn DistributedNetwork<WorldError> + Send + Sync>,
     ) -> Result<Self, WorldError> {
+        validate_announce_token(world_id, "world_id")?;
         let topic = feedback_announce_topic(world_id);
         let subscription = network.subscribe(topic.as_str())?;
         Ok(Self {
@@ -161,6 +162,15 @@ pub fn ingest_feedback_announce_with_fetcher(
         }
         FeedbackActionKind::Append | FeedbackActionKind::Tombstone => {
             let event_record: FeedbackEventRecord = serde_json::from_slice(&blob_bytes)?;
+            if event_record.action != announce.action {
+                return Err(WorldError::DistributedValidationFailed {
+                    reason: format!(
+                        "feedback announce event action mismatch expected={} actual={}",
+                        feedback_action_label(announce.action),
+                        feedback_action_label(event_record.action)
+                    ),
+                });
+            }
             if event_record.feedback_id != announce.feedback_id {
                 return Err(WorldError::DistributedValidationFailed {
                     reason: format!(
@@ -199,27 +209,27 @@ fn validate_feedback_announce(announce: &FeedbackAnnounce) -> Result<(), WorldEr
             ),
         });
     }
-    if announce.world_id.trim().is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "feedback announce world_id cannot be empty".to_string(),
-        });
-    }
-    if announce.feedback_id.trim().is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "feedback announce feedback_id cannot be empty".to_string(),
-        });
-    }
-    if announce.event_id.trim().is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "feedback announce event_id cannot be empty".to_string(),
-        });
-    }
-    if announce.blob_ref.path.trim().is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "feedback announce blob path cannot be empty".to_string(),
-        });
-    }
+    validate_announce_token(&announce.world_id, "world_id")?;
+    validate_announce_token(&announce.feedback_id, "feedback_id")?;
+    validate_announce_token(&announce.event_id, "event_id")?;
+    validate_announce_token(&announce.blob_ref.path, "blob path")?;
     super::validate_hash(announce.blob_ref.content_hash.as_str())?;
+    Ok(())
+}
+
+fn validate_announce_token(value: &str, field: &str) -> Result<(), WorldError> {
+    if value.trim().is_empty() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("feedback announce {field} cannot be empty"),
+        });
+    }
+    if value != value.trim() || value.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "feedback announce {field} cannot contain leading/trailing whitespace or control characters"
+            ),
+        });
+    }
     Ok(())
 }
 
@@ -409,5 +419,126 @@ mod tests {
 
         let _ = fs::remove_dir_all(source_dir);
         let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
+    fn ingest_feedback_announce_rejects_append_tombstone_action_mismatch() {
+        let source_dir = temp_dir("action-mismatch-src");
+        let target_dir = temp_dir("action-mismatch-dst");
+        let source_cas = LocalCasStore::new(&source_dir);
+        let target_cas = LocalCasStore::new(&target_dir);
+        let source = FeedbackStore::new(source_cas.clone(), FeedbackStoreConfig::default());
+        let target = FeedbackStore::new(target_cas, FeedbackStoreConfig::default());
+        let signing_key_hex =
+            "3333333333333333333333333333333333333333333333333333333333333333".to_string();
+        let actor_public_key_hex =
+            crate::public_key_hex_from_signing_key_hex(&signing_key_hex).expect("derive pubkey");
+        let base_ts = now_plus(0);
+
+        let mut create_request = FeedbackCreateRequest {
+            feedback_id: "fb-action-mm".to_string(),
+            author_public_key_hex: actor_public_key_hex.clone(),
+            submit_ip: "127.0.0.12".to_string(),
+            category: "bug".to_string(),
+            platform: "web".to_string(),
+            game_version: "0.4.0".to_string(),
+            content: "root".to_string(),
+            attachments: vec![],
+            nonce: "n-act-root".to_string(),
+            timestamp_ms: base_ts,
+            expires_at_ms: base_ts + 120_000,
+            signature_hex: String::new(),
+        };
+        create_request.signature_hex =
+            sign_feedback_create_request(&create_request, &signing_key_hex).expect("sign create");
+        let create_receipt = source.submit_feedback(create_request).expect("submit");
+        let create_announce =
+            build_feedback_announce_from_receipt(&source, "w1", &create_receipt, base_ts + 1)
+                .expect("create announce");
+        ingest_feedback_announce_with_fetcher(&target, &create_announce, |h| source_cas.get(h))
+            .expect("ingest create");
+
+        let mut append_request = FeedbackAppendRequest {
+            feedback_id: "fb-action-mm".to_string(),
+            actor_public_key_hex,
+            submit_ip: "127.0.0.12".to_string(),
+            content: "append payload".to_string(),
+            nonce: "n-act-append".to_string(),
+            timestamp_ms: base_ts + 2,
+            expires_at_ms: base_ts + 120_000,
+            signature_hex: String::new(),
+        };
+        append_request.signature_hex =
+            sign_feedback_append_request(&append_request, &signing_key_hex).expect("sign append");
+        let append_receipt = source.append_feedback(append_request).expect("append");
+        let mut spoofed_announce =
+            build_feedback_announce_from_receipt(&source, "w1", &append_receipt, base_ts + 3)
+                .expect("append announce");
+        spoofed_announce.action = FeedbackActionKind::Tombstone;
+
+        let err = ingest_feedback_announce_with_fetcher(&target, &spoofed_announce, |h| {
+            source_cas.get(h)
+        })
+        .expect_err("spoofed tombstone announce carrying append event blob must fail");
+        assert!(matches!(
+            err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason.contains("action mismatch")
+        ));
+        let view = target
+            .read_feedback_public("fb-action-mm")
+            .expect("read")
+            .expect("exists");
+        assert!(view.append_events.is_empty());
+        assert!(!view.tombstoned);
+
+        let _ = fs::remove_dir_all(source_dir);
+        let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
+    fn validate_feedback_announce_rejects_control_chars_and_padding() {
+        let base = FeedbackAnnounce {
+            version: FEEDBACK_ANNOUNCE_VERSION,
+            world_id: "w1".to_string(),
+            feedback_id: "fb-1".to_string(),
+            action: FeedbackActionKind::Create,
+            event_id: "fb-1".to_string(),
+            actor_public_key_hex: "aa".repeat(32),
+            blob_ref: crate::FeedbackBlobRef {
+                path: "feedback/fb-1/root.json".to_string(),
+                content_hash: "0123456789abcdef0123456789abcdef".to_string(),
+                size_bytes: 16,
+                actor_public_key_hex: "aa".repeat(32),
+            },
+            emitted_at_ms: 100,
+        };
+        validate_feedback_announce(&base).expect("baseline announce valid");
+
+        for bad in [" w1", "w1 ", "w1\n", "w\0x", "w\u{0007}1"] {
+            let mut m = base.clone();
+            m.world_id = bad.to_string();
+            assert!(validate_feedback_announce(&m).is_err(), "world_id {bad:?}");
+
+            let mut m = base.clone();
+            m.feedback_id = bad.to_string();
+            assert!(
+                validate_feedback_announce(&m).is_err(),
+                "feedback_id {bad:?}"
+            );
+
+            let mut m = base.clone();
+            m.event_id = bad.to_string();
+            assert!(validate_feedback_announce(&m).is_err(), "event_id {bad:?}");
+
+            let mut m = base.clone();
+            m.blob_ref.path = format!("feedback/{bad}/root.json");
+            if bad.chars().any(char::is_control) {
+                assert!(validate_feedback_announce(&m).is_err(), "path {bad:?}");
+            }
+        }
+        let mut padded_path = base;
+        padded_path.blob_ref.path = " feedback/fb-1/root.json ".to_string();
+        assert!(validate_feedback_announce(&padded_path).is_err());
     }
 }

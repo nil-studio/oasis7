@@ -633,3 +633,21 @@ fn validate_hash_rejects_dot_nul_empty_traversal_and_separators() {
     super::validate_hash("deadbeef0123456789abcdef").expect("valid hex digest");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn normalize_file_path_rejects_control_characters() {
+    for invalid in [
+        "a/b\nc.txt",
+        "a/\rb.txt",
+        "a/\tb.txt",
+        "a/\u{0007}b.txt",
+        "a/\u{007f}b.txt",
+    ] {
+        let err = super::normalize_file_path(invalid)
+            .expect_err("control characters in file path must fail");
+        assert!(
+            matches!(err, WorldError::DistributedValidationFailed { .. }),
+            "unexpected error for {invalid:?}: {err:?}"
+        );
+    }
+}
