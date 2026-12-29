@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use crate::control_page_test_support::{work_budget, zero_io as io};
 use oasis7_proto::{
     collect_data_auth::{COLLECT_DATA_SUBMIT_OPERATION, sign_authorization, verify_authorization},
     memory_budget::MemoryBudget,
@@ -9,22 +9,8 @@ use std::cell::Cell;
 const PRIVATE: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
 const PUBLIC: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
 
-fn io() -> ValueIoBudget {
-    ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    }
-}
-
 fn work(visits: u64) -> CanonicalCborWorkV1 {
-    CanonicalCborWorkV1 {
-        visits_remaining: visits,
-        bytes_remaining: 1 << 20,
-        max_depth: 32,
-        max_map_keys: 128,
-        max_key_bytes: 4096,
-    }
+    work_budget(visits, 1 << 20, 32, 128, 4096)
 }
 
 #[test]

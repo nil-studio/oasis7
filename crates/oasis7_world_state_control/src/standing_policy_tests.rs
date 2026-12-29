@@ -94,6 +94,34 @@ fn baseline_input<'a>(grant: &'a AgentDelegationGrantV1) -> StandingPolicyAdmiss
     }
 }
 
+fn assert_escalated_trigger(
+    policy: &StandingPolicyV1,
+    input: &StandingPolicyAdmissionInputV1<'_>,
+    expected: StandingPolicyEscalationTriggerKindV1,
+) -> StandingPolicyEscalationRecordV1 {
+    match evaluate_standing_policy_submission(policy, input) {
+        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
+            rejection: StandingPolicyRejectionV1::Escalated { record },
+            ..
+        } => {
+            assert_eq!(record.trigger_kind, expected);
+            record
+        }
+        other => panic!("expected {expected:?}, got {other:?}"),
+    }
+}
+
+fn bare_resume(policy: &StandingPolicyV1) -> StandingPolicyControlOperationV1 {
+    StandingPolicyControlOperationV1::ResumeStandingPolicy {
+        policy_id: policy.policy_id.clone(),
+        expected_policy_revision: policy.revision,
+        updated_guardrails: None,
+        updated_bound_grant_id: None,
+        expected_grant_revision: None,
+        blocker_cleared_ack: true,
+    }
+}
+
 #[test]
 fn non_active_statuses_reject_business_actions_with_zero_mutation_and_allow_reconcile() {
     let grant = sample_grant();
@@ -118,13 +146,9 @@ fn non_active_statuses_reject_business_actions_with_zero_mutation_and_allow_reco
         let outcome = evaluate_standing_policy_submission(&policy, &baseline_input(&grant));
         assert_eq!(
             outcome,
-            StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-                updated_policy: None,
-                lifecycle_event: None,
-                rejection: StandingPolicyRejectionV1::PolicyNotActive {
-                    status: status.code().into(),
-                },
-            }
+            StandingPolicyAdmissionOutcomeV1::blocked(StandingPolicyRejectionV1::PolicyNotActive {
+                status: status.code().into(),
+            })
         );
 
         let reconcile = StandingPolicyControlOperationV1::ReconcileOriginalRequest {
@@ -158,15 +182,13 @@ fn stop_condition_precheck_handles_downsizeable_overshoot_min_quantum_escalation
     let outcome = evaluate_standing_policy_submission(&policy, &downsizeable);
     assert_eq!(
         outcome,
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            updated_policy: None,
-            lifecycle_event: None,
-            rejection: StandingPolicyRejectionV1::ExceedsRemainingStopCap {
+        StandingPolicyAdmissionOutcomeV1::blocked(
+            StandingPolicyRejectionV1::ExceedsRemainingStopCap {
                 remaining_cap: 1,
                 planned_delta: 12,
                 min_quantum_delta: 1,
-            },
-        }
+            }
+        )
     );
 
     // Case B: min_quantum_delta = 2 > remaining_cap (1), planned_delta = 12 -> Escalated(RemainingCapBelowMinQuantum).
@@ -223,105 +245,56 @@ fn hard_guardrails_and_grant_checks_escalate_atomically_with_zero_debit() {
     let grant = sample_grant();
     let policy = sample_policy();
 
-    // 1. Electricity floor breached (60 - 40 = 20 < floor 24).
     let mut low_power = baseline_input(&grant);
     low_power.electricity_cost = 40;
-    match evaluate_standing_policy_submission(&policy, &low_power) {
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            rejection: StandingPolicyRejectionV1::Escalated { record },
-            ..
-        } => {
-            assert_eq!(
-                record.trigger_kind,
-                StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached
-            );
-            assert_eq!(record.observed_value, 20);
-            assert_eq!(record.threshold_value, 24);
-        }
-        other => panic!("expected ElectricityFloorBreached, got {other:?}"),
-    }
+    let record = assert_escalated_trigger(
+        &policy,
+        &low_power,
+        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+    );
+    assert_eq!((record.observed_value, record.threshold_value), (20, 24));
 
-    // 2. Batch per job exceeded (8 > max 6).
     let mut over_batch = baseline_input(&grant);
     over_batch.batches = 8;
-    match evaluate_standing_policy_submission(&policy, &over_batch) {
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            rejection: StandingPolicyRejectionV1::Escalated { record },
-            ..
-        } => {
-            assert_eq!(
-                record.trigger_kind,
-                StandingPolicyEscalationTriggerKindV1::BatchPerJobExceeded
-            );
-        }
-        other => panic!("expected BatchPerJobExceeded, got {other:?}"),
-    }
+    assert_escalated_trigger(
+        &policy,
+        &over_batch,
+        StandingPolicyEscalationTriggerKindV1::BatchPerJobExceeded,
+    );
 
-    // 3. Transit loss exceeded (450 bps > max 300 bps).
     let mut high_loss = baseline_input(&grant);
     high_loss.transit_loss_bps = 450;
-    match evaluate_standing_policy_submission(&policy, &high_loss) {
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            rejection: StandingPolicyRejectionV1::Escalated { record },
-            ..
-        } => {
-            assert_eq!(
-                record.trigger_kind,
-                StandingPolicyEscalationTriggerKindV1::TransitLossExceeded
-            );
-        }
-        other => panic!("expected TransitLossExceeded, got {other:?}"),
-    }
+    assert_escalated_trigger(
+        &policy,
+        &high_loss,
+        StandingPolicyEscalationTriggerKindV1::TransitLossExceeded,
+    );
 
-    // 4. Durability below threshold (150_000 ppm < min 200_000 ppm).
     let mut worn_factory = baseline_input(&grant);
     worn_factory.durability_ppm = 150_000;
-    match evaluate_standing_policy_submission(&policy, &worn_factory) {
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            rejection: StandingPolicyRejectionV1::Escalated { record },
-            ..
-        } => {
-            assert_eq!(
-                record.trigger_kind,
-                StandingPolicyEscalationTriggerKindV1::DurabilityBelowThreshold
-            );
-        }
-        other => panic!("expected DurabilityBelowThreshold, got {other:?}"),
-    }
+    assert_escalated_trigger(
+        &policy,
+        &worn_factory,
+        StandingPolicyEscalationTriggerKindV1::DurabilityBelowThreshold,
+    );
 
-    // 5. Bound grant budget exhausted (spent 112 + quoted 16 > limit 120).
     let mut exhausted_grant = baseline_input(&grant);
     exhausted_grant.grant_spent_units = 112;
-    match evaluate_standing_policy_submission(&policy, &exhausted_grant) {
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            rejection: StandingPolicyRejectionV1::Escalated { record },
-            ..
-        } => {
-            assert_eq!(
-                record.trigger_kind,
-                StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted
-            );
-        }
-        other => panic!("expected GrantBudgetExhausted, got {other:?}"),
-    }
+    assert_escalated_trigger(
+        &policy,
+        &exhausted_grant,
+        StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted,
+    );
 
-    // 6. Bound grant revoked immediately halts submission.
     let mut revoked_grant = grant.clone();
     revoked_grant.revoked = true;
     let mut with_revoked = baseline_input(&revoked_grant);
     with_revoked.grant = Some(&revoked_grant);
-    match evaluate_standing_policy_submission(&policy, &with_revoked) {
-        StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            rejection: StandingPolicyRejectionV1::Escalated { record },
-            ..
-        } => {
-            assert_eq!(
-                record.trigger_kind,
-                StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked
-            );
-        }
-        other => panic!("expected GrantInvalidOrRevoked, got {other:?}"),
-    }
+    assert_escalated_trigger(
+        &policy,
+        &with_revoked,
+        StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked,
+    );
 }
 
 #[test]
@@ -352,14 +325,7 @@ fn prior_outcome_unknown_blocks_new_submissions_and_resume_until_reconciled() {
     ));
 
     // Attempting to resume while `req-1` is still OutcomeUnknown must fail closed.
-    let premature_resume = StandingPolicyControlOperationV1::ResumeStandingPolicy {
-        policy_id: unknown_policy.policy_id.clone(),
-        expected_policy_revision: unknown_policy.revision,
-        updated_guardrails: None,
-        updated_bound_grant_id: None,
-        expected_grant_revision: None,
-        blocker_cleared_ack: true,
-    };
+    let premature_resume = bare_resume(&unknown_policy);
     let err = apply_standing_policy_owner_operation(
         Some(&unknown_policy),
         &control_ctx(Some(&grant), 14, 107),
@@ -383,14 +349,7 @@ fn prior_outcome_unknown_blocks_new_submissions_and_resume_until_reconciled() {
     assert_eq!(reconciled.in_flight_reserved_progress, 0);
     assert_eq!(reconciled.settled_progress, 4);
 
-    let valid_resume = StandingPolicyControlOperationV1::ResumeStandingPolicy {
-        policy_id: reconciled.policy_id.clone(),
-        expected_policy_revision: reconciled.revision,
-        updated_guardrails: None,
-        updated_bound_grant_id: None,
-        expected_grant_revision: None,
-        blocker_cleared_ack: true,
-    };
+    let valid_resume = bare_resume(&reconciled);
     let resumed = apply_standing_policy_owner_operation(
         Some(&reconciled),
         &control_ctx(Some(&grant), 16, 109),

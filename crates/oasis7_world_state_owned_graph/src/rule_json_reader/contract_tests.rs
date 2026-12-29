@@ -38,13 +38,7 @@ fn paired(label: &str, source: Value) -> Result<RuleDecision, String> {
             Ok(actual)
         }
         (Err(expected), Err(actual)) => {
-            assert_eq!(actual.to_string(), expected.to_string(), "detail: {label}");
-            assert_eq!(actual.classify(), expected.classify(), "class: {label}");
-            assert_eq!(
-                (actual.line(), actual.column()),
-                (expected.line(), expected.column()),
-                "location: {label}"
-            );
+            assert_same_serde_error(&expected, &actual, label);
             Err(expected.to_string())
         }
         (expected, actual) => {
@@ -53,11 +47,25 @@ fn paired(label: &str, source: Value) -> Result<RuleDecision, String> {
     }
 }
 
-fn decision(action: Value) -> Value {
+pub(super) fn assert_same_serde_error(
+    expected: &serde_json::Error,
+    actual: &serde_json::Error,
+    label: &str,
+) {
+    assert_eq!(actual.to_string(), expected.to_string(), "detail: {label}");
+    assert_eq!(actual.classify(), expected.classify(), "class: {label}");
+    assert_eq!(
+        (actual.line(), actual.column()),
+        (expected.line(), expected.column()),
+        "location: {label}"
+    );
+}
+
+pub(super) fn decision(action: Value) -> Value {
     json!({"action_id": 7, "verdict": "modify", "override_action": action})
 }
 
-fn actions() -> Vec<Value> {
+pub(super) fn actions() -> Vec<Value> {
     let mut values: Vec<Value> = serde_json::from_str(LEGACY).unwrap();
     assert_eq!(values.len(), 90);
     let rotations: Value = serde_json::from_str(ROTATIONS).unwrap();
@@ -642,6 +650,15 @@ fn rule_value_governance_custom_signature_limit_and_unknown_field_order() {
     }
 }
 
+fn ordered_decision_raw(kind: &str, data: &str, data_first: bool) -> String {
+    let action = if data_first {
+        format!(r#"{{"data":{data},"type":"{kind}"}}"#)
+    } else {
+        format!(r#"{{"type":"{kind}","data":{data}}}"#)
+    };
+    format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#)
+}
+
 #[test]
 fn rule_value_content_capture_unknown_numbers_follow_actual_map_order() {
     // Number::deserialize_any can expose its private single-key map under
@@ -662,13 +679,7 @@ fn rule_value_content_capture_unknown_numbers_follow_actual_map_order() {
             }
             let data = serde_json::to_string(&action["data"]).unwrap();
             for data_first in [true, false] {
-                let action = if data_first {
-                    format!(r#"{{"data":{data},"type":"InstallModuleFromArtifact"}}"#)
-                } else {
-                    format!(r#"{{"type":"InstallModuleFromArtifact","data":{data}}}"#)
-                };
-                let raw =
-                    format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#);
+                let raw = ordered_decision_raw("InstallModuleFromArtifact", &data, data_first);
                 let source: Value = serde_json::from_str(&raw).unwrap();
                 let keys: Vec<_> = source["override_action"]
                     .as_object()
@@ -718,13 +729,7 @@ fn rule_value_content_capture_unknown_numbers_follow_actual_map_order() {
                     format!("{known},{unknown}")
                 };
                 let data = format!("{{{fields}}}");
-                let action = if data_first {
-                    format!(r#"{{"data":{data},"type":"MoveAgent"}}"#)
-                } else {
-                    format!(r#"{{"type":"MoveAgent","data":{data}}}"#)
-                };
-                let raw =
-                    format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#);
+                let raw = ordered_decision_raw("MoveAgent", &data, data_first);
                 let source: Value =
                     serde_json::from_str(&raw).expect("complete unknown-number fixture");
                 // Do not infer iteration order from insertion/text order: a
@@ -744,12 +749,7 @@ fn rule_value_content_capture_unknown_numbers_follow_actual_map_order() {
             // traverses adjacent content first on the original data-first path.
             let data =
                 format!(r#"{{"agent_id":"a","kind":"fixture","payload":{{"nested":[{number}]}}}}"#);
-            let action = if data_first {
-                format!(r#"{{"data":{data},"type":"BodyAction"}}"#)
-            } else {
-                format!(r#"{{"type":"BodyAction","data":{data}}}"#)
-            };
-            let raw = format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#);
+            let raw = ordered_decision_raw("BodyAction", &data, data_first);
             let _ = paired(
                 &format!("capture/body-payload/{number}/data-first={data_first}"),
                 serde_json::from_str(&raw).unwrap(),
@@ -758,12 +758,7 @@ fn rule_value_content_capture_unknown_numbers_follow_actual_map_order() {
             // Known numeric targets distinguish capture failure from the
             // ordinary GeoPos and i64 ResourceDelta owner rejection paths.
             let data = format!(r#"{{"agent_id":"a","to":{{"x_cm":{number},"y_cm":2,"z_cm":3}}}}"#);
-            let action = if data_first {
-                format!(r#"{{"data":{data},"type":"MoveAgent"}}"#)
-            } else {
-                format!(r#"{{"type":"MoveAgent","data":{data}}}"#)
-            };
-            let raw = format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#);
+            let raw = ordered_decision_raw("MoveAgent", &data, data_first);
             let _ = paired(
                 &format!("capture/typed-coordinate/{number}/data-first={data_first}"),
                 serde_json::from_str(&raw).unwrap(),
