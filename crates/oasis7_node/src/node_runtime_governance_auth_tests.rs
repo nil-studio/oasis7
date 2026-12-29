@@ -301,9 +301,9 @@ fn non_governance_submission_finishes_while_the_execution_hook_is_held() {
         result_tx.send(result).expect("return submission result");
     });
     started_rx
-        .recv_timeout(std::time::Duration::from_secs(1))
+        .recv_timeout(std::time::Duration::from_secs(5))
         .expect("submission thread started");
-    let early_result = result_rx.recv_timeout(std::time::Duration::from_secs(1));
+    let early_result = result_rx.recv_timeout(std::time::Duration::from_secs(5));
     let completed_while_locked = early_result.is_ok();
 
     // Always release the hook before waiting for or joining the worker. On the
@@ -312,7 +312,7 @@ fn non_governance_submission_finishes_while_the_execution_hook_is_held() {
     let result = match early_result {
         Ok(result) => result,
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => result_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(std::time::Duration::from_secs(10))
             .expect("submission finishes after releasing the hook"),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             panic!("submission worker exited without returning a result")

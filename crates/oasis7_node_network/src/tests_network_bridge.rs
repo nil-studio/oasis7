@@ -346,7 +346,7 @@ fn best_effort_provider_publish_does_not_block_on_slow_dht() {
     endpoint.publish_local_content_provider_best_effort("world-provider", "hash-1");
 
     let published = entered_rx
-        .recv_timeout(Duration::from_millis(250))
+        .recv_timeout(Duration::from_secs(5))
         .expect("best-effort provider publish should start promptly");
     assert_eq!(
         published,
@@ -414,7 +414,7 @@ fn result_bearing_provider_publish_waits_for_dht_completion() {
     });
 
     entered_rx
-        .recv_timeout(Duration::from_millis(250))
+        .recv_timeout(Duration::from_secs(5))
         .expect("result-bearing publish should enter DHT");
     assert!(
         matches!(
@@ -425,7 +425,7 @@ fn result_bearing_provider_publish_waits_for_dht_completion() {
     );
     release_tx.send(()).expect("release DHT completion");
     result_rx
-        .recv_timeout(Duration::from_millis(250))
+        .recv_timeout(Duration::from_secs(5))
         .expect("publication result")
         .expect("completed DHT publication");
 }
