@@ -363,3 +363,138 @@ fn restricted_oc_blocked_storm_pool_conserves_u128_and_chapter_finalizes_without
         42
     );
 }
+
+#[test]
+fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
+    use oasis7_agent_api::world_action::{Action, GeoPos, MaterialTransitPriority, ResourceKind};
+    const OC: u128 = 1_000_000_000;
+    let mut w = World::new();
+    for id in ["poster", "hauler"] {
+        w.submit_action(Action::RegisterAgent {
+            agent_id: id.into(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+    }
+    w.step().unwrap();
+    for id in ["poster", "hauler"] {
+        w.state
+            .agents
+            .get_mut(id)
+            .unwrap()
+            .state
+            .resources
+            .set(ResourceKind::Electricity, 500)
+            .unwrap();
+    }
+    let sup = 1_000 * OC;
+    w.state.main_token_supply = crate::MainTokenSupplyState {
+        total_supply: sup,
+        circulating_supply: sup,
+        ..Default::default()
+    };
+    w.state.main_token_balances.insert(
+        "poster".into(),
+        crate::MainTokenAccountBalance {
+            account_id: "poster".into(),
+            liquid_balance: sup,
+            ..Default::default()
+        },
+    );
+    let from_l = MaterialLedgerId::agent("hauler");
+    let to_l = MaterialLedgerId::factory("fac-4frag");
+    w.state
+        .material_ledgers
+        .entry(from_l.clone())
+        .or_default()
+        .insert("iron_ingot".into(), 40);
+    w.enable_phase4_wave3_peacetime_coordination_and_season()
+        .unwrap();
+
+    w.submit_action(Action::RegisterLogisticsRoute {
+        requester_agent_id: "hauler".into(),
+        from_ledger: from_l.clone(),
+        to_ledger: to_l.clone(),
+        kind: "iron_ingot".into(),
+        distance_km: 5,
+        priority: MaterialTransitPriority::Standard,
+        capacity_units: 30,
+        tariff_electricity_per_unit: 1,
+    });
+    w.step().unwrap();
+    let route_id = w.state.logistics_routes.keys().next().unwrap().clone();
+
+    let pred = OutcomeBountyPredicateV1::FourFragmentFacilityDelivery {
+        facility_id: "fac-4frag".into(),
+        material_kind: "iron_ingot".into(),
+        min_units: 10,
+    };
+    w.open_outcome_bounty_journaled("req-open-tr", "bounty-tr", "poster", 25 * OC, 0, pred, 500)
+        .unwrap();
+
+    w.submit_action(Action::TransferMaterial {
+        requester_agent_id: "hauler".into(),
+        from_ledger: from_l,
+        to_ledger: to_l,
+        kind: "iron_ingot".into(),
+        amount: 12,
+        distance_km: 0,
+        priority: None,
+        route_id: None,
+        route_ids: vec![route_id],
+        auto_reroute: false,
+    });
+    for _ in 0..8 {
+        w.step().unwrap();
+    }
+    let transit_ev_id = w
+        .journal
+        .events
+        .iter()
+        .rev()
+        .find(|e| {
+            matches!(
+                e.body,
+                WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted { .. })
+            )
+        })
+        .unwrap()
+        .id;
+
+    w.runtime_memory_limits.max_journal_events = 1;
+    w.step().unwrap();
+    w.step().unwrap();
+    assert!(w.journal.events.iter().all(|e| e.id != transit_ev_id));
+
+    let proof = OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery {
+        facility_id: "fac-4frag".into(),
+        material_kind: "iron_ingot".into(),
+        arrived_units: 10,
+    };
+    let mk_in = |rid: String| SettleOutcomeBountyInputV1 {
+        request_id: "req-settle-tr".into(),
+        bounty_id: "bounty-tr".into(),
+        claimer_principal_id: "hauler".into(),
+        verified_world_receipt_id: rid,
+        proof: proof.clone(),
+        settled_at_tick: 0,
+    };
+    let first = w
+        .settle_outcome_bounty_journaled(mk_in(transit_ev_id.to_string()))
+        .unwrap();
+    assert_eq!(first.liquid_oc_escrow_delta.payout_out_oc, 25 * OC);
+
+    w.state
+        .module_states
+        .remove(M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY);
+    let retry_raw = w
+        .settle_outcome_bounty_journaled(mk_in(transit_ev_id.to_string()))
+        .unwrap();
+    let retry_prefixed = w
+        .settle_outcome_bounty_journaled(mk_in(format!("transit_event:{transit_ev_id}")))
+        .unwrap();
+    assert_eq!((retry_raw, retry_prefixed), (first.clone(), first));
+    assert!(
+        w.settle_outcome_bounty_journaled(mk_in(format!("transit_event:{}", transit_ev_id + 1)))
+            .is_err()
+    );
+}

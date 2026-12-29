@@ -31,8 +31,19 @@ use crate::{DomainEvent, World, WorldError, WorldEventBody};
 pub const PEACETIME_COORDINATION_ESCROW_ACCOUNT_ID: &str =
     "__system.peacetime_coordination_escrow.v1";
 pub const COMMEMORATIVE_PUBLIC_SINK_ACCOUNT_ID: &str = "__system.commemorative_public_sink.v1";
+pub const M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY: &str = "m4.phase4_wave3_settled_transits.v1";
 const CORRIDOR_SETTLED_LOGISTICS_KEY: &str = "m4.phase4_corridor_settled_logistics.v1";
 const SC32_STORM_POOL_MODULE_ID: &str = "module.sc32.inst_storm_insurance_pool";
+const MAX_PERSISTED_WAVE3_TRANSIT_DELIVERIES: usize = 4_096;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PersistedWave3TransitDeliveryV1 {
+    pub requester_agent_id: String,
+    pub from_ledger: MaterialLedgerId,
+    pub to_ledger: MaterialLedgerId,
+    pub kind: String,
+    pub received_amount: i64,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 struct SettledLogisticsRowV1 {
@@ -40,6 +51,37 @@ struct SettledLogisticsRowV1 {
     to_ledger: MaterialLedgerId,
     kind: String,
     arrived_amount: i64,
+}
+
+pub(crate) fn is_phase4_wave3_peacetime_mode_active(state: &crate::WorldState) -> bool {
+    state
+        .module_states
+        .get(KEY_P3)
+        .and_then(|b| serde_json::from_slice::<P3Led>(b).ok())
+        .is_some_and(|l| l.mode == Phase4Wave3RuleModeV1::ActiveV1)
+}
+
+fn retry_receipt_id_matches_committed(
+    raw: &str,
+    saved: &str,
+    proof: &OutcomeBountyProofFactsV1,
+) -> bool {
+    if raw.is_empty() || raw.trim() != raw {
+        return false;
+    }
+    if raw == saved {
+        return true;
+    }
+    match proof {
+        OutcomeBountyProofFactsV1::PioneerWindowCompliantTransfer { .. } => {
+            saved.strip_prefix("pioneer_window_transfer:") == Some(raw)
+        }
+        OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery { .. } => {
+            raw.bytes().all(|b| b.is_ascii_digit())
+                && (saved.strip_prefix("direct_transfer_receipt:") == Some(raw)
+                    || saved.strip_prefix("transit_event:") == Some(raw))
+        }
+    }
 }
 
 fn w3_err(m: impl std::fmt::Display) -> WorldError {
@@ -217,14 +259,23 @@ impl World {
                                 && &r.kind == material_kind
                                 && u64::try_from(r.amount.max(0)).unwrap_or(0) >= *arrived_units
                         });
-                let persisted: BTreeMap<u64, SettledLogisticsRowV1> =
-                    self.load_w3(CORRIDOR_SETTLED_LOGISTICS_KEY)?;
-                let persisted_ok = persisted.get(&id).is_some_and(|e| {
-                    ledger_is(&e.from_ledger, claimer)
+                let w3_transits: BTreeMap<u64, PersistedWave3TransitDeliveryV1> =
+                    self.load_w3(M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)?;
+                let w3_persisted_ok = w3_transits.get(&id).is_some_and(|e| {
+                    (e.requester_agent_id == claimer || ledger_is(&e.from_ledger, claimer))
                         && ledger_is(&e.to_ledger, facility_id)
                         && &e.kind == material_kind
-                        && u64::try_from(e.arrived_amount.max(0)).unwrap_or(0) >= *arrived_units
+                        && u64::try_from(e.received_amount.max(0)).unwrap_or(0) >= *arrived_units
                 });
+                let persisted: BTreeMap<u64, SettledLogisticsRowV1> =
+                    self.load_w3(CORRIDOR_SETTLED_LOGISTICS_KEY)?;
+                let persisted_ok = w3_persisted_ok
+                    || persisted.get(&id).is_some_and(|e| {
+                        ledger_is(&e.from_ledger, claimer)
+                            && ledger_is(&e.to_ledger, facility_id)
+                            && &e.kind == material_kind
+                            && u64::try_from(e.arrived_amount.max(0)).unwrap_or(0) >= *arrived_units
+                    });
                 let journal_ok = self
                     .journal
                     .events
@@ -312,6 +363,74 @@ impl World {
         })
     }
 
+    pub(crate) fn preview_phase4_wave3_due_transits(
+        &self,
+        now: u64,
+    ) -> Vec<(crate::WorldEventId, WorldEventBody)> {
+        if !is_phase4_wave3_peacetime_mode_active(&self.state) {
+            return Vec::new();
+        }
+        let mut cursor = (self.next_event_id, self.next_event_id_era);
+        self.prepare_due_material_transits_at(now)
+            .bodies
+            .into_iter()
+            .map(|body| {
+                let (id, next_id, next_era) = Self::preview_next_event_id(cursor.0, cursor.1);
+                cursor = (next_id, next_era);
+                (id, body)
+            })
+            .collect()
+    }
+
+    pub(crate) fn persist_phase4_wave3_transit_events(
+        &mut self,
+        items: &[(crate::WorldEventId, WorldEventBody)],
+    ) -> Result<(), WorldError> {
+        if items.is_empty() || !is_phase4_wave3_peacetime_mode_active(&self.state) {
+            return Ok(());
+        }
+        let matched: Vec<_> = items
+            .iter()
+            .filter_map(|(id, body)| match body {
+                WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
+                    requester_agent_id,
+                    from_ledger,
+                    to_ledger,
+                    kind,
+                    received_amount,
+                    ..
+                }) => Some((
+                    *id,
+                    PersistedWave3TransitDeliveryV1 {
+                        requester_agent_id: requester_agent_id.clone(),
+                        from_ledger: from_ledger.clone(),
+                        to_ledger: to_ledger.clone(),
+                        kind: kind.clone(),
+                        received_amount: *received_amount,
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+        if matched.is_empty() {
+            return Ok(());
+        }
+        let mut store: BTreeMap<u64, PersistedWave3TransitDeliveryV1> =
+            self.load_w3(M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)?;
+        let last_id = matched.last().map_or(0, |(id, _)| *id);
+        for (id, row) in matched {
+            store.insert(id, row);
+        }
+        while store.len() > MAX_PERSISTED_WAVE3_TRANSIT_DELIVERIES {
+            store.pop_first();
+        }
+        self.save_w3(
+            M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY,
+            format!("p4-w3-settled-transit-{last_id}"),
+            &store,
+        )
+    }
+
     pub fn settle_outcome_bounty_journaled(
         &mut self,
         mut input: SettleOutcomeBountyInputV1,
@@ -322,20 +441,26 @@ impl World {
             }
             input.settled_at_tick = tx.state.time;
             let mut led: P3Led = tx.load_w3(KEY_P3)?;
-            let is_retry = led.escrow_receipts.contains_key(&input.request_id);
-            let canonical_rid = match tx.verify_and_canonicalize_bounty_proof(
+            if led.escrow_receipts.contains_key(&input.request_id) {
+                if let Some(saved_rid) = led
+                    .outcome_bounties
+                    .get(&input.bounty_id)
+                    .and_then(|b| b.verified_world_receipt_id.as_deref())
+                    && retry_receipt_id_matches_committed(
+                        &input.verified_world_receipt_id,
+                        saved_rid,
+                        &input.proof,
+                    )
+                {
+                    input.verified_world_receipt_id = saved_rid.to_string();
+                }
+                return led.settle_outcome_bounty_v1(input).map_err(w3_err);
+            }
+            input.verified_world_receipt_id = tx.verify_and_canonicalize_bounty_proof(
                 &input.claimer_principal_id,
                 &input.verified_world_receipt_id,
                 &input.proof,
-            ) {
-                Ok(rid) => rid,
-                Err(_) if is_retry => return Err(w3_err(E3::SemanticConflict)),
-                Err(e) => return Err(e),
-            };
-            input.verified_world_receipt_id = canonical_rid;
-            if is_retry {
-                return led.settle_outcome_bounty_v1(input).map_err(w3_err);
-            }
+            )?;
             let (claimer, bid, rid) = (
                 input.claimer_principal_id.clone(),
                 input.bounty_id.clone(),

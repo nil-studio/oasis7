@@ -693,6 +693,7 @@ impl World {
 
     pub(crate) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
         let now = self.state.time;
+        let wave3_due_bodies = self.preview_phase4_wave3_due_transits(now);
         let due_jobs_for_wear: Vec<_> = if self
             .state
             .module_states
@@ -715,6 +716,7 @@ impl World {
             &super::staged_writes::StagedDueMaterialTransits { now: Some(now) },
             None,
         )?;
+        self.persist_phase4_wave3_transit_events(&wave3_due_bodies)?;
         if !due_jobs_for_wear.is_empty() {
             let mut preview_state = self.state.clone();
             let mut latest_encoded = None;

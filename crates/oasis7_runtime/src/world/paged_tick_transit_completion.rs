@@ -286,6 +286,15 @@ where
                     ))
                 })?;
             }
+            if crate::domains::peacetime_coordination_adapter::is_phase4_wave3_peacetime_mode_active(
+                &self.base.state,
+            ) {
+                self.contribute(|_| {
+                    Err(PagedActionError::Unsupported(
+                        "phase4 wave3 peacetime transit evidence requires hot settlement",
+                    ))
+                })?;
+            }
             self.complete_transit(&job, maximum)?;
         }
         self.contribute(|ctx| {
