@@ -75,4 +75,82 @@ describe("original gameplay result recovery after both processes restart", () =>
     expect(requestGameplayResult(state, scope, send, 10100)).toBe(true);
     expect(send).toHaveBeenCalledTimes(2);
   });
+
+  for (const code of ["agent_already_exists", "insufficient_resource", "factory_not_found", "invalid_amount"]) {
+    it(`propagates rejected GameplayActionResult rejection_code=${code}`, async () => {
+      const { state, feedback } = fixture();
+      const account = { settleGameplayRequest: vi.fn(async () => true) };
+      requestGameplayResult(state, scope, vi.fn(), 100);
+      expect(receiveGameplayResult(state, scope, account, {
+        player_id: "p",
+        action_id: "claim_first_agent",
+        target_agent_id: "starter-agent-0",
+        request_auth_nonce: 71,
+        status: "rejected",
+        rejection_code: code,
+      })).toBe(true);
+      expect(feedback.stage).toBe("rejected");
+      expect(feedback.ok).toBe(false);
+      expect(feedback.code).toBe(code);
+      expect(feedback.reason).toBe(code);
+      await Promise.resolve();
+      expect(account.settleGameplayRequest).toHaveBeenCalledWith(71, scope);
+    });
+  }
+
+  it("propagates camelCase rejectionCode and expired rejection_code", async () => {
+    const { state, feedback } = fixture();
+    const account = { settleGameplayRequest: vi.fn(async () => true) };
+    requestGameplayResult(state, scope, vi.fn(), 100);
+    expect(receiveGameplayResult(state, scope, account, {
+      player_id: "p",
+      action_id: "claim_first_agent",
+      target_agent_id: "starter-agent-0",
+      request_auth_nonce: 71,
+      status: "rejected",
+      rejectionCode: "factory_not_found",
+    })).toBe(true);
+    expect(feedback.code).toBe("factory_not_found");
+    expect(feedback.reason).toBe("factory_not_found");
+
+    const expiredFixture = fixture();
+    const expiredAccount = { settleGameplayRequest: vi.fn(async () => true) };
+    requestGameplayResult(expiredFixture.state, scope, vi.fn(), 100);
+    expect(receiveGameplayResult(expiredFixture.state, scope, expiredAccount, {
+      player_id: "p",
+      action_id: "claim_first_agent",
+      target_agent_id: "starter-agent-0",
+      request_auth_nonce: 71,
+      status: "expired",
+      rejection_code: "world_service_intent_expired",
+    })).toBe(true);
+    expect(expiredFixture.feedback.stage).toBe("expired");
+    expect(expiredFixture.feedback.code).toBe("world_service_intent_expired");
+    expect(expiredFixture.feedback.reason).toBe("world_service_intent_expired");
+  });
+
+  it("preserves backward compatibility when rejection_code is omitted or null", () => {
+    for (const [status, rejectionCode, expectedCode] of [
+      ["rejected", undefined, "action_rejected"],
+      ["rejected", null, "action_rejected"],
+      ["expired", undefined, "world_service_intent_expired"],
+      ["expired", null, "world_service_intent_expired"],
+    ]) {
+      const { state, feedback } = fixture();
+      const account = { settleGameplayRequest: vi.fn(async () => true) };
+      requestGameplayResult(state, scope, vi.fn(), 100);
+      const payload = {
+        player_id: "p",
+        action_id: "claim_first_agent",
+        target_agent_id: "starter-agent-0",
+        request_auth_nonce: 71,
+        status,
+        ...(rejectionCode === undefined ? {} : { rejection_code: rejectionCode }),
+      };
+      expect(receiveGameplayResult(state, scope, account, payload)).toBe(true);
+      expect(feedback.stage).toBe(status);
+      expect(feedback.code).toBe(expectedCode);
+      expect(feedback.reason).toBe(expectedCode);
+    }
+  });
 });
