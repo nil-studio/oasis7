@@ -463,7 +463,7 @@ fn install_delegation_accepts_build_factory_world_rule_and_site_beacon_action_ki
         "install-unknown-action",
         AgencyControlOperation::InstallDelegation {
             grant_id: "unknown-action-grant".into(),
-            object_id: agent_id,
+            object_id: agent_id.clone(),
             action_kinds: vec!["UnsupportedAction".into()],
             period_id: "unknown-action-period".into(),
             valid_from_tick: now,
