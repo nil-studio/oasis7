@@ -9,6 +9,7 @@ use super::transition::{
 use crate::cognition_recovery::cognition_digest_v1;
 use crate::service_admission::participant_write::check_unversioned_agent;
 use crate::{Action, WorldError};
+use oasis7_agent_api::game::DelegatedActionKindV1;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -124,25 +125,34 @@ fn budget_key(grant: &AgentDelegationGrantV1) -> Result<String, WorldError> {
 
 fn action_scope(action: &Action) -> Option<(&'static str, String)> {
     match action {
-        Action::WorldRule { command, .. } => Some(("WorldRule", command.authority_scope())),
-        Action::MoveAgent { agent_id, .. } => Some(("MoveAgent", agent_id.clone())),
+        Action::WorldRule { command, .. } => Some((
+            DelegatedActionKindV1::WorldRule.as_str(),
+            command.authority_scope(),
+        )),
+        Action::MoveAgent { agent_id, .. } => {
+            Some((DelegatedActionKindV1::MoveAgent.as_str(), agent_id.clone()))
+        }
         Action::TransferMaterial {
             from_ledger,
             to_ledger,
             kind,
             ..
         } => Some((
-            "TransferMaterial",
+            DelegatedActionKindV1::TransferMaterial.as_str(),
             format!("{from_ledger}->{to_ledger}:{kind}"),
         )),
-        Action::BuildFactory { spec, .. } => Some(("BuildFactory", spec.factory_id.clone())),
+        Action::BuildFactory { spec, .. } => Some((
+            DelegatedActionKindV1::BuildFactory.as_str(),
+            spec.factory_id.clone(),
+        )),
         Action::BuildFactoryWithModule { spec, .. } => {
             Some(("BuildFactoryWithModule", spec.factory_id.clone()))
         }
         Action::ScheduleRecipe { factory_id, .. }
-        | Action::ScheduleEssentialRecipe { factory_id, .. } => {
-            Some(("ScheduleRecipe", factory_id.clone()))
-        }
+        | Action::ScheduleEssentialRecipe { factory_id, .. } => Some((
+            DelegatedActionKindV1::ScheduleRecipe.as_str(),
+            factory_id.clone(),
+        )),
         // Recognize unsupported delegated module actions so admission cannot bypass
         // the authority boundary; issuance and native quotes remain unavailable.
         Action::ScheduleRecipeWithModule { factory_id, .. } => {
@@ -168,7 +178,8 @@ fn action_scope(action: &Action) -> Option<(&'static str, String)> {
                     ..
                 } => site_id,
             };
-            (!site_id.trim().is_empty()).then_some(("SiteBeacon", site_id))
+            (!site_id.trim().is_empty())
+                .then_some((DelegatedActionKindV1::SiteBeacon.as_str(), site_id))
         }
         _ => None,
     }
@@ -380,17 +391,10 @@ impl World {
             || grant.resource_kind != "electricity"
             || grant.valid_until_tick < grant.valid_from_tick
             || grant.action_kinds.is_empty()
-            || grant.action_kinds.iter().any(|kind| {
-                !matches!(
-                    kind.as_str(),
-                    "MoveAgent"
-                        | "TransferMaterial"
-                        | "ScheduleRecipe"
-                        | "BuildFactory"
-                        | "WorldRule"
-                        | "SiteBeacon"
-                )
-            })
+            || grant
+                .action_kinds
+                .iter()
+                .any(|kind| !DelegatedActionKindV1::is_allowed_str(kind))
         {
             return Err(denied("grant_invalid"));
         }
