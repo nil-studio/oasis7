@@ -147,7 +147,7 @@ impl MemoryBudget {
 }
 
 /// A scoped frame cannot split, retain an owner, or transfer its charge.
-#[must_use = "keep the guard alive for the entire frame"]
+/// Keep the guard alive until the frame is released.
 #[derive(Debug)]
 pub struct BorrowedOrdinaryFrame<'a> {
     used: &'a AtomicUsize,
