@@ -5,12 +5,9 @@ use crate::{
     ProposalDecision, RejectReason, World, WorldEventBody, util,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_agent_api::{
-    FactoryBuildDecision, MaterialStack, ProductValidationDecision, RecipeExecutionPlan,
-};
-use oasis7_wasm_abi::{ModuleEmit, ModuleOutput};
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision, RecipeExecutionPlan};
+use oasis7_wasm_abi::ModuleEmit;
 use oasis7_wasm_executor::FixedSandbox;
-use serde_json::json;
 
 #[path = "economy_module_validation_tests.rs"]
 mod module_validation_tests;

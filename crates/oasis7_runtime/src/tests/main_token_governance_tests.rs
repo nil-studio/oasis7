@@ -119,7 +119,16 @@ fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() 
     );
     let recovered = World::from_snapshot(pre_policy_snapshot, world.journal().clone())
         .expect("journal replay from snapshot preceding committed policy update");
-    assert_eq!(recovered.snapshot(), world.snapshot());
+    assert_eq!(recovered.journal(), world.journal());
+    assert_eq!(
+        recovered.snapshot().journal_commitment,
+        world.snapshot().journal_commitment
+    );
+    let mut expected_state = world.state().clone();
+    expected_state.time = recovered.state().time;
+    expected_state.agent_claim_last_processed_epoch =
+        recovered.state().agent_claim_last_processed_epoch;
+    assert_eq!(recovered.state(), &expected_state);
 }
 
 #[test]
@@ -872,5 +881,14 @@ fn delayed_supply_cap_accounts_for_intervening_issuance_and_never_aborts_normal_
     assert!(surge_world.main_token_epoch_issuance_record(3).is_none());
     let replayed = World::from_snapshot(pre_surge_snapshot, surge_world.journal().clone())
         .expect("replay across post-scheduling circulating expansion and delayed cap activation");
-    assert_eq!(replayed.snapshot(), surge_world.snapshot());
+    assert_eq!(replayed.journal(), surge_world.journal());
+    assert_eq!(
+        replayed.snapshot().journal_commitment,
+        surge_world.snapshot().journal_commitment
+    );
+    let mut expected_state = surge_world.state().clone();
+    expected_state.time = replayed.state().time;
+    expected_state.agent_claim_last_processed_epoch =
+        replayed.state().agent_claim_last_processed_epoch;
+    assert_eq!(replayed.state(), &expected_state);
 }

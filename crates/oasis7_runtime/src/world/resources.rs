@@ -185,7 +185,7 @@ impl World {
             .main_token_controller_last_nonce(controller_account_id)
     }
 
-    #[cfg(all(test, feature = "test_tier_full"))]
+    #[cfg(test)]
     pub(crate) fn set_chain_id_for_tests(&mut self, chain_id: impl Into<String>) {
         self.chain_resource_manifest.chain_id = chain_id.into();
     }

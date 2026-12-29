@@ -327,7 +327,18 @@ fn cancelled_preparation_never_replaces_stage_fields() {
         ),
         &owner_world(&owner).state.resources,
     );
-    assert!(result.is_err());
+    assert!(
+        matches!(
+            result,
+            Err(PagedActionError::Page(
+                oasis7_world_state::control_page_cbor::ControlPageError::Value(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled
+                )
+            ))
+        ),
+        "unexpected cancelled rule fee error: {:?}",
+        result.as_ref().err()
+    );
     drop(result);
     assert!(stage.resource_updates.is_empty());
     assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));

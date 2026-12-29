@@ -412,7 +412,14 @@ fn runtime_charge_plan_and_shared_sequential_kernel_keep_same_kind_atomic_bounda
             Some(i64::MAX - 1)
         });
         if amount == 4 {
-            assert!(result.is_err());
+            assert!(
+                matches!(
+                    result,
+                    Err(crate::WorldError::ResourceBalanceInvalid { ref reason })
+                        if reason.contains("module runtime electricity fee debit failed")
+                ),
+                "unexpected fee debit error: {result:?}"
+            );
             assert_eq!(original.get(ResourceKind::Data), 4);
         } else {
             assert_eq!(provisional.get(ResourceKind::Data), 0);

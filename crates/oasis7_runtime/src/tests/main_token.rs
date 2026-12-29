@@ -175,7 +175,9 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
         w.main_token_supply().total_supply,
         FROZEN_MAIN_TOKEN_INITIAL_SUPPLY
     );
-    assert!(STARTER < crate::agent_claims::AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH);
+    const {
+        assert!(STARTER < crate::agent_claims::AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH);
+    };
     let rejected_claim = w.submit_action(Action::ClaimAgent {
         claimer_agent_id: "c".into(),
         target_agent_id: "t".into(),
@@ -238,9 +240,10 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
     // cross it. Do not pretend issuance in treasury compounds circulation.
     assert!(FROZEN_MAIN_TOKEN_INITIAL_SUPPLY + 12 * expected_issued <= u128::from(u64::MAX));
     assert!(FROZEN_MAIN_TOKEN_INITIAL_SUPPLY + 13 * expected_issued > u128::from(u64::MAX));
+    let epoch_ticks = w.governance_execution_policy().epoch_length_ticks.max(1);
     for e in 1..=13 {
         let before = buckets.map(|bucket| w.main_token_treasury_balance(bucket));
-        w.state.time = e;
+        w.state.time = e * epoch_ticks;
         w.apply_endogenous_main_token_epoch_issuance(e, 0)
             .expect("apply epoch issuance");
         let r = w
@@ -270,17 +273,27 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
 
 #[test]
 fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry() {
-    use crate::world::event_processing::{evaluate_endogenous_fee_settlement, evaluate_monetary};
+    use crate::world::event_processing::{
+        evaluate_monetary, main_token_endogenous::evaluate_endogenous_fee_settlement,
+    };
     use oasis7_world_state::world::main_token_monetary_publication::{MonetaryEdits, MonetaryRead};
 
     let mut world = World::new();
+    world.set_main_token_config(production_hardened_main_token_config());
     world.set_chain_id_for_tests("oasis7-mainnet-1");
     assert_eq!(world.bound_main_token_chain_id(), Some("oasis7-mainnet-1"));
 
     let mut allocations = core_tests::frozen_supply_genesis_sheet_fixture();
     allocations[4].recipient = "treasury:ecosystem_pool".to_string();
+    allocations[4].cliff_epochs = 0;
+    allocations[4].linear_unlock_epochs = 0;
     world.submit_action(Action::InitializeMainTokenGenesis { allocations });
     world.step().unwrap();
+    assert!(
+        world
+            .main_token_genesis_bucket("ecosystem_governance_reserve")
+            .is_some()
+    );
 
     let sender = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
     let recipient = "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
@@ -474,13 +487,26 @@ fn endogenous_epoch_issuance_rejects_future_epoch_and_is_idempotent_per_epoch() 
 
     let mut allocations = core_tests::frozen_supply_genesis_sheet_fixture();
     allocations[4].recipient = "treasury:ecosystem_pool".to_string();
+    allocations[4].cliff_epochs = 0;
+    allocations[4].linear_unlock_epochs = 0;
     world.submit_action(Action::InitializeMainTokenGenesis { allocations });
     world.step().unwrap();
+    assert!(
+        world
+            .main_token_genesis_bucket("ecosystem_governance_reserve")
+            .is_some()
+    );
     world.state.main_token_supply.circulating_supply = 1_000_000_000_000_000_000;
+    world.state.time = world
+        .governance_execution_policy()
+        .epoch_length_ticks
+        .max(1);
+    let target_epoch = world.current_governance_epoch();
+    assert_eq!(target_epoch, 1);
 
-    // Future epoch (> world.state.time) must be rejected.
+    // Future epoch (> current governance epoch) must be rejected.
     let future_err = world
-        .apply_endogenous_main_token_epoch_issuance(world.state.time + 5, 3_000)
+        .apply_endogenous_main_token_epoch_issuance(target_epoch + 5, 3_000)
         .unwrap_err();
     assert!(
         format!("{future_err:?}").contains("cannot target future epoch"),
@@ -488,7 +514,6 @@ fn endogenous_epoch_issuance_rejects_future_epoch_and_is_idempotent_per_epoch() 
     );
 
     // Current epoch succeeds once, then becomes idempotent (Ok(None)).
-    let target_epoch = world.state.time;
     let first = world
         .apply_endogenous_main_token_epoch_issuance(target_epoch, 3_000)
         .unwrap();

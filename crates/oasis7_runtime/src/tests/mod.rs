@@ -240,7 +240,6 @@ mod industry_material_normalization_regressions;
 mod industry_publication_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod logistics_transfer_quote;
-#[cfg(feature = "test_tier_full")]
 mod main_token;
 #[cfg(feature = "test_tier_full")]
 mod main_token_economy_audit;
