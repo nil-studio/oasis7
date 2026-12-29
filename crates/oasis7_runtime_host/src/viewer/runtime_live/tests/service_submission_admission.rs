@@ -286,7 +286,7 @@ fn world_service_seeded_starter_agent_blocks_claim_first_agent_publish_and_submi
     let presentation = server.project_player_gameplay(
         server.world.state(),
         None,
-        super::super::SnapshotAudience {
+        super::super::control_blocking::SnapshotAudience {
             player: Some("player-service"),
             feedback: None,
             owner_view: None,
