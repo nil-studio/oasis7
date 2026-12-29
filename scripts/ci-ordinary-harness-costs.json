@@ -992,6 +992,15 @@
         "elapsed_ms": 115
       },
       {
+        "package": "oasis7_runtime_host",
+        "target_kind": "test",
+        "target_name": "viewer_qa_conformance",
+        "variant": "required-full",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 18000
+      },
+      {
         "package": "oasis7_runtime_kernel",
         "target_kind": "lib",
         "target_name": "oasis7_runtime_kernel",

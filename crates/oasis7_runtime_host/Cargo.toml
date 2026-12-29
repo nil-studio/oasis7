@@ -8,6 +8,10 @@ license = "MIT"
 name = "viewer_live_integration"
 required-features = ["viewer_live_integration", "test_tier_full"]
 
+[[test]]
+name = "viewer_qa_conformance"
+required-features = ["test_tier_full"]
+
 [dependencies]
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_provider_decision = { path = "../oasis7_provider_decision" }
