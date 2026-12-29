@@ -29,6 +29,13 @@ fn both_contracts_require_exact_descriptors_and_column_wiring() {
         assert_eq!(KnownRuleGroupKind::for_sink(sink), Some(kind));
         assert_eq!(KnownRuleGroupKind::for_source(sink), None);
         assert_eq!(KnownRuleGroupKind::for_sink(&group.source), None);
+        // A canonical id alone cannot authorize a row projection or terminal.
+        let mut crossed_source = other.source.clone();
+        crossed_source.id.clone_from(&group.source.id);
+        assert_eq!(KnownRuleGroupKind::for_source(&crossed_source), None);
+        let mut crossed_sink = other.sinks[0].adapter.clone();
+        crossed_sink.id.clone_from(&sink.id);
+        assert_eq!(KnownRuleGroupKind::for_sink(&crossed_sink), None);
         let mut forged = group.source.clone();
         forged.hash[0] ^= 1;
         assert_eq!(KnownRuleGroupKind::for_source(&forged), None);

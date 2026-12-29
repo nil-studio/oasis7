@@ -172,6 +172,21 @@ pub(in crate::world) struct MultiStagePagedRulePort<'a> {
 }
 
 impl<'a> MultiStagePagedRulePort<'a> {
+    fn port_mut<R, W, C>(
+        &mut self,
+        kind: Option<KnownRuleGroupKind>,
+    ) -> Result<&mut dyn RuntimeRuleDomainPort<R, W, C>, PortError>
+    where
+        R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        match kind.ok_or(PortError::Refused)? {
+            KnownRuleGroupKind::FactoryWearV1 => Ok(&mut self.factory_wear),
+            KnownRuleGroupKind::TransitLossV1 => Ok(&mut self.transit_loss),
+        }
+    }
+
     pub(in crate::world) fn new(world: &'a World, maximum: usize) -> Self {
         Self {
             factory_wear: PagedFactoryWearRulePort::with_maximum(world, maximum),
@@ -210,17 +225,8 @@ where
         max_rows: usize,
         max_columns: usize,
     ) -> Result<FrozenRows, PortError> {
-        match KnownRuleGroupKind::for_source(source) {
-            Some(KnownRuleGroupKind::FactoryWearV1) => {
-                self.factory_wear
-                    .freeze_group(frame, binding, source, max_rows, max_columns)
-            }
-            Some(KnownRuleGroupKind::TransitLossV1) => {
-                self.transit_loss
-                    .freeze_group(frame, binding, source, max_rows, max_columns)
-            }
-            None => Err(PortError::Refused),
-        }
+        self.port_mut::<R, W, C>(KnownRuleGroupKind::for_source(source))?
+            .freeze_group(frame, binding, source, max_rows, max_columns)
     }
 
     fn stage_terminal(
@@ -231,15 +237,8 @@ where
         rows: &FrozenRows,
         maximum: usize,
     ) -> Result<(), PortError> {
-        match KnownRuleGroupKind::for_sink(sink) {
-            Some(KnownRuleGroupKind::FactoryWearV1) => self
-                .factory_wear
-                .stage_terminal(frame, binding, sink, rows, maximum),
-            Some(KnownRuleGroupKind::TransitLossV1) => self
-                .transit_loss
-                .stage_terminal(frame, binding, sink, rows, maximum),
-            None => Err(PortError::Refused),
-        }
+        self.port_mut::<R, W, C>(KnownRuleGroupKind::for_sink(sink))?
+            .stage_terminal(frame, binding, sink, rows, maximum)
     }
 }
 
