@@ -460,11 +460,14 @@ impl World {
                         .map_err(|e| WorldError::DistributedValidationFailed {
                             reason: format!("transit-loss v1 staging finalize rejected: {e:?}"),
                         })?;
-                let _ = staged.apply_to_world_candidate(self, Some(sb))?;
+                let mut transit_events = staged.apply_to_world_candidate(self, None)?;
                 if let Some(wear_event) =
                     self.apply_mounted_drone_wear_for_settled_transits(now, &due_jobs_for_wear)?
                 {
-                    let _ = self.route_event_to_modules(&wear_event, sb)?;
+                    transit_events.push(wear_event);
+                }
+                for event in &transit_events {
+                    let _ = self.route_event_to_modules(event, sb)?;
                 }
                 Ok(())
             }
