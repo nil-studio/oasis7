@@ -76,11 +76,44 @@ export function createViewerQuoteProtocolFacade({
     fragmentRefillPreview.invalidateFragmentRefillPreview();
     governanceVoteQuote?.invalidateGovernanceVoteQuote();
     warDeclarationQuote.invalidateWarDeclarationQuoteForAuthoritativeSnapshot();
-    state.marketQuoteDecision = null;
-    state.marketQuoteDecisionRequest = { status: "idle", error: null };
+    if (marketQuoteDecision?.invalidateMarketQuoteDecision) {
+      marketQuoteDecision.invalidateMarketQuoteDecision();
+    } else {
+      state.marketQuoteDecision = null;
+      state.marketQuoteDecisionRequest = { status: "idle", error: null };
+    }
     // In-flight signed requests retain their correlation; completed quotes do
     // not survive a fresh authoritative snapshot, even at the same tick.
   }
 
-  return { handleQuoteGameplayActionError, handleQuoteViewerMessage, invalidateSnapshotBoundQuotes };
+  function resetForConnection() {
+    state.refineQuotePreflight = null;
+    state.refineQuoteRequest = { status: "idle", error: null };
+    if (productValidationQuote?.resetProductValidationQuoteRequest) {
+      productValidationQuote.resetProductValidationQuoteRequest();
+    } else {
+      state.productValidationQuote = null;
+      state.productValidationQuoteRequest = { status: "idle", error: null };
+    }
+    powerSaleQuote?.invalidatePowerSaleQuote?.();
+    powerSurvivalQuote?.invalidatePowerSurvivalQuote?.();
+    scheduleRecipeQuote?.invalidateScheduleRecipeQuote?.();
+    transferMaterialQuote?.invalidateTransferMaterialQuote?.();
+    fragmentRefillPreview?.invalidateFragmentRefillPreview?.();
+    governanceVoteQuote?.invalidateGovernanceVoteQuote?.();
+    if (warDeclarationQuote?.invalidateWarDeclarationQuote) {
+      warDeclarationQuote.invalidateWarDeclarationQuote();
+    } else {
+      state.warDeclarationQuote = null;
+      state.warDeclarationQuoteRequest = { status: "idle", error: null };
+    }
+    if (marketQuoteDecision?.invalidateMarketQuoteDecision) {
+      marketQuoteDecision.invalidateMarketQuoteDecision();
+    } else {
+      state.marketQuoteDecision = null;
+      state.marketQuoteDecisionRequest = { status: "idle", error: null };
+    }
+  }
+
+  return { handleQuoteGameplayActionError, handleQuoteViewerMessage, invalidateSnapshotBoundQuotes, resetForConnection };
 }

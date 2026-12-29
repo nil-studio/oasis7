@@ -30,8 +30,8 @@ export function createViewerAuthoritativeRecoveryModule({
       runtimeStatus: "guest", boundAgentId: null, controlLostAgentId: null,
       pendingRequestedAgentId: null, pendingForceRebind: false, rebindNotice: null,
     });
-    if (bootstrap.available) void installSession(state, bootstrap).then(() => render());
-    void refreshHostedAdmissionState().then(() => render());
+    if (bootstrap.available) void installSession(state, bootstrap).then(() => render()).catch(() => {});
+    void refreshHostedAdmissionState().then(() => render()).catch(() => {});
   }
 
   async function logoutHostedPlayerSession() {
@@ -109,7 +109,7 @@ export function createViewerAuthoritativeRecoveryModule({
       }
     } else if (!usesLegacyPreviewBootstrap) {
       persistHostedPlayerSession(state.auth);
-      void refreshHostedPlayerLease();
+      void refreshHostedPlayerLease().catch(() => {});
       syncHostedSessionRefreshLoop();
     }
     if (ack.status === "session_registered") resolvePendingSessionRegisterWaiterAfterRuntimeAck(ack);
@@ -204,7 +204,11 @@ export function createViewerAuthoritativeRecoveryModule({
     if (!recoveryErrorRequiresExplicitRebind(error) && !isHostedAuthExpired(error)) state.auth.boundAgentId = null;
     clearPendingSessionRegisterWaiter(error?.message || error?.code || "authoritative recovery failed");
     syncHostedSessionRefreshLoop();
-    void recoverHostedSessionFromError(error);
+    void recoverHostedSessionFromError(error).catch((recoveryFailure) => {
+      state.auth.error ||= String(recoveryFailure?.message || recoveryFailure);
+      state.auth.recoveryErrorMessage ||= state.auth.error;
+      render();
+    });
   }
 
   return {

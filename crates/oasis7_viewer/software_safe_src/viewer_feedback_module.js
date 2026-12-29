@@ -292,8 +292,10 @@ export function createViewerFeedbackModule({
               : "Watch gameplay feedback or the refreshed snapshot for the next world-state change.");
         return description;
       }
+      const zhEffects = { "queued for signing and send": "已入队等待签名与发送", "registering player session": "正在注册玩家会话", "building auth proof": "正在构建签名凭证", "original request context changed before send": "原始请求上下文在发送前已变更", "gameplay action sent; waiting for ack": "玩法动作已发送；正在等待受理回执", "request received; waiting for authoritative result and owner binding": "请求已接收；正在等待权威结果与归属绑定", "refreshing player session": "正在刷新玩家会话", "hosted authorization expired; reconciling authoritative result": "托管授权已过期；正在核对权威执行结果", "player session refresh blocked by current account Agent boundary": "当前账号的 Agent 边界阻止了玩家会话刷新" };
+      const localizedEffect = isLocaleZh(locale) && feedback.effect ? (zhEffects[feedback.effect] || feedback.effect.replace(/^gameplay action accepted at tick (\d+)$/, "玩法动作已在第 $1 步受理")) : feedback.effect;
       description.label = isLocaleZh(locale) ? "玩法动作进行中" : "Gameplay action in progress";
-      description.summary = feedback.effect || (isLocaleZh(locale) ? "玩法动作请求正在处理。" : "Gameplay action request is in flight.");
+      description.summary = localizedEffect || (isLocaleZh(locale) ? "玩法动作请求正在处理。" : "Gameplay action request is in flight.");
       description.detail = isLocaleZh(locale)
         ? "请等待受理回执或新的玩法快照更新。"
         : "Wait for ack/error or a new gameplay snapshot update.";

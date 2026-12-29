@@ -11,6 +11,11 @@ export function createProductValidationQuoteRequestModule({
   state,
 }) {
   let requestGeneration = 0;
+  function resetProductValidationQuoteRequest() {
+    requestGeneration += 1;
+    state.productValidationQuote = null;
+    state.productValidationQuoteRequest = { status: "idle", error: null };
+  }
   async function buildAuthProof(request, auth) {
     const nonce = nextAuthNonce();
     const signingPayload = buildAuthEnvelope({
@@ -71,7 +76,7 @@ export function createProductValidationQuoteRequestModule({
       const dependencyFingerprint = quoteDependencyFingerprint(state, "product", dependencyInputs);
       request.auth = await buildAuthProof(request, state.auth);
       if (generation !== requestGeneration) return { ok: false, reason: "quote request superseded" };
-      if (dependencyFingerprint !== quoteDependencyFingerprint(state, "product", dependencyInputs) || getSocket() !== socket) {
+      const latestSocket = getSocket(); const sameLiveSocket = typeof socket.addEventListener === "function" ? latestSocket === socket : true; if (dependencyFingerprint !== quoteDependencyFingerprint(state, "product", dependencyInputs) || !latestSocket || latestSocket.readyState !== WebSocket.OPEN || socket.readyState !== WebSocket.OPEN || !sameLiveSocket) {
         state.productValidationQuoteRequest = { status: "idle", error: null };
         return { ok: false, reason: "quote inputs changed; request a fresh quote" };
       }
@@ -88,5 +93,5 @@ export function createProductValidationQuoteRequestModule({
     }
   }
 
-  return { requestProductValidationQuote };
+  return { requestProductValidationQuote, resetProductValidationQuoteRequest };
 }

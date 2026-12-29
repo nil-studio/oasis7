@@ -52,18 +52,25 @@ export function createWorldFeedTransport({ getSocket, getState, render, requestS
       render();
       return false;
     }
-    clearContinuation();
-    state.worldFeed = requestWorldFeedState(state.worldFeed, { cursor, limit });
     const socket = getSocket();
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       render();
       return false;
     }
-    sendJson({
-      type: "request_world_feed",
-      cursor: cursor == null ? null : String(cursor),
-      limit,
-    });
+    clearContinuation();
+    const previous = state.worldFeed;
+    state.worldFeed = requestWorldFeedState(previous, { cursor, limit });
+    try {
+      sendJson({
+        type: "request_world_feed",
+        cursor: cursor == null ? null : String(cursor),
+        limit,
+      });
+    } catch (_) {
+      state.worldFeed = { ...previous, requestInFlight: false };
+      render();
+      return false;
+    }
     render();
     return true;
   }
