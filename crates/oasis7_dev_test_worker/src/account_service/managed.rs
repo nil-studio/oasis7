@@ -228,9 +228,14 @@ impl Managed {
         env: &Env,
         f: impl FnOnce(&mut Book, &Site, &Deployment<'_>) -> Result<T>,
     ) -> Result<T> {
+        let published = self
+            .book
+            .publication()
+            .map(|active| control::issuance::deployed_versions(env, active))
+            .transpose()?;
         let deployment = Deployment {
             policy: &self.policy,
-            versions: &self.versions,
+            versions: published.as_ref().unwrap_or(&self.versions),
             secret: &|name| secret(env, name),
         };
         f(&mut self.book, &self.site, &deployment)

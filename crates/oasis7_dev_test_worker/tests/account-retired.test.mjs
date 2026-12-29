@@ -29,6 +29,7 @@ const client = {
   ...options, name:'client',
   serviceBindings:{
     DIRECTORY:{name:'test',entrypoint:'AccountDirectory'},
+    ISSUE:{name:'test',entrypoint:'AccountIssuance'},
     CONTROL:{name:'test',entrypoint:'AccountControl'},
   },
   modules:[{type:'ESModule', path:resolve(root, 'client.mjs'), contents:`
@@ -40,6 +41,7 @@ const client = {
         await env.DIRECTORY.readDirectory(wire) === null,
         await env.DIRECTORY.runOperation(wire) === null,
         await env.CONTROL.control(wire) === null,
+        await env.ISSUE.issue(wire) === null,
       ]);
     }};
   `}],
@@ -134,13 +136,13 @@ test('retiring an occupied account Worker closes public, direct and named paths 
       await gone(await worker.fetch(old.origin+'/accounts/mcp',request(args)));
     }
     for (const path of ['/accounts/admin','/accounts/mcp','/mcp','/_private/account-directory',
-      '/_private/account-operation','/_private/account-control']) {
+      '/_private/account-operation','/_private/account-control','/_private/account-issuance']) {
       await gone(await worker.fetch(old.origin+path,request(original)));
       const origin = path.startsWith('/_private/') ? 'https://directory.invalid' : old.origin;
       await gone(await actor.fetch(origin+path,request(original)));
     }
     const rpc = await (await mf.getWorker('client')).fetch(old.origin,request(original));
-    assert.deepEqual(await rpc.json(),[true,true,true,true,true]);
+    assert.deepEqual(await rpc.json(),[true,true,true,true,true,true]);
     const otherWorker = await mf.getWorker(peer.id);
     assert.equal((await otherWorker.fetch(peer.origin+'/accounts/mcp',request(original))).status,401);
     const denied = await otherWorker.fetch(peer.origin+'/accounts/admin/export',{headers});

@@ -22,6 +22,14 @@ export class AccountControl extends WorkerEntrypoint {
   }
 }
 
+// Provision this binding only for an independent operator, never the gateway.
+export class AccountIssuance extends WorkerEntrypoint {
+  async issue(wire) {
+    if (typeof wire !== 'string' || wire.length > 4096) return null;
+    return send(this.env, 'account-issuance', wire);
+  }
+}
+
 async function send(env, path, wire) {
   const ns = env.DEV_TEST_ACCOUNTS;
   const target = ns.get(ns.idFromName('account-service-v1'));

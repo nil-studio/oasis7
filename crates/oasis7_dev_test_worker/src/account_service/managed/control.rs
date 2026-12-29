@@ -14,6 +14,8 @@ use crate::account_service::{
 };
 use worker::Request;
 
+pub(in crate::account_service) mod issuance;
+
 pub(in crate::account_service) const COMMAND: &str = "oasis7.accounts.control.request.v1";
 pub(in crate::account_service) const ANSWER: &str = "oasis7.accounts.control.result.v1";
 const CONTROL: &str = "ACCOUNT_SITE_CONTROL";
@@ -222,9 +224,9 @@ pub(in crate::account_service) fn inputs(
         &anchor.journal,
     )
     .map_err(|_| UNKNOWN)?;
-    let (site, _) = local.checked(&rows, now())?;
+    let (site, book) = local.checked(&rows, now())?;
     Ok((
-        template(env, &site)?,
+        issuance::policy(env, &site, book.publication())?,
         Some(site.first().intent.command.environment.clone()),
     ))
 }
@@ -291,7 +293,7 @@ fn prepare(
             Decision::Commit(proposal) => {
                 let next = b.transition(&site, &proposal)?;
                 if matches!(intent.command.action, Action::Restore {}) {
-                    let policy = template(env, &proposal.next)?;
+                    let policy = issuance::policy(env, &proposal.next, next.publication())?;
                     next.view(&proposal.next, &policy, at)?;
                     deadline =
                         deadline.min(proposal.next.original_limits().map_err(|_| UNKNOWN)?.1);
@@ -302,6 +304,7 @@ fn prepare(
     } else {
         if msg.kind != Kind::Apply
             || local.settings.minimum_version != 1
+            || secret(env, issuance::CONSUMERS).is_some()
             || !local.settings.versions.is_empty()
         {
             return Err(UNKNOWN);

@@ -118,7 +118,7 @@ node node_modules/wrangler/bin/wrangler.js versions deploy CREATED_VERSION_ID@10
 2. **查看结果**。点“刷新环境状态”回到 `/accounts/admin/environments/{id}/lifecycle`，核对环境 ID、操作号和版本变化。新建成功显示“已启用”，初始版本从 0 变到 1。环境目录为空。有该环境维护权的管理员可回到“账号目录”登记账号。新建环境不创建游戏身份，不签发消费令牌。
 3. **处理未决操作**。看到“准备中”“停用中”或“恢复中”时，用“核对原操作”查询同一笔回执。断线后从环境列表重新进入。不要刷新 POST、换资源或重复申请。长期未确认时，将环境 ID、操作号和提交时间交给运营者核查，原资源仍保留。停用中会阻断新的目录操作，直连消费仍可能可用。
 4. **停用**。在环境详情输入完整环境 ID，点“停用环境”并再次确认。核对“已停用”和递增的版本。目录、用量和历史保留，原消费凭据、授权和会话失效。
-5. **恢复**。输入原 ID，点“恢复管理”。确认版本再次递增，回到目录核对历史账号。原预算和期限不变。消费须另行换发凭据并重新授权，当前网关不提供此功能。已过期、额度受限或无可用日志容量时向运营者核对。
+5. **恢复**。输入原 ID，点“恢复管理”。确认版本再次递增，回到目录核对历史账号。原预算和期限不变。消费须由[运营者换发凭据](#运营者如何发放和换发消费凭据)并由目录维护者重新授权。已过期、额度受限或无可用日志容量时向运营者核对。
 
 ### 运营者如何准备隔离站点
 
@@ -201,6 +201,31 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 | 首次预约 | 确认登记表从未使用后，设置短期 `ACCOUNT_REGISTRY_BOOTSTRAP`。其 JSON 包含 `actor_id`（网关命名空间中 `account-gateway-v1` 的实际 DO ID）、`revision`（十进制字符串）和 `unused_until`（未来 900 秒以内的 Unix 秒）。首次预约提交后移除该证明。不能用它修复或重置旧库 |
 
 启用后用平台管理员和独立的目录维护者分别登录。按[验收手册](../../doc/testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)检查回执、跨站隔离和停用后的直连拒绝。发生历史缺失、配置回退或无法确定资源归属时，先隔离入口，按外部可信记录核对。禁止删除表、复用旧 ID 或重发未决操作。
+
+### 运营者如何发放和换发消费凭据
+
+适用于统一后台新建且已确认启用的独立站点。日常平台管理和账号维护均无发放权限。每次启用期间最多提交一个批次，每批 1–16 位调用者。第一批确定计费身份范围，以后只能为其中的调用者换发。先核对环境、服务、预算、期限和启用版本。
+
+1. 保留空白 `ACCOUNT_SERVICE_POLICY` 模板和既有控制配置。发放不修改网关、目录或控制的 `revision`，不改变 `ACCOUNT_SITE_AUTHORITY.versions` 的空映射。使用已验证的 `build/environment_target.mjs`，确认旧代码已退出。向独立运营任务提供名为 `ACCOUNT_ISSUANCE` 的 Service Binding，指向该站点的 `AccountIssuance`。不要将此绑定交给网关、浏览器或公网路由。
+2. 目标和运营任务单独配置该站专用的 `ACCOUNT_ISSUANCE_KEY`。每位调用者的消费令牌仅在目标保存为 `ACCOUNT_SERVICE_CONSUMER_` 前缀的 Secret，另通过获准渠道交给对应调用者。每项使用独立的随机 32 字节小写十六进制值，不能与控制、目录、密封或其他站点的密钥复用。
+3. 在目标设置 `ACCOUNT_SITE_CONSUMERS`，示例如下。仅在首次绑定成功后设置。将指纹替换为发放密钥原始 32 字节的 SHA-256 小写十六进制值，到期秒数改为服务有效期内的未来时刻。每次换发递增批次 `generation` 和相应调用者在 `versions` 中的版本，并替换令牌值。更换 Secret 名称不能替代轮换。
+
+```json
+{
+  "issuer_key_sha256": "REPLACE_WITH_FINGERPRINT",
+  "generation": 2,
+  "versions": {"runner": 1},
+  "credentials": [
+    {"caller_id":"runner","token_secret":"ACCOUNT_SERVICE_CONSUMER_RUNNER","expires_at_unix":0,"revoked":false}
+  ]
+}
+```
+
+4. 在受控任务内调用 [confirmIssuance](platform/account_operator.mjs)。`target` 从本次批准的清单取得，包含实际 DO 的 `actor_id`、`environment`、`service_id`、控制证明的 `release` 与 `revision`、当前启用版本 `lifecycle_version`、批次 `generation` 以及 `settings_sha256`。最后一项用 [issuanceDigest](platform/environment_rpc.mjs) 对目标 `ACCOUNT_SITE_CONSUMERS` 的原始 JSON 字符串计算，保留完全相同的字节。运营任务无需读取消费令牌。不要从外部请求构造目标。
+5. 执行一次 `await confirmIssuance(env, 'apply', target)`。返回 `true` 表示该批次已提交。响应丢失或结果为 `false` 时用原目标执行 `await confirmIssuance(env, 'lookup', target)`。只有 `true` 才能确认当前批次和实际值一致。未确认时保持隔离并核查发布记录，勿重放或改投其他站点。禁止记录原始请求、凭据或绑定内容。
+6. 由目录维护者另行登记并新增授权。验证客户端可用及累计用量。旧凭据仍会被拒绝。停用后先恢复管理，再换发、重新授权并使用新会话。恢复按最后提交的配置核对，即使待发批次未完成，也无需重新提供旧令牌。日常换发不延长服务期限或增加预算。
+
+在已构建的 Worker 目录执行 `node --test tests/account-issuance.test.mjs tests/account-registry.test.mjs`，可复核回执丢失、并发提交、两站共用网关和换发前后的隔离行为。首次发放后禁止回退至无法读取该批次记录的代码。
 
 ### 一次性退役旧账号站点
 

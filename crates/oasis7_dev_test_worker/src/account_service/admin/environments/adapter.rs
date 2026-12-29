@@ -394,6 +394,16 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
 /// Only the isolated gateway stub or the named directory service can reach these DO paths.
 pub(crate) async fn private(raw: &JsValue, env: &Env, req: Request) -> worker::Result<Response> {
     let url = req.url()?;
+    if url.as_str() == "https://directory.invalid/_private/account-issuance"
+        && req.method() == Method::Post
+    {
+        return match crate::account_service::managed::control::issuance::handle(raw, env, &req)
+            .await
+        {
+            Ok(wire) => Response::ok(wire),
+            Err(_) => Response::error("unavailable", 503),
+        };
+    }
     if url.as_str() == "https://directory.invalid/_private/account-control"
         && req.method() == Method::Post
     {
