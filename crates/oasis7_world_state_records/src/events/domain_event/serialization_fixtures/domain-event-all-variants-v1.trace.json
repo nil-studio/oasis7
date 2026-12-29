@@ -4106,6 +4106,14 @@
       "value": 0
     },
     {
+      "op": "skip_field",
+      "name": "owner_account_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_auth_nonce"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -4163,6 +4171,14 @@
       "op": "field",
       "name": "ready_at_epoch",
       "value": 0
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_account_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_auth_nonce"
     },
     {
       "op": "struct_end"
@@ -11794,6 +11810,14 @@
       "value": 0
     },
     {
+      "op": "skip_field",
+      "name": "owner_account_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_auth_nonce"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -11851,6 +11875,14 @@
       "op": "field",
       "name": "ready_at_epoch",
       "value": 0
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_account_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "owner_auth_nonce"
     },
     {
       "op": "struct_end"

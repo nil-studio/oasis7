@@ -5,7 +5,6 @@ pub struct AgentClaimedEventInput {
     pub acquisition_contract_version: u8,
     pub claimer_agent_id: String,
     pub target_agent_id: String,
-    // dark: #11199
     pub owner_account_id: Option<String>,
     pub reputation_tier: u8,
     pub slot_index: u8,
@@ -31,7 +30,13 @@ pub struct AgentClaimedEventInput {
 
 impl DomainEvent {
     pub fn new_agent_claimed(input: AgentClaimedEventInput) -> Self {
-        let _ = input.owner_account_id;
+        Self::new_agent_claimed_with_auth(input, None)
+    }
+
+    pub fn new_agent_claimed_with_auth(
+        input: AgentClaimedEventInput,
+        owner_auth_nonce: Option<u64>,
+    ) -> Self {
         Self::AgentClaimed {
             acquisition_contract_version: input.acquisition_contract_version,
             claimer_agent_id: input.claimer_agent_id,
@@ -57,6 +62,8 @@ impl DomainEvent {
             idle_warning_epochs: input.idle_warning_epochs,
             forced_idle_reclaim_epochs: input.forced_idle_reclaim_epochs,
             forced_reclaim_penalty_bps: input.forced_reclaim_penalty_bps,
+            owner_account_id: input.owner_account_id,
+            owner_auth_nonce,
         }
     }
 }

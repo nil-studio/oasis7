@@ -424,12 +424,16 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             idle_warning_epochs: <u64 as Fixture>::fixture(),
             forced_idle_reclaim_epochs: <u64 as Fixture>::fixture(),
             forced_reclaim_penalty_bps: <u16 as Fixture>::fixture(),
+            owner_account_id: <Option<String> as Fixture>::fixture(),
+            owner_auth_nonce: <Option<u64> as Fixture>::fixture(),
         });
         f(Self::AgentClaimReleaseRequested {
             claimer_agent_id: <String as Fixture>::fixture(),
             target_agent_id: <String as Fixture>::fixture(),
             requested_at_epoch: <u64 as Fixture>::fixture(),
             ready_at_epoch: <u64 as Fixture>::fixture(),
+            owner_account_id: <Option<String> as Fixture>::fixture(),
+            owner_auth_nonce: <Option<u64> as Fixture>::fixture(),
         });
         f(Self::AgentClaimUpkeepSettled {
             activity_contract_version: <u8 as Fixture>::fixture(),

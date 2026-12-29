@@ -471,12 +471,16 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         idle_warning_epochs: ("idle_warning_epochs", u64, required),
         forced_idle_reclaim_epochs: ("forced_idle_reclaim_epochs", u64, required),
         forced_reclaim_penalty_bps: ("forced_reclaim_penalty_bps", u16, required),
+        owner_account_id: ("owner_account_id", Option<String>, default),
+        owner_auth_nonce: ("owner_auth_nonce", Option<u64>, default),
     },
     "AgentClaimReleaseRequested" => AgentClaimReleaseRequested {
         claimer_agent_id: ("claimer_agent_id", String, required),
         target_agent_id: ("target_agent_id", String, required),
         requested_at_epoch: ("requested_at_epoch", u64, required),
         ready_at_epoch: ("ready_at_epoch", u64, required),
+        owner_account_id: ("owner_account_id", Option<String>, default),
+        owner_auth_nonce: ("owner_auth_nonce", Option<u64>, default),
     },
     "AgentClaimUpkeepSettled" => AgentClaimUpkeepSettled {
         activity_contract_version: ("activity_contract_version", u8, default),
