@@ -21,6 +21,8 @@ struct GroupContract {
     group_id: &'static str,
     module_id: &'static str,
     columns: usize,
+    source_id: &'static str,
+    sink_id: &'static str,
     source: fn() -> RuleDescriptorRefV1,
     schema: fn() -> RuleDescriptorRefV1,
     sink: fn() -> RuleDescriptorRefV1,
@@ -32,6 +34,8 @@ const CONTRACTS: &[GroupContract] = &[
         group_id: wear::FACTORY_WEAR_V1_GROUP_ID,
         module_id: wear::FACTORY_WEAR_V1_MODULE_ID,
         columns: wear::FACTORY_WEAR_SOURCE_COLUMNS,
+        source_id: wear::FACTORY_WEAR_V1_SOURCE_ID,
+        sink_id: wear::FACTORY_WEAR_V1_SINK_ID,
         source: wear::factory_wear_source_descriptor_v1,
         schema: wear::factory_wear_node_schema_descriptor_v1,
         sink: wear::factory_wear_sink_descriptor_v1,
@@ -41,11 +45,21 @@ const CONTRACTS: &[GroupContract] = &[
         group_id: transit::TRANSIT_LOSS_V1_GROUP_ID,
         module_id: transit::TRANSIT_LOSS_V1_MODULE_ID,
         columns: transit::TRANSIT_LOSS_SOURCE_COLUMNS,
+        source_id: transit::TRANSIT_LOSS_V1_SOURCE_ID,
+        sink_id: transit::TRANSIT_LOSS_V1_SINK_ID,
         source: transit::transit_loss_source_descriptor_v1,
         schema: transit::transit_loss_node_schema_descriptor_v1,
         sink: transit::transit_loss_sink_descriptor_v1,
     },
 ];
+
+// Resolve the closed identity before constructing an owned descriptor.
+// A duplicate identity must never silently route to the first registration.
+fn unique_contract(matches: impl Fn(&GroupContract) -> bool) -> Option<&'static GroupContract> {
+    let mut entries = CONTRACTS.iter().filter(|entry| matches(entry));
+    let contract = entries.next()?;
+    entries.next().is_none().then_some(contract)
+}
 
 impl KnownRuleGroupKind {
     pub(crate) const fn stage(self) -> RuleStageId {
@@ -56,17 +70,13 @@ impl KnownRuleGroupKind {
     }
 
     pub(in crate::world) fn for_source(source: &RuleDescriptorRefV1) -> Option<Self> {
-        CONTRACTS
-            .iter()
-            .find(|c| (c.source)() == *source)
-            .map(|c| c.kind)
+        let contract = unique_contract(|c| c.source_id == source.id)?;
+        ((contract.source)() == *source).then_some(contract.kind)
     }
 
     pub(in crate::world) fn for_sink(sink: &RuleDescriptorRefV1) -> Option<Self> {
-        CONTRACTS
-            .iter()
-            .find(|c| (c.sink)() == *sink)
-            .map(|c| c.kind)
+        let contract = unique_contract(|c| c.sink_id == sink.id)?;
+        ((contract.sink)() == *sink).then_some(contract.kind)
     }
 
     pub(super) fn classify(
@@ -77,7 +87,7 @@ impl KnownRuleGroupKind {
             return Err(RuleStagePlanError::InvalidGroupShape { group_index });
         };
         let mismatch = RuleStagePlanError::UnknownOrMismatchedGroup { group_index };
-        let Some(contract) = CONTRACTS.iter().find(|c| c.group_id == group.group_id) else {
+        let Some(contract) = unique_contract(|c| c.group_id == group.group_id) else {
             return Err(mismatch);
         };
         let inputs = (0..contract.columns as u64).map(RuleInputRefV1::Source);
@@ -91,5 +101,27 @@ impl KnownRuleGroupKind {
             return Err(mismatch);
         }
         Ok(contract.kind)
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn every_registration_has_one_route_in_each_direction() {
+        assert!(unique_contract(|_| true).is_none());
+        for c in CONTRACTS {
+            assert_eq!(
+                unique_contract(|x| x.group_id == c.group_id).map(|x| x.kind),
+                Some(c.kind)
+            );
+            assert_eq!(
+                unique_contract(|x| x.kind == c.kind).map(|x| x.group_id),
+                Some(c.group_id)
+            );
+            assert_eq!(KnownRuleGroupKind::for_source(&(c.source)()), Some(c.kind));
+            assert_eq!(KnownRuleGroupKind::for_sink(&(c.sink)()), Some(c.kind));
+        }
     }
 }
