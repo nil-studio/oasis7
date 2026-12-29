@@ -31,14 +31,7 @@ const L0_DELEGATED_PRIMITIVE_HOSTS = new Map([
  * Monotonically non-increasing baseline exemption ledger for pre-existing
  * callers slated for migration in #11486.
  */
-export const KNOWN_LAYER_DEBT = Object.freeze([
-  // L0 raw setInterval( callers remaining after #11493 -> migrate to software_safe_src/runtime_primitives/ (#11486)
-  { relPath: "crates/oasis7_viewer/software_safe_src/legacy_core.js", rule: "l0-raw-set-interval", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_visual_fixture.js", rule: "l0-raw-set-interval", maxHits: 2, owner: "viewer_engineer", trackingIssue: "#11486" },
-
-  // L1 raw sendJson( facade bridge remaining after #11497 -> migrate/retire with #11486
-  { relPath: "crates/oasis7_viewer/software_safe_src/legacy_core.js", rule: "l1-raw-send-json", maxHits: 5, owner: "viewer_engineer", trackingIssue: "#11486" },
-]);
+export const KNOWN_LAYER_DEBT = Object.freeze([]);
 
 export function classifyViewerLayer(relPath) {
   const normalized = relPath.replaceAll("\\", "/");

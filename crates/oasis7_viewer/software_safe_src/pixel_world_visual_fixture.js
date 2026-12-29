@@ -1,4 +1,5 @@
 import * as core from "./legacy_core.js";
+import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import {
   pixelWorldMicroDepotStockRunwayVisualFixture,
   pixelWorldRecommendedTargetVisualFixture,
@@ -66,23 +67,24 @@ function installPerformanceFixturePanel(control) {
   panel.append(actions, output);
   document.body.append(panel);
   refresh();
-  const timer = window.setInterval(refresh, 1000);
+  const panelTimers = createScopedTimerRegistry();
+  panelTimers.setNamedInterval("refresh", refresh, 1000);
   return () => {
-    window.clearInterval(timer);
+    panelTimers.dispose();
     panel.remove();
   };
 }
 
 function installPerformanceFixtureControl(fixture) {
   let revision = 0;
-  let timer = null;
+  const fixtureTimers = createScopedTimerRegistry();
   let remainingUpdates = null;
   let intervalMs = null;
   let disposePanel = null;
   const initialTime = fixture.time;
   const initialX = fixture.model.agents["agent-0"].pos.x_cm;
   const status = () => ({
-    running: timer !== null,
+    running: fixtureTimers.hasNamed("step"),
     revision,
     time: initialTime + revision,
     sourceEntityCount: fixture.performance_fixture.source_entity_count,
@@ -92,8 +94,7 @@ function installPerformanceFixtureControl(fixture) {
     selectedPosition: { ...fixture.model.agents["agent-0"].pos },
   });
   const stop = () => {
-    if (timer !== null) window.clearInterval(timer);
-    timer = null;
+    fixtureTimers.clearNamed("step");
     remainingUpdates = null;
     intervalMs = null;
     return status();
@@ -130,7 +131,7 @@ function installPerformanceFixtureControl(fixture) {
     stop();
     intervalMs = 1000 / hz;
     remainingUpdates = updates;
-    timer = window.setInterval(() => {
+    fixtureTimers.setNamedInterval("step", () => {
       step();
       if (remainingUpdates !== null && --remainingUpdates === 0) stop();
     }, intervalMs);

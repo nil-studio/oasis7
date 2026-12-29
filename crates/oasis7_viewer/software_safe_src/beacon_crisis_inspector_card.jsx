@@ -102,9 +102,7 @@ export function BeaconCrisisInspectorCard(props) {
       ...(riskPosture ? { riskPosture } : {}),
     });
     props.onDraftPrefilled?.(draftMessage, riskPosture);
-    setTimeout(() => {
-      document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message")?.focus?.();
-    }, 30);
+    core.scheduleChatComposerFocusHandoffIntent({ agentId });
   };
 
   return (

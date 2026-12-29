@@ -8,6 +8,7 @@ import { AgentActivitySurface } from "./agent_activity_surface.jsx";
 import { AgentCallsignEditor, AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import { SelectableActionCard } from "./surfaces/selectable_action_card.jsx";
 import {
   pixelWorldReadableModuleLabel,
   pixelWorldSelectedEntityLabel,
@@ -671,30 +672,19 @@ export function TargetsPanel(props) {
                   const displayName = () => agent().name || agent().label || agent().id;
                   const coords = () => formatEntityPositionTag(agent().pos);
                   return (
-                    <button
-                      class="list-item"
-                      data-testid={index() === 0 ? "viewer-playthrough-select-agent" : `viewer-select-agent-${agent().id}`}
-                      data-select-kind="agent"
-                      data-select-id={agent().id}
-                      data-agent-session-status={status().kind}
-                      data-selected={isSelectedTarget("agent", agent().id)}
-                      aria-pressed={isSelectedTarget("agent", agent().id) ? "true" : "false"}
-                      onClick={() => core.applySelection({ kind: "agent", id: agent().id })}
-                      onDblClick={() => { core.applySelection({ kind: "agent", id: agent().id }); focusViewerPanel("viewer-details-panel"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" && isSelectedTarget("agent", agent().id)) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
+                    <SelectableActionCard
+                      testId={index() === 0 ? "viewer-playthrough-select-agent" : `viewer-select-agent-${agent().id}`}
+                      selectKind="agent"
+                      selectId={agent().id}
+                      agentSessionStatus={status().kind}
+                      selected={isSelectedTarget("agent", agent().id)}
+                      title={displayName()}
+                      coords={coords()}
+                      selectedLabel={tr(locale(), "已选中", "Selected")}
+                      quickActionLabel={tr(locale(), "指令 →", "Command →")}
+                      onSelect={() => core.applySelection({ kind: "agent", id: agent().id })}
+                      onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
-                      <div class="list-item__header">
-                        <div class="list-item__title">{displayName()}</div>
-                        <div class="target-card__header-pills">
-                          <Show when={coords()}>
-                            <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
-                          </Show>
-                          <Show when={isSelectedTarget("agent", agent().id)}>
-                            <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                            <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "指令 →", "Command →")}</span>
-                          </Show>
-                        </div>
-                      </div>
                       <div class="badge-row">
                         <span class={displayName() !== agent().id ? "entity-id sr-only" : "entity-id"}>{agent().id}</span>
                         {(() => {
@@ -723,7 +713,7 @@ export function TargetsPanel(props) {
                       </div>
                       <AgentActivitySurface activity={agent().activity} locale={locale()} />
                       <Show when={!status().isCurrentSessionAgent && status().kind !== "current" && status().kind !== "bound_current" && status().detail}><div class={isSelectedTarget("agent", agent().id) ? "list-item__meta" : "list-item__meta sr-only"}>{status().detail}</div></Show>
-                    </button>
+                    </SelectableActionCard>
                   );
                 }}
               </TargetListWindow>
@@ -778,29 +768,18 @@ export function TargetsPanel(props) {
                     );
                   };
                   return (
-                    <button
-                      class="list-item"
-                      data-testid={`viewer-select-location-${location().id}`}
-                      data-select-kind="location"
-                      data-select-id={location().id}
-                      data-selected={isSelectedTarget("location", location().id)}
-                      aria-pressed={isSelectedTarget("location", location().id) ? "true" : "false"}
-                      onClick={() => core.applySelection({ kind: "location", id: location().id })}
-                      onDblClick={() => { core.applySelection({ kind: "location", id: location().id }); focusViewerPanel("viewer-details-panel"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" && isSelectedTarget("location", location().id)) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
+                    <SelectableActionCard
+                      testId={`viewer-select-location-${location().id}`}
+                      selectKind="location"
+                      selectId={location().id}
+                      selected={isSelectedTarget("location", location().id)}
+                      title={location().name || location().id}
+                      coords={coords()}
+                      selectedLabel={tr(locale(), "已选中", "Selected")}
+                      quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
+                      onSelect={() => core.applySelection({ kind: "location", id: location().id })}
+                      onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
-                      <div class="list-item__header">
-                        <div class="list-item__title">{location().name || location().id}</div>
-                        <div class="target-card__header-pills">
-                          <Show when={coords()}>
-                            <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
-                          </Show>
-                          <Show when={isSelectedTarget("location", location().id)}>
-                            <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                            <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "核查 →", "Inspect →")}</span>
-                          </Show>
-                        </div>
-                      </div>
                       <div class="badge-row">
                         <span class={(location().name && location().name !== location().id) ? "entity-id sr-only" : "entity-id"}>{location().id}</span>
                         <Show when={stationed() > 0}>
@@ -840,7 +819,7 @@ export function TargetsPanel(props) {
                           core.formatPhysicalDistanceCm(location().profile?.radius_cm ?? depot()?.service_radius_cm ?? depot()?.serviceRadiusCm, locale()) || "-"
                         } · ${tr(locale(), "资源", "Resources")}: ${formatReadableCardResources(location().resources, locale(), props.renderResourceSummary)}`}
                       </div>
-                    </button>
+                    </SelectableActionCard>
                   );
                 }}
               </TargetListWindow>
@@ -898,30 +877,18 @@ export function TargetsPanel(props) {
                     return tr(locale(), `供能站点: ${hubName}${dist ? ` · 距此 ${dist}` : ""}`, `Hub: ${hubName}${dist ? ` · ${dist}` : ""}`);
                   };
                   return (
-                    <button
-                      type="button"
-                      class="list-item"
-                      data-testid={`viewer-select-module-${mod.id}`}
-                      data-select-kind="module_visual"
-                      data-select-id={mod.id}
-                      data-selected={isSelectedTarget("module_visual", mod.id)}
-                      aria-pressed={isSelectedTarget("module_visual", mod.id) ? "true" : "false"}
-                      onClick={() => core.applySelection({ kind: "module_visual", id: mod.id })}
-                      onDblClick={() => { core.applySelection({ kind: "module_visual", id: mod.id }); focusViewerPanel("viewer-details-panel"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" && isSelectedTarget("module_visual", mod.id)) { e.preventDefault(); focusViewerPanel("viewer-details-panel"); } }}
+                    <SelectableActionCard
+                      testId={`viewer-select-module-${mod.id}`}
+                      selectKind="module_visual"
+                      selectId={mod.id}
+                      selected={isSelectedTarget("module_visual", mod.id)}
+                      title={readableName()}
+                      coords={coords()}
+                      selectedLabel={tr(locale(), "已选中", "Selected")}
+                      quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
+                      onSelect={() => core.applySelection({ kind: "module_visual", id: mod.id })}
+                      onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
-                      <div class="list-item__header">
-                        <div class="list-item__title">{readableName()}</div>
-                        <div class="target-card__header-pills">
-                          <Show when={coords()}>
-                            <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
-                          </Show>
-                          <Show when={isSelectedTarget("module_visual", mod.id)}>
-                            <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                            <span class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }}>{tr(locale(), "核查 →", "Inspect →")}</span>
-                          </Show>
-                        </div>
-                      </div>
                       <div class="badge-row">
                         <span class={readableName() !== mod.id ? "entity-id sr-only" : "entity-id"}>{mod.id}</span>
                         <Badge class="badge badge--accent">{kindCopy()}</Badge>
@@ -932,7 +899,7 @@ export function TargetsPanel(props) {
                       <Show when={hubMeta()}>
                         <div class="list-item__meta">{hubMeta()}</div>
                       </Show>
-                    </button>
+                    </SelectableActionCard>
                   );
                 }}
               </For>
