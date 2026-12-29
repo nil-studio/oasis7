@@ -8334,6 +8334,12 @@
       ],
       "forbidden": [
         {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {

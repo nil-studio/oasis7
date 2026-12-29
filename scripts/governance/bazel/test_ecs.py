@@ -288,6 +288,83 @@ class ProductionGraph(unittest.TestCase):
             entry = self.node("crates/oasis7_chain_entry", hosted=hosted)
             self.assertEqual(entry["local"][gateway], "crates/" + gateway)
 
+    def test_host_sdk_declarations_are_limited_to_reviewed_test_consumers(self):
+        # The selected Linux graph cannot see dormant optional dependencies,
+        # other targets, or test-only edges. Check these declarations before
+        # feature selection, keeping the exceptions local to each test owner.
+        workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
+        native = 'cfg(not(target_arch = "wasm32"))'
+        clients = {"oasis7_client_gateway", "oasis7_game_client"}
+        reviewed = {
+            "oasis7_chain_runtime": ("#11322", {(native, client) for client in clients}),
+            "oasis7_runtime_host": ("#11321", set()),
+            "oasis7_world_service": ("#11320", {("", "oasis7_game_client")}),
+        }
+
+        def check(doc):
+            owner = doc["package"]["name"]
+            issue, allowed = reviewed[owner]
+            for cfg, section in [("", doc), *doc.get("target", {}).items()]:
+                for kind in (*ecs.SECTIONS, "dev-dependencies"):
+                    for alias, raw in section.get(kind, {}).items():
+                        spec = ecs.dependency(raw)
+                        base = ecs.ROOT / "crates" / owner
+                        if spec.get("workspace"):
+                            spec = ecs.dependency(workspace["dependencies"][alias])
+                            base = ecs.ROOT
+                        package = spec.get("package", alias)
+                        if package not in clients:
+                            continue
+                        if (kind == "dev-dependencies" and (cfg, package) in allowed
+                                and alias == package and "path" in spec
+                                and (base / spec["path"]).resolve() == ecs.ROOT / "crates" / package):
+                            continue
+                        self.fail(f"{issue} {owner} -> {package} ({kind}, {cfg or 'all'}, {alias})")
+
+        for owner in reviewed:
+            with self.subTest(owner=owner):
+                check(ecs.manifest(ecs.ROOT / "crates" / owner / "Cargo.toml"))
+
+        # An otherwise valid test exception must not apply to another
+        # host, another target, an alias, or an unselected production edge.
+        for host, cfg, kind, alias, client in (
+            ("chain_runtime", native, "dependencies", "game_client", "game_client"),
+            ("chain_runtime", native, "build-dependencies", "builder", "client_gateway"),
+            ("chain_runtime", "", "dev-dependencies", "client_gateway", "client_gateway"),
+            ("runtime_host", "cfg(windows)", "dependencies", "reader", "client_gateway"),
+            ("runtime_host", "", "dev-dependencies", "game_client", "game_client"),
+            ("world_service", "", "dev-dependencies", "reader", "game_client"),
+            ("world_service", "", "dev-dependencies", "client_gateway", "client_gateway"),
+        ):
+            with self.subTest(host=host, cfg=cfg, kind=kind, alias=alias):
+                owner, package = "oasis7_" + host, "oasis7_" + client
+                spec = dict(path="../" + package, package=package)
+                if kind == "dependencies":
+                    spec["optional"] = True
+                section = {kind: {"oasis7_" + alias: spec}}
+                doc = {"package": {"name": owner}}
+                doc.update({"target": {cfg: section}} if cfg else section)
+                with self.assertRaisesRegex(AssertionError, f"{reviewed[owner][0]} {owner} -> {package}"):
+                    check(doc)
+
+        # Resolve a workspace alias before deciding whether it names a client.
+        inherited = dict(path="crates/oasis7_game_client", package="oasis7_game_client")
+        with mock.patch.dict(workspace["dependencies"], test_port=inherited):
+            with self.assertRaisesRegex(AssertionError, "#11320 oasis7_world_service -> oasis7_game_client"):
+                check({"package": {"name": "oasis7_world_service"},
+                       "dependencies": {"test_port": {"workspace": True}}})
+
+        # A matching package name on a different path is not the reviewed
+        # client, even for the same test owner and dependency kind.
+        client = "oasis7_game_client"
+        with mock.patch.dict(workspace["dependencies"], {client: inherited}):
+            test = {"package": {"name": "oasis7_world_service"},
+                    "dev-dependencies": {client: {"workspace": True}}}
+            check(test)
+            inherited["path"] = "vendor/oasis7_game_client"
+            with self.assertRaisesRegex(AssertionError, "#11320 oasis7_world_service -> oasis7_game_client"):
+                check(test)
+
     def test_native_task_clients_follow_harness_feature_selection(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         harness = ecs.manifest(ecs.ROOT / "crates/oasis7_agent_harness/Cargo.toml")
@@ -309,8 +386,7 @@ class ProductionGraph(unittest.TestCase):
         launcher = ecs.ROOT / "crates/oasis7_launcher_backend/Cargo.toml"
         session = ecs.ROOT / "crates/oasis7_runtime_host/Cargo.toml"
         harness = "crates/oasis7_agent_harness"
-        extra = {"package": "oasis7_agent_harness", "path": "../oasis7_agent_harness",
-                 "default-features": False}
+        extra = {"package": "oasis7_agent_harness", "path": "../oasis7_agent_harness"}
 
         def read(path):
             doc = original(path)
@@ -323,15 +399,23 @@ class ProductionGraph(unittest.TestCase):
             return doc
 
         with mock.patch.object(ecs, "manifest", side_effect=read):
-            graph = ecs.production_graph(ecs.ROOT, workspace)
-            self.assertNotIn("native-task-sdk", graph[harness]["features"])
-            hosts.check(graph)
-            extra["default-features"] = True
-            graph = ecs.production_graph(ecs.ROOT, workspace)
-            self.assertIn("native-task-sdk", graph[harness]["features"])
-            with self.assertRaisesRegex(
-                    AssertionError, "runtime_host -> agent_harness -> game_client"):
+            with mock.patch.dict(extra, {"default-features": False}):
+                graph = ecs.production_graph(ecs.ROOT, workspace)
+                self.assertNotIn("native-task-sdk", graph[harness]["features"])
                 hosts.check(graph)
+
+            for selection in (
+                {},  # Cargo enables default features when the key is absent.
+                {"default-features": True},
+                {"default-features": False, "features": ["default"]},
+                {"default-features": False, "features": ["native-task-sdk"]},
+            ):
+                with self.subTest(selection=selection), mock.patch.dict(extra, selection):
+                    graph = ecs.production_graph(ecs.ROOT, workspace)
+                    self.assertIn("native-task-sdk", graph[harness]["features"])
+                    with self.assertRaisesRegex(
+                            AssertionError, "runtime_host -> agent_harness -> game_client"):
+                        hosts.check(graph)
 
     def test_host_routes_in_both_build_graphs(self):
         for hosted, root in ((False, self.out), (True, self.hosted)):
@@ -343,12 +427,13 @@ class ProductionGraph(unittest.TestCase):
                 hosts.check(nodes)
                 for host, issue in (("chain_runtime", "#11322"), ("runtime_host", "#11321"),
                                     ("world_service", "#11320")):
-                    with self.subTest(host=host):
-                        deps = nodes["crates/oasis7_" + host]["local"]
-                        with mock.patch.dict(deps, stable_reader="crates/oasis7_client_gateway"):
-                            with self.assertRaisesRegex(
-                                    AssertionError, f"{issue}.*{host} -> client_gateway"):
-                                hosts.check(nodes)
+                    deps = nodes["crates/oasis7_" + host]["local"]
+                    for client in ("client_gateway", "game_client"):
+                        with self.subTest(host=host, client=client):
+                            with mock.patch.dict(deps, stable_reader="crates/oasis7_" + client):
+                                with self.assertRaisesRegex(
+                                        AssertionError, f"{issue}.*{host} -> {client}"):
+                                    hosts.check(nodes)
 
     def test_alias_and_feature_selection_use_production_manifests(self):
         original = ecs.manifest
@@ -386,11 +471,14 @@ class ProductionGraph(unittest.TestCase):
         hosts.check(graph)
         # Enable an optional alias through the default feature of a genuine
         # production consumer, without touching any dependency's source.
-        defaults.append("dep:" + alias)
-        graph = project()
-        self.assertEqual(graph[package]["local"][alias], "crates/oasis7_client_gateway")
-        with self.assertRaisesRegex(AssertionError, "world_service -> client_gateway"):
-            hosts.check(graph)
+        for feature in (alias, "dep:" + alias):
+            with self.subTest(feature=feature):
+                defaults.append(feature)
+                graph = project()
+                self.assertEqual(graph[package]["local"][alias], "crates/oasis7_client_gateway")
+                with self.assertRaisesRegex(AssertionError, "world_service -> client_gateway"):
+                    hosts.check(graph)
+                defaults.pop()
         linux["build-dependencies"] = {"builder": spec}
         with self.assertRaisesRegex(ValueError, "local build dependency"):
             project()
