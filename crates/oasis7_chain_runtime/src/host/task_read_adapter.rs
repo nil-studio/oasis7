@@ -6,6 +6,12 @@ use oasis7_client_gateway::world_service::{task_factory_quote::*, task_recipe_qu
 
 use std::borrow::Borrow;
 
+pub(crate) const DECODERS: crate::task_read::Decoders = crate::task_read::Decoders {
+    ordinary,
+    #[cfg(unix)]
+    formal: formal::decode,
+};
+
 // These local types can live in the outer program even when neither the DTO
 // nor the contract trait belongs to that package. Preserve the signed image.
 #[derive(serde::Serialize)]
@@ -15,7 +21,7 @@ struct Factory<T>(T);
 #[serde(transparent)]
 struct Recipe<T>(T);
 
-pub(crate) fn ordinary(path: &str, body: &[u8]) -> Result<Box<dyn Selection>, String> {
+fn ordinary(path: &str, body: &[u8]) -> Result<Box<dyn Selection>, String> {
     use crate::world_service_api::parse;
     match path {
         TASK_FACTORY_QUOTE_PATH => {
@@ -33,7 +39,7 @@ pub(crate) fn ordinary(path: &str, body: &[u8]) -> Result<Box<dyn Selection>, St
 }
 
 #[cfg(unix)]
-pub(crate) mod formal {
+mod formal {
     use crate::formal_live_service::parse_strict;
     use crate::task_read::formal::{Operation, Query, Request};
     use oasis7_client_api::world_service::participant_discovery::{
@@ -48,15 +54,11 @@ pub(crate) mod formal {
     #[serde(transparent)]
     struct Wire(FormalTaskReadV1);
 
-    pub(crate) fn adapt(request: FormalTaskReadV1) -> Box<dyn Request> {
-        Box::new(Wire(request))
-    }
-
-    pub(crate) fn decode(body: &[u8]) -> Result<Query<Box<dyn Request>>, String> {
+    pub(super) fn decode(body: &[u8]) -> Result<Query<Box<dyn Request>>, String> {
         let query = parse_strict::<Query<FormalTaskReadV1>>(body)?;
         Ok(Query {
             access: query.access,
-            request: adapt(query.request),
+            request: Box::new(Wire(query.request)),
         })
     }
 

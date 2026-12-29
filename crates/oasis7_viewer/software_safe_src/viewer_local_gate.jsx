@@ -18,6 +18,7 @@ export function LocalGameGate(props) {
   const [result, setResult] = createSignal({ phase: "checking" });
   const [accountOpen, setAccountOpen] = createSignal(Boolean(props.openAccount));
   const [devices, setDevices] = createSignal(false);
+  const [confirmRetiredReset, setConfirmRetiredReset] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   let entry, namespace, dialog, previous, releaseFocus;
   const phase = () => result().phase;
@@ -92,6 +93,7 @@ export function LocalGameGate(props) {
 
   async function act(action, expected) {
     if (busy() || signal.aborted || phase() === "world_pending") return;
+    setConfirmRetiredReset(false);
     setBusy(true);
     enrolling = action === "enroll";
     try {
@@ -217,6 +219,21 @@ export function LocalGameGate(props) {
             <button type="button" class="local-gate__login" disabled={busy()} onClick={() => act("inspect")}>
               {t("重新核对", "Check again")}
             </button>
+          </Show>
+          <Show when={phase() === "local_identity_retired"}>
+            <Show when={confirmRetiredReset()} fallback={
+              <button type="button" class="local-gate__login" disabled={busy()} onClick={() => setConfirmRetiredReset(true)}>
+                {t("原通行密钥已丢失或节点已重建？", "Lost passkey or server rebuilt?")}
+              </button>
+            }>
+              <small>{t("重置只会清理此浏览器的旧绑定标记，原受保护账号不会被删除也不会自动合并。确认重置本机身份吗？", "Resetting only clears this browser's retired binding marker; any original protected account is neither deleted nor merged. Reset local identity?")}</small>
+              <button type="button" class="local-gate__login" disabled={busy()} onClick={() => act("reset_retired_local")}>
+                {t("确认重置本机身份并重新开始", "Confirm reset & start fresh")}
+              </button>
+              <button type="button" class="local-gate__login" disabled={busy()} onClick={() => setConfirmRetiredReset(false)}>
+                {t("保留原登录提示", "Keep passkey sign-in")}
+              </button>
+            </Show>
           </Show>
           <Show when={!["checking", "admitting", "world_pending"].includes(phase())}>
             <button type="button" class="local-gate__login" disabled={busy()} onClick={() => { setAccountOpen(true); focus(); }}>

@@ -379,6 +379,7 @@ pub(crate) fn maybe_handle(
         storage,
         signer,
         store,
+        crate::task_read_adapter::DECODERS.ordinary,
         &world_service_read::RestoreContext::default(),
     )
 }
@@ -399,6 +400,7 @@ pub(crate) fn maybe_handle_with_context(
     storage: &Path,
     signer: &FeedbackSubmitSigner,
     store: Option<&PrivateGoalStore>,
+    decode_task: crate::task_read::OrdinaryDecoder,
     restore_context: &world_service_read::RestoreContext,
 ) -> Result<bool, String> {
     maybe_handle_configured(
@@ -413,6 +415,7 @@ pub(crate) fn maybe_handle_with_context(
         storage,
         signer,
         store,
+        decode_task,
         restore_context,
         || {},
         |stage| {
@@ -473,6 +476,7 @@ pub(crate) fn maybe_handle_with_delivery_hook(
         storage,
         signer,
         store,
+        crate::task_read_adapter::DECODERS.ordinary,
         &world_service_read::RestoreContext::default(),
         before_delivery,
         on_read_conflict,
@@ -495,6 +499,7 @@ fn maybe_handle_configured(
     storage: &Path,
     signer: &FeedbackSubmitSigner,
     store: Option<&PrivateGoalStore>,
+    decode_task: crate::task_read::OrdinaryDecoder,
     restore_context: &world_service_read::RestoreContext,
     before_delivery: impl FnOnce(),
     mut on_read_conflict: impl FnMut(&'static str),
@@ -578,7 +583,14 @@ fn maybe_handle_configured(
         ]
         .contains(&path)
         {
-            return task_context::process(&service, store, path, body, before_delivery);
+            return task_context::dispatch(
+                &service,
+                store,
+                path,
+                body,
+                decode_task,
+                before_delivery,
+            );
         }
         if path == PREPARE_PATH {
             prepare(

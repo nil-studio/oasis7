@@ -114,7 +114,7 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
   let retryScope;
   let resetCandidate;
   async function run(action) {
-    if (!["inspect", "enroll", "resume", "reset_local", "clear_stale_session"].includes(action)) return outcome("invalid_action");
+    if (!["inspect", "enroll", "resume", "reset_local", "reset_retired_local", "clear_stale_session"].includes(action)) return outcome("invalid_action");
     const active = ++generation;
     const assertCurrent = () => { if (active !== generation) gameStorageFail("stale"); };
     try {
@@ -158,13 +158,20 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
     const session = await sessionAccount(client, c.session_cookie_present);
     assertCurrent();
     const store = createBrowserLocalIdentity({ namespace: c.namespace, location, storage: db });
-    if (action === "reset_local") {
+    if (action === "reset_local" || action === "reset_retired_local") {
       if (session) return outcome("existing_session");
-      const expectedKey = resetCandidate?.origin === origin && resetCandidate?.namespace === c.namespace
-        ? resetCandidate.publicKeyHex
-        : (await store.getExisting()).publicKeyHex;
-      assertCurrent();
-      await store.resetIdentity(expectedKey);
+      if (action === "reset_retired_local") {
+        const retiredKey = await store.getRetiredPublicKey();
+        if (!retiredKey) gameStorageFail("local_identity_changed");
+        assertCurrent();
+        await store.resetRetiredIdentity(retiredKey);
+      } else {
+        const expectedKey = resetCandidate?.origin === origin && resetCandidate?.namespace === c.namespace
+          ? resetCandidate.publicKeyHex
+          : (await store.getExisting()).publicKeyHex;
+        assertCurrent();
+        await store.resetIdentity(expectedKey);
+      }
       assertCurrent();
       resetCandidate = undefined;
       retryScope = undefined;

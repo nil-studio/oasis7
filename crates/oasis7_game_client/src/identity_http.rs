@@ -256,11 +256,21 @@ impl IdentityClient {
                 None if status.as_u16() == 429 => "rate_limited",
                 _ => "identity_outcome_unknown",
             };
+            let guidance = match code {
+                "authentication_failed" | "ceremony_expired" => {
+                    "explicit fresh authentication required"
+                }
+                "csrf_failed" => "refresh capabilities or start fresh authentication",
+                "origin_rejected" | "registration_closed" | "already_authenticated" => {
+                    "check session or service policy before retrying"
+                }
+                _ => "retain original operation",
+            };
             return Err(IdentityHttpError::HttpStatus {
                 status: status.as_u16(),
                 error_code: code.into(),
                 retry_after,
-                message: format!("{code}; retain original operation"),
+                message: format!("{code}; {guidance}"),
             });
         }
         Ok((result, cookie))

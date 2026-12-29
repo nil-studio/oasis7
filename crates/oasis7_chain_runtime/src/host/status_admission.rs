@@ -104,5 +104,6 @@ fn start_test_server_with_binding(
         storage_metrics,
         signer,
         None,
+        crate::task_read_adapter::DECODERS.ordinary,
     )
 }

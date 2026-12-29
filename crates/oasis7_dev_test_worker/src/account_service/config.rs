@@ -117,7 +117,8 @@ pub(super) fn https_origin(raw: &str) -> bool {
     })
 }
 pub(super) fn secret_name(s: &str) -> bool {
-    s != "ACCOUNT_SERVICE_POLICY"
+    // The environment is public on the HTML and Markdown instructions.
+    !matches!(s, "ACCOUNT_SERVICE_POLICY" | "ACCOUNT_SERVICE_ENVIRONMENT")
         && s.starts_with("ACCOUNT_SERVICE_")
         && s.len() <= 128
         && s.bytes()

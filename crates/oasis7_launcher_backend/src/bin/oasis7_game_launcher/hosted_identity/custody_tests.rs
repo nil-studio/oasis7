@@ -604,6 +604,16 @@ fn pending_retry_cannot_change_body_or_refresh_expired_ceremony() {
         ),
         &["ceremony_expired"],
     );
+    // An expired ceremony must not pin complete_digest or mask ceremony_expired on later checks.
+    assert_err_any(
+        f.service.custody_complete(
+            Some(&f.token),
+            &complete_payload(&start, &key, 0x01),
+            "source",
+            now + 120_001,
+        ),
+        &["ceremony_expired"],
+    );
 }
 
 #[path = "custody_native_http_fixture.rs"]

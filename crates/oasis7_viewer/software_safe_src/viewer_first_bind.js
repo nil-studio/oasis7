@@ -11,10 +11,10 @@ const terminal = phase => ["cancelled", "expired", "exhausted"].includes(phase);
 export function createFirstBind({ request, credentials, browserPasskeyOptions, serializePasskey,
   localIdentity: { location = globalThis.location, storage, indexedDB, cryptoImpl } = {} }) {
   return async (intent, accountId, current = () => true, cachedCapabilities) => {
-    if (!["protect", "lookup", "inspect"].includes(intent) || typeof accountId !== "string" || !accountId) return "unavailable";
+    if (!["protect", "lookup", "cancel", "inspect"].includes(intent) || typeof accountId !== "string" || !accountId) return "unavailable";
     const origin = location.origin;
     const db = storage ?? createBrowserGameDatabase(indexedDB, { strict: true });
-    let pending;
+    let pending, hasValidPending = false;
     const check = () => {
       if (!current() || location.origin !== origin) fail("changed");
     };
@@ -55,6 +55,7 @@ export function createFirstBind({ request, credentials, browserPasskeyOptions, s
           return null;
         });
         pending = null;
+        hasValidPending = false;
       };
       const confirmed = async () => {
         if ((await session()).account.protection !== "protected") return "pending";
@@ -66,6 +67,17 @@ export function createFirstBind({ request, credentials, browserPasskeyOptions, s
       };
       if (pending != null) {
         if (!validId(pending.operation) || !/^[a-f0-9]{64}$/.test(pending.publicKey)) fail("changed");
+        hasValidPending = true;
+        if (intent === "cancel") {
+          const cancelled = await write("/ceremonies/" + pending.operation + "/cancel", {});
+          if (!ok(cancelled)) return "pending";
+          if (terminal(cancelled.phase)) {
+            await clear();
+            return cancelled.phase;
+          }
+          if (["consumed", "committed", "operation_committed"].includes(cancelled.phase)) return await confirmed();
+          return "pending";
+        }
         let result;
         try { result = await request("/operations/" + pending.operation); }
         catch (error) {
@@ -88,7 +100,7 @@ export function createFirstBind({ request, credentials, browserPasskeyOptions, s
         if (result.session_matches !== true) return "sign_in";
         return await confirmed();
       }
-      if (intent === "lookup") return "none";
+      if (intent === "lookup" || intent === "cancel") return "none";
       guard(advertised);
       if (!credentials?.create) return "unavailable";
       const identity = await store.getExisting();
@@ -115,6 +127,7 @@ export function createFirstBind({ request, credentials, browserPasskeyOptions, s
       });
       check();
       if (pending?.operation !== operation_id || pending.publicKey !== identity.publicKeyHex) fail("changed");
+      hasValidPending = true;
       let credential;
       try {
         credential = await credentials.create(publicOptions);
@@ -141,7 +154,8 @@ export function createFirstBind({ request, credentials, browserPasskeyOptions, s
       return await confirmed();
     } catch (error) {
       if (["session_expired", "session_revoked", "account_frozen"].includes(error.code)) return "sign_in";
-      if (pending || error.code === "pending") return "pending";
+      if (!hasValidPending && ["changed", "unavailable"].includes(error.code)) return error.code;
+      if (hasValidPending || error.code === "pending") return "pending";
       return ["identity_missing", "changed", "unavailable", "expired"].includes(error.code) ? error.code : "failed";
     } finally { if (!storage) db.close(); }
   };
@@ -165,7 +179,12 @@ export function firstBindNotice(outcome, label) {
 
 export function renderProtection(root, { account, authentication, capabilities, label, element, button,
   protect, pending, checking, logout }) {
-  if (checking) root.append(button(label("核对上次保护结果", "Check original protection result"), () => protect("lookup")));
+  if (checking) {
+    root.append(button(label("核对上次保护结果", "Check original protection result"), () => protect("lookup")));
+    if (account.protection === "local_only" && authentication?.method === "browser_local") {
+      root.append(button(label("取消未提交的保护挑战", "Cancel unsubmitted protection challenge"), () => protect("cancel")));
+    }
+  }
   if (account.protection === "local_only" || authentication?.method === "browser_local") {
     const local = account.protection === "local_only";
     root.append(element("p", local

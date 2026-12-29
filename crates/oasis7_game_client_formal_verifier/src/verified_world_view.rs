@@ -16,7 +16,7 @@ pub enum ReadEvidencePolicy {
     AllowControlledPrerequisite,
 }
 impl ReadEvidencePolicy {
-    pub(crate) fn accepts(self, scope: Option<&str>) -> bool {
+    pub fn accepts(self, scope: Option<&str>) -> bool {
         match scope {
             None => self == Self::Ordinary,
             Some(CONTROLLED_PREREQUISITE_READ_SCOPE) => self == Self::AllowControlledPrerequisite,
@@ -72,11 +72,9 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
         trusted_service_public_key: &str,
         policy: ReadEvidencePolicy,
     ) -> Result<Self, String> {
-        use oasis7_client_api::world_service::{
-            VIEW_PATH, request_digest, verify_read_request, verify_service_response,
-        };
+        use oasis7_client_api::world_service::{VIEW_PATH, request_digest, verify_read_request};
         verify_read_request(VIEW_PATH, request)?;
-        verify_service_response(
+        P::verify_signed_view_response(
             VIEW_PATH,
             &request_digest(VIEW_PATH, request)?,
             &signed,
@@ -154,7 +152,7 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
     fn formal_minimum(&self) -> Option<&oasis7_client_api::world_service::CommitRef> {
         self.formal.as_ref()?.minimum.as_ref()
     }
-    pub(crate) fn formal_verifier(&self) -> Option<&FormalReadVerifier<P>> {
+    pub fn formal_verifier(&self) -> Option<&FormalReadVerifier<P>> {
         Some(self.formal.as_ref()?.observation.verifier())
     }
     /// Bounded history page accepted by the formal verifier for this view.
@@ -202,13 +200,111 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
     {
         Some(self.formal.as_ref()?.observation.read_anchor())
     }
-    pub(crate) fn bind_read_authority(mut self, identity: String) -> Self {
-        self.read_authority_identity = Some(identity.into());
+    /// Authenticate a signed service assertion and bind it to the exact
+    /// configured reader authority after verifying reader key possession,
+    /// world/scope alignment, and service response signature.
+    pub fn verify_bound_service_assertion(
+        signed: oasis7_client_api::world_service::SignedServiceResponse<ReadWorldViewResponse<P>>,
+        request: &oasis7_client_api::world_service::SignedReadRequest<ReadWorldViewRequest>,
+        configured: &crate::ConfiguredReadAuthority<'_>,
+    ) -> Result<Self, String> {
+        use oasis7_client_api::world_service::{
+            VIEW_PATH, request_digest, sign_read_request, verify_read_request,
+        };
+        if configured.formal_trust.is_some() {
+            return Err(
+                "formal read authority requires independently verified formal proof".into(),
+            );
+        }
+        let expected_reader =
+            sign_read_request(VIEW_PATH, (), configured.read_private_key_hex)?.subject_public_key;
+        if &request.request.world != configured.expected_world
+            || request.request.scope_id != configured.scope_id
+            || request.subject_public_key != expected_reader
+        {
+            return Err("read scope/world differs from configuration".into());
+        }
+        verify_read_request(VIEW_PATH, request)?;
+        let digest = request_digest(VIEW_PATH, request)?;
+        P::verify_signed_view_response(
+            VIEW_PATH,
+            &digest,
+            &signed,
+            configured.trusted_service_public_key,
+        )?;
+        let authority_id = configured.read_authority()?;
+        Ok(Self::new_with_evidence_policy(
+            signed.payload,
+            &request.request,
+            configured.evidence_policy,
+        )?
+        .bind_read_authority(authority_id))
+    }
+
+    /// Authenticate an independently proved formal projection and bind it to
+    /// the exact configured reader authority after verifying reader key
+    /// possession, service signature, and fixed formal trust origin lineage.
+    pub fn verify_bound_formal_projection(
+        signed: oasis7_client_api::world_service::SignedServiceResponse<ReadWorldViewResponse<P>>,
+        request: &oasis7_client_api::world_service::SignedReadRequest<ReadWorldViewRequest>,
+        observation: VerifiedFormalProjectionV1<P>,
+        configured: &crate::ConfiguredReadAuthority<'_>,
+    ) -> Result<Self, String> {
+        use oasis7_client_api::world_service::{
+            VIEW_PATH, request_digest, sign_read_request, verify_read_request,
+        };
+        if configured.evidence_policy != ReadEvidencePolicy::Ordinary {
+            return Err("formal trust and engineering evidence policy cannot be combined".into());
+        }
+        let (trust, anchor, configured_pin) = configured.formal_trust.ok_or_else(|| {
+            "formal view binding requires configured formal read trust".to_string()
+        })?;
+        if configured.expected_world.world_id != trust.world.world_id
+            || configured.expected_world.genesis_digest != trust.world.genesis_digest
+        {
+            return Err("formal initial trust differs from configured world".into());
+        }
+        let anchor_digest = anchor
+            .checkpoint()
+            .digest()
+            .map_err(|error| error.to_string())?;
+        if anchor_digest != configured_pin {
+            return Err("formal anchor digest differs from configured fixed pin".into());
+        }
+        let base = FormalReadVerifier::<P>::new(trust, anchor.clone())?;
+        if observation.verifier().origin() != base.origin() {
+            return Err("formal observation has another fixed checkpoint origin".into());
+        }
+        let expected_reader =
+            sign_read_request(VIEW_PATH, (), configured.read_private_key_hex)?.subject_public_key;
+        if &request.request.world != configured.expected_world
+            || request.request.scope_id != configured.scope_id
+            || request.subject_public_key != expected_reader
+        {
+            return Err("read scope/world differs from configuration".into());
+        }
+        verify_read_request(VIEW_PATH, request)?;
+        let digest = request_digest(VIEW_PATH, request)?;
+        P::verify_signed_view_response(
+            VIEW_PATH,
+            &digest,
+            &signed,
+            configured.trusted_service_public_key,
+        )?;
+        let authority_id = configured.read_authority()?;
+        Ok(
+            Self::from_verified_projection(signed.payload, &request.request, observation)?
+                .bind_read_authority(authority_id),
+        )
+    }
+
+    pub(crate) fn bind_read_authority(mut self, reader: crate::ReadAuthorityId) -> Self {
+        self.read_authority_identity = Some(reader.0.into());
         self
     }
     /// Whether this authenticated view was obtained by this exact configured
     /// reader identity. The token itself cannot establish view authority.
-    pub fn belongs_to(&self, reader: &crate::remote_world_service::ReadAuthorityId) -> bool {
+    pub fn belongs_to(&self, reader: &crate::ReadAuthorityId) -> bool {
         self.read_authority_matches(&reader.0)
     }
     pub(crate) fn read_authority_matches(&self, identity: &str) -> bool {
@@ -367,7 +463,7 @@ mod tests {
 
     #[test]
     fn clones_share_the_authenticated_read_but_rebind_independently() {
-        use crate::remote_world_service::ReadAuthorityId;
+        use crate::ReadAuthorityId;
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<VerifiedWorldView>();
 
@@ -376,7 +472,7 @@ mod tests {
         let second = ReadAuthorityId("second".into());
         let view = VerifiedWorldView::new(response.clone(), &request)
             .unwrap()
-            .bind_read_authority(first.0.clone());
+            .bind_read_authority(first.clone());
         let independent = VerifiedWorldView::new(response, &request).unwrap();
         let copy = view.clone();
         assert!(copy.belongs_to(&first));
@@ -386,7 +482,7 @@ mod tests {
         assert!(!std::ptr::eq(view.projection(), independent.projection()));
         assert!(!copy.certifies_successor_of(&view));
 
-        let rebound = copy.bind_read_authority(second.0.clone());
+        let rebound = copy.bind_read_authority(second.clone());
         assert!(view.belongs_to(&first));
         assert!(!view.belongs_to(&second));
         assert!(rebound.belongs_to(&second));
@@ -524,5 +620,63 @@ mod tests {
 
         agent_response.view.feedback_history = Some(feedback_history("agent-a", "agent-a"));
         assert!(VerifiedWorldView::new(agent_response, &agent_request).is_ok());
+    }
+
+    #[test]
+    fn bound_service_assertion_verifies_reader_identity_and_rejects_foreign_authority() {
+        use crate::ConfiguredReadAuthority;
+        use oasis7_client_api::world_service::{
+            VIEW_PATH, request_digest, sign_read_request, sign_service_response,
+        };
+
+        let (request, response) = fixture();
+        let reader_a_sk = "11".repeat(32);
+        let reader_b_sk = "22".repeat(32);
+        let service_sk = "33".repeat(32);
+        let service_pk = sign_read_request(VIEW_PATH, (), &service_sk)
+            .unwrap()
+            .subject_public_key;
+
+        let signed_req_a = sign_read_request(VIEW_PATH, request.clone(), &reader_a_sk).unwrap();
+        let req_digest_a = request_digest(VIEW_PATH, &signed_req_a).unwrap();
+        let signed_resp_a =
+            sign_service_response(VIEW_PATH, req_digest_a, response, &service_sk).unwrap();
+
+        let auth_a = ConfiguredReadAuthority {
+            endpoint: "https://a.example",
+            trusted_service_public_key: &service_pk,
+            expected_world: &request.world,
+            scope_id: &request.scope_id,
+            read_private_key_hex: &reader_a_sk,
+            evidence_policy: ReadEvidencePolicy::Ordinary,
+            formal_trust: None,
+        };
+        let auth_b = ConfiguredReadAuthority {
+            endpoint: "https://b.example",
+            trusted_service_public_key: &service_pk,
+            expected_world: &request.world,
+            scope_id: &request.scope_id,
+            read_private_key_hex: &reader_b_sk,
+            evidence_policy: ReadEvidencePolicy::Ordinary,
+            formal_trust: None,
+        };
+
+        assert!(
+            VerifiedWorldView::verify_bound_service_assertion(
+                signed_resp_a.clone(),
+                &signed_req_a,
+                &auth_b,
+            )
+            .is_err()
+        );
+
+        let bound_a = VerifiedWorldView::verify_bound_service_assertion(
+            signed_resp_a,
+            &signed_req_a,
+            &auth_a,
+        )
+        .unwrap();
+        assert!(bound_a.belongs_to(&auth_a.read_authority().unwrap()));
+        assert!(!bound_a.belongs_to(&auth_b.read_authority().unwrap()));
     }
 }

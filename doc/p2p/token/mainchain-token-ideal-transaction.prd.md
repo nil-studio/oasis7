@@ -13,9 +13,9 @@
 
 | Field | Current status | Contract |
 | --- | --- | --- |
-| `chain_id` / `network_id` | implemented | Signed metadata；只能来自 live runtime chain status，缺失即 launcher submit fail-fast，不得 fallback。 |
-| `tx_version` / `tx_type` | implemented | v2 context 使用 `2` / `asset_transfer`。 |
-| `valid_until_unix_ms` | implemented | 非正或已过期即 reject。 |
+| `chain_id` / `network_id` | implemented | Signed metadata；`chain_id`（`1..=64` ASCII `[A-Za-z0-9._:-]`）在全部 `TransferMainToken` 中为必填（缺省 `None` 或旧 `octransferauth:v1:` 签名在客户端、共识准入与 runtime 执行全链路拒绝）且必须匹配运行态权威 `effective_chain_id`；客户端只从 live runtime chain status 获取 chain/network identity，缺失即 launcher submit fail-fast，不得 fallback。 |
+| `tx_version` / `tx_type` | implemented | 全量采用 `octransferauth:v2:` 规范签名信封（`octransferauth:v1:` 已退役）；携带 v2 context 字段时强制 `2` / `asset_transfer`。 |
+| `valid_until_unix_ms` | implemented | 携带时非正或相对已提交区块确定性时间戳（`committed_tick_unix_ms` / `committed_at_unix_ms > valid_until_unix_ms`）已过期即 reject；状态机执行不读取本地物理墙钟。 |
 | `asset_id` / `memo` / `application_payload_hash` | implemented | 均为 signed/displayed metadata；主链 Token 当前 asset 为 `main_token`。 |
 | `max_fee` / `fee_asset_id` | implemented metadata-only | 报价槽位，`max_fee=0` 或缺 fee asset 即 reject；不扣费、不结算。 |
 | `client_request_id` | implemented metadata-only | signed audit/idempotency metadata，不承诺 consensus-level dedupe。 |
@@ -62,7 +62,7 @@ This remains a display obligation: JSON metadata tests do not verify native/wasm
 
 ### Integration and verification
 
-Primary implementation surfaces are `crates/oasis7_world_state_records/src/events.rs`, `crates/oasis7_world_service/src/consensus_action_payload.rs`, `crates/oasis7_node/src/node_runtime_core.rs`, chain-runtime transfer/explorer APIs, and `oasis7_launcher_backend` (`oasis7_game_launcher`; `oasis7_web_launcher` 已随 `#10571` 退役). （旧 egui `oasis7_client_launcher` 包及其 `transfer_auth` native/wasm 命令已随 #7419 移除，不再作为当前 `main` 验证入口。）
+Primary implementation surfaces are `crates/oasis7_world_state_records/src/events.rs`, `crates/oasis7_world_state_records/src/main_token.rs`, `crates/oasis7_world_state/src/world/main_token_monetary_publication.rs`, `crates/oasis7_node_types/src/consensus_action_payload.rs`, `crates/oasis7_world_service/src/consensus_action_payload.rs`, `crates/oasis7_node/src/node_runtime_core.rs` (`NodeRuntime::effective_chain_id()` 优先解析显式绑定 / BFT scope `chain_id` 以覆盖正式链 `world_id != chain_id` 拓扑), chain-runtime transfer/explorer APIs, and `oasis7_launcher_backend` (`oasis7_game_launcher`; `oasis7_web_launcher` 已随 `#10571` 退役). （旧 egui `oasis7_client_launcher` 包及其 `transfer_auth` native/wasm 命令已随 #7419 移除，不再作为当前 `main` 验证入口。）
 
 Required targeted evidence (backend/chain scope; chain-side signature verification does not substitute for current client UI, public-network, or restart acceptance):
 

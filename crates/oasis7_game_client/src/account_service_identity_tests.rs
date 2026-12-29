@@ -946,3 +946,46 @@ fn catalog_cross_check_and_private_session_file_boundaries_fail_closed() {
         AccountServiceErrorKind::GrantUnavailable
     );
 }
+
+#[test]
+fn http_429_without_service_code_maps_to_call_limit_exhausted() {
+    let err_rate = map_service_code("rate_limited");
+    assert_eq!(err_rate.kind, AccountServiceErrorKind::CallLimitExhausted);
+    assert_eq!(err_rate.code, "call_limit_exhausted");
+
+    let root = TempPrivateDir::new("http-429");
+    let token_path = root.write_private("token.secret", "ab".repeat(32).as_bytes());
+
+    for raw_body in ["Too Many Requests", r#"{"error":"gateway throttled"}"#] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let body = raw_body.to_owned();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            write!(
+                stream,
+                "HTTP/1.1 429 Too Many Requests
+Content-Type: text/plain
+Content-Length: {}
+Connection: close
+
+{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let client = AccountServiceClient::new(AccountServiceClientConfig {
+            endpoint,
+            bearer_token_file: token_path.clone(),
+            connect_proxy: None,
+            test_loopback: true,
+        })
+        .unwrap();
+        let err = client.list_accounts().unwrap_err();
+        handle.join().unwrap();
+        assert_eq!(err.kind, AccountServiceErrorKind::CallLimitExhausted);
+        assert_eq!(err.code, "call_limit_exhausted");
+    }
+}

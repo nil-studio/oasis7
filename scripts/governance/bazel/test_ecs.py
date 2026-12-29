@@ -212,7 +212,7 @@ class ProductionGraph(unittest.TestCase):
         # dependency names miss transitive edges via the formal proof reader.
         gateway = "crates/oasis7_client_gateway"
         protected = {"crates/oasis7_" + name for name in (
-            "client_api", "game_client_formal", "world_projection",
+            "client_api", "game_client_formal", "game_client_formal_verifier", "world_projection",
             "world_state", "world_state_records", "world_state_effects",
             "world_state_owned_graph",
         )}

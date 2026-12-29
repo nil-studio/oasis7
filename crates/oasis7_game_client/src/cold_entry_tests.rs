@@ -804,6 +804,39 @@ fn owner_recovery_error_origin_is_bounded_and_never_advances_unverified_state() 
             "explicit_fresh_login",
         ),
         (
+            EntryOwnerError::Http(IdentityHttpError::HttpStatus {
+                status: 403,
+                error_code: "csrf_failed".into(),
+                retry_after: None,
+                message: "private-csrf".into(),
+            }),
+            "blocked",
+            "owner_csrf_failed",
+            "query_original_owner_operation",
+        ),
+        (
+            EntryOwnerError::Http(IdentityHttpError::HttpStatus {
+                status: 403,
+                error_code: "origin_rejected".into(),
+                retry_after: None,
+                message: "private-origin".into(),
+            }),
+            "blocked",
+            "owner_origin_rejected",
+            "query_original_owner_operation",
+        ),
+        (
+            EntryOwnerError::Http(IdentityHttpError::HttpStatus {
+                status: 403,
+                error_code: "upstream_forbidden".into(),
+                retry_after: None,
+                message: "private-upstream".into(),
+            }),
+            "blocked",
+            "owner_upstream_forbidden",
+            "query_original_owner_operation",
+        ),
+        (
             http(409),
             "blocked",
             "owner_request_refused",
@@ -816,4 +849,29 @@ fn owner_recovery_error_origin_is_bounded_and_never_advances_unverified_state() 
             json!({"stage":"starter", "operation_id":"original", "state":state, "blocker":blocker, "next_action":next_action})
         );
     }
+}
+
+#[test]
+fn classify_stage_blocker_maps_bounded_prefixes_without_leaking_server_text() {
+    assert_eq!(
+        execution::classify_stage_blocker(
+            "registration_closed; check session or service policy before retrying",
+            "identity_outcome_unknown"
+        ),
+        "identity_registration_closed"
+    );
+    assert_eq!(
+        execution::classify_stage_blocker(
+            "csrf_failed; refresh capabilities or start fresh authentication",
+            "identity_outcome_unknown"
+        ),
+        "identity_csrf_failed"
+    );
+    assert_eq!(
+        execution::classify_stage_blocker(
+            "arbitrary transport detail with secret",
+            "participant_outcome_unknown"
+        ),
+        "participant_outcome_unknown"
+    );
 }
