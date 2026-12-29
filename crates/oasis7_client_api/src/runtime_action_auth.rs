@@ -22,6 +22,18 @@ const MAIN_TOKEN_RESTRICTED_CLAIM_LIVEOPS_POOL_TOP_UP_AUTH_SIGNATURE_V1_PREFIX: 
     "ocrestrictedclaimliveopspoolauth:v1:";
 const MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX: &str =
     "ocrestrictedgrantadminauth:v1:";
+#[path = "runtime_action_auth_agent_claim.rs"]
+mod agent_claim;
+use agent_claim::{
+    AgentClaimInlineFields, ClaimAgentSigningData, ReleaseAgentClaimSigningData,
+    agent_claim_inline_fields, validate_agent_claim_account_and_inline_proof,
+    validate_agent_claim_inline_context,
+};
+pub use agent_claim::{
+    MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX,
+    MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX, extract_inline_agent_claim_auth_proof,
+    sign_claim_agent_action, sign_release_agent_claim_action,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MainTokenActionAuthError {
@@ -64,6 +76,8 @@ pub fn main_token_controller_nonce_required(action: &runtime::Action) -> bool {
             | runtime::Action::DistributeMainTokenTreasury { .. }
             | runtime::Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
             | runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
+            | runtime::Action::ClaimAgent { .. }
+            | runtime::Action::ReleaseAgentClaim { .. }
     )
 }
 
@@ -73,6 +87,11 @@ fn validate_action_auth_context<'a>(
     controller_nonce: Option<u64>,
     require_chain_context: bool,
 ) -> Result<Option<&'a str>, MainTokenActionAuthError> {
+    let require_chain_context = require_chain_context
+        || matches!(
+            action,
+            runtime::Action::ClaimAgent { .. } | runtime::Action::ReleaseAgentClaim { .. }
+        );
     let validated_chain_id = if require_chain_context || chain_id.is_some() {
         Some(
             crate::signing::validate_signing_chain_id(chain_id)
@@ -107,6 +126,7 @@ fn validate_action_auth_context<'a>(
             "main token auth controller_nonce is only valid for controller actions".to_string(),
         ));
     }
+    validate_agent_claim_inline_context(action, validated_chain_id, controller_nonce)?;
     Ok(validated_chain_id)
 }
 
@@ -121,6 +141,8 @@ enum MainTokenActionSigningPayload<'a> {
         UpdateRestrictedStarterClaimAdminRegistrySigningData<'a>,
     ),
     FundMainTokenTreasury(FundMainTokenTreasurySigningData<'a>),
+    ClaimAgent(ClaimAgentSigningData<'a>),
+    ReleaseAgentClaim(ReleaseAgentClaimSigningData<'a>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -274,6 +296,11 @@ fn sign_main_token_runtime_action_auth_inner(
         public_key.as_str(),
         "main token auth signer public key",
     )?;
+    validate_main_token_action_account_binding(
+        action,
+        account_id.as_str(),
+        Some(public_key.as_str()),
+    )?;
     let payload = build_main_token_action_signing_payload_with_context(
         action,
         account_id.as_str(),
@@ -344,9 +371,15 @@ fn sign_threshold_main_token_runtime_action_auth_inner(
     signer_keypairs: &[(&str, &str)],
 ) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
     ensure_main_token_action_supported(action)?;
-    if matches!(action, runtime::Action::TransferMainToken { .. }) {
+    if matches!(
+        action,
+        runtime::Action::TransferMainToken { .. }
+            | runtime::Action::ClaimAgent { .. }
+            | runtime::Action::ReleaseAgentClaim { .. }
+    ) {
         return Err(MainTokenActionAuthError::InvalidRequest(
-            "main token transfer does not support threshold_ed25519".to_string(),
+            "action requires single-owner ed25519 proof and does not support threshold_ed25519"
+                .to_string(),
         ));
     }
     let validated_chain_id =
@@ -520,6 +553,12 @@ where
                 account_id.as_str(),
                 Some(public_key.as_str()),
             )?;
+            validate_agent_claim_account_and_inline_proof(
+                action,
+                account_id.as_str(),
+                Some(public_key.as_str()),
+                proof.signature.as_deref(),
+            )?;
             before_curve(payload.as_ref().len())?;
             verify_main_token_action_signature(
                 action,
@@ -537,6 +576,15 @@ where
             })
         }
         MainTokenActionAuthScheme::ThresholdEd25519 => {
+            if matches!(
+                action,
+                runtime::Action::ClaimAgent { .. } | runtime::Action::ReleaseAgentClaim { .. }
+            ) {
+                return Err(MainTokenActionAuthError::InvalidRequest(
+                    "agent claim owner auth requires ed25519 proof".to_string(),
+                )
+                .into());
+            }
             let threshold = proof.threshold.ok_or_else(|| {
                 MainTokenActionAuthError::InvalidRequest(
                     "main token auth threshold is required for threshold_ed25519".to_string(),
@@ -731,6 +779,44 @@ fn build_main_token_action_signing_action(
                 memo: memo.as_deref(),
             },
         )),
+        runtime::Action::ClaimAgent {
+            claimer_agent_id,
+            target_agent_id,
+            owner_account_id,
+            ..
+        } => {
+            let owner = owner_account_id.as_deref().ok_or_else(|| {
+                MainTokenActionAuthError::InvalidRequest(
+                    "agent claim owner_account_id is required".to_string(),
+                )
+            })?;
+            Ok(MainTokenActionSigningPayload::ClaimAgent(
+                ClaimAgentSigningData {
+                    claimer_agent_id: claimer_agent_id.as_str(),
+                    target_agent_id: target_agent_id.as_str(),
+                    owner_account_id: owner,
+                },
+            ))
+        }
+        runtime::Action::ReleaseAgentClaim {
+            claimer_agent_id,
+            target_agent_id,
+            owner_account_id,
+            ..
+        } => {
+            let owner = owner_account_id.as_deref().ok_or_else(|| {
+                MainTokenActionAuthError::InvalidRequest(
+                    "agent claim owner_account_id is required".to_string(),
+                )
+            })?;
+            Ok(MainTokenActionSigningPayload::ReleaseAgentClaim(
+                ReleaseAgentClaimSigningData {
+                    claimer_agent_id: claimer_agent_id.as_str(),
+                    target_agent_id: target_agent_id.as_str(),
+                    owner_account_id: owner,
+                },
+            ))
+        }
         _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
             "main token auth is not supported for action {action:?}"
         ))),
@@ -834,6 +920,9 @@ fn validate_main_token_action_account_binding(
                 }
             }
         }
+        runtime::Action::ClaimAgent { .. } | runtime::Action::ReleaseAgentClaim { .. } => {
+            validate_agent_claim_account_and_inline_proof(action, account_id, public_key, None)?;
+        }
         _ => {
             return Err(MainTokenActionAuthError::UnsupportedAction(format!(
                 "main token auth is not supported for action {action:?}"
@@ -886,6 +975,8 @@ fn main_token_action_operation(
             Ok("update_restricted_starter_claim_admin_registry")
         }
         runtime::Action::FundMainTokenTreasury { .. } => Ok("fund_main_token_treasury"),
+        runtime::Action::ClaimAgent { .. } => Ok("claim_agent"),
+        runtime::Action::ReleaseAgentClaim { .. } => Ok("release_agent_claim"),
         _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
             "main token auth is not supported for action {action:?}"
         ))),
@@ -918,6 +1009,10 @@ fn main_token_action_signature_prefix(
         }
         runtime::Action::FundMainTokenTreasury { .. } => {
             Ok(MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX)
+        }
+        runtime::Action::ClaimAgent { .. } => Ok(MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX),
+        runtime::Action::ReleaseAgentClaim { .. } => {
+            Ok(MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX)
         }
         _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
             "main token auth is not supported for action {action:?}"

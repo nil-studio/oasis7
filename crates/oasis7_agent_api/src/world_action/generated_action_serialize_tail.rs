@@ -74,12 +74,22 @@ where
         Action::ClaimAgent {
             claimer_agent_id,
             target_agent_id,
+            owner_account_id,
+            chain_id,
+            nonce,
+            public_key,
+            signature,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[51],
             payloads::ClaimAgentPayload {
                 claimer_agent_id,
                 target_agent_id,
+                owner_account_id,
+                chain_id,
+                nonce,
+                public_key,
+                signature,
             },
         ),
         Action::ClaimStarterOc {
@@ -98,12 +108,22 @@ where
         Action::ReleaseAgentClaim {
             claimer_agent_id,
             target_agent_id,
+            owner_account_id,
+            chain_id,
+            nonce,
+            public_key,
+            signature,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[53],
             payloads::ReleaseAgentClaimPayload {
                 claimer_agent_id,
                 target_agent_id,
+                owner_account_id,
+                chain_id,
+                nonce,
+                public_key,
+                signature,
             },
         ),
         Action::TransferMaterial {

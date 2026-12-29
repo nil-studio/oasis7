@@ -21,9 +21,9 @@
       }
     },
     "all_variants_public_serde_trace": {
-      "byte_len": 107706,
+      "byte_len": 108362,
       "file": "action-all-variants-v1.trace.json",
-      "sha256": "c07d6a75395da7878225c1d0c0a91fd9cb2b715f29dfaedd39d0b070a9dcf31c"
+      "sha256": "508aed0d02be3a55c1dfe9b2fd9f2b660b411bdfbbd22b2b946f3f0b0320dcec"
     },
     "optional_present": {
       "json": {

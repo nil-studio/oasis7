@@ -663,6 +663,11 @@ pub fn new_claim_agent_action(
     events::Action::ClaimAgent {
         claimer_agent_id: claimer_agent_id.into(),
         target_agent_id: target_agent_id.into(),
+        owner_account_id: None,
+        chain_id: None,
+        nonce: None,
+        public_key: None,
+        signature: None,
     }
 }
 
@@ -673,5 +678,10 @@ pub fn new_release_agent_claim_action(
     events::Action::ReleaseAgentClaim {
         claimer_agent_id: claimer_agent_id.into(),
         target_agent_id: target_agent_id.into(),
+        owner_account_id: None,
+        chain_id: None,
+        nonce: None,
+        public_key: None,
+        signature: None,
     }
 }

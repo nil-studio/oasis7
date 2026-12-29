@@ -273,3 +273,106 @@ fn fund_treasury_auth_enforces_oc_pk_ed25519_and_binds_chain_id() {
         .is_err()
     );
 }
+
+#[test]
+fn agent_claim_and_release_owner_auth_enforces_oc_pk_chain_id_nonce_and_inline_roundtrip() {
+    let owner = format!("oc:pk:{V2_PUBLIC_KEY}");
+    let (claim_action, claim_proof) = sign_claim_agent_action(
+        "agent-root",
+        "agent-target",
+        owner.as_str(),
+        "oasis7-main",
+        1,
+        V2_PUBLIC_KEY,
+        V2_PRIVATE_KEY,
+    )
+    .expect("sign claim_agent");
+    assert!(
+        claim_proof
+            .signature
+            .as_deref()
+            .is_some_and(|sig| sig.starts_with(MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX))
+    );
+    let verified =
+        verify_main_token_runtime_action_auth_for_chain(&claim_action, &claim_proof, "oasis7-main")
+            .expect("verify claim_agent");
+    assert_eq!(verified.account_id, owner);
+    assert_eq!(verified.signer_public_keys, vec![V2_PUBLIC_KEY.to_string()]);
+
+    let extracted = extract_inline_agent_claim_auth_proof(&claim_action)
+        .expect("extract inline proof")
+        .expect("claim_agent inline proof");
+    assert_eq!(extracted, claim_proof);
+    verify_main_token_runtime_action_auth_for_chain(&claim_action, &extracted, "oasis7-main")
+        .expect("verify extracted inline proof");
+
+    let (release_action, release_proof) = sign_release_agent_claim_action(
+        "agent-root",
+        "agent-target",
+        owner.as_str(),
+        "oasis7-main",
+        2,
+        V2_PUBLIC_KEY,
+        V2_PRIVATE_KEY,
+    )
+    .expect("sign release_agent_claim");
+    assert!(release_proof.signature.as_deref().is_some_and(|sig| {
+        sig.starts_with(MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX)
+    }));
+    verify_main_token_runtime_action_auth_for_chain(&release_action, &release_proof, "oasis7-main")
+        .expect("verify release_agent_claim");
+
+    // Cross-domain replay, wrong chain_id, non-canonical account_id, signer mismatch, and nonce=0 must fail.
+    assert!(
+        verify_main_token_runtime_action_auth_for_chain(
+            &release_action,
+            &claim_proof,
+            "oasis7-main"
+        )
+        .is_err()
+    );
+    assert!(
+        verify_main_token_runtime_action_auth_for_chain(
+            &claim_action,
+            &claim_proof,
+            "oasis7-testnet"
+        )
+        .is_err()
+    );
+    assert!(
+        sign_claim_agent_action(
+            "agent-root",
+            "agent-target",
+            "agent-root",
+            "oasis7-main",
+            1,
+            V2_PUBLIC_KEY,
+            V2_PRIVATE_KEY,
+        )
+        .is_err()
+    );
+    assert!(
+        sign_claim_agent_action(
+            "agent-root",
+            "agent-target",
+            owner.as_str(),
+            "oasis7-main",
+            0,
+            V2_PUBLIC_KEY,
+            V2_PRIVATE_KEY,
+        )
+        .is_err()
+    );
+    assert!(
+        sign_claim_agent_action(
+            "agent-root",
+            "agent-target",
+            owner.as_str(),
+            "oasis7-main",
+            1,
+            LEGACY_V1_PUBLIC_KEY,
+            LEGACY_V1_PRIVATE_KEY,
+        )
+        .is_err()
+    );
+}
