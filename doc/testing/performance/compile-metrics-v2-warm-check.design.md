@@ -615,7 +615,7 @@ Keep three conditions separate: cold dependencies, warm dependencies with worksp
 For the production native root set, the canonical timed command is:
 
 ```bash
-env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo build --locked --timings --profile ecs --message-format=json-render-diagnostics -p oasis7_chain_runtime -p oasis7_launcher_backend -p oasis7_runtime_host -p oasis7_game_client --bin oasis7_chain_runtime --bin oasis7_game_launcher --bin oasis7_session_worker --bin oasis7_game_client
+env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo build --locked --timings --profile ecs --message-format=json-render-diagnostics -p oasis7_chain_entry -p oasis7_launcher_backend -p oasis7_runtime_host -p oasis7_game_client --bin oasis7_chain_runtime --bin oasis7_game_launcher --bin oasis7_session_worker --bin oasis7_game_client
 ```
 
 Preserve JSON stdout, rendered compiler diagnostics, Cargo timing HTML and an external wall-clock/resource report outside the scanned checkout. Identify each compiler artifact by package ID, target name/kind, resolved features and profile, then record its `fresh` value. Keep binary package source identity validation separate from Cargo freshness. Timing HTML distinguishes frontend/codegen where available; unavailable fields are unknown rather than zero. If LLVM inspection is needed to establish concrete codec ownership, retain its exact invocation/profile and actual unit/symbol evidence separately; moving a type alias does not establish code-generation consolidation.
@@ -660,7 +660,7 @@ Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；承接 [跨入口构�
 | 入口 | 当前命令与主要配置 | 已有复用及适用边界 |
 | --- | --- | --- |
 | 普通 PR | `ci-tests.sh required --group oasis7_required --plan ...`；fast inline 使用计划中的 package/target/features，回退由 `ci-test-artifacts.py` 产出 `--no-run` 测试与所需 Viewer/snapshot 变体；CI incremental=0、dev/test debug=0 | 已有依赖 cache 与 `ordinary` workspace overlay；非 inline 消费同候选测试包。定向计划是否约束实际 Cargo 目标须核对 argv 和单元清单，不能仅看选中的逻辑组 |
-| Formal 构建与消费者 | `ci-test-artifacts.py build --scope formal`；core 为 `oasis7`、`oasis7_chain_runtime` 的 `--lib --bins --features test_tier_required,ci_formal_required_features --no-run`，另含 runtime、release endpoint 与 distfs 变体 | `formal` overlay 与真实测试产物有独立身份；core 与普通测试的 features/cfg 不必相同。`storage` 才另设 dev/test opt-level=2，不把它当作整个 Formal 的 profile |
+| Formal 构建与消费者 | `ci-test-artifacts.py build --scope formal`；core 为 `oasis7`、`oasis7_chain_entry`、`oasis7_chain_runtime` 的 `--lib --bins --features test_tier_required,ci_formal_required_features --no-run`，另含 runtime、release endpoint 与 distfs 变体 | `formal` overlay 与真实测试产物有独立身份；core 与普通测试的 features/cfg 不必相同。`storage` 才另设 dev/test opt-level=2，不把它当作整个 Formal 的 profile |
 | ECS native 包 | 三个生产 binary 的 `--profile ecs` 构建；profile 继承 release，opt-level=3、strip=symbols、lto=false、codegen-units=16；workflow native jobs 默认 2，测量 jobs 独立固定 | 已有依赖层及 ECS workspace overlay；与 dev/test 产物不能直接互换。ECS 的 producer/consumer 真实性与净收益由原缓存验收继续负责 |
 | 本地开发 | `cargo-dev.sh` 的 lean check/clippy 使用 debug=0、incremental=1；lean build/test/run 在有 sccache 时 incremental=0，否则为 1；debug 模式为 debug=2、incremental=1；显式非 dev/test profile 保留调用者设置 | 各 worktree 使用自己的 target。跨工作区仅观测既有 sccache 支持的编译复用，不共享 target，不预设最终链接或所有 proc-macro 可命中 |
 | Compile Metrics 观察面 | 既有 V2 harness 归一化为 incremental=0、dev/test debug=0、无 `RUSTC_WRAPPER`，同 checkout 内 cold 后接相同的 no-op `cargo check` | 证明该固定 check 的局部成本；不直接代表本地增量、Formal 测试构建或 ECS link 的复用 |
