@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidSourceRevocation;
 fn bounded(v: &str) -> bool {
-    !v.trim().is_empty() && v.len() <= 256
+    !v.trim().is_empty() && v.len() <= 256 && !v.chars().any(char::is_control)
 }
 fn hex(v: &str) -> bool {
     v.len() == 64
@@ -563,6 +563,21 @@ mod tests {
             let mut other = json.clone();
             other[field] = value;
             assert!(serde_json::from_value::<SourceRevocationCheckpointV1>(other).is_err());
+        }
+    }
+
+    #[test]
+    fn bounded_rejects_control_characters() {
+        assert!(super::bounded("cred:session-01"));
+        for bad in [
+            "",
+            "   ",
+            "cred\0id",
+            "status\ninjected",
+            "auth\x1b",
+            "sess\x7f",
+        ] {
+            assert!(!super::bounded(bad), "unexpectedly accepted {bad:?}");
         }
     }
 }

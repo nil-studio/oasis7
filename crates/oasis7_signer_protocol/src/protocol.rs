@@ -358,17 +358,26 @@ fn check_schema(schema_version: &str) -> Result<(), ProtocolError> {
     Ok(())
 }
 
+fn validate_context_field(label: &str, value: &str) -> Result<(), ProtocolError> {
+    if value.is_empty()
+        || value.len() > 128
+        || value.trim() != value
+        || value.chars().any(char::is_control)
+    {
+        return Err(ProtocolError::InvalidOwned(format!(
+            "{label} must be non-empty, trimmed, free of control characters, and at most 128 bytes"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_context(context: &SignContext) -> Result<(), ProtocolError> {
     for (label, value) in [
         ("deployment_id", context.deployment_id.as_str()),
         ("network_id", context.network_id.as_str()),
         ("task_uid", context.task_uid.as_str()),
     ] {
-        if value.trim().is_empty() || value.len() > 128 {
-            return Err(ProtocolError::InvalidOwned(format!(
-                "{label} must be non-empty and at most 128 bytes"
-            )));
-        }
+        validate_context_field(label, value)?;
     }
     if context.source_head_oid.len() != 40
         || !context
@@ -392,11 +401,7 @@ pub(crate) fn validate_context(context: &SignContext) -> Result<(), ProtocolErro
         ("receipt_id", context.protocol_context.receipt_id.as_str()),
         ("nonce", context.protocol_context.nonce.as_str()),
     ] {
-        if value.trim().is_empty() || value.len() > 128 {
-            return Err(ProtocolError::InvalidOwned(format!(
-                "{label} must be non-empty and at most 128 bytes"
-            )));
-        }
+        validate_context_field(label, value)?;
     }
     Ok(())
 }
@@ -406,4 +411,50 @@ fn validate_optional_id(value: Option<&str>) -> Result<(), ProtocolError> {
         validate_id(value)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_context() -> SignContext {
+        SignContext {
+            deployment_id: "testnet-a".to_owned(),
+            network_id: "network-01".to_owned(),
+            task_uid: "task_0123456789abcdef0123456789abcdef".to_owned(),
+            source_head_oid: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            protocol_context: RollbackProtocolContext {
+                authority_id: "authority-01".to_owned(),
+                rollback_ticket: "ticket-01".to_owned(),
+                receipt_id: "receipt-01".to_owned(),
+                nonce: "nonce-01".to_owned(),
+            },
+        }
+    }
+
+    #[test]
+    fn validate_context_rejects_control_chars_and_outer_whitespace() {
+        assert!(validate_context(&sample_context()).is_ok());
+
+        for bad in [
+            "dep\0id",
+            "dep\nid",
+            "dep\x1bid",
+            "dep\x7fid",
+            " dep",
+            "dep ",
+            "   ",
+        ] {
+            let mut ctx = sample_context();
+            ctx.deployment_id = bad.to_owned();
+            assert!(
+                validate_context(&ctx).is_err(),
+                "accepted deployment_id {bad:?}"
+            );
+
+            let mut ctx2 = sample_context();
+            ctx2.protocol_context.nonce = bad.to_owned();
+            assert!(validate_context(&ctx2).is_err(), "accepted nonce {bad:?}");
+        }
+    }
 }

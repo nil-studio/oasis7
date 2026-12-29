@@ -208,7 +208,7 @@ pub enum ApprovedRoutingV1 {
     Routes { route_ids: Vec<String> },
 }
 fn bounded(value: &str) -> bool {
-    !value.trim().is_empty() && value.len() <= 256
+    !value.trim().is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
 }
 fn hex_digest(value: &str) -> bool {
     value.len() == 64
@@ -876,6 +876,22 @@ mod tests {
                 err.to_string().contains(expected),
                 "unexpected error for {invalid:?}: {err}"
             );
+        }
+    }
+
+    #[test]
+    fn bounded_rejects_control_characters() {
+        assert!(super::bounded("route-smelter-01"));
+        for bad in [
+            "",
+            "   ",
+            "ref\0id",
+            "ref\nid",
+            "ref\r\nid",
+            "ref\x1b[31m",
+            "ref\x7f",
+        ] {
+            assert!(!super::bounded(bad), "unexpectedly accepted {bad:?}");
         }
     }
 }
