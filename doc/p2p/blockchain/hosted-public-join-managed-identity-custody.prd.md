@@ -317,14 +317,14 @@ Trace ID: O7-REQ-eceb5bd0-3ef8-4fee-b21d-1e191fc5ae8b
 2. **管理账号**。管理员按环境查目录、登记、改名、轮换、停启、收缩或撤销授权、查回执和导出。切换不携带前一环境的输入或结果。两个标签页可独立工作，即使账号同名也不能串写。敏感变更确认时显示目标环境和受影响对象。
 3. **新增环境**。平台管理员在线选择已批准的身份来源和资源范围，指定唯一环境 ID 与名称，确认限额和到期时间。系统自动分配独立资源，显示准备进度、结果和原操作回执。正常创建无需手工复制部署。资源不足说明解除条件，失败重试不得新占第二份资源或误接入已有目录。
 4. **停用与恢复**。停用前告知影响。确认停用后阻断该环境的账号维护和消费，保留受权审计、历史用量及原操作查询。恢复不得复活旧授权、令牌或会话。其他环境持续可用。停用不注销游戏身份，不删除环境。
-5. **接入存量**。三个现有环境逐个接入。保留独立目录、密钥、历史与消费者地址。管理页、导出、公开说明及客户端使用相同的真实环境标识。管理入口切换不能扩大原权限、刷新预算或中断有效消费者会话。
+5. **一次性切换**。测试、B1、正式逐站批准退役。旧账号服务的目录、凭据、授权、会话、回执与未决操作全部作废，不迁移、不重放、不恢复旧站。旧库封存，不物理删除，不注销独立的游戏身份。仅保留真实环境标识，管理页、导出、公开说明与客户端保持一致。新站用独立资源和另批的服务预算从空目录开始，管理员重新登录、登记和授权，消费者更换地址和凭据。此规则不适用于新站的日常启停或故障恢复。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[环境选择、管理授权与生命周期](hosted-public-join-managed-identity-custody.design.md#account-service-multi-environment)
-- 实现状态：未实现
-- 实现与验证依据：[统一后台验收方法](../../testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)。[#10857 的 B1 验收](https://github.com/nil-studio/oasis7/issues/10857#issuecomment-8093861388)只证明独立站点可用。
-- 核对日期与基线：`2026-12-26`，`nil-studio/oasis7@39b2b145512405377ab1f09813ad11da99333e6c`
-- 剩余范围：[#11149](https://github.com/nil-studio/oasis7/issues/11149) 跟踪统一后台实现、存量接入、回滚与线上验收。
+- 实现状态：部分实现
+- 实现与验证依据：[环境管理](https://github.com/nil-studio/oasis7/pull/11372)、[公开环境标识](https://github.com/nil-studio/oasis7/pull/11393)、[统一后台验收方法](../../testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)。[#10857 的 B1 验收](https://github.com/nil-studio/oasis7/issues/10857#issuecomment-8093861388)只证明独立站点可用。
+- 核对日期与基线：`2026-12-29`，`nil-studio/oasis7@95751de979c99346ffd6b74848a282ae7ba933ed`
+- 剩余范围：[#11149](https://github.com/nil-studio/oasis7/issues/11149) 跟踪旧站退役、消费凭据发放、保留 ID 的空站初始化、切换和线上验收。
 
 <a id="retired-cloud-custody-requirements"></a>
 ## 7. 已退役要求的定位
