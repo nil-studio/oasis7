@@ -61,10 +61,7 @@ fn action_kind_valid(kind: &str) -> bool {
         Some(
             DelegatedActionKindV1::MoveAgent
                 | DelegatedActionKindV1::TransferMaterial
-                | DelegatedActionKindV1::BuildFactory
                 | DelegatedActionKindV1::ScheduleRecipe
-                | DelegatedActionKindV1::WorldRule
-                | DelegatedActionKindV1::SiteBeacon
         )
     )
 }
