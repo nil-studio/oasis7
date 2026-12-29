@@ -1,4 +1,5 @@
 import { consumeWorldFeed, requestWorldFeedState } from "./world_feed_state.js";
+import { trySendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 export function createWorldFeedTransport({ getSocket, getState, render, requestSnapshot, sendJson }) {
   let generation = 0;
@@ -59,20 +60,25 @@ export function createWorldFeedTransport({ getSocket, getState, render, requestS
     }
     clearContinuation();
     const previous = state.worldFeed;
-    state.worldFeed = requestWorldFeedState(previous, { cursor, limit });
-    try {
-      sendJson({
+    const sent = trySendGuardedJson(
+      sendJson,
+      {
         type: "request_world_feed",
         cursor: cursor == null ? null : String(cursor),
         limit,
-      });
-    } catch (_) {
-      state.worldFeed = { ...previous, requestInFlight: false };
-      render();
-      return false;
-    }
-    render();
-    return true;
+      },
+      {
+        onBeforeSend: () => {
+          state.worldFeed = requestWorldFeedState(previous, { cursor, limit });
+        },
+        onRollback: () => {
+          state.worldFeed = { ...previous, requestInFlight: false };
+          render();
+        },
+        onAfterSend: render,
+      },
+    );
+    return sent;
   }
 
   function handleWorldFeed(feed, sourceSocket = null) {

@@ -18,6 +18,7 @@ import { createViewerFeedbackModule } from "./viewer_feedback_module.js";
 import { createViewerHostedAuthStateModule } from "./viewer_hosted_auth_state_module.js";
 import { createViewerHostedTestLoginModule } from "./viewer_hosted_test_login_module.js";
 import { scheduleCanonicalGoalPending, applyCommittedChatAck, canonicalAckMatches } from "./viewer_canonical_goal_module.js";
+import { trySendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 import { createViewerHostedLoginRegistrationBridge } from "./viewer_hosted_login_registration_bridge.js";
 import { createViewerAgentChatAuthModule } from "./viewer_agent_chat_auth_module.js";
 import { createViewerHostedSessionRefreshModule } from "./viewer_hosted_session_refresh_module.js";
@@ -765,7 +766,7 @@ function extractAgentSpokeEntry(event) {
 }
 
 function requestSnapshotSafe() {
-  try { sendJson({ type: "request_snapshot" }); return true; } catch (_) { return false; }
+  return trySendGuardedJson(sendJson, { type: "request_snapshot" });
 }
 
 function createSemanticFeedback(kind, action, agentId, extra = {}) {

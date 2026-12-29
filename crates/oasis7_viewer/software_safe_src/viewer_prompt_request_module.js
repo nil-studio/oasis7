@@ -1,6 +1,7 @@
 import { authConnectionGeneration } from "./viewer_auth_session_module.js";
 import { promptProtocolGate } from "./viewer_prompt_control_module.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 export function createViewerPromptRequestModule({
   state,
@@ -189,9 +190,9 @@ export function createViewerPromptRequestModule({
         feedback.requestId = request.request_id;
         feedback.requestAuthNonce = commandRequest.auth?.nonce;
         feedback.submittedDraft = promptDraftValuesForRequest(request);
-        sendJson({ type: "prompt_control", command: { mode: normalizedMode, request: commandRequest } });
-        schedulePromptControlAckTimeout(feedback);
-        render();
+        sendGuardedJson(sendJson, { type: "prompt_control", command: { mode: normalizedMode, request: commandRequest } }, {
+          onAfterSend: () => { schedulePromptControlAckTimeout(feedback); render(); },
+        });
       },
     });
     render();

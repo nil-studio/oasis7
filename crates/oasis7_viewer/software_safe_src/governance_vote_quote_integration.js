@@ -1,54 +1,46 @@
+import { executeSignedQuoteRequest } from "./transport_session/signed_quote_request_runner.js";
+
 export function createGovernanceVoteQuoteIntegration({ buildAuthEnvelope, clone, ensureHostedPlayerAuthAvailable, ensureRegisteredPlayerSession, getSocket, nextAuthNonce, sendJson, signAuthPayload, state }) {
   let requestGeneration = 0;
   const requestKey = (proposal, option, weight) => `${proposal}|${option}|${weight}`;
   const nonceMatches = (pending, payload) => pending?.requestAuthNonce == null || payload?.request_auth_nonce == null || payload.request_auth_nonce === pending.requestAuthNonce;
 
-  async function requestGovernanceVoteQuote(proposalKey, option, weight) {
-    if (state.governanceVoteQuoteRequest?.status === "pending") return { ok: false, reason: "governance quote request is already pending" };
-    const proposal = String(proposalKey || "").trim(); const choice = String(option || "").trim(); const voteWeight = Number(weight);
-    if (!proposal || !choice || !Number.isSafeInteger(voteWeight) || voteWeight < 1) {
-      const reason = "governance quote requires a proposal, option, and positive vote weight";
-      state.governanceVoteQuoteRequest = { status: "error", error: reason };
-      return { ok: false, reason };
-    }
-    const socket = getSocket();
-    if (!socket || socket.readyState !== WebSocket.OPEN) {
-      const reason = "governance quote requires a connected viewer websocket";
-      state.governanceVoteQuoteRequest = { status: "error", error: reason };
-      return { ok: false, reason };
-    }
-    const generation = ++requestGeneration;
-    try {
-      await ensureHostedPlayerAuthAvailable();
-      if (generation !== requestGeneration) return { ok: false, reason: "governance quote request superseded" };
-      const auth = state.auth; const agent = String(auth?.boundAgentId || "").trim();
-      if (!auth?.available || !agent) {
-        const reason = auth?.error || "governance quote requires an active bound player session";
-        state.governanceVoteQuoteRequest = { status: "error", error: reason };
-        return { ok: false, reason };
-      }
-      await ensureRegisteredPlayerSession(agent);
-      if (generation !== requestGeneration) return { ok: false, reason: "governance quote request superseded" };
-      const request = { proposal_key: proposal, option: choice, weight: voteWeight, player_id: auth.playerId, public_key: auth.publicKey };
-      const nonce = nextAuthNonce();
-      const payload = buildAuthEnvelope({ operation: "gameplay_action", action_id: "quote_governance_vote", target_agent_id: `proposal_key:${proposal}|option:${choice}|weight:${voteWeight}`, player_id: auth.playerId, public_key: auth.publicKey, nonce });
-      request.auth = { scheme: "ed25519", player_id: auth.playerId, public_key: auth.publicKey, nonce, signature: await signAuthPayload(payload, auth) };
-      if (generation !== requestGeneration) return { ok: false, reason: "governance quote request superseded" };
-      const latestSocket = getSocket(); const sameLiveSocket = typeof socket.addEventListener === "function" ? latestSocket === socket : true; if (!latestSocket || latestSocket.readyState !== WebSocket.OPEN || socket.readyState !== WebSocket.OPEN || !sameLiveSocket) {
-        const reason = "governance quote requires a connected viewer websocket";
-        state.governanceVoteQuoteRequest = { status: "error", error: reason };
-        return { ok: false, reason };
-      }
-      state.governanceVoteQuote = null;
-      state.governanceVoteQuoteRequest = { status: "pending", error: null, proposalKey: proposal, requestKey: requestKey(proposal, choice, voteWeight), requestAuthNonce: nonce };
-      sendJson({ type: "quote_governance_vote", request });
-      return { ok: true, request: clone(request) };
-    } catch (error) {
-      if (generation !== requestGeneration) return { ok: false, reason: "governance quote request superseded" };
-      const reason = String(error);
-      state.governanceVoteQuoteRequest = { status: "error", error: reason };
-      return { ok: false, reason };
-    }
+  function requestGovernanceVoteQuote(proposalKey, option, weight) {
+    return executeSignedQuoteRequest({
+      state, getSocket, sendJson, clone, buildAuthEnvelope, nextAuthNonce, signAuthPayload,
+      ensureHostedPlayerAuthAvailable, ensureRegisteredPlayerSession,
+      getGeneration: () => requestGeneration, bumpGeneration: () => ++requestGeneration,
+      getRequestState: () => state.governanceVoteQuoteRequest,
+      setRequestState: (next) => { state.governanceVoteQuoteRequest = next; },
+      clearQuote: () => { state.governanceVoteQuote = null; },
+      rejectWhenPendingReason: "governance quote request is already pending",
+      disconnectedReason: "governance quote requires a connected viewer websocket",
+      supersededReason: "governance quote request superseded",
+      validateInput: () => {
+        const proposal = String(proposalKey || "").trim();
+        const choice = String(option || "").trim();
+        const voteWeight = Number(weight);
+        if (!proposal || !choice || !Number.isSafeInteger(voteWeight) || voteWeight < 1) {
+          return { ok: false, reason: "governance quote requires a proposal, option, and positive vote weight" };
+        }
+        return { ok: true, data: { proposal, choice, voteWeight } };
+      },
+      resolveSessionAgent: (s) => {
+        const agent = String(s.auth?.boundAgentId || "").trim();
+        if (!s.auth?.available || !agent) return { ok: false, reason: s.auth?.error || "governance quote requires an active bound player session" };
+        return { ok: true, agentId: agent };
+      },
+      actionId: "quote_governance_vote",
+      messageType: "quote_governance_vote",
+      buildRequestAndSigningTarget: ({ data }) => ({
+        requestFields: { proposal_key: data.proposal, option: data.choice, weight: data.voteWeight },
+        signingTarget: `proposal_key:${data.proposal}|option:${data.choice}|weight:${data.voteWeight}`,
+      }),
+      buildPendingExtras: ({ data }) => ({
+        proposalKey: data.proposal,
+        requestKey: requestKey(data.proposal, data.choice, data.voteWeight),
+      }),
+    });
   }
 
   function handleGovernanceVoteQuote(quote) {
