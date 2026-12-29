@@ -3,9 +3,6 @@ mod auth;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use crate::gameplay_actions;
 mod protocol;
-#[cfg(all(not(target_arch = "wasm32"), test, feature = "test_tier_full"))]
-#[path = "tests/qa_conformance_test_support.rs"]
-mod qa_conformance;
 #[cfg(not(target_arch = "wasm32"))]
 mod runtime_live;
 #[cfg(all(
