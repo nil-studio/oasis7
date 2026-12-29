@@ -56,7 +56,7 @@ export function BrowserDeviceModelPanel(props) {
     <label class="model-connection-panel__check"><input type="checkbox" checked={consent()} disabled={!ready() || busy() || availability() !== "available" || snapshot()?.phase === "running"} onChange={event => setConsent(event.currentTarget.checked)} />
       {tr("同意最多两次本地工具检查，消耗设备资源，不写游戏世界，不下载模型。", "Consent to at most two local tool-check calls using device resources; no world writes or model download.")}</label>
     <div class="model-connection-panel__actions">
-      <button type="button" disabled={!ready() || busy() || !consent() || availability() !== "available" || snapshot()?.phase === "running"} onClick={() => void run((session, signal) => session.probe(snapshot().revision, { confirmed: true, signal }))}>{tr("检查本地模型连接", "Check local model connection")}</button>
+      <button type="button" disabled={!ready() || busy() || !consent() || !snapshot() || availability() !== "available" || snapshot()?.phase === "running"} onClick={() => { const current = snapshot(); if (!current) return; void run((session, signal) => session.probe(current.revision, { confirmed: true, signal })); }}>{tr("检查本地模型连接", "Check local model connection")}</button>
       <button type="button" onClick={stop}>{tr("停止设备模型检查与新决策", "Stop device check and new decisions")}</button>
     </div>
     <p>{tr("运行预算：最多 8 次调用、131072 UTF-8 字节预留、120 秒；每次输出最多 8192 字节。未知用量保留预留，不自动回退。", "Run limits: at most 8 calls, 131072 reserved UTF-8 bytes and 120 seconds; at most 8192 output bytes per call. Unknown usage remains reserved; no automatic fallback.")}</p>

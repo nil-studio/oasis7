@@ -61,7 +61,7 @@
         <p class="eyebrow">Project Overview</p>
         <h1>oasis7 项目总览</h1>
         <p class="subtitle">
-          这是一份白皮书式长说明。它面向第一次接触 `oasis7` 的读者，用来回答几个最基本的问题：
+          这是一份白皮书式长说明。它面向第一次接触 <code>oasis7</code> 的读者，用来回答几个最基本的问题：
           这个项目是什么，为什么值得做，玩家扮演什么角色，世界如何运转，以及当前公开边界到底到哪一步。
         </p>
         <div class="cta-row">
@@ -79,7 +79,7 @@
       <section id="summary" class="section" data-reveal>
         <h2>一句话总览</h2>
         <p class="section-intro">
-          `oasis7` 是一个文明模拟游戏。设计目标是让 LLM 驱动的 Agent 在持续运行的小行星带世界里采集、生产、交易、协作、治理；
+          <code>oasis7</code> 是一个文明模拟游戏。设计目标是让 LLM 驱动的 Agent 在持续运行的小行星带世界里采集、生产、交易、协作、治理；
           资源、制度和去中心化共识都不是背景板，而是真会限制行为的东西。
         </p>
         <div class="grid cards-2">
@@ -97,7 +97,7 @@
           </article>
           <article class="card">
             <h3>这页不替代什么</h3>
-            <p>这页只承担解释职责，不替代 `README.md`、`doc/product/world-rules-core-gameplay/prd.md`、`doc/core/prd.md`、`doc/game/**` 和各模块 PRD / project 真值。</p>
+            <p>这页只承担解释职责，不替代 <code>README.md</code>、<code>doc/product/world-rules-core-gameplay/prd.md</code>、<code>doc/core/prd.md</code>、<code>doc/game/**</code> 和各模块 PRD / project 真值。</p>
           </article>
         </div>
       </section>
@@ -113,7 +113,7 @@
             <p>Agent 很会说，但世界规则像演示脚本，没有资源守恒、时间推进和可审计状态，玩家更像在拉木偶线。</p>
           </article>
           <article class="card">
-            <h3>`oasis7` 的做法</h3>
+            <h3><code>oasis7</code> 的做法</h3>
             <p>先把几个硬问题摆在前面：时间是否持续推进、能源与计算有没有成本、玩家影响力边界在哪里、规则能不能演化、状态变化是否可记录与回放。</p>
           </article>
         </div>
@@ -138,7 +138,7 @@
           </article>
           <article class="card">
             <h3>创作者的位置</h3>
-            <p>创作者不只是消费者。后面如果条件成熟，创作者应该能发布自己的 `mod / 模块`，围绕不同规则组织不同玩法。</p>
+            <p>创作者不只是消费者。后面如果条件成熟，创作者应该能发布自己的 <code>mod / 模块</code>，围绕不同规则组织不同玩法。</p>
           </article>
           <article class="card">
             <h3>目标态边界</h3>
@@ -148,7 +148,7 @@
         <div class="grid cards-2">
           <article class="card">
             <h3>第一阶段：开放世界沙盒游戏</h3>
-            <p>先把参与感、探索欲和成就感做扎实，让玩家愿意在同一个持续世界里待下来，也让创作者开始能用 `mod / 模块` 组织玩法。</p>
+            <p>先把参与感、探索欲和成就感做扎实，让玩家愿意在同一个持续世界里待下来，也让创作者开始能用 <code>mod / 模块</code> 组织玩法。</p>
           </article>
           <article class="card">
             <h3>第二阶段：开放世界游戏平台</h3>
@@ -185,7 +185,7 @@
       <section class="section" data-reveal>
         <h2>技术底座为什么这样搭</h2>
         <p class="section-intro">
-          `oasis7` 的高层架构由 `LLM Agents -> World Runtime`（按需挂接可选 `WASM Modules`）与底层权威层构成：Stage S1 采用受控单权威持久提交与存储，未来 Stage S2 / M5 演进至多验证人 BFT 共识层与分布式存储/网络（以下为源码与设计说明，不作为线上部署证据）。
+          <code>oasis7</code> 的高层架构由 <code>LLM Agents -> World Runtime</code>（按需挂接可选 <code>WASM Modules</code>）与底层权威层构成：Stage S1 采用受控单权威持久提交与存储，未来 Stage S2 / M5 演进至多验证人 BFT 共识层与分布式存储/网络（以下为源码与设计说明，不作为线上部署证据）。
         </p>
         <div class="grid cards-2">
           <article class="card">

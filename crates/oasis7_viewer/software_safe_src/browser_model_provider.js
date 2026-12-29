@@ -80,7 +80,7 @@ async function readBounded(response) {
    result += decoder.decode(value, { stream: true });
   }
   result += decoder.decode();
- } finally { try { await reader.cancel(); } catch { /* no upstream diagnostics */ } }
+ } finally { try { void reader.cancel().catch(() => {}); } catch { /* no upstream diagnostics */ } }
  try { return JSON.parse(result); } catch { fail("protocol_incompatible"); }
 }
 export function validateBrowserModelInputs({ messages, tools, maxOutputTokens }) {

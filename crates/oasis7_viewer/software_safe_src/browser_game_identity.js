@@ -9,20 +9,29 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { st
   let opening;
   const open = () => {
     if (!indexedDB?.open) return Promise.reject(new BrowserGameStorageError("indexeddb_unavailable"));
-    if (!opening) opening = new Promise((resolve, reject) => {
-      let request;
-      try { request = indexedDB.open("oasis7-browser-game-v1", 1); }
-      catch { reject(new BrowserGameStorageError("indexeddb_unavailable")); return; }
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains("records")) request.result.createObjectStore("records");
-      };
-      request.onsuccess = () => { const db = request.result;
-        db.onversionchange = () => { db.close(); opening = undefined; };
-        resolve(db);
-      };
-      request.onerror = () => reject(new BrowserGameStorageError("indexeddb_unavailable"));
-      request.onblocked = () => reject(new BrowserGameStorageError("indexeddb_blocked"));
-    });
+    if (!opening) {
+      const attempt = new Promise((resolve, reject) => {
+        const failOpen = (code) => {
+          if (opening === attempt) opening = undefined;
+          reject(new BrowserGameStorageError(code));
+        };
+        let request;
+        try { request = indexedDB.open("oasis7-browser-game-v1", 1); }
+        catch { failOpen("indexeddb_unavailable"); return; }
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains("records")) request.result.createObjectStore("records");
+        };
+        request.onsuccess = () => { const db = request.result;
+          db.onversionchange = () => { db.close(); if (opening === attempt) opening = undefined; };
+          resolve(db);
+        };
+        request.onerror = () => failOpen("indexeddb_unavailable");
+        request.onblocked = () => failOpen("indexeddb_blocked");
+      });
+      // Handle synchronous rejection inside executor when opening wasn't assigned yet.
+      attempt.catch(() => { if (opening === attempt) opening = undefined; });
+      opening = attempt;
+    }
     return opening;
   };
   const transaction = async (key, mutate) => {

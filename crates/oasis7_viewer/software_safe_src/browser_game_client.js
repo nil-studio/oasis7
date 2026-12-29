@@ -152,7 +152,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
    let text = "", size = 0;
    try { for (;;) { const { value, done } = await reader.read(); if (done) break; size += value.byteLength; if (size > 2 * 1024 * 1024) fail("game_response_limit"); text += decoder.decode(value, { stream: true }); } text += decoder.decode(); }
-   finally { try { await reader.cancel(); } catch { /* no raw errors */ } }
+   finally { try { void reader.cancel().catch(() => {}); } catch { /* no raw errors */ } }
    signed = text;
    }
    const formalLookup = gateway.formal && path === WORLD_PATHS.lookup;

@@ -908,7 +908,7 @@
   document.querySelectorAll("[data-package-validation-copy]").forEach((node) => {
     const recordedCopy = node.textContent;
     const refresh = () => {
-      const tag = node.closest(".preview-validation").querySelector("[data-package-candidate-tag]");
+      const tag = node.closest(".preview-validation")?.querySelector("[data-package-candidate-tag]");
       if (tag) tag.textContent = releaseCandidate ? releaseCandidate.tag : node.dataset.verifiedRelease;
       if (!releaseCandidate || releaseCandidate.tag === node.dataset.verifiedRelease) { node.textContent = recordedCopy; return; }
       node.textContent = document.documentElement.lang.startsWith("zh")
