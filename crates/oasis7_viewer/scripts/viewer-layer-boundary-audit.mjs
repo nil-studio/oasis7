@@ -36,29 +36,8 @@ export const KNOWN_LAYER_DEBT = Object.freeze([
   { relPath: "crates/oasis7_viewer/software_safe_src/legacy_core.js", rule: "l0-raw-set-interval", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
   { relPath: "crates/oasis7_viewer/software_safe_src/pixel_world_visual_fixture.js", rule: "l0-raw-set-interval", maxHits: 2, owner: "viewer_engineer", trackingIssue: "#11486" },
 
-  // L1 raw sendJson( callers -> migrate to software_safe_src/transport_session/ (#11486)
-  { relPath: "crates/oasis7_viewer/software_safe_src/fragment_refill_preview_request.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/governance_vote_quote_integration.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/legacy_core.js", rule: "l1-raw-send-json", maxHits: 6, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/market_quote_decision_integration.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/power_sale_quote_request.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/power_survival_quote_request.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/product_validation_quote_request.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_request.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/transfer_material_quote_request.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_authoritative_recovery_module.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_canonical_goal_module.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_canonical_owner_read_module.js", rule: "l1-raw-send-json", maxHits: 2, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_gameplay_action_module.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_lifecycle_module.js", rule: "l1-raw-send-json", maxHits: 2, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_live_control_and_auth_proof_module.js", rule: "l1-raw-send-json", maxHits: 4, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_prompt_request_module.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_safe_alternative_module.js", rule: "l1-raw-send-json", maxHits: 2, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_semantic_queue_chat_module.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_session_register_module.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/viewer_ws_transport_module.js", rule: "l1-raw-send-json", maxHits: 3, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/war_declaration_quote_integration.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
-  { relPath: "crates/oasis7_viewer/software_safe_src/world_feed_transport.js", rule: "l1-raw-send-json", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
+  // L1 raw sendJson( facade bridge remaining after #11497 -> migrate/retire with #11486
+  { relPath: "crates/oasis7_viewer/software_safe_src/legacy_core.js", rule: "l1-raw-send-json", maxHits: 5, owner: "viewer_engineer", trackingIssue: "#11486" },
 
   // L3 (.jsx) direct legacy_core.js imports -> migrate to domain_models/viewer_state_selectors.js (#11486)
   { relPath: "crates/oasis7_viewer/software_safe_src/beacon_crisis_inspector_card.jsx", rule: "l3-jsx-legacy-core-import", maxHits: 1, owner: "viewer_engineer", trackingIssue: "#11486" },
