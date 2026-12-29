@@ -49,7 +49,9 @@ export function pixelWorldHotspotStyle(
     top: `${22 + (Math.floor(index / 4) * 16)}%`,
   };
   const position = hotspot?.pos;
-  if (!position || !worldBounds) {
+  const stageWidth = Number(stageSize?.width);
+  const stageHeight = Number(stageSize?.height);
+  if (!position || !worldBounds || !(stageWidth > 0 && stageHeight > 0)) {
     return {
       ...fallback,
       width: `${PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX}px`,
@@ -58,11 +60,11 @@ export function pixelWorldHotspotStyle(
     };
   }
 
-  const point = toCanvasPoint(position, worldBounds, stageSize.width, stageSize.height, cameraState);
+  const point = toCanvasPoint(position, worldBounds, stageWidth, stageHeight, cameraState);
 
   return {
-    left: `${(point.x / stageSize.width) * 100}%`,
-    top: `${(point.y / stageSize.height) * 100}%`,
+    left: `${(point.x / stageWidth) * 100}%`,
+    top: `${(point.y / stageHeight) * 100}%`,
     width: `${PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX}px`,
     height: `${PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX}px`,
     transform: "translate(-50%, -50%)",

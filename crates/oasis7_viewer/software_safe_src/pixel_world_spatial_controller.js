@@ -456,11 +456,11 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       if (!target || !worldViewPosition(target,view,false,true)) {setState(previous=>({...previous,notice:'target_unavailable'}));return;}
       select({kind:'agent',id});currentQuery = {};cameraKey = '';navigate('locate',{kind:'agent',id});
     },
-    dispose() {disposed = true;cancelQuery();cancelPending();cancelOverview();presented = null;cancelScheduled();client.reset(null);},
+    dispose() {disposed = true;if (poll !== null) {clearInterval(poll);poll = null;}cancelQuery();cancelPending();cancelOverview();presented = null;cancelScheduled();client.reset(null);},
   };
-  const poll = setInterval(() => {
-    if (core.state.viewerProtocol?.capabilities?.includes('world_view_delta_v1') && typeof document !== 'undefined' && document.visibilityState === 'visible' && state().view) void read();
+  let poll = setInterval(() => {
+    if (!disposed && enabled() && core.state.viewerProtocol?.capabilities?.includes('world_view_delta_v1') && typeof document !== 'undefined' && document.visibilityState === 'visible' && state().view) void read();
   },2000);
-  onCleanup(()=>{clearInterval(poll);controller.dispose();});
+  onCleanup(()=>{controller.dispose();});
   return controller;
 }
