@@ -209,7 +209,7 @@ class Ownership(unittest.TestCase):
         source = native.read_text()
         for function in ('init_tracing', 'emit_stderr_or_event', 'resolve_trace_session_id'):
             self.assertIn(f'pub fn {function}(', source)
-        for package in ('oasis7_chain_runtime',):
+        for package in ('oasis7_chain_runtime', 'oasis7_chain_entry'):
             deps = manifest(package)['target']['cfg(not(target_arch = "wasm32"))']['dependencies']
             self.assertEqual(deps['oasis7_observability'], {'path': '../oasis7_observability'})
             for rust in (ROOT / 'crates' / package / 'src').rglob('*.rs'):
@@ -271,7 +271,11 @@ class Ownership(unittest.TestCase):
         for table in (chain, *chain.get('target', {}).values()):
             for spec in ('dependencies', 'build-dependencies'):
                 self.assertNotIn('oasis7_runtime_host', table.get(spec, {}))
-        local = (ROOT / 'crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs').read_text()
+        owners = workspace_ownership(ROOT)[0]
+        for name in ('oasis7_chain_runtime', 'oasis7_local_server'):
+            entry = ROOT / 'crates/oasis7_chain_entry/src/bin' / (name + '.rs')
+            self.assertEqual(owners[name], ('oasis7_chain_entry', entry))
+        local = (ROOT / 'crates/oasis7_chain_entry/src/bin/oasis7_local_server.rs').read_text()
         self.assertNotIn('--profile=viewer', local)
         self.assertNotIn('ViewerRuntimeLiveServer', local)
         executable = host / 'bin/oasis7_session_worker.rs'

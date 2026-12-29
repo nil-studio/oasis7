@@ -34,6 +34,8 @@ repo_root = Path(sys.argv[1]).resolve()
 base_scope = [
     "Cargo.toml",
     "Cargo.lock",
+    "crates/oasis7_chain_entry/Cargo.toml",
+    "crates/oasis7_chain_entry/src",
     "crates/oasis7_chain_runtime/Cargo.toml",
     "crates/oasis7_chain_runtime/src",
     "crates/oasis7_chain_node_ops/Cargo.toml",
@@ -180,6 +182,7 @@ def discover_bundled_cargo_closure_scope(root: Path) -> list[str]:
                 pkg_by_dir[resolved_dir] = name
 
     bundled_roots = (
+        "oasis7_chain_entry",
         "oasis7_chain_runtime",
         "oasis7_launcher_backend",
         "oasis7_runtime_host",

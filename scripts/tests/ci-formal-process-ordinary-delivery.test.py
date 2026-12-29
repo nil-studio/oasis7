@@ -799,7 +799,7 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
 
 class RestoreCargoExecutablesTests(unittest.TestCase):
     def test_local_server_restore_prefers_companion_and_accepts_batched_viewer(self):
-        required = 'required-executable-oasis7_chain_runtime-bin-oasis7_local_server'
+        required = 'required-executable-oasis7_chain_entry-bin-oasis7_local_server'
         default = 'default-production-viewer'
         viewer = 'viewer'
         with tempfile.TemporaryDirectory() as temporary:
@@ -875,7 +875,7 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertNotIn('--features', snap_cmd)
 
         # Package-qualified features from fast plans (main-fast / pr-fast) must also batch.
-        package = 'oasis7_chain_runtime'
+        package = 'oasis7_chain_entry'
         feature = package + '/test_tier_required'
         qualified = [
             ('viewer', ['build', '-p', package, '--bin', 'oasis7_local_server', '--features', feature], [feature]),
@@ -891,37 +891,37 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
 
         # Preserve non-test 'viewer' alias and distinguish from test harness.
         target = {'name': 'oasis7_local_server', 'kind': ['bin']}
-        self.assertEqual(artifacts.artifact_logical_name('required', 'oasis7_chain_runtime', target, False), 'viewer')
+        self.assertEqual(artifacts.artifact_logical_name('required', 'oasis7_chain_entry', target, False), 'viewer')
         self.assertEqual(
-            artifacts.artifact_logical_name('required', 'oasis7_chain_runtime', target, True),
-            'required-test-oasis7_chain_runtime-bin-oasis7_local_server',
+            artifacts.artifact_logical_name('required', 'oasis7_chain_entry', target, True),
+            'required-test-oasis7_chain_entry-bin-oasis7_local_server',
         )
 
     def test_skips_batching_when_viewer_owner_absent_or_features_differ(self):
         missing_pkg = [
-            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('viewer', ['build', '-p', 'oasis7_chain_entry', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
             ('required', ['test', '-p', 'oasis7_simulator', '--tests', '--features', 'test_tier_required', '--no-run'], ['test_tier_required']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(missing_pkg), missing_pkg)
 
         mismatched_feat = [
-            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
-            ('required', ['test', '-p', 'oasis7_chain_runtime', '--tests', '--features', 'test_tier_full', '--no-run'], ['test_tier_full']),
+            ('viewer', ['build', '-p', 'oasis7_chain_entry', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_chain_entry', '--tests', '--features', 'test_tier_full', '--no-run'], ['test_tier_full']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(mismatched_feat), mismatched_feat)
 
         foreign_feat = [
-            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server',
-                        '--features', 'other_pkg/extra,oasis7_chain_runtime/test_tier_required'],
-             ['other_pkg/extra', 'oasis7_chain_runtime/test_tier_required']),
-            ('required', ['test', '-p', 'oasis7_chain_runtime', '--tests',
-                          '--features', 'oasis7_chain_runtime/test_tier_required', '--no-run'],
-             ['oasis7_chain_runtime/test_tier_required']),
+            ('viewer', ['build', '-p', 'oasis7_chain_entry', '--bin', 'oasis7_local_server',
+                        '--features', 'other_pkg/extra,oasis7_chain_entry/test_tier_required'],
+             ['other_pkg/extra', 'oasis7_chain_entry/test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_chain_entry', '--tests',
+                          '--features', 'oasis7_chain_entry/test_tier_required', '--no-run'],
+             ['oasis7_chain_entry/test_tier_required']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(foreign_feat), foreign_feat)
 
     def test_unbatched_ordinary_and_all_keep_distinct_viewer_identities(self):
-        package = 'oasis7_chain_runtime'
+        package = 'oasis7_chain_entry'
         target = {'name': 'oasis7_local_server', 'kind': ['bin']}
         feature = package + '/test_tier_required'
         unbatched = [
@@ -934,11 +934,11 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertEqual(artifacts.artifact_logical_name('viewer', package, target, False, viewer_batched=False), 'viewer')
         self.assertEqual(
             artifacts.artifact_logical_name('required', package, target, False, viewer_batched=False),
-            'required-executable-oasis7_chain_runtime-bin-oasis7_local_server',
+            'required-executable-oasis7_chain_entry-bin-oasis7_local_server',
         )
         self.assertEqual(
             artifacts.artifact_logical_name('required', package, target, True, viewer_batched=False),
-            'required-test-oasis7_chain_runtime-bin-oasis7_local_server',
+            'required-test-oasis7_chain_entry-bin-oasis7_local_server',
         )
 
 
@@ -1615,10 +1615,10 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
     def test_v2_delivery_prunes_unused_companions_and_routes_single_consumer_executables_to_owner_shard(self):
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp)
-            pkg_dir = troot / 'crates' / 'oasis7_chain_runtime'
+            pkg_dir = troot / 'crates' / 'oasis7_chain_entry'
             (pkg_dir / 'tests' / 'suites').mkdir(parents=True)
             (pkg_dir / 'Cargo.toml').write_text(
-                '[package]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n',
+                '[package]\nname = "oasis7_chain_entry"\nversion = "0.1.0"\n',
                 encoding='utf-8',
             )
             (pkg_dir / 'tests' / 'host_api.rs').write_text(
@@ -1629,7 +1629,10 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 '#[test]\nfn spawns_cli() { let _ = env!("CARGO_BIN_EXE_oasis7_chain_runtime"); let _ = env!("CARGO_BIN_EXE_oasis7_local_server"); }\n',
                 encoding='utf-8',
             )
-            (pkg_dir / 'tests' / 'cognition.rs').write_text(
+            runtime = troot / 'crates' / 'oasis7_chain_runtime'
+            (runtime / 'tests').mkdir(parents=True)
+            (runtime / 'Cargo.toml').write_text('[package]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n')
+            (runtime / 'tests' / 'cognition.rs').write_text(
                 '#[test]\nfn pure_lib_test() {}\n',
                 encoding='utf-8',
             )
@@ -1643,7 +1646,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
                 'ordinary_partitions': list(owners),
                 'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
-                'oasis7_required_packages': ['oasis7_chain_runtime'],
+                'oasis7_required_packages': ['oasis7_chain_entry', 'oasis7_chain_runtime'],
                 'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
                 'fast_plan_exceptions': [], 'formal_suites': [],
                 'ordinary_harness_costs': cfg['ordinary_harness_costs'],
@@ -1659,12 +1662,12 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'features': ['test_tier_required'], 'path': 'bin/runtime-tests', 'sha256': 'a' * 64,
                     'libraries': [], 'tests': [f'ch_{i}' for i in range(8)] + snapshot_min, 'ignored_tests': [],
                 },
-                'required-test-oasis7_chain_runtime-test-host_api': {
-                    'package': 'oasis7_chain_runtime', 'target': 'host_api', 'target_kind': ['test'],
+                'required-test-oasis7_chain_entry-test-host_api': {
+                    'package': 'oasis7_chain_entry', 'target': 'host_api', 'target_kind': ['test'],
                     'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
                     'features': ['test_tier_required'], 'path': 'bin/host_api', 'sha256': 'b' * 64,
                     'libraries': [], 'tests': ['sub::spawns_cli'], 'ignored_tests': [],
-                    'cwd': 'crates/oasis7_chain_runtime',
+                    'cwd': 'crates/oasis7_chain_entry',
                 },
                 'required-test-oasis7_chain_runtime-test-cognition': {
                     'package': 'oasis7_chain_runtime', 'target': 'cognition', 'target_kind': ['test'],
@@ -1673,34 +1676,34 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'libraries': [], 'tests': ['pure_lib_test'], 'ignored_tests': [],
                     'cwd': 'crates/oasis7_chain_runtime',
                 },
-                'required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime': {
-                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime', 'target_kind': ['bin'],
+                'required-executable-oasis7_chain_entry-bin-oasis7_chain_runtime': {
+                    'package': 'oasis7_chain_entry', 'target': 'oasis7_chain_runtime', 'target_kind': ['bin'],
                     'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/chain-bin',
                     'sha256': 'e' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
-                    'cwd': 'crates/oasis7_chain_runtime',
+                    'cwd': 'crates/oasis7_chain_entry',
                 },
-                'required-executable-oasis7_chain_runtime-bin-oasis7_local_server': {
-                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_local_server', 'target_kind': ['bin'],
+                'required-executable-oasis7_chain_entry-bin-oasis7_local_server': {
+                    'package': 'oasis7_chain_entry', 'target': 'oasis7_local_server', 'target_kind': ['bin'],
                     'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/local-server',
                     'sha256': '1' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
-                    'cwd': 'crates/oasis7_chain_runtime',
+                    'cwd': 'crates/oasis7_chain_entry',
                 },
-                'required-executable-oasis7_chain_runtime-bin-oasis7_unused_companion': {
-                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_unused_companion', 'target_kind': ['bin'],
+                'required-executable-oasis7_chain_entry-bin-oasis7_unused_companion': {
+                    'package': 'oasis7_chain_entry', 'target': 'oasis7_unused_companion', 'target_kind': ['bin'],
                     'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/unused-companion',
                     'sha256': 'f' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
-                    'cwd': 'crates/oasis7_chain_runtime',
+                    'cwd': 'crates/oasis7_chain_entry',
                 },
             }
             with patch.object(artifacts, 'ROOT', troot), \
                  patch.object(artifacts, 'snapshot_regressions', return_value=()):
-                local_server = 'required-executable-oasis7_chain_runtime-bin-oasis7_local_server'
+                local_server = 'required-executable-oasis7_chain_entry-bin-oasis7_local_server'
                 missing_local_server = {name: artifact for name, artifact in binaries.items() if name != local_server}
                 with self.assertRaisesRegex(ValueError, 'missing Cargo companion.*oasis7_local_server'):
                     artifacts.annotate_ordinary_companion_executables(missing_local_server)
                 artifacts.annotate_ordinary_companion_executables(binaries)
                 self.assertEqual(
-                    binaries['required-test-oasis7_chain_runtime-test-host_api']['cargo_bin_exe_deps'],
+                    binaries['required-test-oasis7_chain_entry-test-host_api']['cargo_bin_exe_deps'],
                     ['oasis7_chain_runtime', 'oasis7_local_server'],
                 )
                 self.assertEqual(
@@ -1708,31 +1711,31 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     [],
                 )
                 self.assertTrue(
-                    binaries['required-executable-oasis7_chain_runtime-bin-oasis7_unused_companion'].get('unused_companion_executable'),
+                    binaries['required-executable-oasis7_chain_entry-bin-oasis7_unused_companion'].get('unused_companion_executable'),
                 )
                 self.assertFalse(
-                    binaries['required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime'].get('unused_companion_executable', False),
+                    binaries['required-executable-oasis7_chain_entry-bin-oasis7_chain_runtime'].get('unused_companion_executable', False),
                 )
                 manifest = {
                     'scope': 'ordinary', 'selection': {'suite': 'ordinary'},
                     'execution_plan': plan, 'libraries': {}, 'binaries': binaries,
                 }
                 closure = artifacts.dependency_closure(manifest, {}, 'ordinary')
-                self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_unused_companion', closure)
-                self.assertIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', closure)
+                self.assertNotIn('required-executable-oasis7_chain_entry-bin-oasis7_unused_companion', closure)
+                self.assertIn('required-executable-oasis7_chain_entry-bin-oasis7_chain_runtime', closure)
                 manifest['included_binaries'] = sorted(closure)
                 layout, _ = artifacts.ordinary_delivery_layout(manifest, plan)
-                self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout['common'])
+                self.assertNotIn('required-executable-oasis7_chain_entry-bin-oasis7_chain_runtime', layout['common'])
                 host_owner = next(
                     o for o in owners
-                    if 'required-test-oasis7_chain_runtime-test-host_api' in layout[o]
+                    if 'required-test-oasis7_chain_entry-test-host_api' in layout[o]
                 )
-                self.assertIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[host_owner])
+                self.assertIn('required-executable-oasis7_chain_entry-bin-oasis7_chain_runtime', layout[host_owner])
                 self.assertIn(local_server, layout[host_owner])
                 self.assertNotIn(local_server, layout['common'])
                 for other in owners:
                     if other != host_owner:
-                        self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[other])
+                        self.assertNotIn('required-executable-oasis7_chain_entry-bin-oasis7_chain_runtime', layout[other])
 
                 # The same Cargo binary can also be the verified Viewer artifact.
                 # A separate copy under the ordinary companion name is unnecessary.
@@ -1740,7 +1743,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 aliased['viewer'] = aliased.pop(local_server)
                 artifacts.annotate_ordinary_companion_executables(aliased)
                 self.assertEqual(
-                    aliased['required-test-oasis7_chain_runtime-test-host_api']['cargo_bin_exe_deps'],
+                    aliased['required-test-oasis7_chain_entry-test-host_api']['cargo_bin_exe_deps'],
                     ['oasis7_chain_runtime', 'oasis7_local_server'],
                 )
                 self.assertFalse(aliased['viewer'].get('unused_companion_executable', False))

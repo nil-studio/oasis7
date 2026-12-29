@@ -326,7 +326,7 @@ fi
 
 # 1) Build native binaries for the launcher, local server and chain runtime.
 BUNDLE_NATIVE_BUILD_ARGS=(
-  -p oasis7_chain_runtime
+  -p oasis7_chain_entry
   -p oasis7_launcher_backend
   --bin oasis7_game_launcher
   --bin oasis7_local_server

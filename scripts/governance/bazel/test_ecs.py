@@ -177,6 +177,18 @@ class ProductionGraph(unittest.TestCase):
             self.assertEqual((self.out / path / entry).resolve(), ecs.ROOT / path / entry)
         self.assertEqual(self.node("crates/oasis7_launcher_backend")["library"], "")
 
+    def test_chain_binary_uses_a_separate_package_without_duplicating_the_host(self):
+        name = "oasis7_chain_runtime"
+        owner = "crates/oasis7_chain_entry"
+        self.assertEqual(self.targets[name], "//" + owner + ":" + name)
+        for hosted in (False, True):
+            entry = self.node(owner, hosted=hosted)
+            host = self.node("crates/" + name, hosted=hosted)
+            self.assertEqual(entry["local"][name], "crates/" + name)
+            self.assertEqual(host["binaries"], {})
+            self.assertEqual(host["library"], "src/lib.rs")
+            self.assertTrue({"default", "wasmtime", "node-libp2p"} <= set(host["features"]))
+
     def test_profiles_only_change_declared_fields(self):
         for path in sorted((self.out / "crates").iterdir()):
             package = path.relative_to(self.out)

@@ -40,7 +40,7 @@
 ## 2. 消费者和部署边界
 
 - gameplay、Agent 和 Viewer/玩家入口是基础设施的并发消费者，不是基础设施内的产品循环。游戏提交 intent 并投影 committed state；它不直接写入或以未最终化状态推进权威世界。
-- 普通玩家运行游戏与 light companion；operator 运行 full infrastructure node；本地开发/测试可运行独立本地隔离服务（例如 `crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs` 显式入口）或兼容本地节点，均不构成玩家端权威执行或默认本地切流。所有 profile 使用同一版本化 game/infrastructure 协议，只改变共识、存储、执行和验证职责。
+- 普通玩家运行游戏与 light companion；operator 运行 full infrastructure node；本地开发/测试可运行独立本地隔离服务（例如 `crates/oasis7_chain_entry/src/bin/oasis7_local_server.rs` 显式入口）或兼容本地节点，均不构成玩家端权威执行或默认本地切流。所有 profile 使用同一版本化 game/infrastructure 协议，只改变共识、存储、执行和验证职责。
 - 最终性不可用时权威 progression fail closed；pending signed intent 在最终化前无世界效果。local development world 必须使用不同 `world_id`，且永不合入全局历史。
 
 ### 2.1 Finality 中断时的待决 intent 连续性
