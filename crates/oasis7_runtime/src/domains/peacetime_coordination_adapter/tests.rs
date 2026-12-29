@@ -450,22 +450,19 @@ fn transit_delivery_bounty_settles_and_retries_after_journal_eviction() {
     });
     w.step().unwrap();
     w.runtime_memory_limits.max_journal_events = 1;
-    let mut returned_transit_ev_id = None;
-    for _ in 0..8 {
-        let evs = w.process_due_material_transits().unwrap();
-        if let Some(ev) = evs.iter().find(|e| {
+    w.state.time += 10;
+    let evs = w.process_due_material_transits().unwrap();
+    let transit_ev_id = evs
+        .iter()
+        .find(|e| {
             matches!(
                 e.body,
                 WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted { .. })
             )
-        }) {
-            returned_transit_ev_id = Some(ev.id);
-            assert!(evs.iter().any(|e| matches!(&e.body, WorldEventBody::ModuleStateUpdated(u) if u.module_id == M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)));
-            break;
-        }
-        w.step().unwrap();
-    }
-    let transit_ev_id = returned_transit_ev_id.unwrap();
+        })
+        .unwrap()
+        .id;
+    assert!(evs.iter().any(|e| matches!(&e.body, WorldEventBody::ModuleStateUpdated(u) if u.module_id == M4_PHASE4_WAVE3_SETTLED_TRANSITS_KEY)));
     assert!(w.journal.events.iter().all(|e| e.id != transit_ev_id));
 
     let proof = OutcomeBountyProofFactsV1::FourFragmentFacilityDelivery {
