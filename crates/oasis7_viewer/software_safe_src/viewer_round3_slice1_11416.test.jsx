@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
 import { createInitialWorldFeedState } from "./world_feed_state.js";
@@ -337,5 +338,31 @@ describe("Issue #11416 Slice 1 regression suite (B1, B2, A3, A5, U1, U2)", () =>
     fireEvent.input(within(gvView.getByTestId("governance-vote-quote-panel")).getByLabelText("Vote weight"), { target: { value: "5" } });
     expect(within(gvView.getByTestId("governance-vote-quote-panel")).getByRole("status")).toHaveTextContent(/Inputs changed; this quote is stale/i);
     gvView.unmount();
+
+    // Mid-flight input edit while quote is cleared and request is pending must mark eventual response stale
+    const [flightQuote, setFlightQuote] = createSignal(null);
+    const [flightReq, setFlightReq] = createSignal({ status: "idle" });
+    const inFlightView = render(() => (
+      <ProductValidationQuotePanel
+        quote={flightQuote()}
+        requestState={flightReq()}
+        requestProductValidationQuote={async () => {
+          setFlightQuote(null);
+          setFlightReq({ status: "pending" });
+          return { ok: true };
+        }}
+        locale="en"
+        tr={tr}
+      />
+    ));
+    const inFlightPanel = within(inFlightView.getByTestId("product-validation-quote-panel"));
+    fireEvent.submit(inFlightView.getByTestId("product-validation-quote-request-form"));
+    // Edit amount while quote is null and request is in-flight
+    fireEvent.input(inFlightPanel.getByRole("spinbutton", { name: "Amount" }), { target: { value: "3" } });
+    // Response arrives for amount 1
+    setFlightQuote({ product_id: "logistics_drone", submission_allowed: true });
+    setFlightReq({ status: "received" });
+    expect(inFlightPanel.getByRole("status")).toHaveTextContent(/Inputs changed; this quote is stale/i);
+    inFlightView.unmount();
   });
 });

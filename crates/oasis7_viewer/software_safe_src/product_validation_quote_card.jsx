@@ -80,18 +80,19 @@ export function ProductValidationQuotePanel(props) {
   const [amount, setAmount] = createSignal("1");
   const [requesting, setRequesting] = createSignal(false);
   const [localError, setLocalError] = createSignal("");
-  const [dirtyQuoteRef, setDirtyQuoteRef] = createSignal(null);
+  const [inputRevision, setInputRevision] = createSignal(0);
+  const [submittedRevision, setSubmittedRevision] = createSignal(0);
   const remote = () => props.requestState || {};
   const tr = props.tr;
   const locale = () => props.locale;
   const pending = () => requesting() || remote().status === "pending";
-  const stale = () => Boolean(props.quote) && (dirtyQuoteRef() === props.quote || (props.quote.product_id != null && String(props.quote.product_id).trim() !== productId().trim()));
-  const markDirty = () => { if (props.quote) setDirtyQuoteRef(() => props.quote); };
+  const stale = () => Boolean(props.quote) && (inputRevision() !== submittedRevision() || (props.quote.product_id != null && String(props.quote.product_id).trim() !== productId().trim()));
+  const markDirty = () => setInputRevision((rev) => rev + 1);
   const error = () => remote().status === "error" || localError()
     ? tr(locale(), "无法获取产品验证预估。请检查连接、玩家会话和产品输入后重试。", "Could not get the product validation quote. Check the connection, player session, and product input, then retry.")
     : "";
   async function requestQuote(event) {
-    event.preventDefault(); setLocalError(""); setDirtyQuoteRef(null); setRequesting(true);
+    event.preventDefault(); setLocalError(""); setSubmittedRevision(inputRevision()); setRequesting(true);
     try {
       const result = await props.requestProductValidationQuote(productId(), amount());
       if (!result?.ok) setLocalError(result?.reason || "quote failed");
