@@ -500,44 +500,9 @@ impl<C: FnMut() -> bool> CanonicalCborAllocator for StageCborAllocator<'_, '_, C
     }
 }
 
-#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
-pub(crate) struct StageLogicalLedger {
-    inner: LogicalBudgetArithmetic,
-}
-
-impl StageLogicalLedger {
-    pub(crate) fn new(limit: LogicalUsage) -> Self {
-        Self {
-            inner: LogicalBudgetArithmetic::new(limit),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn accounting(&self) -> LogicalBudgetArithmetic {
-        self.inner
-    }
-}
-
-impl LogicalBudgetPort for StageLogicalLedger {
-    type Reservation = LogicalUsage;
-
-    fn reserve(&mut self, upper: LogicalUsage) -> Result<Self::Reservation, PortError> {
-        self.inner.reserve(upper)?;
-        Ok(upper)
-    }
-
-    fn settle(
-        &mut self,
-        reservation: Self::Reservation,
-        actual: LogicalUsage,
-    ) -> Result<(), PortError> {
-        self.inner.settle(reservation, actual)
-    }
-
-    fn release(&mut self, reservation: Self::Reservation) {
-        let _ = self.inner.settle(reservation, LogicalUsage::default());
-    }
-}
+#[path = "rule_plan_stage_resume.rs"]
+pub(super) mod resume;
+pub(crate) use resume::StageLogicalLedger;
 
 struct SharedDomainPort<'a, A>(&'a RefCell<A>);
 

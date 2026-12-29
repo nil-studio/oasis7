@@ -299,6 +299,141 @@ fn ordinary_group_keeps_completed_charges_but_withholds_unfunded_results() {
 }
 
 #[test]
+fn resumed_stage_budget_keeps_paid_calls_bytes_and_live_peak() {
+    use crate::world::{
+        GovernedRuleCut, GovernedRuleScope,
+        rule_plan_stage_dispatch::resume::{PausedStageBudget, StageCandidate},
+    };
+    use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, PortError};
+
+    with_installed_worker(|memory, _| {
+        let dir = temp_distfs_dir("ordinary_stage_pause");
+        hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
+        let mut base = build_cutover_base_world();
+        base.state.time = 1;
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&base, &dir, 8, 4, 1);
+        let ActiveRuleBinding::GovernedPlan(plan) = fx.mint_binding_at(memory, 2, 2) else {
+            panic!("expected governed activation");
+        };
+        let prepared = PreparedRuleStagePlan::new(&plan).unwrap();
+        let world = fx.world_at(2);
+        let candidate = StageCandidate {
+            parent: GovernedRuleCut {
+                scope: GovernedRuleScope {
+                    world_id: "world",
+                    branch_id: "canonical",
+                    profile_id: "profile-9175-factory-wear-shadow",
+                },
+                height: 2,
+                block_hash: [0xa2; 32],
+            },
+            input_digest: [0x31; 32],
+        };
+        // Synthetic staged identity. No new on-disk record or V2 binding.
+        let staged = [0x41; 32];
+        let mut sandbox = CountingSandbox::new();
+        let mut prefix = |ledger: &mut StageLogicalLedger| -> Result<_, WorldError> {
+            let (receipt, adapter) = execute_ordinary_rule_plan_group(
+                world,
+                &prepared,
+                OrdinaryRuleGroupTarget {
+                    stage: RuleStageId::PreFifo,
+                    group_index: 0,
+                    read_point_cardinality: world.state.factories.len() as u64,
+                },
+                || FactoryWearDomainAdapter::new(world, world.state.time),
+                ledger,
+                &mut sandbox,
+                |a| Ok(a.staged_event_bodies().len() as u64),
+            )?;
+            assert_eq!(
+                adapter.into_staged().unwrap().staged_event_bodies().len(),
+                2
+            );
+            Ok((receipt, staged))
+        };
+        let mut direct = StageLogicalLedger::new(plan.host_usage());
+        let (expected, _) = prefix(&mut direct).unwrap();
+        let (receipt, paused) =
+            PausedStageBudget::run_prefix(&prepared, candidate, prefix).unwrap();
+        assert_eq!(receipt, expected);
+        let mut resumed =
+            PausedStageBudget::resume_after_fifo(Some(paused), &prepared, candidate, staged)
+                .unwrap();
+        assert_eq!(sandbox.rule_plan_calls, 6);
+        assert_eq!(direct, resumed);
+        let paid = direct.accounting().used();
+        assert_eq!((paid.calls, paid.original_events), (3, 2));
+        assert!(paid.request_bytes > 0 && direct.accounting().reserved_live_peak() > 0);
+        // The next debit would fit a fresh ledger but not the remainder.
+        let remaining = plan.host_usage().calls - paid.calls;
+        for ledger in [&mut direct, &mut resumed] {
+            let exact = LogicalUsage {
+                calls: remaining,
+                ..Default::default()
+            };
+            assert_eq!(
+                ledger.reserve(LogicalUsage {
+                    calls: remaining + 1,
+                    ..exact
+                }),
+                Err(PortError::Limit)
+            );
+            let reservation = ledger.reserve(exact).unwrap();
+            ledger.settle(reservation, exact).unwrap();
+            assert_eq!(ledger.accounting().used().calls, plan.host_usage().calls);
+            assert_eq!(ledger.accounting().outstanding(), LogicalUsage::default());
+        }
+        assert_eq!(direct, resumed);
+
+        // Even an empty prefix must have a complete, matching continuation.
+        let pause = || {
+            let (_, state) =
+                PausedStageBudget::run_prefix(&prepared, candidate, |_| Ok(((), staged))).unwrap();
+            Some(state)
+        };
+        let mut changed_parent = candidate;
+        changed_parent.parent.block_hash[0] ^= 1;
+        let mut changed_input = candidate;
+        changed_input.input_digest[0] ^= 1;
+        let ActiveRuleBinding::GovernedPlan(other) = fx.mint_binding_at(memory, 1, 1) else {
+            panic!("expected earlier activation");
+        };
+        let other = PreparedRuleStagePlan::new(&other).unwrap();
+        let ActiveRuleBinding::GovernedPlan(rebound) = fx.mint_binding_at(memory, 2, 2) else {
+            panic!("expected equivalent activation");
+        };
+        assert_eq!(plan.plan_hash(), rebound.plan_hash());
+        let rebound = PreparedRuleStagePlan::new(&rebound).unwrap();
+        for (token, binding, identity, record) in [
+            (pause(), &rebound, candidate, staged),
+            (None, &prepared, candidate, staged),
+            (pause(), &other, candidate, staged),
+            (pause(), &prepared, changed_parent, staged),
+            (pause(), &prepared, changed_input, staged),
+            (pause(), &prepared, candidate, [0x42; 32]),
+        ] {
+            assert!(matches!(
+                PausedStageBudget::resume_after_fifo(token, binding, identity, record),
+                Err(WorldError::DistributedValidationFailed { .. })
+            ));
+        }
+        assert!(matches!(
+            PausedStageBudget::run_prefix(&prepared, candidate, |ledger| {
+                let _unsettled = ledger
+                    .reserve(LogicalUsage {
+                        live_bytes: 1,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                Ok(((), staged))
+            }),
+            Err(WorldError::DistributedValidationFailed { .. })
+        ));
+    });
+}
+
+#[test]
 fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_failing_closed() {
     with_installed_worker(|memory, worker_file| {
         let distfs_dir = temp_distfs_dir("cutover_active_path");
