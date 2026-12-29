@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::vote_tally::{TallyVote, ValidatorPowerLookup, VoteTally};
 
-pub(crate) fn step_deadline_ms(
+pub fn step_deadline_ms(
     now_ms: i64,
     timeout_ms: u64,
     range_err: &'static str,
@@ -16,7 +16,7 @@ pub(crate) fn step_deadline_ms(
         .ok_or_else(|| overflow_err.to_string())
 }
 
-pub(crate) fn is_safe_to_prevote(
+pub fn is_safe_to_prevote(
     locked_value: Option<&str>,
     locked_round: Option<u64>,
     block_id: &str,
@@ -29,7 +29,7 @@ pub(crate) fn is_safe_to_prevote(
             .is_some_and(|(valid_round, locked_round)| valid_round >= locked_round)
 }
 
-pub(crate) fn validate_local_prevote_safety(
+pub fn validate_local_prevote_safety(
     proposal_valid_round: Option<Option<u64>>,
     locked_value: Option<&str>,
     locked_round: Option<u64>,
@@ -43,7 +43,7 @@ pub(crate) fn validate_local_prevote_safety(
     Ok(())
 }
 
-pub(crate) fn validate_local_precommit_lock(
+pub fn validate_local_precommit_lock(
     has_proposal: bool,
     locked_value: Option<&str>,
     locked_round: Option<u64>,
@@ -56,7 +56,7 @@ pub(crate) fn validate_local_precommit_lock(
     Ok(())
 }
 
-pub(crate) fn ensure_cached_vote_capacity<K, V, Val, const MAX_EQUIVOCATIONS: usize>(
+pub fn ensure_cached_vote_capacity<K, V, Val, const MAX_EQUIVOCATIONS: usize>(
     votes: &BTreeMap<K, VoteTally<V, Val, MAX_EQUIVOCATIONS>>,
     slot: &K,
     vote: &V,
@@ -82,15 +82,15 @@ where
     Ok(())
 }
 
-pub(crate) fn ensure_cached_proposal_capacity<P>(
+pub fn try_ensure_cached_proposal_capacity<P>(
     proposals: &BTreeMap<u64, P>,
     new_bytes: usize,
     max_bytes: usize,
-    bytes_of: fn(&P) -> usize,
+    mut bytes_of: impl FnMut(&P) -> Result<usize, String>,
 ) -> Result<(), String> {
     let cached = proposals.values().try_fold(0usize, |total, proposal| {
         total
-            .checked_add(bytes_of(proposal))
+            .checked_add(bytes_of(proposal)?)
             .ok_or_else(|| "BFT cached proposal byte count overflow".to_string())
     })?;
     if cached
@@ -102,13 +102,22 @@ pub(crate) fn ensure_cached_proposal_capacity<P>(
     Ok(())
 }
 
-pub(crate) struct FutureRoundWindow {
-    pub(crate) max_rounds_per_height: u64,
-    pub(crate) max_tracked_rounds: u64,
-    pub(crate) future_round_quorum: u64,
+pub fn ensure_cached_proposal_capacity<P>(
+    proposals: &BTreeMap<u64, P>,
+    new_bytes: usize,
+    max_bytes: usize,
+    bytes_of: fn(&P) -> usize,
+) -> Result<(), String> {
+    try_ensure_cached_proposal_capacity(proposals, new_bytes, max_bytes, |p| Ok(bytes_of(p)))
 }
 
-pub(crate) fn record_future_round_voter<S: ValidatorPowerLookup>(
+pub struct FutureRoundWindow {
+    pub max_rounds_per_height: u64,
+    pub max_tracked_rounds: u64,
+    pub future_round_quorum: u64,
+}
+
+pub fn record_future_round_voter<S: ValidatorPowerLookup>(
     future_round_voters: &mut BTreeMap<u64, BTreeSet<String>>,
     set: &S,
     current_round: u64,
@@ -139,7 +148,7 @@ pub(crate) fn record_future_round_voter<S: ValidatorPowerLookup>(
     Ok(power >= window.future_round_quorum)
 }
 
-pub(crate) fn validate_round_advance_target(
+pub fn validate_round_advance_target(
     current_round: u64,
     target_round: u64,
     max_tracked_rounds: u64,
@@ -159,15 +168,15 @@ pub(crate) fn validate_round_advance_target(
     Ok(true)
 }
 
-pub(crate) struct RoundWindowCaches<'a, P, Phase, Vote, Tally> {
-    pub(crate) proposals: &'a mut BTreeMap<u64, P>,
-    pub(crate) votes: &'a mut BTreeMap<(u64, Phase), Tally>,
-    pub(crate) local_votes: &'a mut BTreeMap<(u64, Phase), Vote>,
-    pub(crate) commit_emitted: &'a mut BTreeSet<(u64, String)>,
-    pub(crate) future_round_voters: &'a mut BTreeMap<u64, BTreeSet<String>>,
+pub struct RoundWindowCaches<'a, P, Phase, Vote, Tally> {
+    pub proposals: &'a mut BTreeMap<u64, P>,
+    pub votes: &'a mut BTreeMap<(u64, Phase), Tally>,
+    pub local_votes: &'a mut BTreeMap<(u64, Phase), Vote>,
+    pub commit_emitted: &'a mut BTreeSet<(u64, String)>,
+    pub future_round_voters: &'a mut BTreeMap<u64, BTreeSet<String>>,
 }
 
-pub(crate) fn prune_round_window_state<P, Phase: Ord, Vote, Tally>(
+pub fn prune_round_window_state<P, Phase: Ord, Vote, Tally>(
     target_round: u64,
     max_tracked_rounds: u64,
     caches: RoundWindowCaches<'_, P, Phase, Vote, Tally>,
@@ -186,13 +195,13 @@ pub(crate) fn prune_round_window_state<P, Phase: Ord, Vote, Tally>(
         .retain(|round, _| *round >= target_round);
 }
 
-pub(crate) struct QuorumVoteErrorLabels {
-    pub(crate) mismatch: &'static str,
-    pub(crate) duplicate_signer: &'static str,
-    pub(crate) insufficient_quorum: &'static str,
+pub struct QuorumVoteErrorLabels {
+    pub mismatch: &'static str,
+    pub duplicate_signer: &'static str,
+    pub insufficient_quorum: &'static str,
 }
 
-pub(crate) fn verify_distinct_quorum_votes<V, Val, S, const MAX_EQUIVOCATIONS: usize>(
+pub fn verify_distinct_quorum_votes<V, Val, S, const MAX_EQUIVOCATIONS: usize>(
     votes: &[V],
     set: &S,
     target_value: &Val,
@@ -222,7 +231,7 @@ where
     Ok(())
 }
 
-pub(crate) fn expected_proposer_in_window(
+pub fn expected_proposer_in_window(
     round_proposers: &BTreeMap<u64, String>,
     current_round: u64,
     target_round: u64,
@@ -252,7 +261,7 @@ pub(crate) fn expected_proposer_in_window(
     selected.ok_or_else(|| "BFT proposer round has no selected proposer".into())
 }
 
-pub(crate) fn has_unique_quorum_power<V, Val, S, const MAX_EQUIVOCATIONS: usize>(
+pub fn has_unique_quorum_power<V, Val, S, const MAX_EQUIVOCATIONS: usize>(
     tally: Option<&VoteTally<V, Val, MAX_EQUIVOCATIONS>>,
     set: &S,
     quorum_power: u64,
@@ -268,7 +277,7 @@ where
     Ok(tally.unique_power(set)? >= quorum_power)
 }
 
-pub(crate) fn distinct_quorum_values<V, Val, S, const MAX_EQUIVOCATIONS: usize>(
+pub fn distinct_quorum_values<V, Val, S, const MAX_EQUIVOCATIONS: usize>(
     tally: &VoteTally<V, Val, MAX_EQUIVOCATIONS>,
     set: &S,
     quorum_power: u64,

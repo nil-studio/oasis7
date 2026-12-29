@@ -14,9 +14,9 @@ This stable design absorbs the dated 2026-06-08 ideal-transaction design. Its pu
 
 | Field group | Design rule |
 | --- | --- |
-| Chain identity | `chain_id` and `network_id` are live-runtime sourced, signed, and never launcher-local fallbacks. |
-| Context | `tx_version=2` and `tx_type=asset_transfer` are required whenever v2 context is present. |
-| Expiry | `valid_until_unix_ms` is signed and runtime rejects non-positive or expired values. |
+| Chain identity | `chain_id` (`1..=64` ASCII `[A-Za-z0-9._:-]`) is mandatory on every `TransferMainToken` and verified against `NodeRuntime::effective_chain_id()` / `WorldState.main_token_expected_chain_id`; `chain_id: None` and legacy `octransferauth:v1:` payloads are retired. `network_id` remains live-runtime sourced signed metadata without launcher-local fallbacks. |
+| Context | All `TransferMainToken` proofs sign `octransferauth:v2:`; `tx_version=2` and `tx_type=asset_transfer` are required whenever v2 context fields are present. |
+| Expiry | `valid_until_unix_ms` is signed; non-positive values or requests expired relative to deterministic committed block timestamp (`committed_at_unix_ms > valid_until_unix_ms`) are rejected without consulting wall-clock time in runtime state-machine evaluation. |
 | Asset/application | `asset_id`, `memo`, and `application_payload_hash` are signed and displayable. |
 | Quote | `max_fee` is non-zero when present and requires `fee_asset_id`; both are metadata only, with no debit. |
 | Client audit | `client_request_id` is signed audit/idempotency metadata only, not consensus dedupe. |
@@ -26,7 +26,7 @@ The signing payload and node-local signature rebuild use the same implemented fi
 ## Surface contract
 
 - Runtime action: `Action::TransferMainToken` carries the implemented metadata.
-- Node: locally rebuilds/reverifies the same signed payload; no node-local bypass.
+- Node: locally rebuilds/reverifies the same `octransferauth:v2:` signed payload against `NodeRuntime::effective_chain_id()` (resolving explicit bound/BFT `chain_id` ahead of `world_id`); no legacy `v1` fallback or node-local bypass.
 - Explorer/launcher: display submitted metadata for audit without requiring raw JSON reconstruction.
 - Fees: `max_fee` and `fee_asset_id` are labelled quote metadata, never evidence of fee charging.
 

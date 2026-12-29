@@ -321,19 +321,28 @@ impl FormalLiveRuntime {
             .advance_stopped_storage_maintenance()
     }
 
+    #[cfg(test)]
     pub(crate) fn start(&mut self) -> Result<(), String> {
+        self.start_with_decoder(crate::task_read_adapter::DECODERS.formal)
+    }
+
+    fn start_with_decoder(
+        &mut self,
+        decode_task: crate::task_read::formal::Decoder,
+    ) -> Result<(), String> {
         let gate = self
             .validated
             .build_full_sync_read_gate(&self.node_signer)?;
-        self.start_with_full_sync_read_authorization(gate)
+        self.start_with_full_sync_read_authorization(gate, decode_task)
     }
 
     /// Starts the same production host with explicit V3 read dependencies.
-    /// The ordinary `start` path constructs these from the operator-pinned
+    /// The startup path constructs these from the operator-pinned
     /// configuration. Missing dependencies still fail before the listener.
     pub(crate) fn start_with_full_sync_read_authorization(
         &mut self,
         gate_config: Option<FullSyncV3ReadGateConfig>,
+        decode_task: crate::task_read::formal::Decoder,
     ) -> Result<(), String> {
         if self.started {
             return Err("formal live runtime is already started".into());
@@ -366,6 +375,7 @@ impl FormalLiveRuntime {
             Arc::clone(&self.history),
             self.state.clone(),
             Arc::clone(&self.admission_gate),
+            decode_task,
         )
         .with_configured_owner_goals(&self.validated.config)?;
         let service = match &self.original_pending {
@@ -547,8 +557,11 @@ impl FormalLiveRuntime {
 /// Production CLI entry. It accepts only the formal profile path; history
 /// resolution is built from that same operator configuration by the native
 /// storage adapter, with no unavailable or synthetic fallback.
-pub(crate) fn run(config_path: &Path) -> Result<(), String> {
-    owner::run_standalone(config_path)
+pub(crate) fn run(
+    config_path: &Path,
+    decode_task: crate::task_read::formal::Decoder,
+) -> Result<(), String> {
+    owner::run_standalone(config_path, decode_task)
 }
 
 #[cfg(unix)]

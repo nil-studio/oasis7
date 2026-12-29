@@ -5,7 +5,7 @@ use super::{
 use oasis7_node::NodeRuntime;
 use oasis7_runtime_world_host::gameplay_service as gameplay;
 use oasis7_world_service::*;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     net::TcpStream,
@@ -226,25 +226,9 @@ impl Service<'_> {
     }
 }
 
-const UNSUPPORTED_REQUEST_FIELD: &str = "unsupported service request field";
+use oasis7_task_read_api::wire::UNSUPPORTED_REQUEST_FIELD;
+pub(crate) use oasis7_task_read_api::wire::parse;
 const PUBLIC_SERVICE_UNAVAILABLE: &str = "service request cannot be served";
-
-pub(crate) fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
-    if body.len() > 256 * 1024 {
-        return Err("service request exceeds byte bound".into());
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(body);
-    let mut ignored = false;
-    let request = serde_ignored::deserialize(&mut decoder, super::mark_ignored_field(&mut ignored))
-        .map_err(|error| error.to_string())?;
-    decoder.end().map_err(|error| error.to_string())?;
-    if ignored {
-        // Bounded deterministic error: never echo untrusted field names or
-        // private payload material. Known null/default fields are not ignored.
-        return Err(UNSUPPORTED_REQUEST_FIELD.into());
-    }
-    Ok(request)
-}
 
 #[expect(
     clippy::too_many_arguments,
@@ -457,6 +441,18 @@ fn maybe_handle_configured(
     let encoded = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     super::write_json_response(stream, status, &encoded, false).map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+/// Wire sample for strict decoding tests only. No owner authority is implied.
+#[cfg(test)]
+pub(crate) fn owner_view_sample()
+-> oasis7_client_api::world_service::participant_discovery::ParticipantOwnerViewRequestV1 {
+    let ns = json!({"service_id":"identity","environment_id":"test","instance_epoch":"1"});
+    serde_json::from_value(json!({
+        "owner":{"request":{"api_rev":1,"client_operation_id":"register","identity_namespace":ns,"account_id":"account","world_id":"world","genesis_digest":"genesis","owner_public_key":"ab".repeat(32),"owner_key_version":"1"},"subject_public_key":"ab".repeat(32),"signature_hex":"00".repeat(64)},
+        "admission":{"request":{"api_rev":1,"business_digest":"digest","identity_namespace":ns,"account_id":"account","world_id":"world","genesis_digest":"genesis","owner_public_key":"ab".repeat(32),"branch_id":"main","reorg_epoch":"0","policy_generation":"1","valid_from_tick":"0","valid_until_tick":"100"},"subject_public_key":"cd".repeat(32),"signature_hex":"00".repeat(64)},
+        "read":{"request":{"contract_version":1,"observation_nonce":"ef".repeat(32),"world":{"world_id":"world","genesis_digest":"genesis"},"scope_id":"agent:agent","min_commit":null,"fixed_commit":null,"deadline_unix_ms":null},"subject_public_key":"ab".repeat(32),"signature_hex":"00".repeat(64)}
+    })).unwrap()
 }
 
 #[cfg(test)]

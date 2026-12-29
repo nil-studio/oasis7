@@ -525,7 +525,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_heavy_libtest_limit_follows_targets_not_tier_features(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
-        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_local_server']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '-p', 'oasis7_chain_entry', '--tests', '--bin', 'oasis7_local_server']
         select = artifacts.limit_ordinary_runtime_libtest_jobs
         for args, features in (
             (batch, required),
@@ -570,7 +570,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             self.assertNotIn('RUSTC_WRAPPER', trusted_env)
         self.assertEqual(
             artifacts.trusted_non_runtime_prewarm_args(batch),
-            ['build', '-p', 'oasis7_node', '--tests'],
+            ['build', '-p', 'oasis7_node', '-p', 'oasis7_chain_entry', '--tests', '--bin', 'oasis7_local_server'],
         )
         self.assertIsNone(
             artifacts.trusted_non_runtime_prewarm_args(['test', '-p', 'oasis7_runtime', '--tests', '--no-run'])
@@ -623,7 +623,10 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                           '--features', ','.join(features)], features),
         ])
         (_, full, _), = variants
-        warm = artifacts.trusted_non_runtime_prewarm_args(full)
+        # Exercise a synthetic layout in which the limited package also owns the viewer.
+        viewer = artifacts._DEFAULT_SCOPE_CONFIG['artifact_build_contracts']['viewer_binary']
+        with patch.dict(viewer, package=owner):
+            warm = artifacts.trusted_non_runtime_prewarm_args(full)
         self.assertEqual(warm, ['build', '-p', other, '--tests', '--features', features[1]])
         retained = ['build', '-p', 'oasis7_runtime', '-p', other, '--tests', '--bin', 'other_bin']
         self.assertIn('other_bin', artifacts.trusted_non_runtime_prewarm_args(retained))

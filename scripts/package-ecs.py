@@ -15,7 +15,7 @@ import tempfile
 sys.dont_write_bytecode = True
 
 PACKAGES = {
-    "chain_runtime": "oasis7_chain_runtime",
+    "chain_runtime": "oasis7_chain_entry",
     "game_launcher": "oasis7_launcher_backend",
     "session_worker": "oasis7_runtime_host",
     "game_client": "oasis7_game_client",
@@ -40,6 +40,7 @@ UPDATER_SCRIPTS = (
 # workspace CPU time). Keep all third-party dependencies (package."*") and all
 # hot compute/crypto/WASM/storage/consensus/codec crates at opt-level=3.
 ECS_ORCHESTRATION_OPT2_PACKAGES = (
+    "oasis7_chain_entry",
     "oasis7_chain_node_ops",
     "oasis7_chain_runtime",
     "oasis7_client_api",

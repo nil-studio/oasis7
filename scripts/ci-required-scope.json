@@ -188,7 +188,7 @@
     "anchor_packages": [
       "oasis7_chain_runtime"
     ],
-    "viewer_runtime_package": "oasis7_chain_runtime"
+    "viewer_runtime_package": "oasis7_chain_entry"
   },
   "provider_artifact_checker": {
     "package": "oasis7_distfs",
@@ -203,11 +203,11 @@
   },
   "artifact_build_contracts": {
     "viewer_binary": {
-      "package": "oasis7_chain_runtime",
+      "package": "oasis7_chain_entry",
       "bin": "oasis7_local_server"
     },
     "runtime_binary": {
-      "package": "oasis7_chain_runtime",
+      "package": "oasis7_chain_entry",
       "bin": "oasis7_chain_runtime"
     },
     "endpoint_binary": {
@@ -230,7 +230,7 @@
     "distfs_formal_storage_lib_package": "oasis7_distfs_formal_storage"
   },
   "ordinary_required_companions": {
-    "oasis7_chain_runtime": {
+    "oasis7_chain_entry": {
       "host_api": [
         "oasis7_local_server"
       ]
@@ -291,6 +291,7 @@
   ],
   "workspace_support_partition_version": 1,
   "legacy_viewer_process_consumers": [
+    "oasis7_chain_entry",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
     "oasis7_runtime_host",
@@ -1209,6 +1210,7 @@
     "oasis7_world_service_orthogonal_blob",
     "scenario_test_runner",
     "oasis7_chain_runtime",
+    "oasis7_chain_entry",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
     "oasis7_chain_live_services",
@@ -1229,6 +1231,7 @@
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
+    "oasis7_task_read_api",
     "oasis7_client_gateway",
     "oasis7_game_client_formal_verifier",
     "oasis7_game_client_formal",
@@ -2920,10 +2923,16 @@
         "universal_v2_anchor": true
       }
     },
+    "oasis7_chain_entry": {
+      "ordinary_package": true
+    },
     "oasis7_chain_node_ops": {
       "ordinary_package": true
     },
     "oasis7_chain_host_services": {
+      "ordinary_package": true
+    },
+    "oasis7_task_read_api": {
       "ordinary_package": true
     },
     "oasis7_client_gateway": {
@@ -3582,6 +3591,9 @@
     "oasis7_wasm_executor": [
       "workspace_support"
     ],
+    "oasis7_task_read_api": [
+      "oasis7_required"
+    ],
     "oasis7_client_gateway": [
       "oasis7_required"
     ],
@@ -3630,6 +3642,10 @@
       "oasis7_required"
     ],
     "oasis7_chain_runtime": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_chain_entry": [
       "oasis7_required",
       "formal_process"
     ],

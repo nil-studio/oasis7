@@ -11,12 +11,18 @@ use oasis7_runtime::ReleaseSecurityPolicy;
 use std::path::Path;
 
 #[cfg(unix)]
-pub(super) fn run_formal_live(config_path: &Path) -> Result<(), String> {
-    super::formal_live_runtime::run(config_path)
+pub(super) fn run_formal_live(
+    config_path: &Path,
+    reads: crate::task_read::Decoders,
+) -> Result<(), String> {
+    super::formal_live_runtime::run(config_path, reads.formal)
 }
 
 #[cfg(not(unix))]
-pub(super) fn run_formal_live(_config_path: &Path) -> Result<(), String> {
+pub(super) fn run_formal_live(
+    _config_path: &Path,
+    _reads: crate::task_read::Decoders,
+) -> Result<(), String> {
     Err("formal live runtime currently requires Unix native storage".into())
 }
 

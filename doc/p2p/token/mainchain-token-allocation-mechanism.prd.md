@@ -18,9 +18,9 @@
 - Functional Specification Matrix（仅承接下文既有专业合同；不新增实现或验收结论）:
 | 功能点 | 字段定义 | 动作行为 | 状态转换 | 计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
-| 创世/领取 | config、genesis buckets、claim nonce | 创世分配后通过 ClaimMainTokenVesting 领取 | vested -> liquid | 分桶和 10000 bps；沿原边界 | 既有动作合同，不新增公开领取协议 |
-| 发行/费用 | epoch records、supply、treasury | 按目标 epoch 有效配置增发/销毁记账 | 供应和 bucket 同步更新 | 原公式、分桶与余数规则 | 不改变参数或费率 |
-| 治理/分发/桥接 | proposal_id、distribution_id、node account binding | 批准条件、两 epoch 延迟、幂等分发与桥接 | 审计记录和余额一致 | 桥接用同 epoch node_service_reward | 只限原三个 treasury bucket；内部绑定非 custody |
+| 创世/领取 | config、genesis buckets、claim nonce、chain_id + controller_nonce | 创世分配后通过 ClaimMainTokenVesting 领取 | vested -> liquid | 分桶和 10000 bps；沿原边界 | 创世控制器多签强制绑定 `(chain_id, controller_nonce > 0)`（`mtctrl:<controller_account_id>` 账户级单调防重放），锁仓领取绑定 `chain_id` 与动作自带 `nonce`（`controller_nonce: None`），不新增公开领取协议 |
+| 发行/费用 | epoch records、supply、treasury | 按目标 epoch 有效配置由协议内生钩子增发/销毁记账 | 供应和 bucket 同步更新 | 原公式、分桶与余数规则 | 外部共识与 runtime 封禁直提 `ApplyMainTokenEpochIssuance` / `SettleMainTokenFee`，仅由协议内生原语触发；不改变参数或费率 |
+| 治理/分发/桥接 | proposal_id、distribution_id、node account binding、GovernanceAuthorizationV1 | 治理验签 + 批准条件、两 epoch 延迟、幂等分发与桥接 | 审计记录和余额一致 | 桥接用同 epoch node_service_reward | `UpdateMainTokenPolicy` 共识准入与 runtime 执行双重校验 `GovernanceAuthorizationV1`；金库分发只限原三个 treasury bucket 且绑定 `(chain_id, controller_nonce > 0)`；内部绑定非 custody |
 - Acceptance Criteria:
   - AC-1: 主链 Token 配置、供应、账户、创世桶、epoch 发行记录、金库余额、治理延迟队列。
   - AC-2: 动作闭环：
@@ -124,16 +124,21 @@ DomainEvent::NodePointsSettlementApplied {
   - 普通/托管接收方初始进入账户 `vested_balance`，需通过 `ClaimMainTokenVesting` 释放到 `liquid_balance`；
   - 规范 `treasury:<bucket_id>` 接收方（仅限受控运行时金库白名单桶 `ecosystem_pool`、`restricted_starter_claim_liveops_pool`、`staking_reward_pool`、`node_service_reward_pool`、`security_reserve`，且须满足 `cliff_epochs == 0 && linear_unlock_epochs == 0`）在创世时直接贷记 `main_token_treasury_balances[bucket_id]`，不计入 `circulating_supply` 且拒绝 `ClaimMainTokenVesting`；
   - 创世后任意已解锁 `liquid_balance` 持有账户（`oc:pk:` Ed25519 自签或已配置 `controller_signer_policies` 的受控多签账户）可通过签名鉴权的 `Action::FundMainTokenTreasury`（域前缀 `octreasuryfundauth:v1:`，共享单调递增 `main_token_transfer_nonces`）向上述受控金库桶回充，原子扣减出资方 `liquid_balance` 与 `circulating_supply`、累加目标金库桶余额并保持 `total_supply` 守恒。
-- epoch 增发：
+- 链域绑定与账户级控制器单调序号隔离：
+  - 控制器授权动作（`InitializeMainTokenGenesis`、`DistributeMainTokenTreasury`、`TopUpRestrictedStarterClaimLiveopsPool`、`UpdateRestrictedStarterClaimAdminRegistry`）的 `MainTokenActionAuthProof` 统一强制携带并签名 `(chain_id, controller_nonce > 0)`；受益人自签的 `ClaimMainTokenVesting` 在 `MainTokenActionAuthProof` 中强制携带 `chain_id` 且保持 `controller_nonce: None`（沿用动作自带受益人领取 `nonce`，传入 `controller_nonce` 将被拒绝）；`FundMainTokenTreasury` 则在其 `octreasuryfundauth:v1:` 动作签名中强制绑定 `chain_id` 与出资方 `main_token_transfer_nonces` 序号；
+  - 节点共识准入按 `NodeRuntime::effective_chain_id()` 强验链域与控制器单调水位，状态机按控制器账户维度以保留键 `mtctrl:<controller_account_id>` 维护跨动作共享的严格单调递增防重放水位（用户 `TransferMainToken` / `FundMainTokenTreasury` 严禁读写 `mtctrl:` 前缀键）。
+- epoch 增发（协议内生执行）：
+  - 外部共识准入与 runtime `evaluate_monetary` 均拒绝外部直接提交 `Action::ApplyMainTokenEpochIssuance`，统一收口至协议内生原语 `World::apply_endogenous_main_token_epoch_issuance`；
   - `effective_rate = clamp(base + gain * (target - actual) / 10000, min, max)`；
   - `issued = floor(circulating_supply * rate / epochs_per_year / 10000)`；
   - 分配到 `staking/node_service/ecosystem/security`（余数归并到 `security_reserve`）。
-- 费用结算：
+- 费用结算（协议内生执行）：
+  - 外部共识准入与 runtime `evaluate_monetary` 均拒绝外部直接提交 `Action::SettleMainTokenFee`，统一收口至协议内生原语 `World::apply_endogenous_main_token_fee_settlement`；
   - 按 `fee_kind` 的 burn bps 计算 `burn_amount`；
   - 剩余进入对应 treasury bucket；
   - 同步更新 `total_supply/circulating_supply/total_burned`。
 - 治理更新：
-  - `UpdateMainTokenPolicy` 走参数边界校验；
+  - `UpdateMainTokenPolicy` 在节点共识准入（`ConsensusGovernanceIngressPolicy` `governance_required`）与 runtime `action_authorization_gate` 双重强制验证绑定 `(proposal_id, next)` 的 `GovernanceAuthorizationV1` 密码学证明，并走参数边界校验；
   - <a id="tam-policy-delay"></a>固定延迟 `2` 个 epoch 生效（`MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS = 2`）；
   - 增发与费用结算均按“目标 epoch 的有效配置”计算。
 - NodePoints 桥接与二期治理分发：

@@ -323,8 +323,7 @@ pub(crate) use oasis7_chain_host_services::wasm_status;
 #[path = "host/task_read.rs"]
 mod task_read;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/task_read_adapter.rs"]
-mod task_read_adapter;
+pub(crate) use oasis7_client_gateway::task_read as task_read_adapter;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
 #[path = "host/world_initialization.rs"]
 mod world_initialization;

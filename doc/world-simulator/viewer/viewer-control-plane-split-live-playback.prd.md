@@ -243,7 +243,7 @@ operation_digest = h_v1(
 
 - M1（已完成）：协议、握手与 server/live handler 按 profile 拆分。
 - M2（已完成）：Viewer 路由、Web test API、automation 与 timeline 对齐 live 无 seek。
-- M3（已完成）：已建立稳定 authority、切换入口并退役已吸收源三件套。
+- M3（已完成）：已建立稳定 authority、切换入口并退役已吸收源三件套；`#11151`（`#11239` / `#11266` / `#11276`）已完成全仓 `HelloV2` + `LiveControl` / `PlaybackControl` 单轨切流并物理移除 `ViewerRequest::Hello` v1 与统一 `ViewerControl` 枚举。
 
 ## 风险
 

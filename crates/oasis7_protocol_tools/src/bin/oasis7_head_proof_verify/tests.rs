@@ -711,3 +711,42 @@ fn sample_proof_writers_replace_atomically_and_clean_up_temp_files_on_failure() 
     assert_eq!(leaked, 0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn verify_proof_window_rejects_u64_max_anchor_and_from_height_overflow() {
+    let first = sample_world_head_proof_at(1, "prev-block-0");
+    let second = sample_world_head_proof_at(2, first.head.block_hash.as_str());
+    let window_path = write_window_fixture("height-overflow-bounds", &[first, second], None);
+
+    let mut anchor_overflow = read_json(&window_path);
+    anchor_overflow["trusted_anchor"]["height"] = json!(u64::MAX);
+    rewrite_json(&window_path, &anchor_overflow);
+    let err = verify(Args {
+        proof_window_path: Some(window_path.clone()),
+        ..base_args()
+    })
+    .expect_err("u64::MAX anchor height must fail checked_add(1)");
+    assert!(err.contains("anchor height overflow"), "{err}");
+
+    let mut from_overflow = read_json(&window_path);
+    from_overflow["from_height"] = json!(u64::MAX);
+    from_overflow["to_height"] = json!(u64::MAX);
+    let mut max_proof = sample_world_head_proof_at(u64::MAX, "prev-block-max");
+    refresh_proof_block_hash(&mut max_proof);
+    let proof0_path = window_path
+        .parent()
+        .expect("window parent")
+        .join("proof-0.json");
+    write_json(&proof0_path, &max_proof);
+    from_overflow["proofs"][0]["expect_hash"] = json!(max_proof.proof_hash().expect("hash"));
+    from_overflow["trusted_anchor"]["height"] = json!(u64::MAX - 1);
+    from_overflow["trusted_anchor"]["block_hash"] = json!(max_proof.block.prev_block_hash);
+    rewrite_json(&window_path, &from_overflow);
+    let err = verify(Args {
+        proof_window_path: Some(window_path.clone()),
+        ..base_args()
+    })
+    .expect_err("from_height=u64::MAX with 2 proofs must fail checked_add(index)");
+    let _ = fs::remove_dir_all(window_path.parent().expect("window parent"));
+    assert!(err.contains("proof window height overflow"), "{err}");
+}

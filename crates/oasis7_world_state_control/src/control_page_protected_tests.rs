@@ -936,12 +936,23 @@ fn protected_charge_run_revalidates_after_context_changes() {
 
 #[test]
 fn protected_charge_sequence_matches_groups_across_frames() {
+    fn frame<'io, C: FnMut() -> bool>(
+        seq: &mut ProtectedWorkSequence<'_, 'io, C>,
+        scoped: bool,
+        bytes: usize,
+    ) -> Result<impl Sized + use<'io, C>> {
+        if scoped {
+            Ok((Some(seq.charge_frame(bytes)?), None))
+        } else {
+            Ok((None, Some(seq.charge_and_reserve(bytes)?)))
+        }
+    }
     // Start with work or a frame, then keep the first frame live across
     // more work and a second reservation. Inject at every poll, including
     // the four exit polls where work or memory has already been spent.
     for first_frame in [false, true] {
         for ordinary in [0, 64] {
-            let run = |reuse: bool, at: usize, mode: u8| {
+            let run = |reuse: bool, scoped: bool, at: usize, mode: u8| {
                 let pool = MemoryBudget::new(65536, 4096).unwrap();
                 let mut q = io();
                 let trace = RefCell::new(Vec::new());
@@ -979,9 +990,9 @@ fn protected_charge_sequence_matches_groups_across_frames() {
                         if !first_frame {
                             sequence.charge(1, 0)?;
                         }
-                        let _outer = sequence.charge_and_reserve(512)?;
+                        let _outer = frame(&mut sequence, scoped, 512)?;
                         sequence.charge(0, 1)?;
-                        let _inner = sequence.charge_and_reserve(0)?;
+                        let _inner = frame(&mut sequence, scoped, 0)?;
                         sequence.charge(1, 1)?;
                         if first_frame {
                             sequence.charge(1, 0)?;
@@ -1008,14 +1019,21 @@ fn protected_charge_sequence_matches_groups_across_frames() {
                 assert_eq!(pool.used(), 0);
                 (status, spent, trace.into_inner())
             };
-            let ok = run(false, 0, 0);
+            let ok = run(false, false, 0, 0);
             assert_eq!(ok.0.as_deref(), Some("Ok(())"));
             assert_eq!(ok.2.len(), 28);
-            assert_eq!(ok, run(true, 0, 0));
+            assert_eq!(ok, run(true, false, 0, 0));
+            assert_eq!(ok, run(true, true, 0, 0));
             for mode in 0..=6 {
                 for at in if mode < 3 { 1..=28 } else { 0..=0 } {
-                    let expected = run(false, at, mode);
-                    assert_eq!(run(true, at, mode), expected, "at={at}, mode={mode}");
+                    let expected = run(false, false, at, mode);
+                    for scoped in [false, true] {
+                        assert_eq!(
+                            run(true, scoped, at, mode),
+                            expected,
+                            "at={at}, mode={mode}, scoped={scoped}"
+                        );
+                    }
                 }
             }
         }

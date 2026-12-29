@@ -1,7 +1,7 @@
 //! Shared authenticated pin, base/delivery drift, and non-revoked delegation
 //! pipeline for private World-Service task quotes.
 use super::*;
-use crate::task_read::{Delivery, Evidence, Selection};
+use crate::task_read::{Delivery, Evidence, PinnedQuery, Selection};
 
 pub(super) fn process_private_quote(
     service: &Service<'_>,
