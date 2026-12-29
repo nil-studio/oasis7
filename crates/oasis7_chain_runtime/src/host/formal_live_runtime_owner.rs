@@ -700,7 +700,10 @@ fn owner_worker_test_name(executable: &Path) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
-pub(crate) fn run_standalone(config_path: &Path) -> Result<(), String> {
+pub(crate) fn run_standalone(
+    config_path: &Path,
+    decode_task: crate::task_read::formal::Decoder,
+) -> Result<(), String> {
     let config_digest = config_digest(config_path)?;
     let operation_id = format!(
         "runtime-{}",
@@ -711,7 +714,14 @@ pub(crate) fn run_standalone(config_path: &Path) -> Result<(), String> {
         &operation_id,
         &config_digest,
     ))?;
-    run_owner(config_path, &operation_id, &request_digest, &config_digest)
+    run_owner_with_fixed_trust(
+        config_path,
+        &operation_id,
+        &request_digest,
+        &config_digest,
+        None,
+        decode_task,
+    )
 }
 
 #[cfg(test)]
@@ -731,21 +741,7 @@ pub(crate) fn run_operation_worker(
         request_digest,
         expected_config_digest,
         expected.as_deref(),
-    )
-}
-
-fn run_owner(
-    config_path: &Path,
-    operation_id: &str,
-    request_digest: &str,
-    expected_config_digest: &str,
-) -> Result<(), String> {
-    run_owner_with_fixed_trust(
-        config_path,
-        operation_id,
-        request_digest,
-        expected_config_digest,
-        None,
+        crate::task_read_adapter::DECODERS.formal,
     )
 }
 
@@ -755,6 +751,7 @@ pub(crate) fn run_operation_worker_with_fixed_trust(
     request_digest: &str,
     expected_config_digest: &str,
     expected_read_trust_digest: Option<&str>,
+    decode_task: crate::task_read::formal::Decoder,
 ) -> Result<(), String> {
     run_owner_with_fixed_trust(
         config_path,
@@ -762,6 +759,7 @@ pub(crate) fn run_operation_worker_with_fixed_trust(
         request_digest,
         expected_config_digest,
         expected_read_trust_digest,
+        decode_task,
     )
 }
 

@@ -38,5 +38,5 @@ pub fn run_local_server(
         reward_runtime_enabled: false,
         ..CliOptions::default()
     };
-    run_chain_runtime_mode(options, true)
+    run_chain_runtime_mode(options, true, crate::task_read_adapter::DECODERS)
 }

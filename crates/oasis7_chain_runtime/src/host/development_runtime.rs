@@ -540,8 +540,12 @@ pub(super) fn from_options(o: &CliOptions) -> Result<DevelopmentNodeConfigV1, St
     })
 }
 
-pub(super) fn run(config: DevelopmentNodeConfigV1, require_provider: bool) -> Result<(), String> {
-    crate::run_chain_runtime(into_options(config, require_provider)?)
+pub(super) fn run(
+    config: DevelopmentNodeConfigV1,
+    require_provider: bool,
+    reads: crate::task_read::Decoders,
+) -> Result<(), String> {
+    crate::run_configured(into_options(config, require_provider)?, reads)
 }
 
 pub(super) fn prepare_config<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), String> {

@@ -34,7 +34,7 @@ REVIEWED = {
 ISOLATED = (
     ({"provider_decision"}, {"agent_harness", "runtime", "runtime_kernel", "world_service", "world_state"}, "#11319"),
     ({"runtime_world_host"}, {"agent_harness", "model_provider", "provider_decision"}, "#11321"),
-    ({"runtime", "world_gameplay_projection", "game_client_formal", "client_api"}, SDK, "#11319"),
+    ({"runtime", "world_gameplay_projection", "game_client_formal", "game_client_formal_verifier", "client_api"}, SDK, "#11319"),
 )
 
 

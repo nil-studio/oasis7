@@ -10,6 +10,17 @@ use oasis7_runtime::RuntimeCognitionBaseBindingV1;
 mod selection;
 pub(crate) use selection::{Outcome, Target};
 
+/// Native startup binds both protocols once. A service only receives the
+/// decoder for its own route. Neither callback accepts authority or storage.
+#[derive(Clone, Copy)]
+pub(crate) struct Decoders {
+    pub ordinary: OrdinaryDecoder,
+    #[cfg(unix)]
+    pub formal: formal::Decoder,
+}
+
+pub(crate) type OrdinaryDecoder = fn(&str, &[u8]) -> Result<Box<dyn Selection>, String>;
+
 pub(crate) type ContextProof = SignedReadRequest<TaskContextGetV1>;
 pub(crate) type Payload = Box<dyn erased_serde::Serialize>;
 
@@ -55,6 +66,8 @@ pub(crate) mod formal {
         pub access: ParticipantOwnerViewRequestV1,
         pub request: T,
     }
+
+    pub(crate) type Decoder = fn(&[u8]) -> Result<Query<Box<dyn Request>>, String>;
 
     pub(crate) enum Operation<'a> {
         Industry,

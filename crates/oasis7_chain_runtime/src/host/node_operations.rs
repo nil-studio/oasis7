@@ -34,20 +34,31 @@ mod store;
 #[path = "node_operations/tests.rs"]
 mod tests;
 
+#[cfg(all(test, unix))]
 pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    run_with_reads(args, crate::task_read_adapter::DECODERS)
+}
+
+pub(super) fn run_with_reads<'a>(
+    args: impl Iterator<Item = &'a str>,
+    reads: crate::task_read::Decoders,
+) -> Result<(), String> {
     let args: Vec<String> = args.map(str::to_owned).collect();
     #[cfg(not(unix))]
     {
-        let _ = args;
+        let _ = (args, reads);
         return Err("native local operations unsupported on this platform".into());
     }
     #[cfg(unix)]
     {
-        run_unix(args)
+        run_unix(args, reads.formal)
     }
 }
 #[cfg(unix)]
-fn run_unix(args: Vec<String>) -> Result<(), String> {
+fn run_unix(
+    args: Vec<String>,
+    decode_task: crate::task_read::formal::Decoder,
+) -> Result<(), String> {
     use super::node_lifecycle::local_io as io;
     use std::{collections::BTreeMap, path::PathBuf};
     let tail = args.as_slice();
@@ -113,6 +124,7 @@ fn run_unix(args: Vec<String>) -> Result<(), String> {
             value("--request-digest")?,
             value("--config-digest")?,
             values.get("--expected-formal-read-trust-digest").copied(),
+            decode_task,
         );
     }
     if command == "formal-status-observe" {

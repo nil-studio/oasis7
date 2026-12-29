@@ -23,8 +23,9 @@ impl ProtocolWorld {
     pub(in crate::formal_read) fn step(&mut self) -> Result<(), String> {
         self.projection.state.time += 1;
         let bytes = serde_json::to_vec(&self.projection).unwrap();
+        let next_tick = self.projection.state.time;
         let binding = self.projection.runtime_binding.as_mut().unwrap();
-        binding.base_tick = self.projection.state.time;
+        binding.base_tick = next_tick;
         binding.base_world_hash = serde_json::from_value(serde_json::json!(format!(
             "blake3:{}",
             blake3::hash(&bytes)
