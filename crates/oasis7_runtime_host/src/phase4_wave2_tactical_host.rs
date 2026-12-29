@@ -188,8 +188,8 @@ mod tests {
                 && dis_ag["module_states"].get(KEY_DC).is_none()
         );
         w.enable_phase4_wave2_doctrine_corridor_and_merit().unwrap();
-        w.state
-            .agents
+        let mut st = w.state().clone();
+        st.agents
             .get_mut("7")
             .unwrap()
             .state
@@ -239,7 +239,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut st_j = serde_json::to_value(w.state()).unwrap();
+        let mut st_j = serde_json::to_value(&st).unwrap();
         st_j["starter_oc_claims"]["7"] = json!({"agent_id": "7", "player_id": "owner", "public_key": pk7, "amount": 1, "claimed_at": 0});
         st_j["module_states"][KEY_DC] = json!(serde_json::to_vec(&dc).unwrap());
         st_j["module_states"][KEY_FR] = json!(serde_json::to_vec(&fr).unwrap());
