@@ -138,6 +138,44 @@ class LibraryInputs(unittest.TestCase):
         (self.src / "shared.rs").write_text("mod orthogonal_control_tests;")
         self.assertEqual(self.excluded(), [])
 
+    def test_nested_tests_follow_ownership_and_shared_references(self):
+        package = "crates/oasis7_game_client"
+        src = self.root / package / "src"
+        src.mkdir(parents=True)
+        owner = src / "account_service_identity.rs"
+        parent = src / "account_service_identity_tests.rs"
+        child = src / "account_service_cutover_tests.rs"
+        guard = self.guard.replace(self.leaf, parent.name)
+        edge = f'#[path = "{child.name}"]\nmod cutover;\n'
+        owner.write_text(guard)
+        parent.write_text(edge)
+        child.write_text("#[test] fn check() {}")
+        shared = src / "lib.rs"
+        shared.write_text("mod account_service_identity;")
+
+        def excluded():
+            return set(ecs.library_test_exclusions(self.root, package, "src/lib.rs"))
+
+        both = {"src/" + path.name for path in (parent, child)}
+        self.assertEqual(excluded(), both)
+        child.write_text('include_str!(env!("TEST_DATA"))')
+        self.assertEqual(excluded(), both)
+        child.write_text("#[test] fn updated() {}")
+        for declaration in ("", edge * 2, edge.replace("mod cutover;", "mod other;")):
+            with self.subTest(declaration=declaration):
+                parent.write_text(declaration)
+                self.assertEqual(excluded(), {"src/" + parent.name})
+        parent.write_text(edge)
+        owner.write_text(guard.replace("#[cfg(test)]", "#[cfg(unix)]"))
+        self.assertEqual(excluded(), set())
+        owner.write_text(guard)
+        shared.write_text(f'mod {child.stem};')
+        self.assertEqual(excluded(), {"src/" + parent.name})
+        shared.write_text(f'mod {parent.stem};')
+        self.assertEqual(excluded(), set())
+        shared.write_text('include!("generated.rs");')
+        self.assertEqual(excluded(), set())
+
     def test_build_scripts_links_unknown_packages_and_alternate_roots_are_unchanged(self):
         self.assertEqual(ecs.library_test_exclusions(self.root, self.package, "src/custom.rs"), [])
         self.assertEqual(ecs.library_test_exclusions(self.root, "vendor/example", "src/lib.rs"), [])
@@ -208,7 +246,7 @@ class ProductionGraph(unittest.TestCase):
     def test_reviewed_tests_remain_available_outside_both_production_graphs(self):
         for package, modules in ecs._TEST_MODULES.items():
             expected = sorted("src/" + Path(parent).with_name(filename).as_posix()
-                              for parent, filename in modules)
+                              for parent, filename, *_ in modules)
             for hosted in (False, True):
                 with self.subTest(package=package, hosted=hosted):
                     self.assertEqual(self.node(package, hosted=hosted)["test_exclusions"], expected)

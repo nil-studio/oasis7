@@ -266,7 +266,8 @@ def package_policy(root):
     return set(module.ECS_ORCHESTRATION_OPT2_PACKAGES)
 
 
-# Each pair is a reviewed, single-file unit-test module relative to src/.
+# Reviewed edges relative to src/. Pairs require a direct test guard.
+# Triples name a child of a previously isolated test module, in parent-first order.
 # Only support exact sibling #[path] declarations and direct lib.rs children.
 # This is not a convention for file names, or a parser for arbitrary Rust.
 _TEST_MODULES = {
@@ -281,6 +282,32 @@ _TEST_MODULES = {
         ("world_service/task_cleanup_v2.rs", "task_cleanup_v2_tests.rs"),
     ),
     "crates/oasis7_runtime_host": (("viewer/auth.rs", "auth_tests.rs"),),
+    "crates/oasis7_game_client": (
+        ("account_service_identity.rs", "account_service_identity_tests.rs"),
+        ("account_service_identity_tests.rs", "account_service_cutover_tests.rs", "cutover"),
+        ("cold_entry.rs", "cold_entry_tests.rs"),
+        ("device_client.rs", "device_client_tests.rs"),
+        ("device_client_outcome.rs", "device_client_outcome_tests.rs"),
+        ("entry_owner_client.rs", "entry_owner_client_tests.rs"),
+        ("entry_owner_client_tests.rs", "starter_oc_wire_contract_tests.rs", "starter_oc_wire_contract_tests"),
+        ("executor_gateway.rs", "executor_gateway_tests.rs"),
+        ("executor_gateway_tests.rs", "executor_gateway_test_fixture.rs", "fixture"),
+        ("executor_gateway_tests.rs", "executor_gateway_deadline_and_transport_tests.rs", "deadline_and_transport_tests"),
+        ("feedback.rs", "feedback_tests.rs"),
+        ("identity_client.rs", "identity_client_tests.rs"),
+        ("native_blob_download.rs", "native_blob_download_tests.rs"),
+        ("native_blob_download_tests.rs", "native_blob_download_tls_tests.rs", "tls"),
+        ("native_blob_upload.rs", "native_blob_upload_tests.rs"),
+        ("orthogonal_native_client.rs", "orthogonal_native_client_tests.rs"),
+        ("participant_client.rs", "participant_client_tests.rs"),
+        ("runtime_broker.rs", "runtime_broker_tests.rs"),
+        ("self_entry.rs", "self_entry_tests.rs"),
+        ("self_entry_tests.rs", "self_entry_goal_tests.rs", "goal_tests"),
+        ("self_entry_tests.rs", "self_entry_reopen_tests.rs", "reopen_tests"),
+        ("self_starter_grant.rs", "self_starter_grant_tests.rs"),
+        ("task_client.rs", "task_client_tests.rs"),
+        ("task_original_view.rs", "task_original_view_tests.rs"),
+    ),
     "crates/oasis7_game_client_formal": (
         ("lib.rs", "transport_error_tests.rs"),
     ),
@@ -319,10 +346,19 @@ def library_test_exclusions(root, package, library):
                 return []
 
     excluded = set()
-    for owner, filename in modules:
+    for owner, filename, *nested in modules:
         parent = Path(owner)
         child = parent.with_name(filename)
         if child not in files:
+            continue
+        if nested:
+            # Keep this edge in the parent text. If a production reference
+            # restores the parent, the fixed-point scan must restore its child.
+            alias, = nested
+            edge = f'#[path = "{filename}"]\nmod {alias};'
+            content = files.get(parent, "")
+            if parent in excluded and content.count(edge) == 1 and f"\n{edge}\n" in f"\n{content}\n":
+                excluded.add(child)
             continue
         if owner == "lib.rs":
             declaration = f"mod {child.stem};"
