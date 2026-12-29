@@ -345,7 +345,11 @@ PY_PACKAGES
             "$#" == 2 && "$1" == --lib && "$2" == --bins ) ) ]]; then
     cargo_jobs=(--jobs 1)
   fi
-  run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$features"
+  local effective_features="$features"
+  if [[ "$split_mode" == core-runtime && "$features" == test_tier_full,wasmtime,viewer_live_integration ]]; then
+    effective_features="test_tier_full,wasmtime"
+  fi
+  run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$effective_features"
 }
 
 run_oasis7_test_tier_with_viewer() {
