@@ -55,7 +55,7 @@ impl World {
         Ok(GuardOutcome::Proceed)
     }
 
-    fn route_events_to_optional_sandbox(
+    pub(super) fn route_events_to_optional_sandbox(
         &mut self,
         events: Vec<WorldEvent>,
         sandbox: &mut Option<&mut dyn ModuleSandbox>,
@@ -346,14 +346,16 @@ impl World {
         &mut self,
         mode: TickExecutionMode<'_>,
     ) -> Result<(), WorldError> {
-        let (mut sandbox, committed_context) = match mode {
+        let mut post_fifo_native = false;
+        let (mut sandbox, committed_context, mut tick_ledger) = match mode {
             TickExecutionMode::Ordinary => {
                 self.process_pre_fifo_factory_depreciation_without_modules()?;
                 while let Some(envelope) = self.pop_control_action_hot() {
                     self.execute_ordinary_action(&envelope)?;
                 }
                 let _ = self.process_due_economy_jobs()?;
-                (None, None)
+                post_fifo_native = true;
+                (None, None, None)
             }
             TickExecutionMode::WithModules {
                 sandbox,
@@ -366,12 +368,17 @@ impl World {
                 // completed. Re-running that prologue on recovery would append a
                 // second depreciation event and apply the same work against a later
                 // in-memory generation. Continue at due-job processing instead.
-                if !resume_after_product_validation_intent {
-                    self.process_pre_fifo_factory_depreciation_with_modules(sandbox)?;
+                let tick_ledger = if !resume_after_product_validation_intent {
+                    let (ledger, post_native) =
+                        self.process_pre_fifo_factory_depreciation_with_modules(sandbox)?;
+                    post_fifo_native = post_native;
                     while let Some(envelope) = self.pop_control_action_hot() {
                         self.execute_module_action(&envelope, sandbox)?;
                     }
-                }
+                    ledger
+                } else {
+                    None
+                };
                 let events = self.process_due_economy_jobs_with_modules(
                     sandbox,
                     product_validation_checkpoint,
@@ -379,12 +386,15 @@ impl World {
                 for event in events {
                     self.route_event_to_modules(&event, sandbox)?;
                 }
-                (Some(sandbox), committed_context)
+                (Some(sandbox), committed_context, tick_ledger)
             }
         };
 
-        let transit_events = self.process_due_material_transits()?;
-        self.route_events_to_optional_sandbox(transit_events, &mut sandbox)?;
+        self.process_post_fifo_material_transits_with_optional_modules(
+            &mut sandbox,
+            tick_ledger.as_mut(),
+            post_fifo_native,
+        )?;
         let rule_events = self.process_world_rule_lifecycle()?;
         self.route_events_to_optional_sandbox(rule_events, &mut sandbox)?;
         let gameplay_events = match sandbox.as_mut() {

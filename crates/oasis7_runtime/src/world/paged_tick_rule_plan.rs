@@ -889,7 +889,7 @@ pub(in crate::world) fn verify_replayed_rule_plan_evidence(
 #[path = "paged_tick_factory_wear_shadow.rs"]
 pub(in crate::world) mod factory_wear_shadow;
 
-// dark: #10362 paged transit-loss and multi-stage RulePlan domain ports
+// keep(dead_code): paged multi-stage RulePlan domain ports shared with paged shadow/conformance tests
 #[allow(dead_code)]
 #[path = "paged_tick_transit_loss_port.rs"]
 pub(in crate::world) mod transit_loss_port;

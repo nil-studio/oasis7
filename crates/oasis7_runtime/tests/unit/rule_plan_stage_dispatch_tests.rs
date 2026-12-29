@@ -1,14 +1,15 @@
 //! Unit tests for multi-stage `RulePlan` authority resolution (`#10362` M3 Wave 1).
 
 use oasis7_wasm_abi::rule_plan::{
-    ExecutionVersionSpecV1, RULE_PLAN_V1_EXECUTION_SPEC, RuleBatchLimitsV1, RuleGroupV1,
-    RuleInputRefV1, RuleNodeV1, RulePlanCarrierKindV1, RulePlanLimitsV1, RulePlanV1, RuleSinkV1,
+    ExecutionVersionSpecV1, RULE_PLAN_PHASE_MULTI_STAGE_V2, RULE_PLAN_V1_EXECUTION_SPEC,
+    RuleBatchLimitsV1, RuleGroupV1, RuleInputRefV1, RuleNodeV1, RulePlanCarrierKindV1,
+    RulePlanLimitsV1, RulePlanV1, RuleSinkV1,
 };
 
 use super::{
-    KnownRuleGroupKind, OrdinaryRuleGroupTarget, RULE_PLAN_PHASE_MULTI_STAGE_V2,
-    ResolvedRuleStagePlan, RuleStageId, RuleStagePlanError, RuleStagePolicy, StageRuleAuthority,
-    resolve_binding_stage_authority, resolve_rule_stage_plan,
+    KnownRuleGroupKind, OrdinaryRuleGroupTarget, ResolvedRuleStagePlan, RuleStageId,
+    RuleStagePlanError, RuleStagePolicy, StageRuleAuthority, resolve_binding_stage_authority,
+    resolve_rule_stage_plan,
 };
 use crate::{
     Manifest, World,

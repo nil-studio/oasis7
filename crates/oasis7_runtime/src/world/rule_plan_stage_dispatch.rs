@@ -13,7 +13,7 @@
 //!   CBOR wire-envelope metering, per-instance call rate caps, cumulative
 //!   [`LogicalBudgetArithmetic`], and `original_events` accounting across rule domains.
 
-#![allow(dead_code)] // dark: #10362 Wave 1 multi-stage RulePlan primitives wired in Wave 2/3
+#![allow(dead_code)] // keep(dead_code): retains multi-stage inspection helpers alongside live ordinary-World dispatch
 
 use std::cell::RefCell;
 
@@ -23,8 +23,8 @@ use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     ModuleCallFailure, ModuleSandbox, encode_canonical_cbor,
     rule_plan::{
-        ExecutionVersionSpecV1, RULE_PLAN_PHASE_PRE_FIFO_V1, RuleDescriptorRefV1, RuleHashV1,
-        RuleInputRefV1, RulePlanV1, rule_hash_hex_v1,
+        ExecutionVersionSpecV1, RULE_PLAN_PHASE_MULTI_STAGE_V2, RULE_PLAN_PHASE_PRE_FIFO_V1,
+        RuleDescriptorRefV1, RuleHashV1, RuleInputRefV1, RulePlanV1, rule_hash_hex_v1,
     },
 };
 use oasis7_wasm_orchestrator::{
@@ -51,7 +51,6 @@ use crate::{
     },
 };
 
-pub(crate) const RULE_PLAN_PHASE_MULTI_STAGE_V2: &str = "multi_stage_v2";
 const STAGE_EXEC_DOMAIN: &[u8] = b"oasis7.runtime.world.rule_plan.stage_exec.v1";
 const STAGE_READ_POINT_DOMAIN: &[u8] = b"oasis7.runtime.world.rule_plan.stage_read_point.v1";
 
