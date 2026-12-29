@@ -161,8 +161,10 @@ mod tests {
 
     #[test]
     fn world_service_mirror_blocks_local_world_access_while_exposing_read_state_and_snapshot() {
-        let mut state = WorldState::default();
-        state.time = 42;
+        let state = WorldState {
+            time: 42,
+            ..Default::default()
+        };
         let mut backing = RuntimeWorldBacking::new(crate::world::new_with_state(state), true);
 
         assert!(!backing.is_local_authoritative());
@@ -180,23 +182,29 @@ mod tests {
 
     #[test]
     fn local_authoritative_exposes_local_world_and_transitions_on_verified_mirror_install() {
-        let mut state = WorldState::default();
-        state.time = 7;
+        let state = WorldState {
+            time: 7,
+            ..Default::default()
+        };
         let mut backing = RuntimeWorldBacking::new(crate::world::new_with_state(state), false);
 
         assert!(backing.is_local_authoritative());
         assert_eq!(backing.local_world().map(|w| w.state().time), Some(7));
         assert!(backing.local_world_mut().is_some());
 
-        let mut next_local = WorldState::default();
-        next_local.time = 8;
+        let next_local = WorldState {
+            time: 8,
+            ..Default::default()
+        };
         backing
             .replace_local_world(crate::world::new_with_state(next_local))
             .expect("local replacement succeeds in LocalAuthoritative mode");
         assert_eq!(backing.state().time, 8);
 
-        let mut mirrored = WorldState::default();
-        mirrored.time = 99;
+        let mirrored = WorldState {
+            time: 99,
+            ..Default::default()
+        };
         backing.install_verified_mirror(crate::world::new_with_state(mirrored));
         assert!(!backing.is_local_authoritative());
         assert!(backing.local_world().is_none());
