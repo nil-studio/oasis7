@@ -84,10 +84,7 @@ fn unbound_claim_rejects_starter_sized_balance_without_liveops_funding() {
         0
     );
     let before = world.main_token_supply().clone();
-    let request = world.submit_action(crate::new_claim_agent_action(
-        "claimer".into(),
-        "target".into(),
-    ));
+    let request = world.submit_action(crate::new_claim_agent_action("claimer", "target"));
     world.step().expect("reject the unaffordable unbound claim");
     let reason = world
         .journal()
@@ -178,7 +175,7 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
     const {
         assert!(STARTER < crate::agent_claims::AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH);
     };
-    let rejected_claim = w.submit_action(crate::new_claim_agent_action("c".into(), "t".into()));
+    let rejected_claim = w.submit_action(crate::new_claim_agent_action("c", "t"));
     w.step().expect("reject the unaffordable claim");
     assert!(w.agent_claim("t").is_none());
     assert_eq!(w.main_token_liquid_balance("c"), STARTER);

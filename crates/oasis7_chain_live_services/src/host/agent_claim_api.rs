@@ -125,8 +125,10 @@ fn handle_agent_claim_submit(
     execution_world_dir: &Path,
 ) -> Result<(), String> {
     let request = parse_json_request::<ChainAgentClaimSubmitRequest>(request_bytes)?;
-    let action =
-        oasis7_runtime::new_claim_agent_action(request.claimer_agent_id, request.target_agent_id);
+    let action = crate::oasis7_runtime::new_claim_agent_action(
+        request.claimer_agent_id,
+        request.target_agent_id,
+    );
     handle_agent_claim_action(stream, runtime, execution_world_dir, action)
 }
 

@@ -23,10 +23,7 @@ fn fixture() -> WorldState {
     world
         .set_main_token_account_balance_with_restricted("owner", 100_000_000_000_000, 0, 0)
         .unwrap();
-    world.submit_action(crate::new_claim_agent_action(
-        "owner".into(),
-        "primary".into(),
-    ));
+    world.submit_action(crate::new_claim_agent_action("owner", "primary"));
     world.step().unwrap();
     let mut state = world.state().clone();
     state.factories.insert(

@@ -21,7 +21,7 @@ const MEMBER: &str = "member";
 const MAX: usize = 1 << 20;
 
 fn action(owner: &str, target: &str) -> Action {
-    crate::new_claim_agent_action(owner.into(), target.into())
+    crate::new_claim_agent_action(owner, target)
 }
 
 pub(in super::super) fn fixture(liquid: u128, liveops: u128) -> World {
@@ -412,10 +412,7 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
         public_key: Some("signed-identity".into()),
     });
     world.submit_action(action(OWNER, TARGET));
-    world.submit_action(crate::new_release_agent_claim_action(
-        OWNER.into(),
-        TARGET.into(),
-    ));
+    world.submit_action(crate::new_release_agent_claim_action(OWNER, TARGET));
     let mut hot = world.clone();
     with_frame(
         world,

@@ -157,7 +157,7 @@ fn newly_issued_grant_funds_slot_one_and_locked_bond_prevents_reissue() {
         admin(true),
         topup(),
         issue(700 * OC),
-        crate::new_claim_agent_action("owner".into(), "target".into()),
+        crate::new_claim_agent_action("owner", "target"),
         revoke(),
     ] {
         w.submit_action(action);

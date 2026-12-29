@@ -12,7 +12,7 @@ const ALIAS: &str = "legacy-target-outer";
 const MAX: usize = 1 << 20;
 
 fn release(claimer: &str, target: &str) -> Action {
-    crate::new_release_agent_claim_action(claimer.into(), target.into())
+    crate::new_release_agent_claim_action(claimer, target)
 }
 
 fn fixture(outer_key: &str) -> World {
