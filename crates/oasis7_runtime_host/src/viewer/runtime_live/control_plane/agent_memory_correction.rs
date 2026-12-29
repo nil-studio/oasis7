@@ -4,6 +4,7 @@ use super::super::agency_control::{
 use crate::runtime::{AgentOwnerControlKindV1, AgentOwnerControlV1};
 use crate::viewer::ViewerRuntimeLiveServer;
 use crate::viewer::auth::verify_agency_control_auth_proof;
+use oasis7_agent_api::game::DelegatedActionKindV1;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
@@ -55,7 +56,14 @@ fn operation_payload(command: &AgencyControlOperation) -> Result<Value, String> 
 }
 
 fn action_kind_valid(kind: &str) -> bool {
-    matches!(kind, "MoveAgent" | "TransferMaterial" | "ScheduleRecipe")
+    matches!(
+        DelegatedActionKindV1::parse(kind),
+        Some(
+            DelegatedActionKindV1::MoveAgent
+                | DelegatedActionKindV1::TransferMaterial
+                | DelegatedActionKindV1::ScheduleRecipe
+        )
+    )
 }
 
 impl ViewerRuntimeLiveServer {
