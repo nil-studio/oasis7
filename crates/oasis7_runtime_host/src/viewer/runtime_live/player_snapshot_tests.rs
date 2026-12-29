@@ -285,7 +285,7 @@ fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
     let service = server.project_player_gameplay(
         &state,
         server.published_verified_service_view(),
-        SnapshotAudience {
+        super::control_blocking::SnapshotAudience {
             player: Some("owner"),
             feedback: None,
             owner_view: None,
@@ -294,6 +294,7 @@ fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
     );
     assert_eq!(
         service
+            .gameplay
             .primary_agent_claim
             .as_ref()
             .expect("service claim snapshot")
@@ -306,7 +307,7 @@ fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
     let offline = server.project_player_gameplay(
         &state,
         None,
-        SnapshotAudience {
+        super::control_blocking::SnapshotAudience {
             player: Some("owner"),
             feedback: None,
             owner_view: None,
@@ -315,6 +316,7 @@ fn world_service_claim_snapshot_ignores_local_world_epoch_length_ticks() {
     );
     assert_eq!(
         offline
+            .gameplay
             .primary_agent_claim
             .as_ref()
             .expect("offline claim snapshot")
