@@ -5,6 +5,7 @@ export {
   runWithTransientBusyLock,
 } from "./epoch_action_guard.js";
 export {
+  createRawSocketJsonSender,
   sendGuardedJson,
   sendGuardedJsonWithAck,
   trySendGuardedJson,

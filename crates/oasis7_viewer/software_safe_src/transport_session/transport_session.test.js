@@ -5,6 +5,7 @@ import {
   isOpenViewerSocket,
   isSameLiveSocket,
   runWithTransientBusyLock,
+  createRawSocketJsonSender,
   sendGuardedJson,
   sendGuardedJsonWithAck,
   trySendGuardedJson,
@@ -193,5 +194,21 @@ describe("L1 transport_session primitives (#11486 Slice ARCH-2)", () => {
     expect(sendFailResult.ok).toBe(false);
     expect(state.quoteReq.status).toBe("error");
     expect(state.quoteReq.error).toContain("socket write failed");
+  });
+});
+
+describe("L1 transport_session: createRawSocketJsonSender", () => {
+  it("serializes JSON over an OPEN WebSocket and throws when closed or missing", () => {
+    let activeSocket = null;
+    const sendJson = createRawSocketJsonSender(() => activeSocket);
+    expect(() => sendJson({ type: "hello" })).toThrow("viewer websocket is not connected");
+
+    const sent = [];
+    activeSocket = { readyState: 0, send: (frame) => sent.push(frame) };
+    expect(() => sendJson({ type: "hello" })).toThrow("viewer websocket is not connected");
+
+    activeSocket = { readyState: 1, send: (frame) => sent.push(frame) };
+    sendJson({ type: "request_snapshot" });
+    expect(sent).toEqual(['{"type":"request_snapshot"}']);
   });
 });

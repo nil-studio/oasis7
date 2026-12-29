@@ -1,3 +1,15 @@
+import { isOpenViewerSocket } from "./epoch_action_guard.js";
+
+export function createRawSocketJsonSender(getSocket) {
+  return function sendSocketJson(payload) {
+    const socket = typeof getSocket === "function" ? getSocket() : null;
+    if (!socket || !isOpenViewerSocket(socket)) {
+      throw new Error("viewer websocket is not connected");
+    }
+    socket.send(JSON.stringify(payload));
+  };
+}
+
 export function sendGuardedJson(sendJson, payload, {
   onBeforeSend,
   onAfterSend,

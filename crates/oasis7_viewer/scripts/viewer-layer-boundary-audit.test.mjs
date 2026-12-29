@@ -16,7 +16,8 @@ const repoRoot = resolve(viewerRoot, "..", "..");
 test("viewer software_safe_src and site/assets pass layer boundary audit with zero stale debt exemptions", async () => {
   const result = await auditViewerLayerBoundaries({ repoRoot, debtEntries: KNOWN_LAYER_DEBT });
   assert.deepEqual(result.failures, []);
-  assert.equal(result.debtFindings.length, KNOWN_LAYER_DEBT.length);
+  assert.equal(KNOWN_LAYER_DEBT.length, 0);
+  assert.equal(result.debtFindings.length, 0);
 });
 
 test("excludes *.test.* and test_support/* or *_test_support.* files from production layer audit", () => {
