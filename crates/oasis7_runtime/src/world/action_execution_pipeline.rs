@@ -346,6 +346,7 @@ impl World {
         &mut self,
         mode: TickExecutionMode<'_>,
     ) -> Result<(), WorldError> {
+        let mut post_fifo_native = false;
         let (mut sandbox, committed_context, mut tick_ledger) = match mode {
             TickExecutionMode::Ordinary => {
                 self.process_pre_fifo_factory_depreciation_without_modules()?;
@@ -353,6 +354,7 @@ impl World {
                     self.execute_ordinary_action(&envelope)?;
                 }
                 let _ = self.process_due_economy_jobs()?;
+                post_fifo_native = true;
                 (None, None, None)
             }
             TickExecutionMode::WithModules {
@@ -367,8 +369,9 @@ impl World {
                 // second depreciation event and apply the same work against a later
                 // in-memory generation. Continue at due-job processing instead.
                 let tick_ledger = if !resume_after_product_validation_intent {
-                    let ledger =
+                    let (ledger, post_native) =
                         self.process_pre_fifo_factory_depreciation_with_modules(sandbox)?;
+                    post_fifo_native = post_native;
                     while let Some(envelope) = self.pop_control_action_hot() {
                         self.execute_module_action(&envelope, sandbox)?;
                     }
@@ -390,6 +393,7 @@ impl World {
         self.process_post_fifo_material_transits_with_optional_modules(
             &mut sandbox,
             tick_ledger.as_mut(),
+            post_fifo_native,
         )?;
         let rule_events = self.process_world_rule_lifecycle()?;
         self.route_events_to_optional_sandbox(rule_events, &mut sandbox)?;

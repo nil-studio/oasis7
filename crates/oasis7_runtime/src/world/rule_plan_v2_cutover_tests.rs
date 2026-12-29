@@ -84,24 +84,22 @@ fn v2_spec_admitted_by_plan_reader_and_resolves_dual_stage_plan() {
         },
     ));
 
-    let v1_policy = RuleStagePolicy::for_execution_spec(&RULE_PLAN_V1_EXECUTION_SPEC).unwrap();
-    assert!(sd::resolve_rule_stage_plan(&dual, v1_policy).is_err());
-
-    let v2_policy = RuleStagePolicy::for_execution_spec(&RULE_PLAN_V2_EXECUTION_SPEC).unwrap();
-    let resolved = sd::resolve_rule_stage_plan(&dual, v2_policy).expect("v2 dual-stage plan");
+    let resolve = |spec| {
+        sd::resolve_rule_stage_plan(&dual, RuleStagePolicy::for_execution_spec(spec).unwrap())
+    };
+    let g = |group_index, rule_kind| sd::StageRuleAuthority::GovernedGroup {
+        group_index,
+        rule_kind,
+    };
+    assert!(resolve(&RULE_PLAN_V1_EXECUTION_SPEC).is_err());
+    let resolved = resolve(&RULE_PLAN_V2_EXECUTION_SPEC).expect("v2 dual-stage plan");
     assert_eq!(
         resolved.authority_for(RuleStageId::PreFifo),
-        sd::StageRuleAuthority::GovernedGroup {
-            group_index: 0,
-            rule_kind: KnownRuleGroupKind::FactoryWearV1,
-        }
+        g(0, KnownRuleGroupKind::FactoryWearV1)
     );
     assert_eq!(
         resolved.authority_for(RuleStageId::PostFifoTransit),
-        sd::StageRuleAuthority::GovernedGroup {
-            group_index: 1,
-            rule_kind: KnownRuleGroupKind::TransitLossV1,
-        }
+        g(1, KnownRuleGroupKind::TransitLossV1)
     );
 }
 

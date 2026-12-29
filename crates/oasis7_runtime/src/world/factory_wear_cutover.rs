@@ -59,9 +59,7 @@ pub(in crate::world) fn manifest_has_governed_rule_plan_carrier(manifest: &Manif
     };
     GOVERNED_EXECUTION_VERSION_SPECS_V1
         .iter()
-        .chain(std::iter::once(
-            &oasis7_wasm_abi::rule_plan::RULE_PLAN_V2_EXECUTION_SPEC,
-        ))
+        .chain(&[oasis7_wasm_abi::rule_plan::RULE_PLAN_V2_EXECUTION_SPEC])
         .any(|spec| {
             let RulePlanCarrierKindV1::ContentAddressedRefV1 = spec.carrier;
             obj.contains_key(spec.manifest_field)
@@ -321,9 +319,11 @@ impl World {
     pub(super) fn process_pre_fifo_factory_depreciation_with_modules(
         &mut self,
         sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<Option<StageLogicalLedger>, WorldError> {
+    ) -> Result<(Option<StageLogicalLedger>, bool), WorldError> {
         let stage_plan =
             resolve_binding_stage_authority(&self.manifest, self.active_rule_binding.as_deref())?;
+        let post_native =
+            stage_plan.authority_for(RuleStageId::PostFifoTransit) == StageRuleAuthority::Native;
         match stage_plan.authority_for(RuleStageId::PreFifo) {
             StageRuleAuthority::Native => {
                 for event in self.process_factory_depreciation()? {
@@ -335,7 +335,7 @@ impl World {
                     }
                     _ => None,
                 };
-                Ok(ledger)
+                Ok((ledger, post_native))
             }
             StageRuleAuthority::GovernedGroup {
                 group_index,
@@ -376,11 +376,11 @@ impl World {
                         }
                     })?;
                     let _ = staged.apply_to_world_candidate(self, Some(sandbox))?;
-                    Ok(Some(ledger))
+                    Ok((Some(ledger), post_native))
                 } else {
                     let staged = self.execute_governed_factory_wear_plan_on_world(plan, sandbox)?;
                     let _ = staged.apply_to_world_candidate(self, Some(sandbox))?;
-                    Ok(None)
+                    Ok((None, post_native))
                 }
             }
             StageRuleAuthority::GovernedGroup { .. } => Err(WorldError::GovernancePolicyInvalid {
@@ -393,10 +393,15 @@ impl World {
         &mut self,
         sandbox: &mut Option<&mut dyn ModuleSandbox>,
         tick_ledger: Option<&mut StageLogicalLedger>,
+        pre_fifo_post_native: bool,
     ) -> Result<(), WorldError> {
-        let stage_plan =
-            resolve_binding_stage_authority(&self.manifest, self.active_rule_binding.as_deref())?;
-        match stage_plan.authority_for(RuleStageId::PostFifoTransit) {
+        let authority = if pre_fifo_post_native {
+            StageRuleAuthority::Native
+        } else {
+            resolve_binding_stage_authority(&self.manifest, self.active_rule_binding.as_deref())?
+                .authority_for(RuleStageId::PostFifoTransit)
+        };
+        match authority {
             StageRuleAuthority::Native => {
                 let transit_events = self.process_due_material_transits()?;
                 self.route_events_to_optional_sandbox(transit_events, sandbox)?;
