@@ -209,12 +209,14 @@ mod tests {
 
     #[test]
     fn embedded_tx_fee_conserves_supply_and_routes_treasury_remainder() {
-        let mut state = WorldState::default();
-        state.main_token_supply = MainTokenSupplyState {
-            total_supply: 1_000_000_000,
-            circulating_supply: 500_000_000,
-            total_issued: 0,
-            total_burned: 0,
+        let mut state = WorldState {
+            main_token_supply: MainTokenSupplyState {
+                total_supply: 1_000_000_000,
+                circulating_supply: 500_000_000,
+                total_issued: 0,
+                total_burned: 0,
+            },
+            ..WorldState::default()
         };
         state
             .main_token_treasury_balances

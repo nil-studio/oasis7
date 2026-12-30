@@ -28,10 +28,6 @@ pub fn production_hardened_main_token_config() -> MainTokenConfig {
         symbol: DEFAULT_MAIN_TOKEN_SYMBOL.to_string(),
         decimals: DEFAULT_MAIN_TOKEN_DECIMALS,
         initial_supply: FROZEN_MAIN_TOKEN_INITIAL_SUPPLY,
-        max_supply: None,
-        inflation_policy: MainTokenInflationPolicy::default(),
-        issuance_split: MainTokenIssuanceSplitPolicy::default(),
-        burn_policy: MainTokenBurnPolicy::default(),
         ..MainTokenConfig::default()
     }
 }
