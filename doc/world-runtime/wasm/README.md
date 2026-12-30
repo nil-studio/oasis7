@@ -10,6 +10,7 @@ identity/hash、发布构建、SDK wire 兼容和本地观测。当前任务、�
 | 问题 | 权威文档 |
 | --- | --- |
 | ABI、模块上下文、Canonical CBOR、生命周期与限制 | [wasm-interface.md](wasm-interface.md)、[wasm-executor.prd.md](wasm-executor.prd.md) |
+| 开放制度扩展合同（试点分册，非全面迁移） | [wasm-open-institution-extension-contract.md](wasm-open-institution-extension-contract.md) |
 | sandbox、fuel/memory、结构化失败与 compiled cache 兼容 | [wasm-executor.design.md](wasm-executor.design.md) |
 | Docker canonical build、receipt、identity 和 release proof | [wasm-deterministic-build-pipeline.prd.md](wasm-deterministic-build-pipeline.prd.md) |
 | build/executor/router timing 与 bounded status/summary | [wasm-observability-timing-metrics.prd.md](wasm-observability-timing-metrics.prd.md) |
