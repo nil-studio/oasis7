@@ -257,42 +257,25 @@ mod job_path_tests {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use oasis7_local_signer::job::{resolve_existing_work_dir, resolve_work_dir};
     use oasis7_local_signer::types::{CallerBinding, INSTALLATION_SCHEMA, InstallationConfig};
 
-    static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-    struct TempRoot(PathBuf);
+    struct TempRoot(
+        PathBuf,
+        #[allow(dead_code)] oasis7_test_support::TestTempDir,
+    );
 
     impl TempRoot {
         fn new() -> Self {
-            let base = std::env::temp_dir()
+            let guard = oasis7_test_support::TestTempDir::new("oasis7-signer-qa");
+            let canonical = guard
+                .path()
                 .canonicalize()
                 .expect("canonical temporary directory");
-            loop {
-                let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-                let path = base.join(format!(
-                    "oasis7-signer-qa-{}-{sequence}",
-                    std::process::id()
-                ));
-                match fs::create_dir(&path) {
-                    Ok(()) => {
-                        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
-                            .expect("private temp root");
-                        return Self(path);
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(error) => panic!("create temp root: {error}"),
-                }
-            }
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            fs::set_permissions(&canonical, fs::Permissions::from_mode(0o700))
+                .expect("private temp root");
+            Self(canonical, guard)
         }
     }
 

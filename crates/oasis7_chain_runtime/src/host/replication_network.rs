@@ -49,7 +49,7 @@ pub(super) fn attach_default_replication_network(
     Ok((runtime, network))
 }
 
-pub(super) fn create_default_replication_network(
+pub fn create_default_replication_network(
     options: &CliOptions,
     root_keypair: &NodeKeypairConfig,
     paths: &RuntimePaths,
@@ -63,7 +63,7 @@ pub(super) fn create_default_replication_network(
         .map_err(|err| format!("failed to open replication network: {err:?}"))
 }
 
-pub(super) fn build_default_replication_network_config(
+pub fn build_default_replication_network_config(
     options: &CliOptions,
     root_keypair: &NodeKeypairConfig,
     paths: &RuntimePaths,
@@ -162,7 +162,7 @@ fn build_default_peer_record_network_config(
     Ok(config)
 }
 
-pub(super) fn initialize_default_peer_record_receiver(options: &CliOptions) -> Result<(), String> {
+pub fn initialize_default_peer_record_receiver(options: &CliOptions) -> Result<(), String> {
     if options.p2p_peer_record_reception == DevelopmentPeerRecordReceptionModeV1::LegacyCompatible {
         return Err(
             "--initialize-peer-record-receiver requires --p2p-peer-record-reception v2_durable_compatible or v2_only"
@@ -260,9 +260,7 @@ pub(super) fn prune_default_peer_record_receiver(options: &CliOptions) -> Result
     }
 }
 
-pub(super) fn initialize_default_peer_record_publication(
-    options: &CliOptions,
-) -> Result<(), String> {
+pub fn initialize_default_peer_record_publication(options: &CliOptions) -> Result<(), String> {
     if options.p2p_peer_record_publication != DevelopmentPeerRecordPublicationModeV1::V2Durable {
         return Err(
             "--initialize-peer-record-publication requires --p2p-peer-record-publication v2_durable"
@@ -293,7 +291,7 @@ pub(super) fn initialize_default_peer_record_publication(
     }
 }
 
-pub(super) fn build_default_peer_record(options: &CliOptions) -> PeerRecord {
+pub fn build_default_peer_record(options: &CliOptions) -> PeerRecord {
     let network_policy = build_node_network_policy(options);
     PeerRecord {
         peer_id: String::new(),

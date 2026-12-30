@@ -11,7 +11,7 @@ use oasis7_node::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExe
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::{ReleaseSecurityPolicy, World as RuntimeWorld};
 
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::ExecutionCheckpointStatusEvidence;
+pub use super::execution_bridge_real_tests::real_execution_bridge::ExecutionCheckpointStatusEvidence;
 pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::driver_observability::{
     ExecutionBridgeCommitTimingSnapshot, record_execution_bridge_module_tick_routing_metrics,
     reset_execution_bridge_commit_timing_for_tests, snapshot_execution_bridge_commit_timing,

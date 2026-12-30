@@ -52,6 +52,9 @@ python3 ./scripts/check-governance-hygiene-test-audit.py --with-cargo-mutants
 cargo machete --version
 npx --no-install --prefix crates/oasis7_viewer knip --version
 cargo mutants --version
+
+# Phase 1 前端 950 行软棘轮与保留机体动作归属防回归检查（机体动作归属单测见 tools/action_seed_codegen/src/body_action_ownership_tests.rs）
+node ./crates/oasis7_viewer/scripts/frontend-structure-audit.mjs
 ```
 
 ### 分类规则

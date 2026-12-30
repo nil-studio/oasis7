@@ -34,7 +34,7 @@ pub(super) fn build_node_network_policy_recommendation(
     .map_err(|err| format!("invalid p2p user-mode recommendation: {err}"))
 }
 
-pub(super) fn build_live_node_network_policy_recommendation(
+pub fn build_live_node_network_policy_recommendation(
     options: &CliOptions,
     live_snapshot: Option<&Libp2pReachabilitySnapshot>,
 ) -> Result<(NodeUserModeRecommendation, NodeReachabilityAutoDetection), String> {

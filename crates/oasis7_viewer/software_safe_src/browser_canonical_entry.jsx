@@ -30,7 +30,7 @@ export function BrowserCanonicalEntry(props) {
     const current = epochTracker.next();
     // Unmount before waiting for the account. Abort old operations and discard
     // consent even if verification never completes or returns the same account.
-    setBusy(true); setBinding(null); setAgentId(null); setError(""); setErrorCode("");
+    setBusy(true); setBinding(null); setAgentId(null); props.onCanonicalAgent?.(null); setError(""); setErrorCode("");
     async function verifyAccount() {
       let account = null;
       try { account = authenticatedAccount(await client.session()); }
@@ -63,7 +63,7 @@ export function BrowserCanonicalEntry(props) {
       if (confirmed !== account || JSON.stringify(read(props.config)) !== trust) throw new Error("account_changed");
       const owner = { publicKey: identity.publicKeyHex, identityId: identity.publicKeyHex, sign: identity.sign };
       if (player !== props.mapPlayer) throw new Error("account_changed");
-      if (player) setAgentId(player.agentId);
+      if (player) { setAgentId(player.agentId); props.onCanonicalAgent?.(player.agentId); }
       setBinding({ account, config, owner });
     } catch (failure) {
       if (!current()) return;
@@ -132,7 +132,7 @@ export function BrowserCanonicalEntry(props) {
       <BrowserByokSurface {...props.surfaceProps} firstSession={true} delegationPins={props.delegationPins} locale={props.locale} config={verified.config}
         accountId={verified.account} ownerSigner={verified.owner} agentId={agentId}
         onModelLogoutReady={logout => { previousModel = { account: verified.account, logout }; }}
-        onCanonicalAgent={id => { setAgentId(id); return true; }} />
+        onCanonicalAgent={id => { setAgentId(id); props.onCanonicalAgent?.(id); return true; }} />
     }</Show>
   </section>;
 }

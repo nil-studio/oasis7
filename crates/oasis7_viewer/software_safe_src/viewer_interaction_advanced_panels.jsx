@@ -4,18 +4,26 @@ import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
-function localizeAssetPolicyToken(rawValue, locale) {
+export function localizeAssetPolicyToken(rawValue, locale) {
   const value = String(rawValue || "").trim();
   if (!value || value === "-") {
-    return tr(locale, "未配置", "unset");
+    return tr(locale, "未配置", "Unset");
   }
   const normalized = value.toLowerCase();
-  if (normalized === "preview_only") return tr(locale, "仅预览", "preview only");
-  if (normalized === "disabled" || normalized === "unavailable") return tr(locale, "未开放", "unavailable");
-  if (normalized === "enabled" || normalized === "available") return tr(locale, "已开放", "available");
-  if (normalized === "strong_auth" || normalized === "backend_approval") return tr(locale, "强认证审批", "strong auth");
-  if (normalized === "player_session") return tr(locale, "玩家会话", "player session");
-  return value;
+  if (normalized === "preview_only") return tr(locale, "仅预览", "Preview only");
+  if (normalized === "blocked" || normalized === "restricted") return tr(locale, "受限", "Blocked");
+  if (normalized === "disabled" || normalized === "unavailable") return tr(locale, "未开放", "Unavailable");
+  if (normalized === "enabled" || normalized === "available") return tr(locale, "已开放", "Available");
+  if (normalized === "strong_auth" || normalized === "backend_approval" || normalized === "strong_auth_required") {
+    return tr(locale, "强认证审批", "Strong auth required");
+  }
+  if (normalized === "player_session" || normalized === "player_session_required") {
+    return tr(locale, "需玩家会话", "Player session");
+  }
+  if (normalized === "guest_only" || normalized === "unauthenticated") {
+    return tr(locale, "访客受限", "Sign-in required");
+  }
+  return value.replace(/_/g, " ");
 }
 
 export function InteractionAdvancedPanels(props) {
@@ -42,10 +50,18 @@ export function InteractionAdvancedPanels(props) {
 
   const [draftDirty, setDraftDirty] = createSignal(Boolean(core.state.promptDraft.dirty));
   const [draftRevision, setDraftRevision] = createSignal(0);
+  const [showApprovalCode, setShowApprovalCode] = createSignal(false);
+  const [confirmPromptRollback, setConfirmPromptRollback] = createSignal(false);
+  let lastRollbackContextKey;
 
   createEffect(() => {
-    promptVersionState().currentVersion;
-    core.state.selectedId;
+    const ver = promptVersionState().currentVersion;
+    const sel = core.state.selectedId;
+    const nextRollbackKey = `${sel ?? ""}::${ver ?? ""}`;
+    if (lastRollbackContextKey !== undefined && nextRollbackKey !== lastRollbackContextKey) {
+      setConfirmPromptRollback(false);
+    }
+    lastRollbackContextKey = nextRollbackKey;
     const isCoreDirty = Boolean(core.state.promptDraft.dirty);
     setDraftDirty(isCoreDirty);
     if (!isCoreDirty) {
@@ -65,6 +81,7 @@ export function InteractionAdvancedPanels(props) {
     core.syncAgentInteractionDrafts(true);
     core.updateChatDraftIntent({ dirty: previousChatDirty });
     setDraftDirty(false);
+    setConfirmPromptRollback(false);
     setDraftRevision((rev) => rev + 1);
     core.requestRender();
   };
@@ -149,10 +166,21 @@ export function InteractionAdvancedPanels(props) {
               }
             >
               <div class="field">
-                <label for="strong-auth-approval-code">{tr(locale(), "后端审批码", "Backend Approval Code")}</label>
+                <div class="toolbar">
+                  <label for="strong-auth-approval-code">{tr(locale(), "后端审批码", "Backend Approval Code")}</label>
+                  <button
+                    type="button"
+                    class="secondary"
+                    data-testid="toggle-strong-auth-code-visibility"
+                    aria-pressed={showApprovalCode() ? "true" : "false"}
+                    onClick={() => setShowApprovalCode((v) => !v)}
+                  >
+                    {showApprovalCode() ? tr(locale(), "隐藏审批码", "Hide code") : tr(locale(), "显示审批码", "Show code")}
+                  </button>
+                </div>
                 <input
                   id="strong-auth-approval-code"
-                  type="password"
+                  type={showApprovalCode() ? "text" : "password"}
                   autocomplete="off"
                   value={core.state.strongAuth.approvalCode || ""}
                   onInput={(event) => {
@@ -227,22 +255,47 @@ export function InteractionAdvancedPanels(props) {
                   disabled={!promptControlsEnabled()}
                   value={(draftRevision(), Number(core.state.promptDraft.rollbackTargetVersion || 0))}
                   onInput={(event) => {
+                    setConfirmPromptRollback(false);
                     core.updatePromptDraftIntent({ rollbackTargetVersion: event.currentTarget.value });
                     core.requestRender();
                   }}
                 />
               </div>
-              <button
-                data-prompt-action="rollback"
-                disabled={!promptControlsEnabled()}
-                onClick={() => {
-                  core.sendPromptControl("rollback", {
-                    toVersion: Number(core.state.promptDraft.rollbackTargetVersion || 0),
-                  });
-                }}
+              <Show
+                when={confirmPromptRollback()}
+                fallback={
+                  <button
+                    data-prompt-action="rollback"
+                    disabled={!promptControlsEnabled()}
+                    onClick={() => setConfirmPromptRollback(true)}
+                  >
+                    {tr(locale(), "回滚提示词", "Rollback Prompt")}
+                  </button>
+                }
               >
-                {tr(locale(), "回滚提示词", "Rollback Prompt")}
-              </button>
+                <button
+                  type="button"
+                  data-testid="prompt-confirm-rollback"
+                  data-prompt-action="confirm-rollback"
+                  disabled={!promptControlsEnabled()}
+                  onClick={() => {
+                    setConfirmPromptRollback(false);
+                    core.sendPromptControl("rollback", {
+                      toVersion: Number(core.state.promptDraft.rollbackTargetVersion || 0),
+                    });
+                  }}
+                >
+                  {tr(locale(), "确认回滚", "Confirm Rollback")}
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  data-testid="prompt-cancel-rollback"
+                  onClick={() => setConfirmPromptRollback(false)}
+                >
+                  {tr(locale(), "取消", "Cancel")}
+                </button>
+              </Show>
             </div>
             <Show when={promptFeedback()}>
               {(feedback) => <FeedbackCard feedback={feedback()} display={promptFeedbackDisplay()} />}

@@ -359,6 +359,9 @@ export async function beginRollbackRequest(driver, trace = null) {
   await scrollIntoViewport(driver, '[data-prompt-action="rollback"]', trace);
   await driver.runJson(["click", '[data-prompt-action="rollback"]']);
   trace?.push("ui-click", { selector: "[data-prompt-action=rollback]" });
+  await scrollIntoViewport(driver, '[data-prompt-action="confirm-rollback"]', trace);
+  await driver.runJson(["click", '[data-prompt-action="confirm-rollback"]']);
+  trace?.push("ui-click", { selector: "[data-prompt-action=confirm-rollback]" });
   const sent = await waitOutbound(driver, before.total, { type: "prompt_control", mode: "rollback" }, 8000, trace);
   await waitForState(driver, (state) => state.lastPromptFeedback?.stage === "sent" && state.lastPromptFeedback?.action === "prompt_rollback", "rollback request sent");
   return sent.entry.message.command.request;

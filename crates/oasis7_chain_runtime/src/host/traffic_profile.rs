@@ -10,7 +10,7 @@ const TRIAD_LOW_TRAFFIC_DYNAMIC_GOSSIP_PEER_TTL_MS: i64 = 60 * 60 * 1000;
 const TRIAD_LOW_TRAFFIC_FEEDBACK_P2P_MAX_INCOMING_ANNOUNCES_PER_TICK: usize = 8;
 const TRIAD_LOW_TRAFFIC_FEEDBACK_P2P_MAX_OUTGOING_ANNOUNCES_PER_TICK: usize = 8;
 
-pub(super) fn apply_traffic_profile_to_node_config(
+pub fn apply_traffic_profile_to_node_config(
     mut config: NodeConfig,
     options: &CliOptions,
 ) -> Result<NodeConfig, String> {
@@ -41,7 +41,7 @@ pub(super) fn apply_traffic_profile_to_node_config(
     Ok(config)
 }
 
-pub(super) fn feedback_p2p_config_for_role(
+pub fn feedback_p2p_config_for_role(
     node_role: NodeRole,
     traffic_profile: TrafficProfile,
 ) -> Option<NodeFeedbackP2pConfig> {

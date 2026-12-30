@@ -3,13 +3,13 @@ use super::CliOptions;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OptionKind {
+pub enum OptionKind {
     Scalar,
     List,
     Switch,
 }
 
-pub(crate) struct OptionSpec {
+pub struct OptionSpec {
     pub name: &'static str,
     pub kind: OptionKind,
     pub conflict: Option<&'static str>,
@@ -18,7 +18,7 @@ pub(crate) struct OptionSpec {
     pub default: Option<fn(&CliOptions) -> String>,
 }
 
-pub(crate) const OPTIONS: &[OptionSpec] = &[
+pub const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         name: "--devlocal-participant-origin-root",
         kind: OptionKind::Scalar,
@@ -821,7 +821,7 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CommandKind {
+pub enum CommandKind {
     ProvisionIdentity,
     IdentityReceipt,
     ValidatorMembership,
@@ -835,12 +835,12 @@ pub(crate) enum CommandKind {
     Inspect,
 }
 
-pub(crate) struct CommandSpec {
+pub struct CommandSpec {
     pub kind: CommandKind,
     pub name: &'static str,
     pub usage: &'static str,
 }
-pub(crate) const OFFLINE_COMMANDS: &[CommandSpec] = &[
+pub const OFFLINE_COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "inspect",
         kind: CommandKind::Inspect,
@@ -964,7 +964,7 @@ where
     Ok(value.to_string())
 }
 
-pub(crate) fn offline_command(name: &str) -> Option<CommandKind> {
+pub fn offline_command(name: &str) -> Option<CommandKind> {
     OFFLINE_COMMANDS
         .iter()
         .find(|s| s.name == name)

@@ -136,12 +136,24 @@ body::selection {
 }
 
 .deck-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
   color: var(--deck-text-soft);
   font-size: 0.8rem;
-  padding: 0.34rem 0.62rem;
+  padding: 0.34rem 0.72rem;
   border-radius: 999px;
   border: 1px solid transparent;
   transition: 160ms ease;
+}
+
+.deck-actions a:focus-visible,
+.deck-brand:focus-visible,
+.deck-mobile-nav button:focus-visible {
+  outline: 2px solid var(--deck-accent);
+  outline-offset: 2px;
 }
 
 .deck-actions a:hover {
@@ -827,8 +839,10 @@ body::selection {
   }
 
   .deck-mobile-nav button {
-    width: 2.72rem;
-    height: 2.72rem;
+    min-width: 44px;
+    min-height: 44px;
+    width: 2.75rem;
+    height: 2.75rem;
     border-radius: 999px;
     border: 1px solid rgba(143, 215, 227, 0.2);
     background: rgba(255, 255, 255, 0.08);
