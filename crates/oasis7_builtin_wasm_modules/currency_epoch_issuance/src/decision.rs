@@ -228,6 +228,51 @@ mod tests {
     }
 
     #[test]
+    fn cap_equality_still_returns_an_epoch_and_zero_reserve_takes_dust() {
+        let mut e = epoch();
+        e.max_supply = Some(e.total_supply.clone());
+        let result = Decision::Issue {
+            rate_bps: 100,
+            issued: "0".into(),
+            staking: "0".into(),
+            node_service: "0".into(),
+            ecosystem: "0".into(),
+            security_reserve: "0".into(),
+        };
+        assert_eq!(decide(e), result);
+
+        let mut e = epoch();
+        e.mode = Mode::Issue {
+            staking_reward_bps: 3333,
+            node_service_reward_bps: 3333,
+            ecosystem_pool_bps: 3334,
+            security_reserve_bps: 0,
+        };
+        let result = Decision::Issue {
+            rate_bps: 100,
+            issued: "101".into(),
+            staking: "33".into(),
+            node_service: "33".into(),
+            ecosystem: "33".into(),
+            security_reserve: "2".into(),
+        };
+        assert_eq!(decide(e), result);
+    }
+
+    #[test]
+    fn invalid_amount_is_not_a_cap_or_an_empty_balance() {
+        let mut e = epoch();
+        e.max_supply = Some("01".into());
+        assert_eq!(decide(e), Decision::InvalidAmount);
+        let mut e = epoch();
+        e.circulating_supply = "+1".into();
+        assert_eq!(decide(e), Decision::InvalidAmount);
+        let mut e = epoch();
+        e.total_supply = "340282366920938463463374607431768211456".into();
+        assert_eq!(decide(e), Decision::InvalidAmount);
+    }
+
+    #[test]
     fn reject_invalid_split_and_rate_bounds() {
         let mut e = epoch();
         if let Mode::Issue {
