@@ -130,7 +130,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
    active();
    const formal = Boolean(accessView.formal);
    if (!formal && (cached[proof] || (slot === "taskRaw" ? cached.formalTask : cached.formalGoal))) fail("participant_discovery_mismatch");
-   if (!formal || cached[proof]) {
+   if (!formal) {
     const raw = checkedLookup(material, cached[terminal], cached[proof]);
     const state = decoded(field(raw, ["outcome", "status"]));
     if (!terminalDisposition(state)) fail("owner_storage_corrupt");

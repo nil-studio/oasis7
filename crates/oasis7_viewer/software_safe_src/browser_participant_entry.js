@@ -393,7 +393,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const { originalRaw, correlationRaw, lookupRaw } = material;
     const formal = discovery.phase_capabilities.formal_participant_lookup === true;
     if (!formal && (record.formalRegistration || record.registrationFormalLookup)) fail("participant_discovery_mismatch");
-    if (record.registrationTerminalReply && (!formal || record.registrationFormalLookup)) {
+    if (!formal && record.registrationTerminalReply) {
       const raw = checkedLookup(material, record.registrationTerminalReply, record.registrationFormalLookup);
       const state = decoded(field(raw, ["outcome", "status"]));
       if (!terminalDisposition(state)) fail("participant_storage_corrupt");
