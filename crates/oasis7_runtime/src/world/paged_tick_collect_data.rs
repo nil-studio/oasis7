@@ -17,9 +17,6 @@ use crate::world::{
 };
 use crate::{Action, CausedBy, DomainEvent, WorldError};
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_agent_api::world_resource::{
-    StockError, checked_resource_add_v1, checked_resource_remove_v1,
-};
 use oasis7_formal_protocol::{
     incremental_execution::PreparedGuard,
     incremental_state::MerkleNodeReader,
@@ -32,6 +29,9 @@ use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent, RejectReasonParts,
     TickEventMeta,
 };
+use oasis7_world_state::world::economy_data_publication::{
+    CollectionBalanceError, CollectionBalances,
+};
 
 #[path = "paged_tick_collect_data_nonces.rs"]
 mod nonces;
@@ -43,8 +43,7 @@ pub(in crate::world) struct NativeCollectDataStock<'a> {
     action: u64,
     body: &'a DomainEvent,
     stock: NativeActorStock<'a>,
-    electricity_before: i64,
-    data_before: i64,
+    before: CollectionBalances,
 }
 
 impl<'a> NativeCollectDataStock<'a> {
@@ -55,15 +54,9 @@ impl<'a> NativeCollectDataStock<'a> {
         u64,
         &'a DomainEvent,
         NativeActorStock<'a>,
-        [i64; 2],
+        CollectionBalances,
     ) {
-        (
-            self.guard,
-            self.action,
-            self.body,
-            self.stock,
-            [self.electricity_before, self.data_before],
-        )
+        (self.guard, self.action, self.body, self.stock, self.before)
     }
 }
 
@@ -100,11 +93,11 @@ fn rejection<C: FnMut() -> bool>(
 }
 
 fn invalid_balance<C: FnMut() -> bool>(
-    operation: &str,
-    error: StockError,
+    error: CollectionBalanceError,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> PagedActionError {
+    let (operation, error) = error.into_parts();
     match paid_diagnostic::prepare(
         format_args!("data collection {operation} failed: {error:?}"),
         size_of::<WorldError>(),
@@ -279,11 +272,13 @@ where
                         .unwrap_or(base)
                 }
             };
-            let electricity =
-                checked_resource_remove_v1(ResourceKind::Electricity, available, electricity_cost)
-                    .map_err(|error| invalid_balance("electricity debit", error, maximum, ctx))?;
-            let data = checked_resource_add_v1(ResourceKind::Data, data_before, data_amount)
-                .map_err(|error| invalid_balance("data credit", error, maximum, ctx))?;
+            let before = CollectionBalances {
+                electricity: available,
+                data: data_before,
+            };
+            let after = before
+                .settle(electricity_cost, data_amount)
+                .map_err(|error| invalid_balance(error, maximum, ctx))?;
             let body = if let Some(auth) = &verified_auth {
                 DomainEventParts::DataCollectedAuthenticated {
                     collector_agent_id: collector,
@@ -322,12 +317,11 @@ where
                     id: collector,
                     stock: source,
                     kind: ResourceKind::Electricity,
-                    amount: electricity,
-                    other_edit: Some((ResourceKind::Data, data)),
+                    amount: after.electricity,
+                    other_edit: Some((ResourceKind::Data, after.data)),
                     last_active: now,
                 },
-                electricity_before: available,
-                data_before,
+                before,
             };
             let stock = stage.prepare_native_collect_data_stock(stock, maximum, ctx)?;
             let activity = self.agents.prepare_build_actor(collector, None, now, ctx)?;

@@ -4,9 +4,10 @@ use crate::world::paged_actions::commands::authorization::tick::{
     collect_data::NativeCollectDataStock, material_transit::NativeTransitTariff,
 };
 use crate::{ActionId, DomainEvent, WorldEvent};
-use oasis7_agent_api::world_resource::{checked_resource_add_v1, checked_resource_remove_v1};
+use oasis7_agent_api::world_resource::checked_resource_add_v1;
 use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_world_state::world::economy_data_publication::CollectionBalances;
 
 /// An ordinary producer's absolute stock after its native transition.
 pub(in crate::world) struct NativeActorStock<'a> {
@@ -580,8 +581,7 @@ impl TrustedCommandStage<'_> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedNativeActorStocks, PagedActionError> {
-        let (guard, action_id, event, stock, [electricity_before, data_before]) =
-            source.into_stage_input();
+        let (guard, action_id, event, stock, before) = source.into_stage_input();
         let wrong = || PagedActionError::Invalid("native CollectData Actor stock source");
         ctx.charge_work(
             12,
@@ -596,23 +596,21 @@ impl TrustedCommandStage<'_> {
             || fields.electricity_cost <= 0
             || fields.data_amount <= 0
             || fields.nonce == Some(0)
-            || checked_resource_remove_v1(
-                ResourceKind::Electricity,
-                electricity_before,
-                fields.electricity_cost,
-            )
-            .ok()
-                != Some(stock.amount)
-            || checked_resource_add_v1(ResourceKind::Data, data_before, fields.data_amount).ok()
-                != Some(data_after)
         {
+            return Err(wrong());
+        }
+        let supplied = CollectionBalances {
+            electricity: stock.amount,
+            data: data_after,
+        };
+        if before.settle(fields.electricity_cost, fields.data_amount) != Ok(supplied) {
             return Err(wrong());
         }
         pay_native_actor_stock_lookup(self.agent_resource_updates.len(), stock.id, ctx)?;
         if let Some(current) = self.agent_resource_updates.get(stock.id) {
             ctx.charge_work(8, (4 * size_of::<(ResourceKind, i64)>()) as u64)?;
-            if current.resources.get(ResourceKind::Electricity) != electricity_before
-                || current.resources.get(ResourceKind::Data) != data_before
+            if current.resources.get(ResourceKind::Electricity) != before.electricity
+                || current.resources.get(ResourceKind::Data) != before.data
             {
                 return Err(wrong());
             }
