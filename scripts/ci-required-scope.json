@@ -3908,6 +3908,9 @@
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/**",
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/**",
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
+      "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
+      "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
+      "crates/oasis7_builtin_wasm_modules/power_redemption/**",
       "scripts/module-release-node-attestation-flow.sh",
       "scripts/stage-wasm-summary-imports.sh",
       "scripts/wasm-release-evidence-report.sh",
@@ -5099,7 +5102,10 @@
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/**",
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/**",
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/**",
-        "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**"
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
+        "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
+        "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
+        "crates/oasis7_builtin_wasm_modules/power_redemption/**"
       ],
       "groups": [
         "rust_baseline",
