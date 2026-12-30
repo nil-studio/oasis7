@@ -151,8 +151,10 @@
       links.forEach((node) => {
         if (node === link) {
           node.classList.add("active");
+          node.setAttribute("aria-current", "location");
         } else {
           node.classList.remove("active");
+          node.removeAttribute("aria-current");
         }
       });
     };
@@ -184,262 +186,52 @@
     sections.forEach((section) => observer.observe(section));
   };
 
-  const escapeHtml = (value) =>
-    String(value)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-
-  const renderInlineMarkdown = (value) => {
-    let html = escapeHtml(value);
-    const codeTokens = [];
-    html = html.replace(/`([^`]+)`/g, (_match, code) => {
-      const token = `@@CODE${codeTokens.length}@@`;
-      codeTokens.push(`<code>${code}</code>`);
-      return token;
-    });
-    html = html.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_match, label, href) => {
-      const url = String(href || "").trim();
-      if (!url || /^(?:javascript|data):/i.test(url)) {
-        return label;
+  const bindDocCodeBlocks = () => {
+    if (typeof document.createElement !== "function") return;
+    const isZh = String(document.documentElement.lang || "").toLowerCase().startsWith("zh");
+    const copyLabel = isZh ? "复制代码" : "Copy code";
+    const copiedLabel = isZh ? "已复制" : "Copied";
+    document.querySelectorAll(".docs-main pre").forEach((pre) => {
+      if (typeof pre.closest === "function" && pre.closest(".story-reader")) return;
+      if (!pre.hasAttribute("tabindex")) {
+        pre.setAttribute("tabindex", "0");
       }
-      return `<a href="${url}">${label}</a>`;
-    });
-    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-    codeTokens.forEach((tokenHtml, index) => {
-      html = html.replaceAll(`@@CODE${index}@@`, tokenHtml);
-    });
-    return html;
-  };
-
-  const renderMarkdown = (markdown) => {
-    const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
-    const html = [];
-    let paragraph = [];
-    let listType = "";
-    let inBlockquote = false;
-    let inFence = false;
-    let fenceLines = [];
-
-    const closeParagraph = () => {
-      if (!paragraph.length) {
+      if (
+        pre.getAttribute("data-code-enhanced") === "true"
+        || !pre.parentNode
+        || typeof pre.parentNode.insertBefore !== "function"
+      ) {
         return;
       }
-      html.push(`<p>${renderInlineMarkdown(paragraph.join(" "))}</p>`);
-      paragraph = [];
-    };
-
-    const closeList = () => {
-      if (!listType) {
-        return;
-      }
-      html.push(`</${listType}>`);
-      listType = "";
-    };
-
-    const closeBlockquote = () => {
-      if (!inBlockquote) {
-        return;
-      }
-      closeParagraph();
-      closeList();
-      html.push("</blockquote>");
-      inBlockquote = false;
-    };
-
-    const openList = (nextType) => {
-      if (listType === nextType) {
-        return;
-      }
-      closeList();
-      html.push(`<${nextType}>`);
-      listType = nextType;
-    };
-
-    lines.forEach((line) => {
-      if (line.trim().startsWith("```")) {
-        closeParagraph();
-        closeList();
-        closeBlockquote();
-        if (inFence) {
-          html.push(`<pre><code>${escapeHtml(fenceLines.join("\n"))}</code></pre>`);
-          fenceLines = [];
-          inFence = false;
-        } else {
-          inFence = true;
-        }
-        return;
-      }
-
-      if (inFence) {
-        fenceLines.push(line);
-        return;
-      }
-
-      const trimmed = line.trim();
-      if (!trimmed) {
-        closeParagraph();
-        closeList();
-        closeBlockquote();
-        return;
-      }
-
-      const blockquoteMatch = trimmed.match(/^>\s?(.*)$/);
-      if (blockquoteMatch) {
-        closeParagraph();
-        closeList();
-        if (!inBlockquote) {
-          html.push("<blockquote>");
-          inBlockquote = true;
-        }
-        paragraph.push(blockquoteMatch[1]);
-        return;
-      }
-
-      closeBlockquote();
-
-      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-      if (headingMatch) {
-        closeParagraph();
-        closeList();
-        const level = headingMatch[1].length;
-        html.push(`<h${level}>${renderInlineMarkdown(headingMatch[2])}</h${level}>`);
-        return;
-      }
-
-      const unorderedMatch = trimmed.match(/^[-*]\s+(.+)$/);
-      if (unorderedMatch) {
-        closeParagraph();
-        openList("ul");
-        html.push(`<li>${renderInlineMarkdown(unorderedMatch[1])}</li>`);
-        return;
-      }
-
-      const orderedMatch = trimmed.match(/^\d+\.\s+(.+)$/);
-      if (orderedMatch) {
-        closeParagraph();
-        openList("ol");
-        html.push(`<li>${renderInlineMarkdown(orderedMatch[1])}</li>`);
-        return;
-      }
-
-      closeList();
-      paragraph.push(trimmed);
-    });
-
-    if (inFence) {
-      html.push(`<pre><code>${escapeHtml(fenceLines.join("\n"))}</code></pre>`);
-    }
-    closeParagraph();
-    closeList();
-    closeBlockquote();
-    return html.join("\n");
-  };
-
-  const bindStoryReader = () => {
-    const reader = document.querySelector("[data-story-reader]");
-    if (!reader || typeof window.fetch !== "function") {
-      return;
-    }
-
-    const buttons = Array.from(reader.querySelectorAll("[data-story-src]"));
-    const status = reader.querySelector("[data-story-status]");
-    const content = reader.querySelector("[data-story-content]");
-    const panel = reader.querySelector(".reader-panel");
-    if (!buttons.length || !status || !content || !panel) {
-      return;
-    }
-
-    const cache = new Map();
-    let requestId = 0;
-
-    const setStatus = (message, state) => {
-      status.textContent = message;
-      reader.setAttribute("data-reader-state", state);
-      panel.setAttribute("aria-busy", state === "loading" ? "true" : "false");
-    };
-
-    const setActiveButton = (activeButton) => {
-      buttons.forEach((button) => {
-        const isActive = button === activeButton;
-        button.classList.toggle("is-active", isActive);
-        button.setAttribute("aria-pressed", isActive ? "true" : "false");
+      pre.setAttribute("data-code-enhanced", "true");
+      const toolbar = document.createElement("div");
+      toolbar.className = "doc-code-toolbar";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "doc-code-copy";
+      button.setAttribute("data-doc-code-copy", "true");
+      button.textContent = copyLabel;
+      button.addEventListener("click", () => {
+        const codeNode = typeof pre.querySelector === "function" ? pre.querySelector("code") : null;
+        const text = String((codeNode || pre).textContent || "");
+        const write =
+          window.navigator && window.navigator.clipboard && typeof window.navigator.clipboard.writeText === "function"
+            ? window.navigator.clipboard.writeText(text)
+            : Promise.reject(new Error("clipboard_unavailable"));
+        Promise.resolve(write)
+          .then(() => {
+            button.textContent = copiedLabel;
+            button.setAttribute("data-copied", "true");
+            window.setTimeout(() => {
+              button.textContent = copyLabel;
+              button.removeAttribute("data-copied");
+            }, 1800);
+          })
+          .catch(() => {});
       });
-    };
-
-    const loadChapter = async (button) => {
-      const src = String(button.getAttribute("data-story-src") || "").trim();
-      if (!src) {
-        return;
-      }
-
-      const currentRequest = requestId + 1;
-      requestId = currentRequest;
-      setActiveButton(button);
-      content.innerHTML = "";
-      const original = reader.querySelector("[data-story-original]");
-      if (original) original.setAttribute("href", src);
-      setStatus(`正在加载：${button.textContent.trim()}`, "loading");
-
-      try {
-        const markdown = cache.has(src)
-          ? cache.get(src)
-          : await window.fetch(src).then((response) => {
-              if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-              }
-              return response.text();
-            });
-
-        if (currentRequest !== requestId) {
-          return;
-        }
-        cache.set(src, markdown);
-
-        if (!String(markdown).trim()) {
-          setStatus(`当前章节暂无内容：${button.textContent.trim()}。可查看原文或重试。`, "empty");
-          return;
-        }
-        content.innerHTML = renderMarkdown(markdown);
-        setStatus(`已加载：${button.textContent.trim()}`, "ready");
-      } catch (error) {
-        if (currentRequest !== requestId) {
-          return;
-        }
-        const localHint = window.location.protocol === "file:"
-          ? "请通过 GitHub Pages 或本地静态服务器打开页面；浏览器通常会拦截 file:// 下的章节加载。"
-          : "请确认当前静态站点服务仍在运行，或打开正文索引查看原始 markdown。";
-        content.innerHTML = "";
-        setStatus(`加载失败：${button.textContent.trim()}。${localHint}`, "error");
-      }
-    };
-
-    buttons.forEach((button) => {
-      button.setAttribute("aria-pressed", "false");
-      button.addEventListener("click", () => loadChapter(button));
+      toolbar.appendChild(button);
+      pre.parentNode.insertBefore(toolbar, pre);
     });
-
-    const retry = reader.querySelector("[data-story-retry]");
-    if (retry) retry.addEventListener("click", () => {
-      const selected = buttons.find((button) => button.getAttribute("aria-pressed") === "true");
-      if (!selected) return;
-      cache.delete(selected.getAttribute("data-story-src"));
-      loadChapter(selected);
-    });
-
-    const defaultSrc = String(reader.getAttribute("data-story-default") || "").trim();
-    const initialButton =
-      buttons.find((button) => button.getAttribute("data-story-src") === defaultSrc) || buttons[0];
-    document.querySelectorAll("[data-story-start]").forEach((link) => {
-      link.addEventListener("click", (event) => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        loadChapter(initialButton);
-      });
-    });
-    loadChapter(initialButton);
   };
 
   const bindLatestReleaseMeta = () => {
@@ -880,7 +672,7 @@
     });
   }
 
-  for (const [anchor, selector] of [["#download", "[data-preview-details]"], ["#package-download", "[data-preview-details]"], ["#world-laws", "#world-laws > details"], ["#lore", "#lore > details"], ["#case-conditions", "#case-conditions"]]) {
+  for (const [anchor, selector] of [["#download", "[data-preview-details]"], ["#package-download", "[data-preview-details]"], ["#world-laws", "#world-laws > details"], ["#lore", "#lore > details"], ["#contribute", "#contribute > details"], ["#case-conditions", "#case-conditions"]]) {
     const previewDetails = document.querySelector(selector);
     if (!previewDetails) continue;
     const target = document.querySelector(anchor);
@@ -921,7 +713,7 @@
 
   bindSectionReveal();
   bindActiveNav();
-  bindStoryReader();
+  bindDocCodeBlocks();
   // Evidence is tied to one recorded release, never inferred from a newer tag or its assets.
   document.querySelectorAll("[data-package-validation-copy]").forEach((node) => {
     const recordedCopy = node.textContent;
