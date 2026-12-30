@@ -5,7 +5,10 @@ use crate::runtime::{MaterialLedgerId, WorldState};
 use crate::simulator::PlayerGameplaySnapshot;
 use crate::world_service::verified_view::VerifiedWorldView;
 use oasis7_agent_api::world_action::{MountedCapabilityStatus, is_industrial_byproduct_kind};
-use oasis7_world_service::projection::phase4_wave2_surface as w2_surf;
+use oasis7_world_gameplay_projection::peacetime_monument_projection::validate_peacetime_surface_wire_value_v1 as ok_w3;
+use oasis7_world_service::projection::{
+    phase4_wave2_surface as w2_surf, phase4_wave3_surface as w3_surf,
+};
 use oasis7_world_state::ResolvedAgentOwnerV1;
 use serde_json::{Value, json};
 
@@ -108,6 +111,15 @@ impl ViewerRuntimeLiveServer {
             },
             None => ViewerResponse::Snapshot { snapshot },
         };
+        self.write_compat_snapshot_response(session, writer, &response)
+    }
+
+    pub(super) fn write_compat_snapshot_response(
+        &self,
+        session: &RuntimeLiveSession,
+        writer: &mut dyn Write,
+        response: &ViewerResponse,
+    ) -> Result<(), ViewerRuntimeLiveServerError> {
         if !self.config.uses_world_service() {
             let ag = (!self.chain_link_enabled())
                 .then_some(session.current_player_id.as_deref())
@@ -115,7 +127,7 @@ impl ViewerRuntimeLiveServer {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .and_then(|p| self.llm_sidecar.bound_agent_for_player(p));
-            let pg = match &response {
+            let pg = match response {
                 ViewerResponse::ScopeSnapshot { snapshot, .. }
                 | ViewerResponse::Snapshot { snapshot } => snapshot.player_gameplay.as_ref(),
                 _ => None,
@@ -149,12 +161,16 @@ impl ViewerRuntimeLiveServer {
             };
             let st = self.world.state();
             let w2 = pg.and_then(|_| w2_surf::project_w2_card(st, ag, ag.is_some()));
+            let w3 = pg.and_then(|_| w3_surf::project_w3_card(st, ag).filter(|v| ok_w3(v).is_ok()));
             let td = pg.and_then(|_| oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(st, &q).and_then(|d| serde_json::to_value(d).ok()));
-            if w2.is_some() || td.is_some() {
-                let mut val = serde_json::to_value(&response)
+            if w2.is_some() || w3.is_some() || td.is_some() {
+                let mut val = serde_json::to_value(response)
                     .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;
                 if let Some(v) = w2 {
                     val["snapshot"]["player_gameplay"]["phase4_wave2_surface"] = v;
+                }
+                if let Some(v) = w3 {
+                    val["snapshot"]["player_gameplay"]["phase4_wave3_surface"] = v;
                 }
                 if let Some(v) = td {
                     val["snapshot"]["player_gameplay"]["tactical_digest"] = v;
@@ -162,7 +178,7 @@ impl ViewerRuntimeLiveServer {
                 return write_frame(writer, &val);
             }
         }
-        send_response(writer, &response)
+        send_response(writer, response)
     }
 
     pub(super) fn write_player_snapshot(
@@ -318,6 +334,11 @@ impl ViewerRuntimeLiveServer {
         if let Some(w2) = w2_surf::resolve_w2_card(state, world_rule_status, ag, ag.is_some()) {
             frame["player_gameplay"]["phase4_wave2_surface"] = w2;
         }
+        if let Some(w3) =
+            w3_surf::resolve_w3_card(state, world_rule_status, ag).filter(|v| ok_w3(v).is_ok())
+        {
+            frame["player_gameplay"]["phase4_wave3_surface"] = w3;
+        }
         let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
             world_id: &self.config.world_id,
             subject_agent_id: owner.map(|(_, primary, _)| primary),
@@ -451,6 +472,41 @@ fn backpressure_card(state: &WorldState, operator: &str) -> Option<Value> {
         "distinct_slots_used":view.distinct_slots_used,"occupancy":occupancy,
         "is_backpressured":view.is_backpressured,"clearance_comparisons":comparisons,
     }))
+}
+
+#[cfg(test)]
+mod wave3_initial_snapshot_tests {
+    use super::*;
+    use oasis7_world_state::peacetime_coordination_and_season::{
+        M4_PHASE4_PEACETIME_COORDINATION_STATE_KEY as KEY_P3,
+        PeacetimeCoordinationAndSeasonLedgerV1 as P3Led,
+    };
+
+    #[test]
+    fn initial_local_request_snapshot_includes_phase4_wave3_surface() {
+        let mut srv = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
+            WorldScenario::Minimal,
+        ))
+        .unwrap();
+        let mut led = P3Led::new_active();
+        led.open_peacetime_chapter_window_v1("s-init", "harmony", 0, 50)
+            .unwrap();
+        let mut st = srv.world.state().clone();
+        st.module_states
+            .insert(KEY_P3.into(), serde_json::to_vec(&led).unwrap());
+        srv.world
+            .replace_test_world(crate::world::new_with_state(st));
+        let (mut sess, mut wire) = (RuntimeLiveSession::new(), Vec::new());
+        srv.handle_request(ViewerRequest::RequestSnapshot, &mut sess, &mut wire)
+            .unwrap();
+        let first: Value =
+            serde_json::from_str(std::str::from_utf8(&wire).unwrap().lines().next().unwrap())
+                .unwrap();
+        assert_eq!(
+            first["snapshot"]["player_gameplay"]["phase4_wave3_surface"]["active_season_id"],
+            "s-init"
+        );
+    }
 }
 
 #[cfg(all(test, feature = "test_tier_full"))]
