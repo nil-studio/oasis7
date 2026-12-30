@@ -310,3 +310,31 @@ pub(in crate::viewer::runtime_live) fn minimal_llm_runtime_server() -> ViewerRun
     )
     .expect("runtime server")
 }
+
+pub(in crate::viewer::runtime_live) fn submit_signed_claim_op(
+    s: &mut ViewerRuntimeLiveServer,
+    claimer: &str,
+    target: &str,
+    nonce: u64,
+    seed: u8,
+    release: bool,
+) {
+    use oasis7_client_api::runtime_action_auth::{
+        sign_claim_agent_action, sign_release_agent_claim_action,
+    };
+    let (pk, sk) = test_signer(seed);
+    let acct = format!("oc:pk:{pk}");
+    let cid = s
+        .world
+        .test_world()
+        .bound_main_token_chain_id()
+        .unwrap_or("oasis7-test")
+        .to_string();
+    let sign_fn = if release {
+        sign_release_agent_claim_action
+    } else {
+        sign_claim_agent_action
+    };
+    let (act, _) = sign_fn(claimer, target, &acct, &cid, nonce, &pk, &sk).expect("sign claim op");
+    s.world.test_world_mut().submit_action(act);
+}

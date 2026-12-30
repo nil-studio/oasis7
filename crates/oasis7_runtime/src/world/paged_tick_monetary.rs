@@ -28,7 +28,6 @@ fn times(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b).ok_or_else(invalid)
 }
 
-// dark: #11199
 pub(in super::super) struct PreparedTransferNonce {
     key: String,
     nonce: u64,
@@ -538,7 +537,6 @@ impl StarterRows<'_> {
         Ok(self.base.main_token_transfer_nonces.get(key).copied())
     }
 
-    // dark: #11199
     pub(in super::super) fn prepare_transfer_nonce<C: FnMut() -> bool>(
         &self,
         key: &str,

@@ -414,7 +414,8 @@ where
             let Some(event) = prepare_quote(
                 selected,
                 world.bound_main_token_chain_id(),
-                world.bft_governance_parent.is_some(),
+                world.bft_governance_parent.is_some()
+                    || world.release_security_policy().is_production_hardened(),
                 world.governance_epoch_for_time(now),
                 maximum,
                 &mut read,
@@ -471,7 +472,8 @@ where
             prepare_quote(
                 &front.original,
                 world.bound_main_token_chain_id(),
-                world.bft_governance_parent.is_some(),
+                world.bft_governance_parent.is_some()
+                    || world.release_security_policy().is_production_hardened(),
                 world.governance_epoch_for_time(self.clock.time()),
                 maximum,
                 &mut read,

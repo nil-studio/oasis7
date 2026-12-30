@@ -39,6 +39,8 @@ const MAIN_TOKEN_RESTRICTED_CLAIM_LIVEOPS_POOL_TOP_UP_AUTH_SIGNATURE_V1_PREFIX: 
     "ocrestrictedclaimliveopspoolauth:v1:";
 const MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX: &str =
     "ocrestrictedgrantadminauth:v1:";
+const MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX: &str = "ocagentclaimauth:v1:";
+const MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX: &str = "ocagentclaimreleaseauth:v1:";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocalConsensusActionPayloadEnvelope {
@@ -132,6 +134,8 @@ enum LocalMainTokenActionSigningPayload<'a> {
         LocalUpdateRestrictedStarterClaimAdminRegistrySigningData,
     ),
     FundMainTokenTreasury(LocalFundMainTokenTreasurySigningData<'a>),
+    ClaimAgent(LocalClaimAgentSigningData<'a>),
+    ReleaseAgentClaim(LocalReleaseAgentClaimSigningData<'a>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +262,20 @@ struct LocalFundMainTokenTreasurySigningData<'a> {
     memo: Option<&'a str>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct LocalClaimAgentSigningData<'a> {
+    claimer_agent_id: &'a str,
+    target_agent_id: &'a str,
+    owner_account_id: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct LocalReleaseAgentClaimSigningData<'a> {
+    claimer_agent_id: &'a str,
+    target_agent_id: &'a str,
+    owner_account_id: &'a str,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LocalMainTokenGenesisAllocationPlan {
     bucket_id: String,
@@ -284,6 +302,8 @@ pub fn local_main_token_action_auth_required(action: &JsonValue) -> bool {
             | Some("DistributeMainTokenTreasury")
             | Some("TopUpRestrictedStarterClaimLiveopsPool")
             | Some("UpdateRestrictedStarterClaimAdminRegistry")
+            | Some("ClaimAgent")
+            | Some("ReleaseAgentClaim")
     )
 }
 
@@ -308,6 +328,8 @@ pub fn local_main_token_controller_nonce_required(action: &JsonValue) -> bool {
                 | "DistributeMainTokenTreasury"
                 | "TopUpRestrictedStarterClaimLiveopsPool"
                 | "UpdateRestrictedStarterClaimAdminRegistry"
+                | "ClaimAgent"
+                | "ReleaseAgentClaim"
         )
     )
 }
@@ -330,6 +352,61 @@ fn validate_local_signing_chain_id(chain_id: Option<&str>) -> Result<&str, Strin
         return Err("main token signing chain_id contains unsupported characters".to_string());
     }
     Ok(trimmed)
+}
+
+pub fn extract_local_inline_agent_claim_auth_proof(
+    action: &JsonValue,
+) -> Result<Option<LocalMainTokenActionAuthProof>, String> {
+    if !matches!(
+        local_runtime_action_kind(action),
+        Some("ClaimAgent" | "ReleaseAgentClaim")
+    ) {
+        return Ok(None);
+    }
+    let data = local_runtime_action_data(action)?;
+    let owner_opt = data.get("owner_account_id").and_then(JsonValue::as_str);
+    let chain_opt = data.get("chain_id").and_then(JsonValue::as_str);
+    let nonce_opt = data.get("nonce").and_then(JsonValue::as_u64);
+    let pk_opt = data.get("public_key").and_then(JsonValue::as_str);
+    let sig_opt = data.get("signature").and_then(JsonValue::as_str);
+    let any_present = [
+        data.get("owner_account_id"),
+        data.get("chain_id"),
+        data.get("nonce"),
+        data.get("public_key"),
+        data.get("signature"),
+    ]
+    .into_iter()
+    .any(|v| v.is_some_and(|val| !val.is_null()));
+    if !any_present {
+        return Ok(None);
+    }
+    Ok(Some(LocalMainTokenActionAuthProof {
+        scheme: LocalMainTokenActionAuthScheme::Ed25519,
+        account_id: owner_opt
+            .ok_or_else(|| "agent claim owner_account_id is required".to_string())?
+            .to_string(),
+        chain_id: Some(
+            chain_opt
+                .ok_or_else(|| "agent claim chain_id is required".to_string())?
+                .to_string(),
+        ),
+        controller_nonce: Some(
+            nonce_opt.ok_or_else(|| "agent claim nonce is required".to_string())?,
+        ),
+        public_key: Some(
+            pk_opt
+                .ok_or_else(|| "agent claim public_key is required".to_string())?
+                .to_string(),
+        ),
+        signature: Some(
+            sig_opt
+                .ok_or_else(|| "agent claim signature is required".to_string())?
+                .to_string(),
+        ),
+        threshold: None,
+        participant_signatures: Vec::new(),
+    }))
 }
 
 fn validate_local_main_token_action_context<'a>(
@@ -382,6 +459,32 @@ fn validate_local_main_token_action_context<'a>(
             );
         }
         _ => {}
+    }
+    if matches!(
+        local_runtime_action_kind(action),
+        Some("ClaimAgent" | "ReleaseAgentClaim")
+    ) {
+        if proof.scheme != LocalMainTokenActionAuthScheme::Ed25519 {
+            return Err("agent claim auth requires single-signer ed25519 scheme".to_string());
+        }
+        let data = local_runtime_action_data(action)?;
+        if let Some(inline_cid) = data.get("chain_id").and_then(JsonValue::as_str)
+            && validate_local_signing_chain_id(Some(inline_cid))? != proof_chain_id
+        {
+            return Err("agent claim inline chain_id does not match proof chain_id".to_string());
+        }
+        if let Some(inline_nonce) = data.get("nonce").and_then(JsonValue::as_u64)
+            && Some(inline_nonce) != proof.controller_nonce
+        {
+            return Err("agent claim inline nonce does not match proof nonce".to_string());
+        }
+        if let (Some(inline_sig), Some(proof_sig)) = (
+            data.get("signature").and_then(JsonValue::as_str),
+            proof.signature.as_deref(),
+        ) && inline_sig != proof_sig
+        {
+            return Err("agent claim inline signature does not match proof signature".to_string());
+        }
     }
     Ok((Some(proof_chain_id), proof.controller_nonce))
 }
@@ -693,6 +796,38 @@ fn build_local_main_token_action_signing_action(
                 },
             ),
         ),
+        "ClaimAgent" => Ok(LocalMainTokenActionSigningPayload::ClaimAgent(
+            LocalClaimAgentSigningData {
+                claimer_agent_id: data
+                    .get("claimer_agent_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "agent claim missing claimer_agent_id".to_string())?,
+                target_agent_id: data
+                    .get("target_agent_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "agent claim missing target_agent_id".to_string())?,
+                owner_account_id: data
+                    .get("owner_account_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "agent claim missing owner_account_id".to_string())?,
+            },
+        )),
+        "ReleaseAgentClaim" => Ok(LocalMainTokenActionSigningPayload::ReleaseAgentClaim(
+            LocalReleaseAgentClaimSigningData {
+                claimer_agent_id: data
+                    .get("claimer_agent_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "agent claim release missing claimer_agent_id".to_string())?,
+                target_agent_id: data
+                    .get("target_agent_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "agent claim release missing target_agent_id".to_string())?,
+                owner_account_id: data
+                    .get("owner_account_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "agent claim release missing owner_account_id".to_string())?,
+            },
+        )),
         other => Err(format!(
             "main token auth is not supported for action {other}"
         )),
@@ -731,6 +866,8 @@ fn local_main_token_action_operation(action: &JsonValue) -> Result<&'static str,
         Some("UpdateRestrictedStarterClaimAdminRegistry") => {
             Ok("update_restricted_starter_claim_admin_registry")
         }
+        Some("ClaimAgent") => Ok("claim_agent"),
+        Some("ReleaseAgentClaim") => Ok("release_agent_claim"),
         Some(other) => Err(format!(
             "main token auth is not supported for action {other}"
         )),
@@ -751,6 +888,8 @@ fn local_main_token_action_signature_prefix(action: &JsonValue) -> Result<&'stat
         Some("UpdateRestrictedStarterClaimAdminRegistry") => {
             Ok(MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX)
         }
+        Some("ClaimAgent") => Ok(MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX),
+        Some("ReleaseAgentClaim") => Ok(MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX),
         Some(other) => Err(format!(
             "main token auth is not supported for action {other}"
         )),
