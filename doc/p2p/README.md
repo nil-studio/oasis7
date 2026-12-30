@@ -30,7 +30,7 @@
 - `README.md` 只承担 landing page 职责：帮助读者从“总边界 / 当前执行 / 高频入口 / 精确索引”中选择入口，不重复长表索引内容。
 - `prd.md` 是模块权威规格入口，适合先理解主链、共识、DistFS、节点、token 与 hosted player access 的统一边界。
 - GitHub Issue / GitHub Project 是唯一的执行台账与历史证据入口；PRD、design、runbook 和 evidence 只保留稳定的专业合同与可复现操作证据。
-- `node/README.md` 是当前最高密度热点子域 `node/` 的 canonical 入口，适合先按“奖励 / 复制 / PoS 时间 / 身份引导 / WASM 编译”分流，再进入具体专题。
+- `blockchain/README.md` 与 `node/README.md` 分别是当前 `p2p` 模块最高密度热点子域 `blockchain/` 与 `node/` 的 canonical 入口；进入 `node/` 时适合先按“奖励 / 复制 / PoS 时间 / 身份引导 / WASM 编译”分流，再进入具体专题。
 - `distfs/README.md`、`observer/README.md`、`token/README.md`、`distributed/README.md` 与 `viewer-live/README.md` 是专题簇的折叠入口，适合先确认主题边界，再按 delta 或历史变更追溯。
 - `prd.index.md` 是精确检索索引，适合已知专题名后按文件名直达，不适合作为第一次进入 p2p 模块时的首读入口。
 - 高频专题承担主题真值：`p2p-mainnet-*` 负责主链安全与 readiness；`mainnet-private-reachability-architecture` 负责 mixed-topology 覆盖网络目标态；`p2p-hosted-world-player-access-and-session-auth` 负责 hosted player entry / hosted access 与会话鉴权（旧专题名保留作 trace，不表示多个玩家世界）；`hosted-public-join-managed-identity-custody` 负责邮箱 hosted login、托管 player signer 与自托管升级边界；token / signer 系列专题负责分配、签名交易与治理签名外部化。
