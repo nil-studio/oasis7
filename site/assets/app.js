@@ -471,6 +471,10 @@
       requestOptions.signal = controller.signal;
     }
 
+    const statusNodes = Array.from(document.querySelectorAll("[data-release-status]"));
+    const pageLang = String(document.documentElement.lang || "").toLowerCase();
+    statusNodes.forEach((node) => node.setAttribute("data-release-state", "checking"));
+
     window
       .fetch(apiUrl, requestOptions)
       .then((response) => {
@@ -493,7 +497,6 @@
           node.setAttribute("href", releaseUrl);
         });
 
-        const pageLang = String(document.documentElement.lang || "").toLowerCase();
         const locale = pageLang.startsWith("zh") ? "zh-CN" : "en-US";
         const formattedDate = new Intl.DateTimeFormat(locale, {
           year: "numeric",
@@ -508,7 +511,8 @@
         document.querySelectorAll('a[href*="oasis7-checksums.txt"]').forEach((node) => {
           setDownloadLink(node, releaseAssetUrl(node.getAttribute("href")));
         });
-        document.querySelectorAll("[data-release-status]").forEach((node) => {
+        statusNodes.forEach((node) => {
+          node.setAttribute("data-release-state", "loaded");
           node.textContent = historicalReleaseTag
             ? (pageLang.startsWith("zh") ? "已读取历史版本发行元数据；未代签安装或玩法验收。" : "Historical release metadata loaded; not installation or gameplay validation.")
             : (pageLang.startsWith("zh") ? "已读取发行元数据；未代签安装或玩法验收。" : "Release metadata loaded; not installation or gameplay validation.");
@@ -516,7 +520,12 @@
         releaseRefreshCallbacks.forEach((refresh) => refresh());
       })
       .catch(() => {
-        // Keep static fallback text when request fails.
+        statusNodes.forEach((node) => {
+          node.setAttribute("data-release-state", "fallback");
+          node.textContent = historicalReleaseTag
+            ? (pageLang.startsWith("zh") ? "在线核对暂不可用；当前保留已记录的静态历史版本元数据。" : "Live metadata check unavailable; retaining recorded static historical release metadata.")
+            : (pageLang.startsWith("zh") ? "在线核对暂不可用；当前保留静态版本记录。" : "Live metadata check unavailable; retaining static release metadata.");
+        });
       })
       .finally(() => {
         if (timeoutId) {
@@ -777,9 +786,17 @@
       });
     });
 
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
+    document.addEventListener("click", (event) => {
+      const target = event.target;
+      if (target instanceof Node && menu.getAttribute("data-open") === "true" && !menu.contains(target) && !toggle.contains(target)) {
         setMenuOpen(false);
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menu.getAttribute("data-open") === "true") {
+        setMenuOpen(false);
+        if (typeof toggle.focus === "function") toggle.focus();
       }
     });
   }
@@ -850,8 +867,9 @@
     });
 
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && langPopover.getAttribute("data-open") === "true") {
         closePopover();
+        if (typeof langToggle.focus === "function") langToggle.focus();
       }
     });
 

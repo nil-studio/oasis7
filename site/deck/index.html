@@ -13,18 +13,18 @@
       content="一个站内可直接访问的 HTML deck，用顺序化叙事讲清 oasis7 是什么、为什么不是普通 AI Demo、当前做到哪一步。"
     />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://eng-cc.github.io/oasis7/deck/" />
-    <meta property="og:image" content="https://eng-cc.github.io/oasis7/assets/images/og-cover.png" />
+    <meta property="og:url" content="https://oasis7.tech/deck/" />
+    <meta property="og:image" content="https://oasis7.tech/assets/images/og-cover.png" />
     <meta property="og:locale" content="zh_CN" />
     <meta name="theme-color" content="#081019" />
     <title>oasis7 | HTML 路演 Deck</title>
-    <link rel="canonical" href="https://eng-cc.github.io/oasis7/deck/" />
-    <link rel="alternate" hreflang="zh-CN" href="https://eng-cc.github.io/oasis7/deck/" />
-    <link rel="alternate" hreflang="en" href="https://eng-cc.github.io/oasis7/deck/en/" />
+    <link rel="canonical" href="https://oasis7.tech/deck/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://oasis7.tech/deck/" />
+    <link rel="alternate" hreflang="en" href="https://oasis7.tech/deck/en/" />
     <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg" />
     <link rel="stylesheet" href="../vendor/reveal.js/dist/reset.css" />
     <link rel="stylesheet" href="../vendor/reveal.js/dist/reveal.css" />
-    <link rel="stylesheet" href="deck.css" />
+    <link rel="stylesheet" href="deck.css?v=20261230-ux-convergence" />
   </head>
   <body>
     <div class="deck-chrome">
@@ -42,7 +42,7 @@
 
     <div class="deck-status">
       <span class="deck-status-chip is-live">HTML Deck</span>
-      <span class="deck-status-chip">limited playable technical preview</span>
+      <span class="deck-status-chip">受限可玩技术预览</span>
     </div>
 
     <div class="deck-mobile-nav" aria-label="移动端 slide 导航">
@@ -292,7 +292,7 @@
               </article>
             </div>
             <p class="footer-note"><code>minimal / twin_region / triad_region</code> 片段属于受控验证场景回放摘录；复用结论须从文档中心与测试手册核对原报告的 source/build、环境和窗口。本页不提供持续在线时长证明。</p>
-            <div class="footer-note">公开口径必须继续保持：<code>limited playable technical preview</code>，不是 closed beta 或正式发布。</div>
+            <div class="footer-note">公开口径必须继续保持：<code>受限可玩技术预览</code>，不是封闭内测或正式发布。</div>
           </div>
         </section>
 
@@ -371,7 +371,7 @@
               </a>
             </div>
             <div class="footer-note">
-              当前状态不变：limited playable technical preview，不是 closed beta 或正式发布。
+              当前状态不变：受限可玩技术预览，不是封闭内测或正式发布。
             </div>
           </div>
         </section>
@@ -382,14 +382,15 @@
     <script>
       const isPhoneDeck = window.matchMedia("(max-width: 520px)").matches;
       const isTabletDeck = window.matchMedia("(min-width: 521px) and (max-width: 900px)").matches;
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const deck = new Reveal({
         controls: true,
         progress: true,
         center: false,
         hash: true,
         slideNumber: "c/t",
-        transition: "slide",
-        backgroundTransition: "fade",
+        transition: prefersReducedMotion ? "none" : "slide",
+        backgroundTransition: prefersReducedMotion ? "none" : "fade",
         width: isPhoneDeck ? 390 : isTabletDeck ? 768 : 1440,
         height: isPhoneDeck ? 844 : isTabletDeck ? 900 : 810,
         margin: isPhoneDeck || isTabletDeck ? 0 : 0.04,

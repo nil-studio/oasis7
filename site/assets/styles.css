@@ -904,13 +904,16 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 .observatory.discovery-page:not(.content-page) #download { padding: 48px; background: #0a1720; border-radius: 6px; }
 .observatory.discovery-page:not(.content-page) #download > h2 { font-size: 2rem; }
 .observatory.discovery-page:not(.content-page) .discovery-editorial-grid > .portal-rules { padding: 24px 0; }
-.observatory.discovery-page:not(.content-page) .portal-rules h2, .observatory.discovery-page:not(.content-page) .portal-rules > p { display: none; }
+.observatory.discovery-page:not(.content-page) .portal-rules h2 { display: none; }
+.observatory.discovery-page:not(.content-page) .portal-rules > p:not(.eyebrow) { color: var(--text-soft); margin: 0 0 4px; }
+.observatory.discovery-page:not(.content-page) .preview-installation > summary { display: inline-flex; align-items: center; background: rgba(67, 239, 187, 0.08); color: #b6f3de; border: 1px solid rgba(112, 231, 195, 0.42); border-radius: 6px; }
 .observatory .preview-faq { display: grid; grid-template-columns: 1fr 2fr; gap: 48px; margin: 80px 0; }
 .observatory .preview-faq h2 { font-size: 1.6rem; }
 .observatory .preview-faq details { border-bottom: 1px solid #263d49; padding: 16px 0; }
 .observatory .preview-faq summary { cursor: pointer; min-height: 44px; line-height: 1.8; padding: 8px 0; }
 .observatory .preview-faq p { color: #b7c9d3; line-height: 1.8; }
 .observatory.discovery-page:not(.content-page) .lore-entry { display: block; width: 100%; padding: 45px 0; border-top: 1px solid #263d49; }
+.observatory.discovery-page:not(.content-page) :is(#world-laws, #contribute) { display: block; width: 100%; padding: 8px 0; border-top: 1px solid #263d49; }
 .observatory.discovery-page:not(.content-page) .lore-entry h2 { font-size: 2rem; }
 .observatory.discovery-page:not(.content-page) .footer { max-width: 1280px; margin: 48px auto 0; padding: 30px 24px; border-color: #263d49; }
 .observatory a, .observatory button { transition: color 150ms, background-color 150ms, border-color 150ms; }
@@ -922,8 +925,6 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 }
 @media (max-width: 639px) {
  .observatory.discovery-page:not(.content-page) > .topbar { padding: 12px 24px; }
- .observatory.discovery-page:not(.content-page) .menu-button { margin-right: 64px; }
- .observatory.discovery-page:not(.content-page) .lang-switch { right: 24px; top: 12px; }
  .observatory.discovery-page:not(.content-page) main { padding: 0 24px; }
  .observatory.discovery-page:not(.content-page) .landing-hero { padding: 40px 0 30px; }
  .observatory.discovery-page:not(.content-page) .landing-hero .hero-grid { min-height: 570px; align-items: flex-start; }
@@ -990,11 +991,5 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 .reader-nav button { min-height: 44px; }
 .content-page .case-verification > summary { padding-block: 10px; cursor: pointer; color: #c2d5cf; }
 .discovery-page :is(a, button, summary, [tabindex="-1"]):focus-visible,
-.story-page :is(a, button, summary, [tabindex="-1"]):focus-visible {
-  outline: 2px solid #43efbb;
-  outline-offset: 2px;
-}
-.story-page :is(.reader-panel, .reader-nav) :is(a, button, summary, [tabindex="-1"]):focus-visible {
-  outline: 2px solid var(--story-teal-strong);
-  outline-offset: 2px;
-}
+.story-page :is(a, button, summary, [tabindex="-1"]):focus-visible { outline: 2px solid #43efbb; outline-offset: 2px; }
+.story-page :is(.reader-panel, .reader-nav) :is(a, button, summary, [tabindex="-1"]):focus-visible { outline: 2px solid var(--story-teal-strong); outline-offset: 2px; }
