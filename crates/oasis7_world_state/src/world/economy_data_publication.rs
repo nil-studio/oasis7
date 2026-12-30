@@ -6,6 +6,9 @@ use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::world_resource::{
+    StockError, checked_resource_add_v1, checked_resource_remove_v1,
+};
 
 use super::super::agent_cell::AgentCell;
 use super::super::{DomainEvent, MaterialLedgerId, WorldError, WorldState, WorldTime};
@@ -352,26 +355,71 @@ fn validate_collection_amounts(electricity_cost: i64, data_amount: i64) -> Resul
     Ok(())
 }
 
+/// The two balances affected by one collection. Admission and replay each
+/// validate the amounts and authorization before settling their latest stock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CollectionBalances {
+    pub electricity: i64,
+    pub data: i64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CollectionBalanceError {
+    ElectricityDebit(StockError),
+    DataCredit(StockError),
+}
+
+impl CollectionBalanceError {
+    /// Keep the operation separate for the metered diagnostic formatter.
+    pub fn into_parts(self) -> (&'static str, StockError) {
+        match self {
+            Self::ElectricityDebit(error) => ("electricity debit", error),
+            Self::DataCredit(error) => ("data credit", error),
+        }
+    }
+
+    fn into_world_error(self) -> WorldError {
+        let (operation, error) = self.into_parts();
+        WorldError::ResourceBalanceInvalid {
+            reason: format!("data collection {operation} failed: {error:?}"),
+        }
+    }
+}
+
+impl CollectionBalances {
+    pub fn settle(self, cost: i64, amount: i64) -> Result<Self, CollectionBalanceError> {
+        let electricity =
+            checked_resource_remove_v1(ResourceKind::Electricity, self.electricity, cost)
+                .map_err(CollectionBalanceError::ElectricityDebit)?;
+        let data = checked_resource_add_v1(ResourceKind::Data, self.data, amount)
+            .map_err(CollectionBalanceError::DataCredit)?;
+        Ok(Self { electricity, data })
+    }
+}
+
 fn apply_collection_resources(
     collector: &mut AgentCell,
     electricity_cost: i64,
     data_amount: i64,
 ) -> Result<(), WorldError> {
-    collector
-        .state
-        .resources
-        .remove(ResourceKind::Electricity, electricity_cost)
-        .map_err(|err| WorldError::ResourceBalanceInvalid {
-            reason: format!("data collection electricity debit failed: {err:?}"),
-        })?;
-    collector
-        .state
-        .resources
-        .add(ResourceKind::Data, data_amount)
-        .map_err(|err| WorldError::ResourceBalanceInvalid {
-            reason: format!("data collection data credit failed: {err:?}"),
-        })
+    let stock = &mut collector.state.resources;
+    let after = CollectionBalances {
+        electricity: stock.get(ResourceKind::Electricity),
+        data: stock.get(ResourceKind::Data),
+    }
+    .settle(electricity_cost, data_amount)
+    .map_err(CollectionBalanceError::into_world_error)?;
+    stock
+        .set(ResourceKind::Electricity, after.electricity)
+        .map_err(|err| CollectionBalanceError::ElectricityDebit(err).into_world_error())?;
+    stock
+        .set(ResourceKind::Data, after.data)
+        .map_err(|err| CollectionBalanceError::DataCredit(err).into_world_error())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/collection_balances_tests.rs"]
+mod collection_balances_tests;
 
 fn route_two(
     agents: &mut BTreeMap<String, AgentCell>,
