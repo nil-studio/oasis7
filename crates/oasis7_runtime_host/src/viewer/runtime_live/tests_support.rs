@@ -311,63 +311,30 @@ pub(in crate::viewer::runtime_live) fn minimal_llm_runtime_server() -> ViewerRun
     .expect("runtime server")
 }
 
-pub(in crate::viewer::runtime_live) fn canonical_test_owner_account_id(seed: u8) -> String {
-    let (public_key, _) = test_signer(seed);
-    format!("oc:pk:{public_key}")
-}
-
-pub(in crate::viewer::runtime_live) fn submit_signed_claim_for_test(
-    server: &mut ViewerRuntimeLiveServer,
-    claimer_agent_id: &str,
-    target_agent_id: &str,
+pub(in crate::viewer::runtime_live) fn submit_signed_claim_op(
+    s: &mut ViewerRuntimeLiveServer,
+    claimer: &str,
+    target: &str,
     nonce: u64,
     seed: u8,
+    release: bool,
 ) {
-    let (public_key, private_key) = test_signer(seed);
-    let owner_account_id = format!("oc:pk:{public_key}");
-    let chain_id = server
+    use oasis7_client_api::runtime_action_auth::{
+        sign_claim_agent_action, sign_release_agent_claim_action,
+    };
+    let (pk, sk) = test_signer(seed);
+    let acct = format!("oc:pk:{pk}");
+    let cid = s
         .world
         .test_world()
         .bound_main_token_chain_id()
         .unwrap_or("oasis7-test")
         .to_string();
-    let (action, _) = oasis7_client_api::runtime_action_auth::sign_claim_agent_action(
-        claimer_agent_id,
-        target_agent_id,
-        owner_account_id.as_str(),
-        chain_id.as_str(),
-        nonce,
-        public_key.as_str(),
-        private_key.as_str(),
-    )
-    .expect("sign test claim_agent");
-    server.world.test_world_mut().submit_action(action);
-}
-
-pub(in crate::viewer::runtime_live) fn submit_signed_release_for_test(
-    server: &mut ViewerRuntimeLiveServer,
-    claimer_agent_id: &str,
-    target_agent_id: &str,
-    nonce: u64,
-    seed: u8,
-) {
-    let (public_key, private_key) = test_signer(seed);
-    let owner_account_id = format!("oc:pk:{public_key}");
-    let chain_id = server
-        .world
-        .test_world()
-        .bound_main_token_chain_id()
-        .unwrap_or("oasis7-test")
-        .to_string();
-    let (action, _) = oasis7_client_api::runtime_action_auth::sign_release_agent_claim_action(
-        claimer_agent_id,
-        target_agent_id,
-        owner_account_id.as_str(),
-        chain_id.as_str(),
-        nonce,
-        public_key.as_str(),
-        private_key.as_str(),
-    )
-    .expect("sign test release_agent_claim");
-    server.world.test_world_mut().submit_action(action);
+    let sign_fn = if release {
+        sign_release_agent_claim_action
+    } else {
+        sign_claim_agent_action
+    };
+    let (act, _) = sign_fn(claimer, target, &acct, &cid, nonce, &pk, &sk).expect("sign claim op");
+    s.world.test_world_mut().submit_action(act);
 }

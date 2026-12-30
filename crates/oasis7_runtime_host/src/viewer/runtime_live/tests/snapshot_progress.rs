@@ -672,11 +672,11 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
             circulating_supply: 1_000_000_000_000,
             ..crate::runtime::MainTokenSupplyState::default()
         });
-    let owner_acct = canonical_test_owner_account_id(71);
+    let acct71 = format!("oc:pk:{}", test_signer(71).0);
     server
         .world
         .test_world_mut()
-        .set_main_token_account_balance(owner_acct.as_str(), 1_000_000_000_000, 0)
+        .set_main_token_account_balance(acct71.as_str(), 1_000_000_000_000, 0)
         .expect("seed main token balance");
     server
         .world
@@ -690,20 +690,22 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
         .test_world_mut()
         .step()
         .expect("register claim target");
-    submit_signed_claim_for_test(
+    submit_signed_claim_op(
         &mut server,
-        primary_agent_id.as_str(),
+        &primary_agent_id,
         "agent-claim-target",
         1,
         71,
+        false,
     );
     server.world.test_world_mut().step().expect("claim target");
-    submit_signed_release_for_test(
+    submit_signed_claim_op(
         &mut server,
-        primary_agent_id.as_str(),
+        &primary_agent_id,
         "agent-claim-target",
         2,
         71,
+        true,
     );
     server
         .world
@@ -791,29 +793,24 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
             circulating_supply: 650_000_000_000,
             ..crate::runtime::MainTokenSupplyState::default()
         });
-    let owner_acct = canonical_test_owner_account_id(72);
+    let acct72 = format!("oc:pk:{}", test_signer(72).0);
     server
         .world
         .test_world_mut()
-        .set_main_token_account_balance_with_restricted(
-            owner_acct.as_str(),
-            0,
-            0,
-            650 * 1_000_000_000,
-        )
+        .set_main_token_account_balance_with_restricted(&acct72, 0, 0, 650 * 1_000_000_000)
         .expect("seed restricted-only claim balance");
     server
         .world
         .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
-            agent_id: "slot2-a".to_string(),
+            agent_id: "agent-claim-slot2-target-a".to_string(),
             pos: crate::geometry::GeoPos::new(0, 0, 0),
         });
     server
         .world
         .test_world_mut()
         .submit_action(crate::runtime::Action::RegisterAgent {
-            agent_id: "slot2-b".to_string(),
+            agent_id: "agent-claim-slot2-target-b".to_string(),
             pos: crate::geometry::GeoPos::new(0, 0, 0),
         });
     server
@@ -821,7 +818,8 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
         .test_world_mut()
         .step()
         .expect("register claim targets");
-    submit_signed_claim_for_test(&mut server, primary_agent_id.as_str(), "slot2-a", 1, 72);
+    let t_a = "agent-claim-slot2-target-a";
+    submit_signed_claim_op(&mut server, &primary_agent_id, t_a, 1, 72, false);
     server
         .world
         .test_world_mut()
