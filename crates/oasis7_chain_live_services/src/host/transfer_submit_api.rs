@@ -573,7 +573,15 @@ pub fn parse_transfer_submit_request(body: &[u8]) -> Result<ChainTransferSubmitR
 
     request.from_account_id =
         normalize_account_id(request.from_account_id.as_str(), "from_account_id")?;
+    oasis7_world_state::main_token::validate_canonical_main_token_account_id(
+        request.from_account_id.as_str(),
+    )
+    .map_err(|err| format!("invalid transfer from_account_id: {err}"))?;
     request.to_account_id = normalize_account_id(request.to_account_id.as_str(), "to_account_id")?;
+    oasis7_world_state::main_token::validate_canonical_main_token_account_id(
+        request.to_account_id.as_str(),
+    )
+    .map_err(|err| format!("invalid transfer to_account_id: {err}"))?;
     request.public_key =
         normalize_public_key_field(request.public_key.as_str(), "transfer public_key")?;
     request.signature =

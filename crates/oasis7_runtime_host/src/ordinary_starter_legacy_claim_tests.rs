@@ -45,31 +45,60 @@ fn ordinary_starter_actual_legacy_signed_claims_cannot_take_public_supplier() {
         .state
         .resources
         .get(ResourceKind::Electricity);
-    for (index, action_id) in ["claim_starter_oc", "claim_agent"].iter().enumerate() {
-        let mut request = GameplayActionRequest {
-            action_id: (*action_id).into(),
-            target_agent_id: SUPPLIER_ID.into(),
-            actor_agent_id: (*action_id == "claim_agent").then(|| "attacker-agent".into()),
-            player_id: "attacker-player".into(),
-            public_key: Some(public.clone()),
-            auth: None,
-        };
-        request.auth = Some(
-            sign_gameplay_action_auth_proof(
-                &request,
-                index as u64 + 1,
-                &public,
-                &hex::encode(private),
-            )
+    let mut starter_req = GameplayActionRequest {
+        action_id: "claim_starter_oc".into(),
+        target_agent_id: SUPPLIER_ID.into(),
+        actor_agent_id: None,
+        player_id: "attacker-player".into(),
+        public_key: Some(public.clone()),
+        auth: None,
+    };
+    starter_req.auth = Some(
+        sign_gameplay_action_auth_proof(&starter_req, 1, &public, &hex::encode(private)).unwrap(),
+    );
+    let starter_action = crate::gameplay_service::authenticated_action(
+        &world,
+        &serde_json::to_vec(&starter_req).unwrap(),
+    )
+    .unwrap();
+
+    let mut legacy_claim_req = GameplayActionRequest {
+        action_id: "claim_agent".into(),
+        target_agent_id: SUPPLIER_ID.into(),
+        actor_agent_id: Some("attacker-agent".into()),
+        player_id: "attacker-player".into(),
+        public_key: Some(public.clone()),
+        auth: None,
+    };
+    legacy_claim_req.auth = Some(
+        sign_gameplay_action_auth_proof(&legacy_claim_req, 2, &public, &hex::encode(private))
             .unwrap(),
-        );
-        // The production legacy authenticator and its real action builder both accept the
-        // signed request; the shared Runtime boundary must protect public source ownership.
-        let action = crate::gameplay_service::authenticated_action(
+    );
+    assert!(
+        crate::gameplay_service::authenticated_action(
             &world,
-            &serde_json::to_vec(&request).unwrap(),
+            &serde_json::to_vec(&legacy_claim_req).unwrap(),
         )
-        .unwrap();
+        .is_err(),
+        "legacy GameplayActionRequest claim_agent ingress must be rejected"
+    );
+
+    let owner_acct = format!("oc:pk:{public}");
+    let (signed_claim_action, _) = oasis7_client_api::runtime_action_auth::sign_claim_agent_action(
+        "attacker-agent",
+        SUPPLIER_ID,
+        &owner_acct,
+        "ordinary-starter-test",
+        1,
+        &public,
+        &hex::encode(private),
+    )
+    .unwrap();
+
+    for (action_id, action) in [
+        ("claim_starter_oc", starter_action),
+        ("claim_agent", signed_claim_action),
+    ] {
         let before = world.journal().events.len();
         world.submit_action(action);
         world.step().unwrap();

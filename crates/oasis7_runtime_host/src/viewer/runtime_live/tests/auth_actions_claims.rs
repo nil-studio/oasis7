@@ -487,7 +487,7 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         Some("agent-claim-bound-other")
     );
 
-    // 3. Bound player Agent succeeds as actor and persists claim ownership.
+    // 3. Session-only GameplayActionRequest claim_agent is rejected; owner-signed ClaimAgent succeeds.
     let valid_req = signed_gameplay_action_request(
         crate::viewer::GameplayActionRequest {
             action_id: crate::viewer::ACTION_CLAIM_AGENT.to_string(),
@@ -501,11 +501,29 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         public_key.as_str(),
         private_key.as_str(),
     );
-    let ack = server
+    let auth_req_err = server
         .handle_gameplay_action(valid_req)
-        .expect("claim action accepted");
-    assert_eq!(ack.action_id, crate::viewer::ACTION_CLAIM_AGENT);
+        .expect_err("unsigned owner claim ingress must fail");
+    assert_eq!(auth_req_err.code, "claim_owner_auth_required");
 
+    let owner_account_id = format!("oc:pk:{public_key}");
+    let chain_id = server
+        .world
+        .test_world()
+        .bound_main_token_chain_id()
+        .unwrap_or("oasis7-test")
+        .to_string();
+    let (signed_claim, _) = oasis7_client_api::runtime_action_auth::sign_claim_agent_action(
+        claimer_agent_id.as_str(),
+        "agent-claim-target",
+        owner_account_id.as_str(),
+        chain_id.as_str(),
+        1,
+        public_key.as_str(),
+        private_key.as_str(),
+    )
+    .expect("sign canonical owner claim");
+    server.world.test_world_mut().submit_action(signed_claim);
     server.world.test_world_mut().step().expect("apply claim");
     let claim = server
         .world
@@ -514,6 +532,10 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         .get("agent-claim-target")
         .expect("claim stored");
     assert_eq!(claim.claim_owner_id, claimer_agent_id);
+    assert_eq!(
+        claim.owner_account_id.as_deref(),
+        Some(owner_account_id.as_str())
+    );
     assert_eq!(
         server.llm_sidecar.bound_agent_for_player("player-a"),
         Some(claimer_agent_id.as_str())

@@ -5,10 +5,16 @@ use std::sync::{Arc, Mutex};
 
 use crate::oasis7_node::NodeRuntime;
 use crate::oasis7_runtime::{Action, DomainEvent, RejectReason, World, WorldEventBody};
+use oasis7_client_api::runtime_action_auth::{
+    MainTokenActionAuthError, extract_inline_agent_claim_auth_proof,
+    verify_main_token_runtime_action_auth_for_chain,
+};
 use serde::{Deserialize, Serialize};
 
 const AGENT_CLAIM_SUBMIT_PATH: &str = "/v1/chain/agent-claim/submit";
+const AGENT_CLAIM_RELEASE_PATH: &str = "/v1/chain/agent-claim/release";
 const AGENT_CLAIM_ERROR_INVALID_REQUEST: &str = "invalid_request";
+const AGENT_CLAIM_ERROR_INVALID_AUTH: &str = "invalid_auth";
 const AGENT_CLAIM_ERROR_ACTION_REJECTED: &str = "action_rejected";
 const AGENT_CLAIM_ERROR_INTERNAL: &str = "internal_error";
 const AGENT_CLAIM_ERROR_SUBMIT_FAILED: &str = "submit_failed";
@@ -20,6 +26,23 @@ static NEXT_AGENT_CLAIM_ACTION_ID: AtomicU64 = AtomicU64::new(1);
 pub struct ChainAgentClaimSubmitRequest {
     pub claimer_agent_id: String,
     pub target_agent_id: String,
+    pub owner_account_id: String,
+    pub chain_id: String,
+    pub nonce: u64,
+    pub public_key: String,
+    pub signature: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChainAgentClaimReleaseSubmitRequest {
+    pub claimer_agent_id: String,
+    pub target_agent_id: String,
+    pub owner_account_id: String,
+    pub chain_id: String,
+    pub nonce: u64,
+    pub public_key: String,
+    pub signature: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -27,7 +50,11 @@ pub struct ChainAgentClaimActionPreview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claimer_agent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub requester_agent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub target_agent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_account_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot_index: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,6 +71,14 @@ pub struct ChainAgentClaimActionPreview {
         with = "oasis7_client_api::decimal_u128_wire::option"
     )]
     pub auto_issued_restricted_amount: Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_ready_at_epoch: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::decimal_u128_wire::option"
+    )]
+    pub refunded_bond_liquid_amount: Option<u128>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +143,20 @@ pub fn maybe_handle_agent_claim_request(
             handle_agent_claim_submit(stream, request_bytes, runtime, execution_world_dir)?;
             Ok(true)
         }
+        AGENT_CLAIM_RELEASE_PATH => {
+            if !method.eq_ignore_ascii_case("POST") {
+                write_agent_claim_error(
+                    stream,
+                    405,
+                    AGENT_CLAIM_ERROR_INVALID_REQUEST,
+                    format!("method {method} is not allowed for {AGENT_CLAIM_RELEASE_PATH}")
+                        .as_str(),
+                )?;
+                return Ok(true);
+            }
+            handle_agent_claim_release(stream, request_bytes, runtime, execution_world_dir)?;
+            Ok(true)
+        }
         _ => Ok(false),
     }
 }
@@ -118,18 +167,167 @@ fn parse_json_request<T: for<'de> Deserialize<'de>>(request_bytes: &[u8]) -> Res
     serde_json::from_slice(body).map_err(|err| format!("invalid agent claim request: {err}"))
 }
 
+fn normalize_required_claim_field(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("agent claim {label} cannot be empty"));
+    }
+    Ok(trimmed.to_string())
+}
+
 fn handle_agent_claim_submit(
     stream: &mut TcpStream,
     request_bytes: &[u8],
     runtime: &Arc<Mutex<NodeRuntime>>,
     execution_world_dir: &Path,
 ) -> Result<(), String> {
-    let request = parse_json_request::<ChainAgentClaimSubmitRequest>(request_bytes)?;
-    let action = crate::oasis7_runtime::new_claim_agent_action(
-        request.claimer_agent_id,
-        request.target_agent_id,
-    );
+    let request = match parse_json_request::<ChainAgentClaimSubmitRequest>(request_bytes) {
+        Ok(request) => request,
+        Err(err) => {
+            return write_agent_claim_error(
+                stream,
+                400,
+                AGENT_CLAIM_ERROR_INVALID_REQUEST,
+                err.as_str(),
+            );
+        }
+    };
+    let action = match build_signed_claim_action(request) {
+        Ok(action) => action,
+        Err(err) => {
+            return write_agent_claim_error(
+                stream,
+                400,
+                AGENT_CLAIM_ERROR_INVALID_REQUEST,
+                err.as_str(),
+            );
+        }
+    };
     handle_agent_claim_action(stream, runtime, execution_world_dir, action)
+}
+
+fn handle_agent_claim_release(
+    stream: &mut TcpStream,
+    request_bytes: &[u8],
+    runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
+) -> Result<(), String> {
+    let request = match parse_json_request::<ChainAgentClaimReleaseSubmitRequest>(request_bytes) {
+        Ok(request) => request,
+        Err(err) => {
+            return write_agent_claim_error(
+                stream,
+                400,
+                AGENT_CLAIM_ERROR_INVALID_REQUEST,
+                err.as_str(),
+            );
+        }
+    };
+    let action = match build_signed_release_action(request) {
+        Ok(action) => action,
+        Err(err) => {
+            return write_agent_claim_error(
+                stream,
+                400,
+                AGENT_CLAIM_ERROR_INVALID_REQUEST,
+                err.as_str(),
+            );
+        }
+    };
+    handle_agent_claim_action(stream, runtime, execution_world_dir, action)
+}
+
+fn build_signed_claim_action(request: ChainAgentClaimSubmitRequest) -> Result<Action, String> {
+    let claimer_agent_id =
+        normalize_required_claim_field(&request.claimer_agent_id, "claimer_agent_id")?;
+    let target_agent_id =
+        normalize_required_claim_field(&request.target_agent_id, "target_agent_id")?;
+    let owner_account_id =
+        normalize_required_claim_field(&request.owner_account_id, "owner_account_id")?;
+    oasis7_world_state::main_token::parse_canonical_main_token_user_account_pubkey(
+        owner_account_id.as_str(),
+    )
+    .map_err(|err| format!("invalid owner_account_id: {err}"))?;
+    let chain_id = normalize_required_claim_field(&request.chain_id, "chain_id")?;
+    if request.nonce == 0 {
+        return Err("agent claim nonce must be > 0".to_string());
+    }
+    let public_key = normalize_required_claim_field(&request.public_key, "public_key")?;
+    let signature = normalize_required_claim_field(&request.signature, "signature")?;
+    Ok(Action::ClaimAgent {
+        claimer_agent_id,
+        target_agent_id,
+        owner_account_id: Some(owner_account_id),
+        chain_id: Some(chain_id),
+        nonce: Some(request.nonce),
+        public_key: Some(public_key),
+        signature: Some(signature),
+    })
+}
+
+fn build_signed_release_action(
+    request: ChainAgentClaimReleaseSubmitRequest,
+) -> Result<Action, String> {
+    let claimer_agent_id =
+        normalize_required_claim_field(&request.claimer_agent_id, "claimer_agent_id")?;
+    let target_agent_id =
+        normalize_required_claim_field(&request.target_agent_id, "target_agent_id")?;
+    let owner_account_id =
+        normalize_required_claim_field(&request.owner_account_id, "owner_account_id")?;
+    oasis7_world_state::main_token::parse_canonical_main_token_user_account_pubkey(
+        owner_account_id.as_str(),
+    )
+    .map_err(|err| format!("invalid owner_account_id: {err}"))?;
+    let chain_id = normalize_required_claim_field(&request.chain_id, "chain_id")?;
+    if request.nonce == 0 {
+        return Err("agent claim release nonce must be > 0".to_string());
+    }
+    let public_key = normalize_required_claim_field(&request.public_key, "public_key")?;
+    let signature = normalize_required_claim_field(&request.signature, "signature")?;
+    Ok(Action::ReleaseAgentClaim {
+        claimer_agent_id,
+        target_agent_id,
+        owner_account_id: Some(owner_account_id),
+        chain_id: Some(chain_id),
+        nonce: Some(request.nonce),
+        public_key: Some(public_key),
+        signature: Some(signature),
+    })
+}
+
+fn verify_inline_claim_action_auth(
+    action: &Action,
+    expected_chain_id: &str,
+) -> Result<(), (u16, &'static str, String)> {
+    let proof = extract_inline_agent_claim_auth_proof(action)
+        .map_err(map_claim_auth_error)?
+        .ok_or_else(|| {
+            (
+                400,
+                AGENT_CLAIM_ERROR_INVALID_REQUEST,
+                "agent claim owner signature proof is required".to_string(),
+            )
+        })?;
+    verify_main_token_runtime_action_auth_for_chain(action, &proof, expected_chain_id)
+        .map(|_| ())
+        .map_err(map_claim_auth_error)
+}
+
+fn map_claim_auth_error(err: MainTokenActionAuthError) -> (u16, &'static str, String) {
+    match err {
+        MainTokenActionAuthError::InvalidRequest(msg) => {
+            if msg.contains("chain_id mismatch") {
+                (401, AGENT_CLAIM_ERROR_INVALID_AUTH, msg)
+            } else {
+                (400, AGENT_CLAIM_ERROR_INVALID_REQUEST, msg)
+            }
+        }
+        MainTokenActionAuthError::InvalidSignature(msg)
+        | MainTokenActionAuthError::AccountMismatch(msg)
+        | MainTokenActionAuthError::UnsupportedAction(msg) => {
+            (401, AGENT_CLAIM_ERROR_INVALID_AUTH, msg)
+        }
+    }
 }
 
 fn handle_agent_claim_action(
@@ -138,6 +336,19 @@ fn handle_agent_claim_action(
     execution_world_dir: &Path,
     action: Action,
 ) -> Result<(), String> {
+    let Ok(expected_chain_id) = runtime.lock().map(|g| g.effective_chain_id().to_string()) else {
+        return write_agent_claim_error(
+            stream,
+            502,
+            AGENT_CLAIM_ERROR_INTERNAL,
+            "failed to lock node runtime for agent claim auth",
+        );
+    };
+    if let Err((status, code, msg)) =
+        verify_inline_claim_action_auth(&action, expected_chain_id.as_str())
+    {
+        return write_agent_claim_error(stream, status, code, msg.as_str());
+    }
     let preview = match preflight_agent_claim_action(execution_world_dir, action.clone()) {
         Ok(preview) => preview,
         Err((error_code, error)) => {
@@ -199,11 +410,13 @@ fn extract_agent_claim_preview(
                 claim_bond_amount,
                 upkeep_per_epoch,
                 auto_issued_restricted_amount,
+                owner_account_id,
                 ..
             } => {
                 return Ok(ChainAgentClaimActionPreview {
                     claimer_agent_id: Some(claimer_agent_id.clone()),
                     target_agent_id: Some(target_agent_id.clone()),
+                    owner_account_id: owner_account_id.clone(),
                     slot_index: Some(*slot_index),
                     reputation_tier: Some(*reputation_tier),
                     requested_total_upfront_amount: Some(
@@ -213,6 +426,39 @@ fn extract_agent_claim_preview(
                     ),
                     auto_issued_restricted_amount: (into_u128(*auto_issued_restricted_amount) > 0)
                         .then_some(into_u128(*auto_issued_restricted_amount)),
+                    ..ChainAgentClaimActionPreview::default()
+                });
+            }
+            DomainEvent::AgentClaimReleaseRequested {
+                claimer_agent_id,
+                target_agent_id,
+                ready_at_epoch,
+                owner_account_id,
+                ..
+            } => {
+                return Ok(ChainAgentClaimActionPreview {
+                    claimer_agent_id: Some(claimer_agent_id.clone()),
+                    requester_agent_id: Some(claimer_agent_id.clone()),
+                    target_agent_id: Some(target_agent_id.clone()),
+                    owner_account_id: owner_account_id.clone(),
+                    release_ready_at_epoch: Some(*ready_at_epoch),
+                    ..ChainAgentClaimActionPreview::default()
+                });
+            }
+            DomainEvent::AgentClaimReleased {
+                claimer_agent_id,
+                target_agent_id,
+                released_at_epoch,
+                refunded_bond_liquid_amount,
+                ..
+            } => {
+                return Ok(ChainAgentClaimActionPreview {
+                    claimer_agent_id: Some(claimer_agent_id.clone()),
+                    requester_agent_id: Some(claimer_agent_id.clone()),
+                    target_agent_id: Some(target_agent_id.clone()),
+                    release_ready_at_epoch: Some(*released_at_epoch),
+                    refunded_bond_liquid_amount: Some(into_u128(*refunded_bond_liquid_amount)),
+                    ..ChainAgentClaimActionPreview::default()
                 });
             }
             _ => {}
