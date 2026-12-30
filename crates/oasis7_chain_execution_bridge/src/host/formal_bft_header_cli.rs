@@ -7,7 +7,8 @@ mod ledger;
 mod node;
 pub use node::BindingReport as NodeBindingReport;
 #[cfg(test)]
-pub use node::status::collect_for_test as collect_node_diagnostics_for_test;
+#[allow(unused_imports)]
+pub(crate) use node::status::collect_for_test as collect_node_diagnostics_for_test;
 
 /// Initialize the private qualified-H Node origin and expose its public descriptor.
 /// No provider connection or signing authority is acquired.

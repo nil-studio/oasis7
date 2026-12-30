@@ -37,7 +37,7 @@ fn project(value: &impl Serialize, visit: impl FnMut(&[u8]) -> Read<()>) -> Read
     result.map_err(|_| invalid("formal encoding"))
 }
 
-pub(crate) fn exact(
+pub fn exact(
     value: &impl Serialize,
     mut rest: &[u8],
     check: impl Fn() -> Read<()>,

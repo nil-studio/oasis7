@@ -4,7 +4,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         clippy::too_many_arguments,
         reason = "Recovery opening validates the original pin, permission, dual restores, endpoint pair, and authenticated reader independently."
     )]
-    pub(crate) fn open_native_recovery(
+    pub fn open_native_recovery(
         root: PathBuf,
         writer: SigningKey,
         release: ReleaseSecurityPolicy,

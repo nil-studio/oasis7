@@ -36,26 +36,35 @@ use oasis7_wasm_executor::FixedSandbox;
 use sha2::{Digest, Sha256};
 
 mod determinism;
+// tier_full(io): exercises multi-height execution driver filesystem persistence and crash recovery.
 #[cfg(feature = "test_tier_full")]
 mod driver;
+// tier_full(io): exercises authoritative checkpoint directory and CAS recovery invariants on disk.
 #[cfg(feature = "test_tier_full")]
 mod driver_authoritative_recovery;
 #[cfg(all(unix, feature = "wasmtime"))]
 pub(super) mod driver_bft;
 #[cfg(all(unix, feature = "wasmtime"))]
+// tier_full(wasm_fixture): runs Wasmtime BFT node runtime execution suites against compiled fixtures.
 #[cfg(feature = "test_tier_full")]
 mod driver_bft_node_runtime;
+// tier_full(io): exercises durable checkpoint manifest and record commits on temporary filesystems.
 #[cfg(feature = "test_tier_full")]
 mod driver_checkpoint;
+// tier_full(io): validates multi-generation checkpoint profile layout and retention directories on disk.
 #[cfg(feature = "test_tier_full")]
 mod driver_checkpoint_profile;
+// tier_full(io): exercises atomic filesystem transaction staging, fsync, and fault-injected rollback.
 #[cfg(feature = "test_tier_full")]
 mod driver_checkpoint_transaction;
+// tier_full(io): exercises compacted checkpoint bundle restoration and CAS verification on disk.
 #[cfg(feature = "test_tier_full")]
 mod driver_compacted_checkpoint_recovery;
 mod driver_observability;
+// tier_full(io): exercises cold service startup restoration from persisted checkpoint directories.
 #[cfg(feature = "test_tier_full")]
 mod driver_service_cold_recovery;
+// tier_full(io): exercises execution storage profile persistence and directory migration checks.
 #[cfg(feature = "test_tier_full")]
 mod driver_storage_profile;
 mod retained_commit_time;
@@ -64,8 +73,10 @@ mod retained_commit_time;
 // `cfg(test)` on the binary does not propagate to its library dependency.
 #[cfg(feature = "test_tier_required")]
 mod provider_bootstrap;
+// tier_full(io): replays multi-height committed block sequences over persisted CAS and checkpoint stores.
 #[cfg(feature = "test_tier_full")]
 mod replay;
+// tier_full(io): exercises multi-epoch checkpoint retention pruning and CAS garbage-collection sweeps.
 #[cfg(feature = "test_tier_full")]
 mod retention;
 mod simulator_driver;
@@ -796,9 +807,11 @@ fn persist_test_external_effect(
         .expect("persist test external effect")
 }
 
+// tier_full(io): exercises controlled-history package serialization and filesystem archive verification.
 #[cfg(feature = "test_tier_full")]
 mod controlled_history;
 
+// tier_full(io): exercises qualified publication archive restoration across simulated crash boundaries.
 #[cfg(feature = "test_tier_full")]
 mod driver_qualified_publication_recovery;
 

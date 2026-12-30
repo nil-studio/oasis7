@@ -21,6 +21,13 @@ pub(crate) use oasis7_chain_node_ops::{
 pub(crate) mod stage_s1_intent_classification {
     #[allow(unused_imports)]
     pub(crate) use oasis7_chain_host_services::stage_s1_intent_classification::*;
+    pub(crate) mod factory_runtime {
+        #[cfg(all(target_os = "linux", feature = "node-libp2p"))]
+        #[allow(unused_imports)]
+        pub(crate) use crate::stage_s1_factory_frozen_handoff as frozen_handoff;
+        #[allow(unused_imports)]
+        pub(crate) use oasis7_chain_host_services::stage_s1_intent_classification::factory_runtime::*;
+    }
 }
 
 #[cfg(all(target_os = "linux", feature = "node-libp2p"))]
