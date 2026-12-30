@@ -21,6 +21,7 @@ pub mod tendermint_v3;
 use oasis7_consensus_tendermint::vote_tally;
 pub use oasis7_consensus_tendermint::{tendermint_v1, tendermint_v2};
 
+#[cfg(test)]
 use oasis7_consensus_membership::{ed25519_signer_policy, lease, signature};
 
 pub use oasis7_consensus_membership::{
