@@ -156,7 +156,7 @@ Trace ID: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616
 - 系统设计状态：已覆盖
 - 系统设计依据：[共享舞台与主体边界](../../world-simulator/viewer/external-agent-world-view.design.md#view-scene)承接目标架构、原操作和显示分层，专业渲染及质量条款共同细化；不代表实现通过。
 - 实现状态：已实现待验证
-- 实现与验证依据：主体绑定隔离已实现（焦点、推荐对象、原回执及显式空主体分离），见 [PR #4825](https://github.com/nil-studio/oasis7/pull/4825) 和[本轮摘要][d1]。
+- 实现与验证依据：主体绑定隔离已实现（焦点、推荐对象、原回执及显式空主体分离），见 [PR #4825](https://github.com/nil-studio/oasis7/pull/4825) 和[本轮摘要][d1]。（2026-12-28 增量登记 `#11109` / `#11251` 主体裁剪 `<= +1.1 KiB` 老兵教条/走廊/三轨实绩卡片、未决 `PriorOutcomeUnknown` 顶置对账横幅与纯本地白名单脱敏 `ChronicleCardV1` 导出）
 - 剩余范围：同候选端到端因果/理解、双主体延迟结果及正式独立试玩。
 - 验收：[AC-AGENT-STAGE-001](#ac-agent-stage-001)。
 

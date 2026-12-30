@@ -137,6 +137,9 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
             "recommended_schedule_recipe_action".to_string(),
             serde_json::json!(recommended_schedule_recipe_action),
         );
+        if let Some(doctrines) = self.active_veteran_doctrines_for_prompt_payload() {
+            payload_object.insert("veteran_operational_doctrines".to_string(), doctrines);
+        }
 
         Ok(payload)
     }

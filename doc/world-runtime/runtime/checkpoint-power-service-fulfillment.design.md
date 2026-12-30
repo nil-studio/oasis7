@@ -78,7 +78,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 新的绑定键为 `(world/branch, institution instance, agreement_lineage)`。激活一生最多一个赢家；修订和换 request 不重新建立足额占用或重置时限。形成协议的无业务费用路径必须实际成立，普通收费 module 命令不能代演接受登记。
 
 <a id="service-corridor-auto-settlement"></a>
-### 5.2 免陪审团快速供电走廊（`PowerCorridorPresetV1`）自动比例结算（目标设计，当前实现状态：未实现）
+### 5.2 免陪审团快速供电走廊（`PowerCorridorPresetV1`）自动比例结算（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f; O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。承接[免陪审团双人快速供电走廊预设](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#power-corridor-fast-preset)：
 

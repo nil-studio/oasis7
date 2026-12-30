@@ -36,6 +36,8 @@ mod decision_flow;
 pub use decision_flow::parse_site_beacon_runtime_action;
 mod execution_controls;
 mod phase4_escort_adapter;
+mod phase4_wave2_doctrine_harness;
+pub use phase4_wave2_doctrine_harness::Phase4Wave2DoctrineSyncHandle;
 mod recipe_coverage;
 use recipe_coverage::RecipeCoverageProgress;
 
@@ -552,6 +554,14 @@ pub struct LlmAgentBehavior<C: LlmCompletionClient> {
         oasis7_agent_api::phase4_playability_escort::Phase4PlayabilityRuleModeV1,
     idle_posture: oasis7_agent_api::phase4_playability_escort::IdlePostureV1,
     continuous_context: behavior_context::ContinuousAgentContext,
+    phase4_wave2_doctrine_mode:
+        oasis7_agent_api::phase4_veteran_corridor_reputation::Phase4Wave2RuleModeV1,
+    phase4_wave2_doctrine_cards: BTreeMap<
+        u8,
+        oasis7_agent_api::phase4_veteran_corridor_reputation::OperationalDoctrineCardV1,
+    >,
+    doctrine_owner_generation: u64,
+    doctrine_sync: Phase4Wave2DoctrineSyncHandle,
 }
 
 impl LlmAgentBehavior<OpenAiChatCompletionClient> {
@@ -612,6 +622,10 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
             phase4_playability_mode: Default::default(),
             idle_posture: Default::default(),
             continuous_context: behavior_context::ContinuousAgentContext::default(),
+            phase4_wave2_doctrine_mode: Default::default(),
+            phase4_wave2_doctrine_cards: BTreeMap::new(),
+            doctrine_owner_generation: 1,
+            doctrine_sync: Default::default(),
         }
     }
 

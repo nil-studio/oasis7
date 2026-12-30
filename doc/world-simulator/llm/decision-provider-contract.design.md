@@ -393,7 +393,7 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接产品 [`REQ-AGE
 2. **重训后不自动复活旧待决请求与历史保留**：能力失效使依赖该能力的未 committed 待决请求转入暂停/重评后，即使后续训练或新认证通过，Runtime 与 Harness 也**不得**静默自动恢复或重放原先暂停的请求——必须由 owner/玩家在当前新有效 scope 下显式重新确认或提交携带原请求引用（`linked_prior_request_id`）的新请求，并经去重门禁保证零二次世界效果。一切既往训练、认证、模块来源、撤销/重训记录及已 committed 领域结果与责任归因按追加写历史保留，不因切换模型或重训成功被覆盖洗除。
 
 <a id="des-operational-doctrine-cards"></a>
-### 6.9 有界老兵作战教条卡（`OperationalDoctrineCardV1`）与零越权节拍门禁（目标设计，当前实现状态：未实现）
+### 6.9 有界老兵作战教条卡（`OperationalDoctrineCardV1`）与零越权节拍门禁（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c; O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7。承接产品 [`REQ-AGENT-LEARNING-001`](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-001)、[`REQ-AGENT-LEARNING-002`](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-002) 与 [Harness 老兵教条卡合同](continuous-agent-harness.prd.md#operational-doctrine-cards-v1)：
 

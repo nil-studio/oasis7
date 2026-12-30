@@ -92,6 +92,7 @@ impl RuntimeLlmSidecar {
             provider_lineage_recovery_pending: None,
             provider_lineage_checkpoint_rejected: false,
             pending_runtime_wakes: BTreeMap::new(),
+            wave2_doctrine_handles: BTreeMap::new(),
         }
     }
 }

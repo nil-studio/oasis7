@@ -109,7 +109,7 @@ SourceAuthority 私有保存各地点上述字段的摘要，摘要集合进入 
 平移/缩放立即改本地camera，稳定后合并有界只读query；取消仅节流，正确性由generation保证。失败保留仍获准的旧范围并标最近已知，不给空世界。搜索区分当前Targets过滤和授权空间搜索，结果只提供稳定ID/来源/定位线索，不自动提交。
 
 <a id="view-tactical-digest-and-chronicle-export"></a>
-#### 双入口共享战术摘要（`TacticalDigestV1`）与零服务端脱敏明信片（`ChronicleCardV1`）（目标设计，当前实现状态：未实现）
+#### 双入口共享战术摘要（`TacticalDigestV1`）与零服务端脱敏明信片（`ChronicleCardV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e; O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616。承接 [AC-EXT-007](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-007)、[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001) 与[双入口战术摘要产品体验](../../product/agents-world-simulation/external-agent-runtime-play.design.md#dual-surface-tactical-digest-and-chronicle)：
 

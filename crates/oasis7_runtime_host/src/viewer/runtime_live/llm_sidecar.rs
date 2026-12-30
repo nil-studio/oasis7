@@ -11,12 +11,10 @@ use crate::runtime::{
     SchedulerWakeV1, World as RuntimeWorld, WorldEvent as RuntimeWorldEvent,
     WorldEventBody as RuntimeWorldEventBody,
 };
-use crate::simulator::AsyncAgentRunner;
-use crate::simulator::ProviderOriginalMaterialStore;
 use crate::simulator::{
-    ContinuousAgentResponseContextV1, LlmAgentBehavior, LlmAgentConfig, MemoryWriteStore,
-    OpenAiChatCompletionClient, ProviderBackedAgentBehavior, ProviderLoopbackAdapter,
-    ProviderLoopbackHttpClient, WorldEvent,
+    AsyncAgentRunner, ContinuousAgentResponseContextV1, LlmAgentBehavior, LlmAgentConfig,
+    MemoryWriteStore, OpenAiChatCompletionClient, ProviderBackedAgentBehavior,
+    ProviderLoopbackAdapter, ProviderLoopbackHttpClient, ProviderOriginalMaterialStore, WorldEvent,
 };
 use crate::viewer::ViewerLiveDecisionMode;
 use crate::viewer::protocol::{AgentChatAck, AgentChatError};
@@ -25,6 +23,7 @@ use oasis7_agent_api::{
     ProviderAgentChatRequest, ProviderExecutionMode, RuntimeBindingV1, provider_agent_chat_log_key,
 };
 use oasis7_client_api::evaluate_provider_compatibility;
+use oasis7_runtime_agent_host::agent_execution::llm_agent::Phase4Wave2DoctrineSyncHandle as W2Sync;
 use oasis7_simulator::{
     Action as SimulatorAction, AgentDecision, AgentDecisionTrace, AgentPromptProfile,
     ChunkRuntimeConfig, Location, ResourceOwner, WorldConfig, WorldEventKind, WorldModel,
@@ -398,6 +397,7 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     /// Preserve the original file after a rejected checkpoint decode.
     provider_lineage_checkpoint_rejected: bool,
     pending_runtime_wakes: BTreeMap<String, SchedulerWakeV1>,
+    wave2_doctrine_handles: BTreeMap<String, W2Sync>,
 }
 pub(in crate::viewer::runtime_live) struct RuntimePlayerBindingPlan {
     agent_player_bindings: BTreeMap<String, String>,

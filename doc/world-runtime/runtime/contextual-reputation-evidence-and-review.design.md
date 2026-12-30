@@ -374,7 +374,7 @@ Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历�
 后继纠正活动限额继续每 instance 256、每稳定 principal 8；同组织的代表/Agent共享限额，不能按每个别名扩容。普通新读/新请求与原请求恢复、已受理纠正/业务安全退出分离有界队列；新输入满额只能拒绝新的可选请求，不吞原期限、转移成本或使已承诺工作失去有限收尾。无需新全局 score、第二资金账或第三个隐藏 module invoke。以上为目标容量和静态可判定方法；正式可用性、平衡、玩家理解与故障域证明另行报告。
 
 <a id="reputation-three-tracks-and-anti-wash"></a>
-### 10.8 最小实质履约净额防刷与三轨正交实绩投影（目标设计，当前实现状态：未实现）
+### 10.8 最小实质履约净额防刷与三轨正交实绩投影（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e。承接 [REQ-WR-CR-003][r1]、[REQ-ENTRY-FREE-002][r3] 与[防微额互刷及三轨正交实绩政策](../../game/gameplay/gameplay-contextual-reputation-contract.prd.md#three-track-merit-reputation-and-anti-wash)：
 

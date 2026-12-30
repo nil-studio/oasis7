@@ -191,7 +191,7 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](e
 远程入口须使用有保护的传输与可信身份绑定；本地入口也不能只凭公开路由字符串授予世界写权。高风险模型凭据与游戏认证材料分离，Skill 的来源核对不能替代 API 每次授权。客户端优先以网络结果而非输出文字判断完成；自助连接失败时可以安全停止并恢复玩家决策权。
 
 <a id="dual-surface-tactical-digest-and-chronicle"></a>
-### 4.4 双入口共享紧凑战术摘要（`TacticalDigestV1`）与本地脱敏明信片（`ChronicleCardV1`）（目标设计，当前实现状态：未实现）
+### 4.4 双入口共享紧凑战术摘要（`TacticalDigestV1`）与本地脱敏明信片（`ChronicleCardV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e; O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b。承接 [REQ-EXT-007](external-agent-runtime-play.prd.md#req-ext-007) 与 [REQ-EXT-012](external-agent-runtime-play.prd.md#req-ext-012)，为消除外部 Runtime（OpenClaw / Codex）与人类回访玩家不得不解析整包大快照才能拼出局势的认知负担，定义双端同源的紧凑只读摘要与本地成果留存体验：
 
