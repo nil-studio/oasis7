@@ -37,6 +37,45 @@ fn reserve(
     ctx.charge_work(1, n as u64)?;
     Ok(ctx.memory_budget().reserve(n, MemoryClass::Ordinary)?)
 }
+// The native selector runs in one existing contribution. A paid provider
+// instead needs short loans: it re-enters the same indexed control while
+// polling cancellation, charging work and decoding its raw output.
+trait ExpiryBudget {
+    type Cancel: FnMut() -> bool;
+
+    fn access<T>(
+        &mut self,
+        f: impl FnOnce(&mut ControlPageContext<'_, Self::Cancel>) -> Result<T>,
+    ) -> Result<T>;
+}
+
+impl<C: FnMut() -> bool> ExpiryBudget for ControlPageContext<'_, C> {
+    type Cancel = C;
+
+    fn access<T>(
+        &mut self,
+        f: impl FnOnce(&mut ControlPageContext<'_, C>) -> Result<T>,
+    ) -> Result<T> {
+        f(self)
+    }
+}
+
+impl<R, W, C> ExpiryBudget for &TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    type Cancel = C;
+
+    fn access<T>(
+        &mut self,
+        f: impl FnOnce(&mut ControlPageContext<'_, C>) -> Result<T>,
+    ) -> Result<T> {
+        self.contribute(f)
+    }
+}
+
 impl ContractRows<'_> {
     fn due(
         &self,
@@ -51,22 +90,22 @@ impl ContractRows<'_> {
 
     // Select only after resolving the latest FIFO overlay. A failed decision
     // drops the entire reserved prefix before publication can begin.
-    fn select_due<'a, C, D, F>(
+    fn select_due<'a, B, D, F>(
         &'a self,
         maximum: usize,
-        ctx: &mut ControlPageContext<'_, C>,
+        budget: &mut B,
         mut decide: F,
     ) -> Result<ReservedValue<Vec<Due>>>
     where
-        C: FnMut() -> bool,
+        B: ExpiryBudget,
         D: PlannedExpiry<'a>,
-        F: FnMut(&'a EconomicContractState, &mut ControlPageContext<'_, C>) -> Result<Option<D>>,
+        F: FnMut(&'a EconomicContractState, &mut B) -> Result<Option<D>>,
     {
-        self.qualify(ctx)?;
+        budget.access(|ctx| self.qualify(ctx))?;
         let base = &self.base.economic_contracts;
         let capacity = add(base.len(), self.patches.len())?;
         let outer = capacity.checked_mul(size_of::<Due>()).ok_or_else(invalid)?;
-        let fee = reserve(outer, maximum, ctx)?;
+        let fee = budget.access(|ctx| reserve(outer, maximum, ctx))?;
         let mut remaining = maximum.checked_sub(outer).ok_or_else(invalid)?;
         let mut rows = Vec::with_capacity(capacity);
         if rows.capacity() != capacity {
@@ -74,15 +113,20 @@ impl ContractRows<'_> {
         }
         let mut longest = 0;
         for (ordinal, id) in base.keys().chain(self.patches.keys()).enumerate() {
-            ctx.charge_work(1, id.len() as u64)?;
-            if ordinal >= base.len() {
-                pay_lookup(base.len(), id, ctx)?;
-                if base.contains_key(id) {
-                    continue;
+            let current = budget.access(|ctx| {
+                ctx.charge_work(1, id.len() as u64)?;
+                if ordinal >= base.len() {
+                    pay_lookup(base.len(), id, ctx)?;
+                    if base.contains_key(id) {
+                        return Ok(None);
+                    }
                 }
-            }
-            let row = self.current(id, ctx)?.ok_or_else(invalid)?.terms;
-            let Some(expiry) = decide(row, ctx)? else {
+                Ok(Some(self.current(id, ctx)?.ok_or_else(invalid)?.terms))
+            })?;
+            let Some(row) = current else {
+                continue;
+            };
+            let Some(expiry) = decide(row, budget)? else {
                 continue;
             };
             longest = longest.max(row.contract_id.len());
@@ -90,7 +134,7 @@ impl ContractRows<'_> {
                 add(size_of::<DomainEvent>(), row.contract_id.len())?,
                 add(row.creator_agent_id.len(), row.counterparty_agent_id.len())?,
             )?;
-            let paid = reserve(bytes, remaining, ctx)?;
+            let paid = budget.access(|ctx| reserve(bytes, remaining, ctx))?;
             remaining = remaining.checked_sub(bytes).ok_or_else(invalid)?;
             rows.push(Due {
                 ordinal,
@@ -102,10 +146,13 @@ impl ContractRows<'_> {
             .checked_mul((usize::BITS - rows.len().leading_zeros()) as usize)
             .and_then(|v| v.checked_mul(4))
             .ok_or_else(invalid)?;
-        ctx.charge_work(
-            visits as u64,
-            visits.checked_mul(longest).ok_or_else(invalid)? as u64,
-        )?;
+        budget.access(|ctx| {
+            ctx.charge_work(
+                visits as u64,
+                visits.checked_mul(longest).ok_or_else(invalid)? as u64,
+            )?;
+            Ok(())
+        })?;
         rows.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
         Ok(fee.retain(rows))
     }
