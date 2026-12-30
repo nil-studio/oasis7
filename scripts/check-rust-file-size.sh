@@ -137,7 +137,7 @@ _BUILTIN_WASM_CALLER_RE = re.compile(
     r"^crates/oasis7_builtin_wasm_modules/[^/]+/src/lib\.rs$"
 )
 _BUILTIN_WASM_TEMPLATE_RE = re.compile(
-    r"^\.\./\.\./_templates/m4_(?:factory|product|recipe)_module_template\.rs$"
+    r"^\.\./\.\./_templates/(?:m4_(?:factory|product|recipe)_module_template|business_decision_v1)\.rs$"
 )
 _STD_INCLUDE_NAMESPACES = (
     ["std"],
