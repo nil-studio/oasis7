@@ -20,10 +20,22 @@ fn both_contracts_require_exact_descriptors_and_column_wiring() {
     ];
     let wear = factory_wear_plan().groups.remove(0);
     let transit = transit_loss_group();
-    for (group, kind, other) in [
-        (&wear, KnownRuleGroupKind::FactoryWearV1, &transit),
-        (&transit, KnownRuleGroupKind::TransitLossV1, &wear),
+    use super::RuleStageId;
+    for (group, kind, stage, other) in [
+        (
+            &wear,
+            KnownRuleGroupKind::FactoryWearV1,
+            RuleStageId::PreFifo,
+            &transit,
+        ),
+        (
+            &transit,
+            KnownRuleGroupKind::TransitLossV1,
+            RuleStageId::PostFifoTransit,
+            &wear,
+        ),
     ] {
+        assert_eq!(KnownRuleGroupKind::classify(group, 0), Ok((kind, stage)));
         let sink = &group.sinks[0].adapter;
         assert_eq!(KnownRuleGroupKind::for_source(&group.source), Some(kind));
         assert_eq!(KnownRuleGroupKind::for_sink(sink), Some(kind));
