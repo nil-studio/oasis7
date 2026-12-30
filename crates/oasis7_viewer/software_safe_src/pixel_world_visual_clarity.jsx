@@ -1,11 +1,20 @@
 import { tr } from "./viewer_i18n.js";
 import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
-import { For, Index, Show, createSignal } from "solid-js";
+import { For, Index, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { resolveEffectiveSiteBeacons, resolveEffectiveSpatialCrises } from "./pixel_world_beacons_crises.js";
 import { filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { pixelWorldEntityMarkerCode, pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectionMatches } from "./pixel_world_identity.js";
 import { pixelWorldSparseScenePresentation } from "./pixel_world_presentation.js";
+import {
+  PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX,
+  normalizeLegendFilterLayer,
+  observeCorePixelWorldCamera,
+  projectWorldEntityPoint,
+  readRetainedLegendFilter,
+  retainLegendFilterConsumer,
+  syncRetainedLegendFilter,
+} from "./pixel_world_hotspot_projection.js";
 
 const FRAGMENT_TERRAIN_PALETTE = {
   silicate_matrix: [126, 144, 99], iron_nickel_alloy: [176, 184, 196], water_ice: [125, 211, 252],
@@ -14,6 +23,21 @@ const FRAGMENT_TERRAIN_PALETTE = {
   unknown: [148, 163, 184],
 };
 
+const COLOCATED_CLUSTER_RADIUS_PX = 24;
+const AGENT_MARKER_OFFSETS = [[-18, -18], [18, -18], [-18, 18], [18, 18], [0, -30], [0, 30], [-30, 0], [30, 0], [-28, -28], [28, 28]];
+const MODULE_MARKER_OFFSETS = [[0, 0], [-12, -12], [12, -12], [-12, 12], [12, 12], [-24, 0], [24, 0], [0, -24], [0, 24]];
+
+function agentMarkerOffset(index) {
+  return AGENT_MARKER_OFFSETS[index % AGENT_MARKER_OFFSETS.length] || [0, 0];
+}
+function moduleMarkerOffset(index) {
+  return MODULE_MARKER_OFFSETS[index % MODULE_MARKER_OFFSETS.length] || [0, 0];
+}
+function clusterAnchorTag(pos, worldBounds, cameraState, stageSize) {
+  if (!pos || !worldBounds) return undefined;
+  const projected = projectWorldEntityPoint(pos, worldBounds, cameraState || { zoom: 1, pan_x_px: 0, pan_y_px: 0 }, stageSize);
+  return projected ? `${Math.round(projected.anchorX)},${Math.round(projected.anchorY)}` : undefined;
+}
 function safeNumber(value, fallback = 0) { const number = Number(value); return Number.isFinite(number) ? number : fallback; }
 function colorToCss(color, alpha = 0.36) {
   const [red, green, blue] = Array.isArray(color) ? color : FRAGMENT_TERRAIN_PALETTE.unknown;
@@ -25,17 +49,32 @@ export function toWorldPercentStyle(pos, worldBounds, fallbackStyle) {
   const point = worldPercentPoint(pos, worldBounds, 8, 10);
   return { left: `${point.x.toFixed(1)}%`, top: `${point.y.toFixed(1)}%` };
 }
-export function agentMarkerStyle(agent, index, worldBounds) {
+export function agentMarkerStyle(agent, index, worldBounds, cameraState = null, stageSize = undefined) {
+  const offset = agentMarkerOffset(index);
+  if (cameraState && agent?.pos && worldBounds) {
+    const projected = projectWorldEntityPoint(agent.pos, worldBounds, cameraState, stageSize, offset);
+    if (projected) return projected.style;
+  }
   const base = toWorldPercentStyle(agent.pos, worldBounds, { left: `${18 + ((index % 5) * 15)}%`, top: `${14 + (Math.floor(index / 5) * 22)}%` });
-  const offsets = [[-18, -18], [18, -18], [-18, 18], [18, 18], [0, -30], [0, 30], [-30, 0], [30, 0], [-28, -28], [28, 28]];
-  const [x, y] = offsets[index % offsets.length] || [0, 0];
+  const [x, y] = offset;
   return { ...base, transform: `translate(${x}px, ${y}px)` };
 }
-export function moduleMarkerStyle(module, index, worldBounds) {
+export function moduleMarkerStyle(module, index, worldBounds, cameraState = null, stageSize = undefined) {
+  const offset = moduleMarkerOffset(index);
+  if (cameraState && module?.pos && worldBounds) {
+    const projected = projectWorldEntityPoint(module.pos, worldBounds, cameraState, stageSize, offset);
+    if (projected) return projected.style;
+  }
   const base = toWorldPercentStyle(module.pos, worldBounds, { left: `${18 + ((index % 5) * 15)}%`, top: `${14 + (Math.floor(index / 5) * 22)}%` });
-  const offsets = [[0, 0], [-12, -12], [12, -12], [-12, 12], [12, 12], [-24, 0], [24, 0], [0, -24], [0, 24]];
-  const [x, y] = offsets[index % offsets.length] || [0, 0];
+  const [x, y] = offset;
   return { ...base, transform: `translate(${x}px, ${y}px)` };
+}
+function locationMarkerStyle(location, index, worldBounds, cameraState = null, stageSize = undefined) {
+  if (cameraState && location?.pos && worldBounds) {
+    const projected = projectWorldEntityPoint(location.pos, worldBounds, cameraState, stageSize);
+    if (projected) return { ...projected.style, opacity: location.marker_alpha };
+  }
+  return { ...toWorldPercentStyle(location?.pos, worldBounds, { left: `${12 + ((index % 4) * 21)}%`, top: `${18 + (Math.floor(index / 4) * 26)}%` }), opacity: location?.marker_alpha };
 }
 function worldPercentPoint(pos, worldBounds, fallbackX = 50, fallbackY = 50) {
   if (!pos || !worldBounds) return { x: fallbackX, y: fallbackY };
@@ -127,18 +166,183 @@ export function pixelWorldVisualState(renderState) {
   return { worldBounds: fieldValue(state, "world_bounds", "worldBounds", null), fragmentTerrain: arrayField(state, "fragment_terrain", "fragmentTerrain").map(normalizeVisualEntity), links: arrayField(state, "links", "links"), locations: arrayField(state, "locations", "locations").map(normalizeVisualEntity), agents: arrayField(state, "agents", "agents").map(normalizeVisualEntity), moduleVisualEntities: arrayField(state, "module_visual_entities", "moduleVisualEntities").map(normalizeVisualEntity), selection: fieldValue(state, "selection", "selection", null), goalHighlight: fieldValue(state, "goal_highlight", "goalHighlight", null), blockerHighlight: fieldValue(state, "blocker_highlight", "blockerHighlight", null), visualHotspots: arrayField(state, "visual_hotspots", "visualHotspots").map(normalizeVisualEntity), microDepotFacilities: arrayField(state, "micro_depot_facilities", "microDepotFacilities"), industryAggregates: arrayField(state, "industry_aggregates", "industryAggregates").map(normalizeVisualEntity), worldEvents: arrayField(state, "world_events", "worldEvents").map(normalizeVisualEntity), spatialCrises: arrayField(state, "spatial_crises", "spatialCrises").map(normalizeVisualEntity), siteBeacons: arrayField(state, "site_beacons", "siteBeacons").map(normalizeVisualEntity), commercialSurface: fieldValue(state, "commercial_surface", "commercialSurface", null) };
 }
 
+export function resolveColocatedClickTarget(clickedRef, candidates, currentSelection, options = false) {
+  if (!clickedRef?.kind || !clickedRef?.id || !Array.isArray(candidates) || candidates.length === 0) {
+    return clickedRef;
+  }
+  const opts = typeof options === "boolean" ? { reverse: options } : (options || {});
+  if (opts.keyboard || opts.repeatedSameTarget === false) {
+    return clickedRef;
+  }
+  const origin = candidates.find((entry) => entry.kind === clickedRef.kind && entry.id === clickedRef.id);
+  if (!origin?.point) return clickedRef;
+  const cluster = candidates.filter((entry) => {
+    if (!entry.point) return false;
+    if (Math.hypot(entry.point.x - origin.point.x, entry.point.y - origin.point.y) <= COLOCATED_CLUSTER_RADIUS_PX) {
+      return true;
+    }
+    if (entry.buttonPoint && origin.buttonPoint) {
+      return Math.hypot(entry.buttonPoint.x - origin.buttonPoint.x, entry.buttonPoint.y - origin.buttonPoint.y) < PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX;
+    }
+    return false;
+  });
+  if (cluster.length <= 1) return clickedRef;
+  const selIdx = currentSelection
+    ? cluster.findIndex((entry) => pixelWorldSelectionMatches(currentSelection, entry.kind, entry.id))
+    : -1;
+  if (selIdx < 0) return clickedRef;
+  const step = opts.reverse ? -1 : 1;
+  const next = cluster[(selIdx + step + cluster.length) % cluster.length];
+  return { kind: next.kind, id: next.id };
+}
+
+function createMarkerActivationTracker() {
+  let lastPointerTargetKey = null;
+  let pendingKeyboardKey = null;
+  return {
+    noteKeyDown(ref, event) {
+      if (event?.key === "Enter" || event?.key === " ") {
+        pendingKeyboardKey = `${ref.kind}:${ref.id}`;
+      }
+    },
+    notePointerDown() {
+      pendingKeyboardKey = null;
+    },
+    resolveActivation(clickedRef, candidates, currentSelection, event) {
+      const targetKey = `${clickedRef.kind}:${clickedRef.id}`;
+      const isKeyboard = pendingKeyboardKey === targetKey;
+      pendingKeyboardKey = null;
+      if (isKeyboard) {
+        lastPointerTargetKey = null;
+        return clickedRef;
+      }
+      const repeatedSameTarget = lastPointerTargetKey === targetKey;
+      lastPointerTargetKey = targetKey;
+      return resolveColocatedClickTarget(clickedRef, candidates, currentSelection, {
+        reverse: Boolean(event?.shiftKey),
+        keyboard: false,
+        repeatedSameTarget,
+      });
+    },
+  };
+}
+
+function useOverlayCameraAndLegendState(props) {
+  const [eventCamera, setEventCamera] = createSignal(null);
+  const [coreCamera, setCoreCamera] = createSignal(core.state?.pixelWorldCamera ?? null);
+  const [measuredStageSize, setMeasuredStageSize] = createSignal(undefined);
+  let probeEl = null;
+
+  createEffect(() => {
+    const rs = typeof props.renderState === "function" ? props.renderState() : props.renderState;
+    if (rs && typeof rs.presentation === "object" && rs.presentation !== null) {
+      syncRetainedLegendFilter(rs.presentation.legend_filter ?? null);
+    } else if (rs && "active_legend_filter" in rs) {
+      syncRetainedLegendFilter(rs.active_legend_filter ?? null);
+    }
+  });
+
+  onMount(() => {
+    const releaseLegend = retainLegendFilterConsumer();
+    const unobserveCamera = observeCorePixelWorldCamera(core.state, setCoreCamera);
+    const stageTarget = probeEl?.parentElement
+      || (typeof document !== "undefined" ? document.getElementById("pixel-world-embedded-runtime-canvas") : null);
+    const updateSize = () => {
+      const rect = stageTarget?.getBoundingClientRect?.();
+      if (rect?.width > 0 && rect?.height > 0) {
+        setMeasuredStageSize((prev) => (prev?.width === rect.width && prev?.height === rect.height ? prev : { width: rect.width, height: rect.height }));
+      }
+    };
+    updateSize();
+    const resizeObserver = stageTarget && typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateSize) : null;
+    resizeObserver?.observe(stageTarget);
+    const onCam = (ev) => { if (ev?.detail) setEventCamera(ev.detail); };
+    if (typeof window !== "undefined") {
+      window.addEventListener("oasis7:pixel-world-camera-state", onCam);
+    }
+    onCleanup(() => {
+      releaseLegend();
+      unobserveCamera();
+      resizeObserver?.disconnect();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("oasis7:pixel-world-camera-state", onCam);
+      }
+    });
+  });
+
+  const bindProbe = (el) => { if (el && !probeEl) probeEl = el; };
+  const camera = () => {
+    const explicit = typeof props.cameraState === "function" ? props.cameraState() : props.cameraState;
+    return explicit !== undefined ? explicit : (eventCamera() ?? coreCamera());
+  };
+  const stageSize = () => {
+    const explicit = typeof props.stageSize === "function" ? props.stageSize() : props.stageSize;
+    return explicit !== undefined ? explicit : measuredStageSize();
+  };
+  const legendFilter = () => {
+    const explicit = typeof props.activeLegendFilter === "function" ? props.activeLegendFilter() : props.activeLegendFilter;
+    if (explicit !== undefined) return normalizeLegendFilterLayer(explicit);
+    const rs = typeof props.renderState === "function" ? props.renderState() : props.renderState;
+    const fromState = rs?.presentation?.legend_filter ?? rs?.active_legend_filter;
+    return normalizeLegendFilterLayer(readRetainedLegendFilter() ?? fromState ?? null);
+  };
+  const isLayerEnabled = (layerKey) => {
+    const active = legendFilter();
+    return !active || active === layerKey;
+  };
+  return { camera, stageSize, legendFilter, isLayerEnabled, bindProbe };
+}
+
+function buildClusterCandidates(vs, cam, stageSize, isLayerEnabled, includeLocations) {
+  const bounds = vs.worldBounds;
+  if (!bounds) return [];
+  const entries = [];
+  const pushItem = (kind, layerKey, item, offsetPx = [0, 0]) => {
+    if (!item?.id || !item?.pos || !isLayerEnabled(layerKey)) return;
+    const projected = projectWorldEntityPoint(item.pos, bounds, cam || { zoom: 1, pan_x_px: 0, pan_y_px: 0 }, stageSize, offsetPx);
+    if (projected && (!cam || projected.visible)) {
+      entries.push({
+        kind,
+        id: item.id,
+        point: { x: projected.anchorX, y: projected.anchorY },
+        buttonPoint: { x: projected.x, y: projected.y },
+      });
+    }
+  };
+  vs.agents.slice(0, 64).forEach((agent, idx) => pushItem("agent", "agent", agent, agentMarkerOffset(idx)));
+  if (includeLocations) {
+    vs.locations.slice(0, 64).forEach((loc) => pushItem("location", "location", loc, [0, 0]));
+  }
+  vs.moduleVisualEntities.slice(0, 96).forEach((mod, idx) => pushItem("module_visual", "facility", mod, moduleMarkerOffset(idx)));
+  return entries;
+}
+
 export function PixelWorldCanvasAgentHitTargets(props) {
   const visualState = () => pixelWorldVisualState(props.renderState());
+  const overlay = useOverlayCameraAndLegendState(props);
+  const tracker = createMarkerActivationTracker();
+  const candidates = () => buildClusterCandidates(visualState(), overlay.camera(), overlay.stageSize(), overlay.isLayerEnabled, false);
+  const markerVisible = (layerKey, pos, offset) => {
+    if (!overlay.isLayerEnabled(layerKey)) return false;
+    const cam = overlay.camera();
+    if (!cam || !pos || !visualState().worldBounds) return true;
+    return projectWorldEntityPoint(pos, visualState().worldBounds, cam, overlay.stageSize(), offset)?.visible !== false;
+  };
   return <>
-    <For each={visualState().agents.slice(0, 10)}>{(agent, index) => {
-      const label = pixelWorldReadableAgentLabel(agent, agent.id, core.isLocaleZh(props.locale()));
-      return <button type="button" class="pixel-world-entity pixel-world-entity--agent pixel-world-entity--canvas-hit-target" data-pixel-world-agent-marker="true" data-agent-id={agent.id} data-marker-code={pixelWorldEntityMarkerCode(agent, agent.id, "agent")} data-position-source={agent.position_source} data-selected={props.selection()?.kind === "agent" && props.selection()?.id === agent.id ? "true" : "false"} aria-pressed={props.selection()?.kind === "agent" && props.selection()?.id === agent.id ? "true" : "false"} aria-label={`${tr(props.locale(), "选择 Agent", "Select Agent")} ${label}`} style={agentMarkerStyle(agent, index(), visualState().worldBounds)} title={label} onMouseEnter={() => props.onHover({ kind: "agent", id: agent.id })} onMouseLeave={() => props.onHover(null)} onClick={() => props.onSelect({ kind: "agent", id: agent.id })}>
+    <span ref={overlay.bindProbe} hidden aria-hidden="true" />
+    <For each={visualState().agents.slice(0, 64)}>{(agent, index) => {
+      const label = () => pixelWorldReadableAgentLabel(agent, agent.id, core.isLocaleZh(props.locale()));
+      const active = () => markerVisible("agent", agent.pos, agentMarkerOffset(index()));
+      const refObj = () => ({ kind: "agent", id: agent.id });
+      return <button type="button" class="pixel-world-entity pixel-world-entity--agent pixel-world-entity--canvas-hit-target" data-pixel-world-agent-marker="true" data-agent-id={agent.id} data-cluster-anchor={clusterAnchorTag(agent.pos, visualState().worldBounds, overlay.camera(), overlay.stageSize())} data-marker-code={pixelWorldEntityMarkerCode(agent, agent.id, "agent")} data-position-source={agent.position_source} data-selected={props.selection()?.kind === "agent" && props.selection()?.id === agent.id ? "true" : "false"} disabled={!active()} tabIndex={active() ? 0 : -1} aria-hidden={active() ? undefined : "true"} aria-pressed={props.selection()?.kind === "agent" && props.selection()?.id === agent.id ? "true" : "false"} aria-label={`${tr(props.locale(), "选择 Agent", "Select Agent")} ${label()}`} style={{ ...agentMarkerStyle(agent, index(), visualState().worldBounds, overlay.camera(), overlay.stageSize()), display: active() ? undefined : "none", "pointer-events": active() ? undefined : "none" }} title={label()} onPointerDown={tracker.notePointerDown} onKeyDown={(ev) => tracker.noteKeyDown(refObj(), ev)} onMouseEnter={() => active() && props.onHover({ kind: "agent", id: agent.id })} onMouseLeave={() => props.onHover(null)} onClick={(ev) => { ev.stopPropagation(); props.onSelect(tracker.resolveActivation(refObj(), candidates(), props.selection?.(), ev)); }}>
       <span class="pixel-world-entity__code">{pixelWorldEntityMarkerCode(agent, agent.id, "agent")}</span>
       </button>;
     }}</For>
-    <For each={visualState().moduleVisualEntities.slice(0, 24)}>{(module, index) => {
-      const label = pixelWorldReadableModuleLabel(module, module.id, core.isLocaleZh(props.locale()));
-      return <button type="button" class="pixel-world-entity pixel-world-entity--module pixel-world-entity--canvas-hit-target" data-pixel-world-module-marker="true" data-module-id={module.id} data-module-kind={module.kind} data-module-label={module.label || undefined} data-marker-code={pixelWorldEntityMarkerCode(module, module.id, "module_visual")} data-selected={pixelWorldSelectionMatches(props.selection(), "module_visual", module.id) ? "true" : "false"} aria-pressed={pixelWorldSelectionMatches(props.selection(), "module_visual", module.id) ? "true" : "false"} aria-label={`${tr(props.locale(), "选择模块", "Select Module")} ${label}`} style={moduleMarkerStyle(module, index(), visualState().worldBounds)} title={label} onMouseEnter={() => props.onHover({ kind: "module_visual", id: module.id })} onMouseLeave={() => props.onHover(null)} onClick={() => props.onSelect({ kind: "module_visual", id: module.id })}>
+    <For each={visualState().moduleVisualEntities.slice(0, 96)}>{(module, index) => {
+      const label = () => pixelWorldReadableModuleLabel(module, module.id, core.isLocaleZh(props.locale()));
+      const active = () => markerVisible("facility", module.pos, moduleMarkerOffset(index()));
+      const refObj = () => ({ kind: "module_visual", id: module.id });
+      return <button type="button" class="pixel-world-entity pixel-world-entity--module pixel-world-entity--canvas-hit-target" data-pixel-world-module-marker="true" data-module-id={module.id} data-module-kind={module.kind} data-module-label={module.label || undefined} data-cluster-anchor={clusterAnchorTag(module.pos, visualState().worldBounds, overlay.camera(), overlay.stageSize())} data-marker-code={pixelWorldEntityMarkerCode(module, module.id, "module_visual")} data-selected={pixelWorldSelectionMatches(props.selection(), "module_visual", module.id) ? "true" : "false"} disabled={!active()} tabIndex={active() ? 0 : -1} aria-hidden={active() ? undefined : "true"} aria-pressed={pixelWorldSelectionMatches(props.selection(), "module_visual", module.id) ? "true" : "false"} aria-label={`${tr(props.locale(), "选择模块", "Select Module")} ${label()}`} style={{ ...moduleMarkerStyle(module, index(), visualState().worldBounds, overlay.camera(), overlay.stageSize()), display: active() ? undefined : "none", "pointer-events": active() ? undefined : "none" }} title={label()} onPointerDown={tracker.notePointerDown} onKeyDown={(ev) => tracker.noteKeyDown(refObj(), ev)} onMouseEnter={() => active() && props.onHover({ kind: "module_visual", id: module.id })} onMouseLeave={() => props.onHover(null)} onClick={(ev) => { ev.stopPropagation(); props.onSelect(tracker.resolveActivation(refObj(), candidates(), props.selection?.(), ev)); }}>
         <span class="pixel-world-entity__code">{pixelWorldEntityMarkerCode(module, module.id, "module_visual")}</span>
       </button>;
     }}</For>
@@ -150,21 +354,30 @@ export function PixelWorldHostVisualLayer(props) {
   const visualState = () => pixelWorldVisualState(props.renderState());
   const selection = () => props.selection?.() || visualState().selection;
   const projectedAgents = () => visualState().agents;
+  const overlay = useOverlayCameraAndLegendState(props);
+  const tracker = createMarkerActivationTracker();
+  const candidates = () => buildClusterCandidates(visualState(), overlay.camera(), overlay.stageSize(), overlay.isLayerEnabled, true);
+  const markerVisible = (layerKey, pos, offset = [0, 0]) => {
+    if (!overlay.isLayerEnabled(layerKey)) return false;
+    const cam = overlay.camera();
+    if (!cam || !pos || !visualState().worldBounds) return true;
+    return projectWorldEntityPoint(pos, visualState().worldBounds, cam, overlay.stageSize(), offset)?.visible !== false;
+  };
   return <Show when={enabled()}>
-    <div class="pixel-world-canvas__grid" /><div class="pixel-world-canvas__terrain-band pixel-world-canvas__terrain-band--one" /><div class="pixel-world-canvas__terrain-band pixel-world-canvas__terrain-band--two" />
+    <div ref={overlay.bindProbe} class="pixel-world-canvas__grid" /><div class="pixel-world-canvas__terrain-band pixel-world-canvas__terrain-band--one" /><div class="pixel-world-canvas__terrain-band pixel-world-canvas__terrain-band--two" />
     <For each={visualState().fragmentTerrain.slice(0, 96)}>{(patch, index) => <div class={`pixel-world-fragment-terrain${terrainReferencesSelection(patch, selection()) ? " pixel-world-fragment-terrain--associated" : selection() ? " pixel-world-fragment-terrain--muted" : ""}`} data-compound={patch.dominant_compound} data-associated={terrainReferencesSelection(patch, selection()) ? "true" : "false"} style={fragmentTerrainStyle(patch, visualState().worldBounds, index())} title={`${patch.location_id}:${patch.dominant_compound}`} />}</For>
     <For each={visualState().links.slice(0, 10)}>{(link, index) => <>
       <div class={`pixel-world-route${linkReferencesSelection(link, selection(), projectedAgents()) ? " pixel-world-route--associated" : selection() ? " pixel-world-route--muted" : ""}`} data-route-id={link.id} data-route-kind={link.kind} data-associated={linkReferencesSelection(link, selection(), projectedAgents()) ? "true" : "false"} style={routeStyle(link, visualState().worldBounds, index())} title={`${link.kind}:${link.id}`} />
       <div class={`pixel-world-route-waypoint pixel-world-route-waypoint--mid${linkReferencesSelection(link, selection(), projectedAgents()) ? " pixel-world-route-waypoint--associated" : selection() ? " pixel-world-route-waypoint--muted" : ""}`} data-route-id={link.id} data-route-kind={link.kind} data-associated={linkReferencesSelection(link, selection(), projectedAgents()) ? "true" : "false"} style={routeWaypointStyle(link, visualState().worldBounds, index(), "mid")} title={`${link.kind}:waypoint`} />
       <div class={`pixel-world-route-waypoint pixel-world-route-waypoint--target${linkReferencesSelection(link, selection(), projectedAgents()) ? " pixel-world-route-waypoint--associated" : selection() ? " pixel-world-route-waypoint--muted" : ""}`} data-route-id={link.id} data-route-kind={link.kind} data-associated={linkReferencesSelection(link, selection(), projectedAgents()) ? "true" : "false"} style={routeWaypointStyle(link, visualState().worldBounds, index(), "to")} title={`${link.kind}:target`} />
     </>}</For>
-    <Index each={visualState().locations.slice(0, 8)}>{(location, index) => <button class="pixel-world-entity pixel-world-entity--location" data-pixel-world-location-marker="true" data-location-id={location().id} data-selected={selection()?.kind === "location" && selection()?.id === location().id ? "true" : "false"} data-marker-code={pixelWorldEntityMarkerCode(location(), location().id, "location")} aria-pressed={selection()?.kind === "location" && selection()?.id === location().id ? "true" : "false"} aria-label={`${tr(props.locale(), "选择地点", "Select Location")} ${location().label || location().id}`} data-marker-role={location().marker_role} style={{ ...toWorldPercentStyle(location().pos, visualState().worldBounds, { left: `${12 + ((index % 4) * 21)}%`, top: `${18 + (Math.floor(index / 4) * 26)}%` }), opacity: location().marker_alpha }} title={location().label} onMouseEnter={() => props.onHover({ kind: "location", id: location().id })} onMouseLeave={() => props.onHover(null)} onClick={() => props.onSelect({ kind: "location", id: location().id })}>
+    <Index each={visualState().locations.slice(0, 64)}>{(location, index) => { const active = () => markerVisible("location", location().pos); const refObj = () => ({ kind: "location", id: location().id }); return <button type="button" class="pixel-world-entity pixel-world-entity--location" data-pixel-world-location-marker="true" data-location-id={location().id} data-cluster-anchor={clusterAnchorTag(location().pos, visualState().worldBounds, overlay.camera(), overlay.stageSize())} data-selected={selection()?.kind === "location" && selection()?.id === location().id ? "true" : "false"} data-marker-code={pixelWorldEntityMarkerCode(location(), location().id, "location")} disabled={!active()} tabIndex={active() ? 0 : -1} aria-hidden={active() ? undefined : "true"} aria-pressed={selection()?.kind === "location" && selection()?.id === location().id ? "true" : "false"} aria-label={`${tr(props.locale(), "选择地点", "Select Location")} ${location().label || location().id}`} data-marker-role={location().marker_role} style={{ ...locationMarkerStyle(location(), index, visualState().worldBounds, overlay.camera(), overlay.stageSize()), display: active() ? undefined : "none", "pointer-events": active() ? undefined : "none" }} title={location().label} onPointerDown={tracker.notePointerDown} onKeyDown={(ev) => tracker.noteKeyDown(refObj(), ev)} onMouseEnter={() => active() && props.onHover({ kind: "location", id: location().id })} onMouseLeave={() => props.onHover(null)} onClick={(ev) => { ev.stopPropagation(); props.onSelect(tracker.resolveActivation(refObj(), candidates(), selection(), ev)); }}>
       <span class="pixel-world-entity__code">{pixelWorldEntityMarkerCode(location(), location().id, "location")}</span>
-    </button>}</Index>
-    <Index each={visualState().agents.slice(0, 10)}>{(agent, index) => { const label = () => pixelWorldReadableAgentLabel(agent(), agent().id, core.isLocaleZh(props.locale())); return <button class="pixel-world-entity pixel-world-entity--agent" data-pixel-world-agent-marker="true" data-agent-id={agent().id} data-selected={selection()?.kind === "agent" && selection()?.id === agent().id ? "true" : "false"} data-marker-code={pixelWorldEntityMarkerCode(agent(), agent().id, "agent")} data-position-source={agent().position_source} aria-pressed={selection()?.kind === "agent" && selection()?.id === agent().id ? "true" : "false"} aria-label={`${tr(props.locale(), "选择 Agent", "Select Agent")} ${label()}`} style={agentMarkerStyle(agent(), index, visualState().worldBounds)} title={label()} onMouseEnter={() => props.onHover({ kind: "agent", id: agent().id })} onMouseLeave={() => props.onHover(null)} onClick={() => props.onSelect({ kind: "agent", id: agent().id })}>
+    </button>; }}</Index>
+    <Index each={visualState().agents.slice(0, 64)}>{(agent, index) => { const label = () => pixelWorldReadableAgentLabel(agent(), agent().id, core.isLocaleZh(props.locale())); const active = () => markerVisible("agent", agent().pos, agentMarkerOffset(index)); const refObj = () => ({ kind: "agent", id: agent().id }); return <button type="button" class="pixel-world-entity pixel-world-entity--agent" data-pixel-world-agent-marker="true" data-agent-id={agent().id} data-cluster-anchor={clusterAnchorTag(agent().pos, visualState().worldBounds, overlay.camera(), overlay.stageSize())} data-selected={selection()?.kind === "agent" && selection()?.id === agent().id ? "true" : "false"} data-marker-code={pixelWorldEntityMarkerCode(agent(), agent().id, "agent")} data-position-source={agent().position_source} disabled={!active()} tabIndex={active() ? 0 : -1} aria-hidden={active() ? undefined : "true"} aria-pressed={selection()?.kind === "agent" && selection()?.id === agent().id ? "true" : "false"} aria-label={`${tr(props.locale(), "选择 Agent", "Select Agent")} ${label()}`} style={{ ...agentMarkerStyle(agent(), index, visualState().worldBounds, overlay.camera(), overlay.stageSize()), display: active() ? undefined : "none", "pointer-events": active() ? undefined : "none" }} title={label()} onPointerDown={tracker.notePointerDown} onKeyDown={(ev) => tracker.noteKeyDown(refObj(), ev)} onMouseEnter={() => active() && props.onHover({ kind: "agent", id: agent().id })} onMouseLeave={() => props.onHover(null)} onClick={(ev) => { ev.stopPropagation(); props.onSelect(tracker.resolveActivation(refObj(), candidates(), selection(), ev)); }}>
       <span class="pixel-world-entity__code">{pixelWorldEntityMarkerCode(agent(), agent().id, "agent")}</span>
     </button>; }}</Index>
-    <Index each={visualState().moduleVisualEntities.slice(0, 24)}>{(module, index) => { const label = () => pixelWorldReadableModuleLabel(module(), module().id, core.isLocaleZh(props.locale())); return <button type="button" class="pixel-world-entity pixel-world-entity--module" data-pixel-world-module-marker="true" data-module-id={module().id} data-module-kind={module().kind} data-module-label={module().label || undefined} data-selected={pixelWorldSelectionMatches(selection(), "module_visual", module().id) ? "true" : "false"} data-marker-code={pixelWorldEntityMarkerCode(module(), module().id, "module_visual")} aria-pressed={pixelWorldSelectionMatches(selection(), "module_visual", module().id) ? "true" : "false"} aria-label={`${tr(props.locale(), "选择模块", "Select Module")} ${label()}`} style={moduleMarkerStyle(module(), index, visualState().worldBounds)} title={label()} onMouseEnter={() => props.onHover({ kind: "module_visual", id: module().id })} onMouseLeave={() => props.onHover(null)} onClick={() => props.onSelect({ kind: "module_visual", id: module().id })}>
+    <Index each={visualState().moduleVisualEntities.slice(0, 96)}>{(module, index) => { const label = () => pixelWorldReadableModuleLabel(module(), module().id, core.isLocaleZh(props.locale())); const active = () => markerVisible("facility", module().pos, moduleMarkerOffset(index)); const refObj = () => ({ kind: "module_visual", id: module().id }); return <button type="button" class="pixel-world-entity pixel-world-entity--module" data-pixel-world-module-marker="true" data-module-id={module().id} data-module-kind={module().kind} data-module-label={module().label || undefined} data-cluster-anchor={clusterAnchorTag(module().pos, visualState().worldBounds, overlay.camera(), overlay.stageSize())} data-selected={pixelWorldSelectionMatches(selection(), "module_visual", module().id) ? "true" : "false"} data-marker-code={pixelWorldEntityMarkerCode(module(), module().id, "module_visual")} disabled={!active()} tabIndex={active() ? 0 : -1} aria-hidden={active() ? undefined : "true"} aria-pressed={pixelWorldSelectionMatches(selection(), "module_visual", module().id) ? "true" : "false"} aria-label={`${tr(props.locale(), "选择模块", "Select Module")} ${label()}`} style={{ ...moduleMarkerStyle(module(), index, visualState().worldBounds, overlay.camera(), overlay.stageSize()), display: active() ? undefined : "none", "pointer-events": active() ? undefined : "none" }} title={label()} onPointerDown={tracker.notePointerDown} onKeyDown={(ev) => tracker.noteKeyDown(refObj(), ev)} onMouseEnter={() => active() && props.onHover({ kind: "module_visual", id: module().id })} onMouseLeave={() => props.onHover(null)} onClick={(ev) => { ev.stopPropagation(); props.onSelect(tracker.resolveActivation(refObj(), candidates(), selection(), ev)); }}>
       <span class="pixel-world-entity__code">{pixelWorldEntityMarkerCode(module(), module().id, "module_visual")}</span>
     </button>; }}</Index>
   </Show>;
@@ -175,6 +388,28 @@ export function PixelWorldCanvasLegend(props) {
   const activeFilter = () => (typeof props.activeFilter === "function" ? props.activeFilter() : localActiveFilter());
   const LEGEND_COLLAPSED_STORAGE_KEY = "oasis7.viewer.hud.legend_collapsed";
   const [collapsed, setCollapsed] = createSignal(readSafeStorageItem(globalThis, LEGEND_COLLAPSED_STORAGE_KEY) === "1");
+  createEffect(() => {
+    if (typeof props.activeFilter === "function") {
+      syncRetainedLegendFilter(props.activeFilter());
+    }
+  });
+  onMount(() => {
+    const releaseLegend = retainLegendFilterConsumer();
+    if (typeof window === "undefined") {
+      onCleanup(releaseLegend);
+      return;
+    }
+    const onExternalFilter = (ev) => {
+      const next = syncRetainedLegendFilter(ev?.detail?.layer);
+      setLocalActiveFilter(next);
+      props.onChangeFilter?.(next);
+    };
+    window.addEventListener("oasis7:pixel-world-legend-filter", onExternalFilter);
+    onCleanup(() => {
+      releaseLegend();
+      window.removeEventListener("oasis7:pixel-world-legend-filter", onExternalFilter);
+    });
+  });
   const readState = () => (typeof props.renderState === "function" ? props.renderState() : props.renderState) || null;
   const countFor = (layer) => {
     const rs = readState();
@@ -192,6 +427,7 @@ export function PixelWorldCanvasLegend(props) {
   const toggleLayer = (layer) => {
     const next = activeFilter() === layer ? null : layer;
     setLocalActiveFilter(next);
+    syncRetainedLegendFilter(next);
     props.onChangeFilter?.(next);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: next } }));
