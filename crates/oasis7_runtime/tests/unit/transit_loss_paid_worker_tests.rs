@@ -9,6 +9,7 @@ use crate::world::{
     paid_rule_budget_scope::{
         PaidControlBacking,
         runtime_adapter::{PaidRuleFailureKind, PaidSerialRuleRunner},
+        terminal::TerminalBudget,
     },
     rule_plan_stage_dispatch::StageLogicalLedger,
 };
@@ -47,7 +48,7 @@ fn shadow(
     let should_fail = failure.is_some();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(memory, &mut io, work(), 2_000_000, || false).unwrap();
-    let ledger = paid_batches(
+    let (ledger, accepted) = paid_batches(
         worker,
         &mut ctx,
         FrozenBatchCase {
@@ -58,10 +59,11 @@ fn shadow(
             batch_size,
             call_rate,
         },
-        &mut adapter,
+        |staging, running| staging.stage_all(&mut adapter, running),
         prefix,
         failure,
     );
+    assert_eq!(accepted.is_none(), should_fail);
     assert_eq!(ctx.is_poisoned(), should_fail);
     if should_fail {
         assert!(!adapter.is_staged() && adapter.staged_event_bodies().is_empty());
@@ -83,14 +85,17 @@ pub(in crate::world) struct FrozenBatchCase<'a> {
     pub(in crate::world) call_rate: u32,
 }
 
-pub(in crate::world) fn paid_batches<B: PaidControlBacking>(
+pub(in crate::world) fn paid_batches<B: PaidControlBacking, T>(
     worker: &RawCommandWorker<'_>,
     backing: &mut B,
     case: FrozenBatchCase<'_>,
-    sink: &mut dyn SinkPort,
+    finish: impl FnOnce(
+        ReservedTerminalGroup<'_, TerminalBudget<'_, '_, '_, B>>,
+        &mut dyn CancellationPort,
+    ) -> Result<T, PortError>,
     prefix: Option<StageLogicalLedger>,
     failure: Option<PaidRuleFailureKind>,
-) -> LogicalBudgetArithmetic {
+) -> (LogicalBudgetArithmetic, Option<T>) {
     let FrozenBatchCase {
         binding,
         time,
@@ -202,7 +207,7 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking>(
         at_terminal = true;
         staging.with_budget(|paid| paid.charge_row_events(frozen.row_count(), cfg.max_rows))?;
         expected.original_events += frozen.row_count() as u64;
-        staging.stage_all(sink, &mut Running)
+        finish(staging, &mut Running)
     });
 
     let batches = frozen.row_count().div_ceil(batch_size);
@@ -210,20 +215,21 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking>(
     assert_eq!(ledger.outstanding(), LogicalUsage::default());
     if let Some(kind) = failure {
         // A poisoned runner must not expose any of the provisional receipts.
-        assert_eq!(result.unwrap_err().kind, kind);
+        assert_eq!(result.err().expect("expected paid failure").kind, kind);
         assert_eq!(verified, if at_terminal { batches } else { 1 });
         assert!(runner.is_poisoned());
         assert!(runner.receipts().is_empty());
         assert!(runner.into_receipts().is_empty());
         assert_eq!(ledger, before);
+        (ledger, None)
     } else {
-        result.expect("paid shadow batches");
+        let accepted = result.expect("paid shadow batches");
         assert_eq!(verified, batches);
         assert_eq!(runner.receipts().len(), batches);
         assert!(!runner.is_poisoned());
         assert_eq!(ledger.used(), expected);
+        (ledger, Some(accepted))
     }
-    ledger
 }
 
 pub(in crate::world) fn install_due_jobs(world: &mut World) {

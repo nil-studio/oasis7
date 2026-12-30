@@ -299,47 +299,19 @@ where
             )?));
         };
         let rollback = request.manifest.is_none();
-        let version = if rollback {
-            request.version.trim()
+        let version = if let Some(key) = request.instance {
+            use crate::domains::module_lifecycle::instance_admission::InstanceChange;
+            let change = match request.manifest {
+                Some(m) => InstanceChange::upgrade(request.version, m),
+                None => InstanceChange::Rollback(request.version),
+            };
+            match change.admit(actor, key, || instance, |msg| deny(id, msg, maximum, ctx)) {
+                Ok((_, version)) => version,
+                Err(rejected) => return Ok(Err(rejected?)),
+            }
         } else {
             request.version
         };
-        if rollback && version.is_empty() {
-            reject!("rollback module rejected: target_module_version is empty");
-        }
-        if let Some(key) = request.instance {
-            let Some(row) = instance else {
-                reject!("{op} module rejected: instance not found {key}");
-            };
-            if row.owner_agent_id != actor {
-                let who = if rollback { "operator" } else { "upgrader" };
-                reject!(
-                    "{op} module rejected: {who} {actor} does not own instance {key} (owner {})",
-                    row.owner_agent_id
-                );
-            }
-            if let Some(m) = request.manifest {
-                if version != row.module_version {
-                    reject!(
-                        "upgrade module rejected: from_version mismatch for instance {key} expected {} got {version}",
-                        row.module_version
-                    );
-                }
-                if m.module_id != row.module_id {
-                    reject!(
-                        "upgrade module rejected: manifest module_id mismatch for instance {key} expected {} got {}",
-                        row.module_id,
-                        m.module_id
-                    );
-                }
-            }
-            if row.module_version == request.manifest.map_or(version, |m| &m.version) {
-                reject!(
-                    "{op} module rejected: target version equals current version {}",
-                    row.module_version
-                );
-            }
-        }
         if let Some(m) = request.manifest
             && let Some(owner) = view.artifact_owner(&m.wasm_hash, ctx)?
             && owner != actor

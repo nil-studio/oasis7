@@ -1,10 +1,11 @@
 //! Detached balances and bookkeeping for ordinary atomic exchange settlement.
-use super::economic_contract_admission::{
-    ContractRead, RewardWindow, SERVICE_UNAVAILABLE, SettleContract,
-};
+use super::economic_contract_admission::{ContractRead, RewardWindow, SettleContract};
 use crate::{EconomicContractFulfillmentKind, EconomicContractStatus, WorldTime};
 use oasis7_agent_api::world_action::ResourceKind;
-use std::fmt;
+use oasis7_world_state::world::economic_contract_publication::exchange::prepare_exchange;
+pub use oasis7_world_state::world::economic_contract_publication::exchange::{
+    SettlementError, SettlementFailure,
+};
 
 pub trait SettlementRead<'a>: ContractRead<'a> {
     fn treasury(&mut self, kind: ResourceKind) -> Result<i64, Self::Error>;
@@ -26,74 +27,6 @@ pub struct PartyWrites<'a> {
     pub balance: Option<i64>,
     pub reputation: Option<i64>,
     pub window: Option<RewardWindow>,
-}
-
-#[derive(Debug)]
-pub enum SettlementError<'a, E> {
-    Source(E),
-    MissingAgent(&'a str),
-    Invalid(SettlementFailure<'a>),
-}
-
-#[derive(Debug)]
-pub enum SettlementFailure<'a> {
-    Contract(&'a str),
-    Status(EconomicContractStatus),
-    Service,
-    Transfer(i64),
-    Tax(i64),
-    DebitOverflow(i64, i64),
-    Debit(&'a str, ResourceKind, i64, i64),
-    Credit(&'a str, ResourceKind, i64),
-    Treasury(ResourceKind, i64, i64),
-    Reputation(&'static str, &'a str, i64, i64),
-}
-
-impl fmt::Display for SettlementFailure<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Contract(id) => write!(out, "economic contract not found: {id}"),
-            Self::Status(status) => write!(
-                out,
-                "economic contract status invalid for settlement: {status:?}"
-            ),
-            Self::Service => out.write_str(SERVICE_UNAVAILABLE),
-            Self::Transfer(amount) => write!(
-                out,
-                "economic contract settlement transfer must be > 0, got {amount}"
-            ),
-            Self::Tax(amount) => write!(
-                out,
-                "economic contract settlement tax must be >= 0, got {amount}"
-            ),
-            Self::DebitOverflow(transfer, tax) => write!(
-                out,
-                "economic contract settlement debit overflow transfer={transfer} tax={tax}"
-            ),
-            Self::Debit(agent, kind, amount, available) => write!(
-                out,
-                "economic contract settlement debit failed agent={agent} kind={kind:?} amount={amount} available={available}"
-            ),
-            Self::Credit(agent, kind, amount) => write!(
-                out,
-                "economic contract settlement credit failed agent={agent} kind={kind:?} amount={amount} overflow"
-            ),
-            Self::Treasury(kind, current, delta) => write!(
-                out,
-                "economic contract settlement treasury overflow kind={kind:?} current={current} delta={delta}"
-            ),
-            Self::Reputation(role, agent, current, delta) => write!(
-                out,
-                "{role} reputation overflow agent={agent} current={current} delta={delta}"
-            ),
-        }
-    }
-}
-
-impl<'a, E> From<SettlementFailure<'a>> for SettlementError<'a, E> {
-    fn from(value: SettlementFailure<'a>) -> Self {
-        Self::Invalid(value)
-    }
 }
 
 fn reputation<'a, R: SettlementRead<'a>>(
@@ -161,46 +94,19 @@ pub fn prepare_settlement<'a, R: SettlementRead<'a>>(
     if terms.fulfillment_kind == EconomicContractFulfillmentKind::Service {
         return Err(Service.into());
     }
-    if request.transfer <= 0 {
-        return Err(Transfer(request.transfer).into());
-    }
-    if request.tax < 0 {
-        return Err(Tax(request.tax).into());
-    }
-    let debit = request
-        .transfer
-        .checked_add(request.tax)
-        .ok_or(DebitOverflow(request.transfer, request.tax))?;
+    let balances = prepare_exchange(
+        terms,
+        request.transfer,
+        request.tax,
+        read,
+        |r, id, kind| r.balance(id, kind),
+        |r, bytes| r.work(1, bytes),
+        |r, kind| r.treasury(kind),
+    )?;
     let creator = terms.creator_agent_id.as_str();
     let counterparty = terms.counterparty_agent_id.as_str();
     let kind = terms.settlement_kind;
-    let available = read
-        .balance(creator, kind)
-        .map_err(Source)?
-        .ok_or(MissingAgent(creator))?;
-    if available < debit {
-        return Err(Debit(creator, kind, debit, available).into());
-    }
-    let payer_after = available - debit;
-    read.work(1, creator.len()).map_err(Source)?;
-    let same_party = creator == counterparty;
-    let credit_base = if same_party {
-        payer_after
-    } else {
-        read.balance(counterparty, kind)
-            .map_err(Source)?
-            .ok_or(MissingAgent(counterparty))?
-    };
-    let credit = credit_base.checked_add(request.transfer).ok_or(Credit(
-        counterparty,
-        kind,
-        request.transfer,
-    ))?;
-    let treasury = read.treasury(kind).map_err(Source)?;
-    let treasury =
-        treasury
-            .checked_add(request.tax)
-            .ok_or(Treasury(kind, treasury, request.tax))?;
+    let same_party = balances.counterparty.is_none();
     let mut creator_reputation = reputation("creator", creator, request.reward_creator, read)?;
     let mut counterparty_reputation = reputation(
         "counterparty",
@@ -226,17 +132,17 @@ pub fn prepare_settlement<'a, R: SettlementRead<'a>>(
     read.work(1, 0).map_err(Source)?;
     Ok(SettlementWrites {
         kind,
-        treasury,
+        treasury: balances.treasury,
         pair_settled_at: now,
         creator: PartyWrites {
             id: creator,
-            balance: Some(if same_party { credit } else { payer_after }),
+            balance: Some(balances.creator),
             reputation: creator_reputation,
             window: creator_window,
         },
         counterparty: PartyWrites {
             id: counterparty,
-            balance: (!same_party).then_some(credit),
+            balance: balances.counterparty,
             reputation: counterparty_reputation,
             window: counterparty_window,
         },

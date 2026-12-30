@@ -307,8 +307,8 @@ fn agent_claim_submit_and_release_handlers_accept_valid_owner_signatures() {
     );
 
     // Persist the claimed world so we can test /v1/chain/agent-claim/release preflight + auth.
-    let mut world = oasis7_chain_live_services::execution_bridge::load_execution_world(&world_dir)
-        .expect("load world");
+    let mut world =
+        oasis7_runtime_world_host::world::load_from_dir(&world_dir).expect("load world");
     let (claim_action, _) = {
         let (acct, pk, sk) = claim_test_signer(55);
         sign_claim_agent_action("alice", "bob", &acct, &chain_id, 1, &pk, &sk).unwrap()
