@@ -377,8 +377,8 @@ pub fn pin_at_height_with_context(
 }
 
 /// Historical result reads may outlive the retained full material window.
-#[cfg(test)]
-#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
+#[cfg(any(test, feature = "test_tier_required"))]
+#[doc(hidden)]
 pub fn pin_retained_at_height(
     records: &Path,
     storage: &Path,

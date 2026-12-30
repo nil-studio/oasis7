@@ -7,6 +7,7 @@ use oasis7_distfs::controlled_authority::formal::{
 use oasis7_node::NodeExecutionHook;
 use std::path::Path;
 
+#[cfg(test)]
 pub(super) fn execute_normal(
     frozen: &ExecutableFormalFrozenV1,
     authority: &VerifiedAuthorityV1,

@@ -1,14 +1,18 @@
 //! Host qualification only. Charge the whole backing before allocation and
 //! conservatively keep each decoded root's original fee while it is in a slot.
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, PaidValue};
+#[cfg(test)]
+use oasis7_proto::memory_budget::PaidValue;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 
+#[cfg(test)]
 pub(super) struct PaidBatch<'a, T> {
     values: Vec<PaidValue<T>>,
     backing: MemoryReservation,
     memory: &'a MemoryBudget,
 }
 
+#[cfg(test)]
 impl<'a, T> PaidBatch<'a, T> {
     pub(super) fn new(memory: &'a MemoryBudget, count: usize) -> Result<Self, &'static str> {
         let bytes = std::mem::size_of::<PaidValue<T>>()
@@ -68,14 +72,17 @@ fn host_batch_refuses_one_byte_short_before_allocating_and_retries() {
     assert_eq!(memory.used(), 0);
 }
 
+#[cfg(test)]
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::CanonicalCborWorkV1;
+#[cfg(test)]
 use oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope as CatalogEnvelope,
     decode_paid_consensus_batch_v1, decode_paid_simulator_catalog_v1,
     encode_paid_canonical_consensus_payload_v1,
 };
 
+#[cfg(test)]
 pub(super) fn decode_batch<const N: usize>(
     envelopes: &[CatalogEnvelope; N],
     memory: &MemoryBudget,
@@ -248,6 +255,7 @@ impl CapabilityCanonicalWorkV1 for VerificationWork<'_> {
     }
 }
 
+#[cfg(test)]
 pub(super) fn verify_scheduler(
     request: &oasis7_client_api::world_service::SubmitIntentRequest<
         oasis7_client_api::legacy_world_service::WorldServicePayloadV1,

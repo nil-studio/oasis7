@@ -9,6 +9,7 @@ impl ExecutionCheckpointManifest {
         clippy::too_many_arguments,
         reason = "Stable protocol and runtime seam keeps independently validated inputs explicit."
     )]
+    #[cfg(test)]
     pub(super) fn new(
         world_id: String,
         height: u64,

@@ -62,8 +62,6 @@ pub(crate) use crate::reward_runtime_worker::{
     snapshot_metrics, start_reward_runtime_worker, stop_reward_runtime_worker,
 };
 #[cfg(test)]
-pub(crate) use crate::runtime_file_io::write_bytes_atomic;
-#[cfg(test)]
 pub(crate) use crate::status_payload::build_chain_status_payload;
 #[cfg(test)]
 pub(crate) use crate::status_server_support::ChainPeerHealthStatus;
@@ -78,8 +76,6 @@ pub(crate) use crate::traffic_status::build_chain_traffic_status;
 pub(crate) use crate::wasm_status::build_chain_wasm_status;
 
 pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-#[cfg(test)]
-pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
 pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
 pub use oasis7_chain_host_services::RuntimePaths;

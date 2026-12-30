@@ -25,6 +25,7 @@ pub(crate) struct FormalBftPrefixCutV1 {
     proof: VerifiedFormalBftPrefixV1,
     world: RuntimeWorld,
     result_tree: FormalBusinessResultTreeV1,
+    #[cfg(test)]
     reader: formal_business_package::SharedBusinessReader,
     record_digest: String,
 }
@@ -47,6 +48,7 @@ impl FormalBftPrefixCutV1 {
     pub(crate) fn result_tree(&self) -> &FormalBusinessResultTreeV1 {
         &self.result_tree
     }
+    #[cfg(test)]
     pub(crate) fn index_reader(&self) -> &dyn BusinessIndexNodeReader {
         &self.reader
     }
@@ -156,6 +158,7 @@ impl FormalBftPrefixExecutionV1 {
             proof: replayed.proof,
             world: replayed.tip.world,
             result_tree: replayed.tip.result_tree,
+            #[cfg(test)]
             reader: self.origin.business_reader.clone(),
             record_digest: replayed.record_digest,
         })

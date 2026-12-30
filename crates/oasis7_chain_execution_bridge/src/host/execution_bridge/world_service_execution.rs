@@ -11,12 +11,12 @@ pub struct StagedResults {
     runtime_action_ids: Vec<Option<u64>>,
     // Last field drops after both vectors, including early finalization errors.
     // Initially slots only. Paid terminal copies merge decoded graph fees here.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     _reservation: Option<oasis7_proto::memory_budget::MemoryReservation>,
 }
 
 impl StagedResults {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     fn reserved(
         count: usize,
         memory: &oasis7_proto::memory_budget::MemoryBudget,
@@ -45,15 +45,20 @@ impl StagedResults {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     pub fn len(&self) -> usize {
         self.results.len()
+    }
+
+    #[cfg(any(test, feature = "test_tier_required"))]
+    pub fn is_empty(&self) -> bool {
+        self.results.is_empty()
     }
 
     // Qualification only. Preserve the source for retry until every result
     // owns its decoded graph. Journal-backed receipts still need mutation
     // during finalization and cannot enter this immutable handoff.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     pub fn paid_terminal_copy(
         &self,
         memory: &oasis7_proto::memory_budget::MemoryBudget,
@@ -87,7 +92,7 @@ impl StagedResults {
         Ok(VerifiedResults(target))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     fn append_paid(
         &mut self,
         original: &CanonicalIntentResultV1,
@@ -111,7 +116,7 @@ impl StagedResults {
 
     // Only mutate a paid copy. Removing an inserted key on retry would
     // not restore the source tree's allocation topology.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     pub fn paid_journal_copy(
         &self,
         world: &World,
@@ -195,7 +200,7 @@ impl StagedResults {
 
 // A staging reservation alone only pays for vector slots. Prevent these
 // fully verified batches from accidentally entering the legacy finalizer.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 pub struct VerifiedResults(StagedResults);
 
 #[doc(hidden)]
@@ -204,13 +209,13 @@ pub const RESULT_KEY_BYTES: usize = "blake3:".len() + 64;
 // Own the candidate until the last read. No extraction, mutation or clone.
 // Cover new result payloads, keys and replacement container backing.
 // Other event kinds, unrelated projections and the process cache are external.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 pub struct PublishedResults {
     world: World,
     projection: oasis7_proto::memory_budget::MemoryReservation,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 impl PublishedResults {
     pub fn reserved_bytes(&self) -> usize {
         self.projection.bytes()
@@ -230,7 +235,7 @@ impl PublishedResults {
 // Runtime publishes one result at a time. prepare_capability_authorization_event_batch
 // replaces the ledger and journal, then also collects the current tick. Bound
 // the whole tail even if eviction will shorten it. The old World is caller-owned.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 fn projection_backing(world: &World, count: usize) -> Option<(usize, usize)> {
     use oasis7_proto::memory_budget::requested_btree_bytes;
     if count == 0 {
@@ -260,10 +265,14 @@ fn projection_backing(world: &World, count: usize) -> Option<(usize, usize)> {
     Some((retained, scratch))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 impl VerifiedResults {
     pub fn len(&self) -> usize {
         self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
     pub fn reserved_bytes(&self) -> usize {
         self.0._reservation.as_ref().unwrap().bytes()
@@ -357,7 +366,7 @@ impl IntentSource for IntentRequest {
 // The retained adapter has no live caller. The test supplies the independently
 // owned producer original for the result ledger and keeps the paid catalog
 // alive throughout Runtime dispatch. Neither ID nor context can be substituted.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 pub fn apply_checked_batch(
     world: &mut World,
     expected: &WorldIdentity,
@@ -688,7 +697,7 @@ fn apply_sources<T: IntentSource>(
     Ok(staged)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 fn measure_projection(
     value: &impl serde::Serialize,
     work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
@@ -719,7 +728,7 @@ fn measure_projection(
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 fn json_storage(length: usize) -> Option<usize> {
     use oasis7_proto::memory_budget::requested_btree_bytes;
     // A JSON member requires at least two quotes, a colon and a value.
@@ -737,7 +746,7 @@ fn json_storage(length: usize) -> Option<usize> {
 // Qualify the concrete WorldEvent JSON profile before to_value. The source
 // journal is immutable across both passes. This reserves requested temporary
 // storage including the insertion into a separately paid receipt graph.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 fn admit_journal_events(
     world: &World,
     id: u64,
@@ -792,7 +801,7 @@ fn admit_journal_events(
     Ok((count, fee))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 pub fn paid_diagnostic(
     reason: &dyn std::fmt::Debug,
     memory: &oasis7_proto::memory_budget::MemoryBudget,

@@ -103,12 +103,15 @@ impl FormalBftExecutionCutV1 {
 }
 
 pub(crate) struct FormalBftReadExecutionV1 {
+    #[cfg(test)]
     target: BftProfileTargetV1,
     handoff: VerifiedBftHandoffTargetV1,
     schedule: BftHeightProposerScheduleV2,
     parent_record: CanonicalRecordV1,
     parent_world: RuntimeWorld,
+    #[cfg(test)]
     retained_parent: oasis7_runtime::VerifiedFormalRetainedHistoryParentV1,
+    #[cfg(test)]
     business_source: Arc<dyn BusinessIndexNodeReader + Send + Sync>,
     parent_result_tree: FormalBusinessResultTreeV1,
     business_reader: formal_business_package::SharedBusinessReader,
@@ -143,6 +146,7 @@ mod formal_prefix_files;
 mod formal_prefix_storage;
 pub(crate) use formal_prefix::FormalBftPrefixExecutionV1;
 
+#[cfg(test)]
 #[path = "driver_bft_v2_formal_replay.rs"]
 mod formal_replay;
 
@@ -154,6 +158,7 @@ impl NodeRuntimeExecutionDriver {
     /// Open the separate formal-read ledger from an independently qualified H
     /// and its complete closed material. No caller-provided World is trusted
     /// or used as a source of identity.
+    #[cfg(test)]
     pub(crate) fn open_formal_bft_read_v1(
         &mut self,
         anchor: VerifiedFormalReadAnchorV1,
@@ -212,13 +217,22 @@ impl FormalBftReadExecutionV1 {
         )?;
         let seed: Vec<_> = preloaded.nodes.into_iter().collect();
         let formal_origin::QualifiedFormalBftOriginV1 {
+            #[cfg(test)]
             target,
+            #[cfg(not(test))]
+                target: _,
             handoff,
             schedule,
             parent_record,
             parent_world,
+            #[cfg(test)]
             retained_parent,
+            #[cfg(not(test))]
+                retained_parent: _,
+            #[cfg(test)]
             business_source,
+            #[cfg(not(test))]
+                business_source: _,
             parent_result_tree,
             business_reader,
             retained_nodes,
@@ -243,12 +257,15 @@ impl FormalBftReadExecutionV1 {
             &observed_h_refs,
         )?;
         let execution = Self {
+            #[cfg(test)]
             target,
             handoff,
             schedule,
             parent_record,
             parent_world,
+            #[cfg(test)]
             retained_parent,
+            #[cfg(test)]
             business_source,
             parent_result_tree,
             business_reader,
@@ -262,6 +279,7 @@ impl FormalBftReadExecutionV1 {
         Ok(execution)
     }
 
+    #[cfg(test)]
     pub(crate) fn schedule(&self) -> &BftHeightProposerScheduleV2 {
         &self.schedule
     }
@@ -270,6 +288,7 @@ impl FormalBftReadExecutionV1 {
         self.handoff.activation_height().unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub(crate) fn build_candidate(
         &self,
         actions: Vec<NodeConsensusAction>,
@@ -335,6 +354,7 @@ impl FormalBftReadExecutionV1 {
         Ok(block)
     }
 
+    #[cfg(test)]
     pub(crate) fn preview_candidate(&self, candidate: &BftBlockV2) -> Result<(), String> {
         let executed = self.execute_candidate(candidate)?;
         if executed.block != *candidate {

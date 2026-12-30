@@ -187,6 +187,7 @@ impl PrivateHeaderPrefixV3 {
 
     /// Serialization entry points are deliberately labeled private.
     /// This preserves the existing offline-preview history schema byte-for-byte.
+    #[cfg(test)]
     pub(crate) fn canonical_private_bytes(&self) -> Result<Vec<u8>, String> {
         self.view().encode()
     }
@@ -377,6 +378,7 @@ impl PrefixView<'_> {
         result.map_err(|error| error.to_string())
     }
 
+    #[cfg(test)]
     fn encode(&self) -> Result<Vec<u8>, String> {
         let scratch = PrefixScratch::new()?;
         self.encode_sized(self.encoded_size(&scratch)?, &scratch)

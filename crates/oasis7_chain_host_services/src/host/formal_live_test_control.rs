@@ -53,6 +53,12 @@ pub struct BoundaryControl {
     shared: Arc<BoundaryState>,
 }
 
+impl Default for BoundaryControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BoundaryControl {
     pub fn new() -> Self {
         Self {

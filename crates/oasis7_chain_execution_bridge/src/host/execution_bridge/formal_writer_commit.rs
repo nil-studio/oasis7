@@ -14,6 +14,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         durable_transaction::write_private_file_durable(&self.root.join("pending.cbor"), &bytes)
     }
     /// Callers must resume an existing original before selecting new inputs.
+    #[cfg(test)]
     pub(crate) fn commit(
         &mut self,
         original: &NodeLocalExecutionContinuation,
@@ -435,6 +436,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         // distinct durable step so a lost return never silently picks next input.
         Ok(proof)
     }
+    #[cfg(test)]
     pub(crate) fn acknowledge(&mut self, record_id: &str) -> Result<(), String> {
         if self.poisoned
             || self.anchor.head().head().record_id != record_id

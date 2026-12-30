@@ -442,7 +442,7 @@ pub fn refresh(
     ))
 }
 
-#[cfg(any(test, feature = "test_tier_required"))]
+#[cfg(test)]
 mod historical_validation_tests {
     use super::*;
     #[test]

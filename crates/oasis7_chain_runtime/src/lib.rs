@@ -39,6 +39,7 @@ pub(crate) use oasis7_chain_execution_bridge::controlled_history_cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use oasis7_chain_execution_bridge::controlled_live_config;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[allow(unused_imports)]
 pub(crate) use oasis7_chain_host_services::controlled_execution_policy;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use oasis7_chain_node_ops::cognition_authority_diagnostic;
@@ -101,8 +102,6 @@ pub(crate) use oasis7_chain_execution_bridge::formal_bft_read_cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
 #[allow(unused_imports)]
 pub(crate) use oasis7_chain_execution_bridge::formal_bft_read_http;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
-pub(crate) use oasis7_chain_node_ops::formal_bft_prefix_transport;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/formal_durable_set_cli.rs"]
 mod formal_durable_set_cli;
@@ -332,10 +331,10 @@ pub use oasis7_chain_node_ops::incremental_cognition_history_store;
 #[allow(unused_imports)]
 pub(crate) use oasis7_chain_execution_bridge::stage_s1_factory_frozen_handoff;
 
+#[cfg(target_os = "linux")]
 mod stage_s1_intent_classification {
-    pub use oasis7_chain_host_services::stage_s1_intent_classification::*;
     pub(crate) mod factory_runtime {
-        #[cfg(all(target_os = "linux", feature = "node-libp2p"))]
+        #[cfg(feature = "node-libp2p")]
         #[allow(unused_imports)]
         pub(crate) use crate::stage_s1_factory_frozen_handoff as frozen_handoff;
         pub use oasis7_chain_host_services::stage_s1_intent_classification::factory_runtime::*;

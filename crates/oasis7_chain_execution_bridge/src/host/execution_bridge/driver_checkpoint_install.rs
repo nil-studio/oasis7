@@ -862,7 +862,7 @@ fn inject_fault(_: CheckpointInstallFault) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(any(test, feature = "test_tier_required"))]
+#[cfg(test)]
 mod transaction_tests {
     use super::*;
 

@@ -288,7 +288,7 @@ pub(crate) struct ControlPreview {
 // dark: #10349. These commitments are not an execution capability.
 #[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ControlMaterialCheck {
+pub struct ControlMaterialCheck {
     pub(crate) parent: FormalHeadRefV1,
     pub(crate) request_digest: String,
     pub(crate) payload_digest: String,

@@ -5,7 +5,7 @@ use crate::formal_read_fixtures as fixtures;
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_agent_api::world_action::GovernanceAuthorizationV1;
 use oasis7_chain_execution_bridge::execution_bridge::{
-    formal_business_package, formal_initial, formal_package, snapshot_to_cbor,
+    formal_business_package, formal_initial, formal_package,
 };
 use oasis7_distfs::controlled_authority::formal::{business_index::BusinessIndexNodeReader, *};
 use oasis7_runtime::{

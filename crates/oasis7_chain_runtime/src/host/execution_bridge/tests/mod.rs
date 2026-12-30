@@ -31,12 +31,11 @@ use oasis7_node::{
     NodeConsensusSnapshot, NodeExecutionCommitContext, NodeRole, NodeSnapshot,
     compute_consensus_action_root,
 };
-use oasis7_runtime::{BlobStore, LocalCasStore, World as RuntimeWorld};
+use oasis7_runtime::{BlobStore, LocalCasStore, World as RuntimeWorld, blake3_hex};
 use oasis7_wasm_abi::ModuleOutput;
 use oasis7_wasm_executor::FixedSandbox;
 use sha2::{Digest, Sha256};
 
-mod controlled_live_http_server;
 // tier_full(io): retained commit restart spawns full execution driver storage recovery fixtures.
 #[cfg(feature = "test_tier_full")]
 mod node_retained_commit_restart;

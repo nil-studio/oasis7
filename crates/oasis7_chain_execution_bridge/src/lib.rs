@@ -104,7 +104,10 @@ pub(crate) mod node_lifecycle;
 #[path = "host/test_support/submit_api_test_support.rs"]
 pub(crate) mod submit_api_test_support;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[allow(unused_imports)]
 pub(crate) use oasis7_chain_node_ops::formal_live_survivor_participant_policy;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+pub(crate) use oasis7_chain_node_ops::world_writer_lock;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test, unix))]
 pub(crate) mod node_operations {
     pub(crate) mod admission_tests {

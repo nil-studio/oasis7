@@ -658,7 +658,7 @@ mod durable_transaction;
 pub mod external_effect;
 #[doc(hidden)]
 pub mod local_bootstrap;
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 mod paid_batch_tests;
 mod service_bootstrap_boundary;
 pub use oasis7_chain_live_services::execution_persistence::simulator_mirror;

@@ -4,7 +4,7 @@ use super::*;
 /// The immutable borrows prevent mutation while an expanded Snapshot is reused.
 /// Pointer identity deliberately rejects even an equal cloned source. No Clone
 /// or serialization implementation may turn this into a cross-operation cache.
-pub(crate) struct VerifiedFrozenSnapshot<'a> {
+pub struct VerifiedFrozenSnapshot<'a> {
     frozen: &'a ExecutableFormalFrozenV1,
     body: &'a FormalFrozenBodyV1,
     material: &'a ClosedRecord,

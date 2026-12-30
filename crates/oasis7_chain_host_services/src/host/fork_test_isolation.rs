@@ -49,7 +49,7 @@ pub fn isolate_fork_test() -> bool {
 }
 
 pub struct InheritedDescriptors {
-    pid: libc::pid_t,
+    pub pid: libc::pid_t,
     release: UnixStream,
 }
 impl InheritedDescriptors {
