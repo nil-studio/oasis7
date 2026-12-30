@@ -163,9 +163,6 @@ pub(crate) use oasis7_chain_node_ops::identity_provision;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/identity_receipt.rs"]
 mod identity_receipt;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/identity_receipt_tests.rs"]
-mod identity_receipt_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/inspect_cli.rs"]
 mod inspect_cli;
@@ -199,11 +196,6 @@ mod node_lifecycle;
 #[path = "host/node_operations.rs"]
 mod node_operations;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-pub(crate) use oasis7_chain_node_ops::node_points_observation;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/node_points_runtime_closure.rs"]
-mod node_points_runtime_closure;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 #[path = "host/oasis7_chain_runtime_observability_readiness_tests.rs"]
 mod observability_readiness_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
@@ -230,15 +222,6 @@ mod p2p_status;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/peer_record_cli.rs"]
 mod peer_record_cli;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/peer_record_publication_tests.rs"]
-mod peer_record_publication_tests;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/peer_record_receiver_tests.rs"]
-mod peer_record_receiver_tests;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/peer_record_transition_tests.rs"]
-mod peer_record_transition_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/preview_world_history.rs"]
 mod preview_world_history;
@@ -254,12 +237,6 @@ mod publication_proof;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/rebuild_status.rs"]
 mod rebuild_status;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/rebuild_status_tests.rs"]
-mod rebuild_status_tests;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test, unix))]
-#[path = "host/receiver_upgrade_process_tests.rs"]
-mod receiver_upgrade_process_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/replication_network.rs"]
 mod replication_network;
@@ -306,9 +283,6 @@ mod status_payload_tests;
 mod status_server_support;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use oasis7_chain_host_services::storage_metrics;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
-#[path = "host/oasis7_chain_runtime_tests.rs"]
-mod tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/traffic_profile.rs"]
 mod traffic_profile;
@@ -368,4 +342,75 @@ mod stage_s1_intent_classification {
         pub(crate) use crate::stage_s1_factory_frozen_handoff as frozen_handoff;
         pub use oasis7_chain_host_services::stage_s1_intent_classification::factory_runtime::*;
     }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[doc(hidden)]
+pub mod __host_test_support {
+    pub mod cli {
+        pub use crate::cli::{
+            CliOptions, DEFAULT_NODE_ID, DEFAULT_REPLICATION_NETWORK_LISTEN, DEFAULT_STATUS_BIND,
+            DEFAULT_WORLD_ID, TrafficProfile, cli_contract, cli_help, parse_options,
+            parse_validator_signer_public_key_spec, parse_validator_spec,
+            validate_effective_options,
+        };
+    }
+    pub mod development_runtime {
+        pub use crate::development_runtime::{from_options, into_options};
+    }
+    pub mod execution_bridge {
+        pub use crate::execution_bridge::ExecutionCheckpointStatusEvidence;
+    }
+    pub mod feedback_submit_api {
+        pub use oasis7_chain_node_ops::FeedbackSubmitSigner;
+    }
+    pub mod identity_receipt {
+        pub use crate::identity_receipt::{IdentityReceipt, build_identity_receipt};
+    }
+    pub use oasis7_chain_node_ops::{node_keypair_config, node_points_observation, traffic_status};
+    pub mod rebuild_status {
+        pub use crate::rebuild_status::{
+            RebuildCheckpoint, RebuildHeights, RebuildLiveness, RebuildNetworkHead,
+            RebuildProofEnvelope, RebuildProofVerificationReceipt, RebuildReadiness,
+            RebuildStatusResponse, build_rebuild_status_with_signer, verify_rebuild_proof,
+            verify_rebuild_proof_file,
+        };
+    }
+    pub mod replication_network {
+        pub use crate::replication_network::{
+            build_default_peer_record, build_default_replication_network_config,
+            create_default_replication_network, initialize_default_peer_record_publication,
+            initialize_default_peer_record_receiver,
+        };
+    }
+    pub mod status_server_support {
+        pub use crate::status_server_support::status_http_request_is_complete;
+    }
+    pub use crate::cli::{
+        CliOptions, DEFAULT_NODE_ID, DEFAULT_REPLICATION_NETWORK_LISTEN, DEFAULT_STATUS_BIND,
+        DEFAULT_WORLD_ID, parse_options, parse_validator_spec,
+    };
+    pub use crate::host::{
+        StartupReconcileBindGuard, apply_network_tier_manifest_defaults,
+        build_node_replication_config, build_replication_fetch_requester_allowlist,
+        build_replication_remote_writer_allowlist, network_tier_allows_open_observer_fetch,
+        reserve_startup_reconcile_bind_guard, resolve_runtime_paths, run_chain_runtime, run_cli,
+    };
+    pub use crate::p2p_status::build_live_node_network_policy_recommendation;
+    pub use crate::replication_network::{
+        build_default_peer_record, build_default_replication_network_config,
+        create_default_replication_network, initialize_default_peer_record_publication,
+        initialize_default_peer_record_receiver,
+    };
+    pub use crate::traffic_profile::{
+        apply_traffic_profile_to_node_config, feedback_p2p_config_for_role,
+    };
+    pub use oasis7_chain_live_services::balances_api::build_chain_balances_payload_from_world;
+    pub use oasis7_chain_node_ops::execution_role::{
+        node_role_materializes_execution_state, node_role_requires_execution_commit,
+    };
+    pub use oasis7_chain_node_ops::signer_derivation::{
+        build_validator_signer_public_keys, derive_node_consensus_signer_keypair,
+        derive_node_libp2p_identity_keypair_config,
+    };
 }

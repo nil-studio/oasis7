@@ -33,17 +33,13 @@ pub(crate) use serde::Serialize;
 pub(crate) use tracing::{Level, error, info};
 
 pub(crate) use crate::balances_api::build_chain_balances_payload;
-#[cfg(test)]
-pub(crate) use crate::balances_api::build_chain_balances_payload_from_world;
+
 pub(crate) use crate::cli::{
     CliOptions, DEFAULT_REPLICATION_NETWORK_LISTEN, DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_STATE_FILE,
     DEFAULT_REWARD_RUNTIME_REPORT_DIR, DEFAULT_REWARD_RUNTIME_STATE_FILE,
     DEFAULT_REWARD_RUNTIME_STORAGE_METRICS_FILE, parse_host_port, parse_options, print_help,
 };
-#[cfg(test)]
-pub(crate) use crate::cli::{
-    DEFAULT_NODE_ID, DEFAULT_STATUS_BIND, DEFAULT_WORLD_ID, parse_validator_spec,
-};
+
 pub(crate) use crate::execution_bridge::NodeRuntimeExecutionDriver;
 pub(crate) use crate::execution_role::{
     node_role_materializes_execution_state, node_role_requires_execution_commit,
@@ -64,11 +60,7 @@ pub(crate) use crate::replication_network::{
     attach_default_replication_network, initialize_default_peer_record_publication,
     initialize_default_peer_record_receiver, prune_default_peer_record_receiver,
 };
-#[cfg(test)]
-pub(crate) use crate::replication_network::{
-    build_default_peer_record, build_default_replication_network_config,
-    create_default_replication_network,
-};
+
 pub(crate) use crate::reward_runtime_worker::{
     RewardRuntimeWorkerConfig, SharedRewardRuntimeMetrics, init_shared_metrics, poll_worker_error,
     snapshot_metrics, start_reward_runtime_worker, stop_reward_runtime_worker,
@@ -196,7 +188,7 @@ pub(crate) fn stop_storage_metrics_worker(worker: &mut StorageMetricsWorker) {
 }
 
 #[cfg(all(test, unix))]
-pub(crate) fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
+pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
     run_cli_with_reads(raw_args, crate::task_read_adapter::DECODERS)
 }
 
@@ -256,7 +248,7 @@ pub fn run_cli_with_reads(
 }
 
 #[cfg(all(test, unix))]
-pub(crate) fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
+pub fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     run_configured(options, crate::task_read_adapter::DECODERS)
 }
 
@@ -732,14 +724,14 @@ pub(crate) fn run_chain_runtime_mode(
 }
 
 #[derive(Debug)]
-pub(crate) struct StartupReconcileBindGuard {
+pub struct StartupReconcileBindGuard {
     status_listener: TcpListener,
     replication_tcp_listeners: Vec<TcpListener>,
     udp_sockets: Vec<UdpSocket>,
 }
 
 impl StartupReconcileBindGuard {
-    pub(crate) fn into_status_listener(self) -> TcpListener {
+    pub fn into_status_listener(self) -> TcpListener {
         let Self {
             status_listener,
             replication_tcp_listeners,
@@ -751,7 +743,7 @@ impl StartupReconcileBindGuard {
     }
 }
 
-pub(crate) fn reserve_startup_reconcile_bind_guard(
+pub fn reserve_startup_reconcile_bind_guard(
     options: &CliOptions,
 ) -> Result<StartupReconcileBindGuard, String> {
     let mut replication_tcp_listeners = Vec::new();
@@ -792,7 +784,7 @@ pub(crate) fn reserve_startup_reconcile_bind_guard(
     })
 }
 
-pub(crate) fn resolve_runtime_paths(options: &CliOptions) -> RuntimePaths {
+pub fn resolve_runtime_paths(options: &CliOptions) -> RuntimePaths {
     let root = options.runtime_root.clone().unwrap_or_else(|| {
         Path::new("output")
             .join("chain-runtime")
@@ -850,7 +842,7 @@ pub(crate) fn stop_runtime(runtime: &Arc<Mutex<NodeRuntime>>) {
     }
 }
 
-pub(crate) fn build_node_replication_config(
+pub fn build_node_replication_config(
     node_id: &str,
     replication_root: &Path,
     keypair: &node_keypair_config::NodeKeypairConfig,
@@ -888,13 +880,13 @@ pub(crate) fn build_node_replication_config(
         .map_err(|err| format!("failed to build node replication config: {err:?}"))
 }
 
-pub(crate) fn build_replication_remote_writer_allowlist<'a>(
+pub fn build_replication_remote_writer_allowlist<'a>(
     validator_signer_public_keys: impl IntoIterator<Item = &'a String>,
 ) -> Vec<String> {
     normalize_replication_allowlist(validator_signer_public_keys.into_iter().cloned().collect())
 }
 
-pub(crate) fn build_replication_fetch_requester_allowlist<'a>(
+pub fn build_replication_fetch_requester_allowlist<'a>(
     validator_signer_public_keys: impl IntoIterator<Item = &'a String>,
     explicit_fetch_requester_public_keys: &[String],
 ) -> Vec<String> {
@@ -909,7 +901,7 @@ pub(crate) fn normalize_replication_allowlist(mut allowlist: Vec<String>) -> Vec
     allowlist
 }
 
-pub(crate) fn network_tier_allows_open_observer_fetch(
+pub fn network_tier_allows_open_observer_fetch(
     loaded_network_tier_manifest: Option<&LoadedNetworkTierManifest>,
 ) -> bool {
     let Some(loaded) = loaded_network_tier_manifest else {
@@ -919,7 +911,7 @@ pub(crate) fn network_tier_allows_open_observer_fetch(
         && loaded.manifest.validator_policy.allow_observer_nodes
 }
 
-pub(crate) fn apply_network_tier_manifest_defaults(options: &mut CliOptions) {
+pub fn apply_network_tier_manifest_defaults(options: &mut CliOptions) {
     let Some(loaded_manifest) = options.loaded_network_tier_manifest.as_ref() else {
         return;
     };

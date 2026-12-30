@@ -3,7 +3,7 @@ use super::{
     cli_contract::{OFFLINE_COMMANDS, OPTIONS, OptionKind},
 };
 
-pub(crate) fn render_help() -> String {
+pub fn render_help() -> String {
     let defaults = CliOptions::default();
     let mut text = String::from(
         "Usage: oasis7_chain_runtime [options]\n\nStarts standalone chain/node runtime with status HTTP endpoints.\n\nUtility commands (before local Node/services):\n",

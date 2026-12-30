@@ -53,7 +53,7 @@ fn path_at(cwd: &Path, path: &Path) -> PathBuf {
     }
 }
 
-pub(super) fn into_options(
+pub fn into_options(
     config: DevelopmentNodeConfigV1,
     require_provider: bool,
 ) -> Result<CliOptions, String> {
@@ -374,7 +374,7 @@ pub(super) fn into_options(
     Ok(o)
 }
 
-pub(super) fn from_options(o: &CliOptions) -> Result<DevelopmentNodeConfigV1, String> {
+pub fn from_options(o: &CliOptions) -> Result<DevelopmentNodeConfigV1, String> {
     if o.network_tier_manifest_path.is_some()
         || o.loaded_network_tier_manifest.is_some()
         || o.genesis_validator_registry_path.is_some()

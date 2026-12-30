@@ -83,16 +83,16 @@ pub(super) fn dispatch_with_reads<'a>(
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct IdentityReceipt {
-    pub(super) schema_version: &'static str,
-    pub(super) node_id: String,
-    pub(super) peer_id: String,
-    pub(super) key_path: String,
-    pub(super) key_sha256: String,
-    pub(super) key_size_bytes: u64,
-    pub(super) key_mode: u32,
-    pub(super) key_uid: u32,
-    pub(super) key_gid: u32,
+pub struct IdentityReceipt {
+    pub schema_version: &'static str,
+    pub node_id: String,
+    pub peer_id: String,
+    pub key_path: String,
+    pub key_sha256: String,
+    pub key_size_bytes: u64,
+    pub key_mode: u32,
+    pub key_uid: u32,
+    pub key_gid: u32,
 }
 
 pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
@@ -106,10 +106,7 @@ pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String>
     Ok(())
 }
 
-pub(super) fn build_identity_receipt(
-    config_dir: &Path,
-    node_id: &str,
-) -> Result<IdentityReceipt, String> {
+pub fn build_identity_receipt(config_dir: &Path, node_id: &str) -> Result<IdentityReceipt, String> {
     let (root_keypair, key_path) =
         node_keypair_config::read_existing_node_keypair_in_secure_config_dir(config_dir)?;
     let libp2p_keypair = derive_node_libp2p_identity_keypair_config(node_id, &root_keypair)?;
