@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPixelWorldBevyBridge } from "./pixel_world_bevy_bridge.js";
 import { PixelWorldTacticalRadar } from "./pixel_world_radar_minimap.jsx";
-import { formatLocalizedTargetResources } from "./viewer_targets_panel.jsx";
+import { formatLocalizedTargetResources, formatReadableCardResources } from "./viewer_targets_panel.jsx";
 import { HEAVY_UI_TEST_TIMEOUT_MS } from "./pixel_world_host_test_support.jsx";
 
 afterEach(() => {
@@ -132,11 +132,15 @@ describe("Round 13 Pixel World depot capacity gauges, mineral tags, radar click-
     expect(panned[0][1]).toBeCloseTo((32.5 - 12) / 82, 3);
   });
 
-  it("formats localized Chinese resources while preserving English fallback renderer", () => {
-    const fallback = (res) => Object.entries(res || {}).map(([k, v]) => `${k}:${v}`).join(" · ");
+  it("formats localized Chinese resources while preserving English fallback renderer and unwrapping runtime amounts containers", () => {
+    const fallback = (res) => Object.entries(res || {}).map(([k, v]) => `${k}:${v}`).join(" · ") || "-";
     expect(formatLocalizedTargetResources({ electricity: 42, repair_kit: 4 }, "zh", fallback)).toBe("电力 ×42 · 维修组件 ×4");
     expect(formatLocalizedTargetResources({}, "zh", fallback)).toBe("暂无库存");
+    expect(formatLocalizedTargetResources({ amounts: {} }, "zh", fallback)).toBe("暂无库存");
+    expect(formatLocalizedTargetResources({ amounts: { electricity: 42, repair_kit: 4 } }, "zh", fallback)).toBe("电力 ×42 · 维修组件 ×4");
     expect(formatLocalizedTargetResources({ electricity: 42, repair_kit: 4 }, "en", fallback)).toBe("electricity:42 · repair_kit:4");
+    expect(formatReadableCardResources({ amounts: {} }, "en", fallback)).toBe("No resources reported");
+    expect(formatReadableCardResources({ amounts: { electricity: 42, repair_kit: 4 } }, "en", fallback)).toBe("Electricity ×42 · Repair Kit ×4");
   });
 
   it("upgrades Targets facilities tab/spatial pills and Command location station hub + inline agent switcher", async () => {

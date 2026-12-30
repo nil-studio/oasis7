@@ -286,7 +286,7 @@ describe("Viewer Round-4 Slice 3 (#11454: B4, A6, U3, U4)", () => {
     const { container: zhContainer } = render(() => (
       <PixelWorldHostDiagnostics {...baseProps} locale={() => "zh"} />
     ));
-    expect(zhContainer.textContent).toContain("Renderer 诊断");
+    expect(zhContainer.textContent).toContain("画面渲染诊断");
     expect(zhContainer.textContent).not.toContain("NaN");
     expect(zhContainer.textContent).not.toContain("undefined");
   });
