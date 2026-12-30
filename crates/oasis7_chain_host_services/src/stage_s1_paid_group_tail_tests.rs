@@ -168,13 +168,13 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     };
     let raw = sign(90);
     let certificate = cert.encode();
-    assert_paid_group_tail_err(
+    crate::assert_nonempty_err(
         &authority.authorize_resume_original(&sign(91), &certificate),
         "authority .authorize_resume_original(&sign(91), &certificate)",
     );
     let authorized = authority.authorize_resume_original(&raw, &certificate);
     if cert.allowed_scope_mask == SCOPE_GAMEPLAY {
-        assert_paid_group_tail_err(&authorized, "authorized");
+        crate::assert_nonempty_err(&authorized, "authorized");
         assert!(matches!(
             host.resume_records(&query, &active, work, limits, ctx),
             Err(HostAdmissionError::Unauthorized("paid resume session"))
@@ -213,7 +213,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         )
         .unwrap();
     let frames = work.frames;
-    assert_paid_group_tail_err(
+    crate::assert_nonempty_err(
         &host.signed_resume_response(&authorized, &public, &secret, work, limits, ctx),
         "host.signed_resume_response(&authorized, &public, &secret, work, limi...",
     );
@@ -408,7 +408,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     };
     let mut different = raw.clone();
     different.push(b' ');
-    assert_paid_group_tail_err(
+    crate::assert_nonempty_err(
         &verify_response(&expected(&different), &response),
         "verify_response(&expected(&different), &response)",
     );
@@ -617,20 +617,4 @@ pub(super) fn assert_each_build_paid_once(
         .unwrap()
         .unwrap();
     assert_eq!(authority.cumulative_quota_spend, spend);
-}
-
-fn assert_paid_group_tail_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

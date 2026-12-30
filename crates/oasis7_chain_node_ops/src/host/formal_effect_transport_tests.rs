@@ -260,18 +260,12 @@ fn formal_effect_terminal_state_requires_receiver_signed_matching_outcome() {
         EffectDeliveryDriveResultV1::Unknown { .. }
     ));
 
-    let signed_not_found = sign_test_response(
+    let signed_not_found = signed_test_outcome(
         &SigningKey::from_bytes(&[0xC1; 32]),
-        EffectResponseBodyV1 {
-            schema_version: 1,
-            receiver_id: contract.receiver_id.clone(),
-            contract_digest,
-            operation: "query".into(),
-            response_to_digest: "e".repeat(64),
-            effect_request_digest: stable_digest.clone(),
-            identity: effect.identity.clone(),
-            outcome: EffectResponseOutcomeV1::NotFound { complete: true },
-        },
+        &contract,
+        ("query", "e".repeat(64), stable_digest.clone()),
+        effect.identity.clone(),
+        EffectResponseOutcomeV1::NotFound { complete: true },
     );
     assert!(
         verify_response(
@@ -337,18 +331,12 @@ fn formal_effect_retry_revalidates_persisted_not_found_against_exact_query() {
     store
         .begin_query(&effect, &exact_query_digest, &stable_digest)
         .unwrap();
-    let mismatched_not_found = sign_test_response(
+    let mismatched_not_found = signed_test_outcome(
         &SigningKey::from_bytes(&[0xC1; 32]),
-        EffectResponseBodyV1 {
-            schema_version: 1,
-            receiver_id: contract.receiver_id.clone(),
-            contract_digest,
-            operation: "query".into(),
-            response_to_digest: "f".repeat(64),
-            effect_request_digest: stable_digest,
-            identity: effect.identity.clone(),
-            outcome: EffectResponseOutcomeV1::NotFound { complete: true },
-        },
+        &contract,
+        ("query", "f".repeat(64), stable_digest),
+        effect.identity.clone(),
+        EffectResponseOutcomeV1::NotFound { complete: true },
     );
     assert!(
         verify_response(
@@ -392,18 +380,12 @@ fn formal_effect_slow_fragmented_response_retains_unknown_delivery_state() {
         let request_bytes = read_test_http_request(&mut stream).unwrap();
         let request: SignedEffectRequestV1 = serde_cbor::from_slice(&request_bytes).unwrap();
         let rpc_digest = request_digest(&request.body, &request.sender_public_key_hex).unwrap();
-        let response = sign_test_response(
+        let response = signed_test_outcome(
             &server_receiver,
-            EffectResponseBodyV1 {
-                schema_version: 1,
-                receiver_id: server_contract.receiver_id.clone(),
-                contract_digest: server_contract.canonical_digest().unwrap(),
-                operation: "query".into(),
-                response_to_digest: rpc_digest,
-                effect_request_digest: request.body.effect_request_digest,
-                identity: request.body.identity,
-                outcome: EffectResponseOutcomeV1::NotFound { complete: true },
-            },
+            &server_contract,
+            ("query", rpc_digest, request.body.effect_request_digest),
+            request.body.identity,
+            EffectResponseOutcomeV1::NotFound { complete: true },
         );
         let bytes = serde_cbor::to_vec(&response).unwrap();
         let header = format!(
@@ -561,18 +543,12 @@ fn formal_effect_localhost_lost_reply_fresh_store_and_successor_queries_receipt_
                 assert_eq!(body.operation, "query");
                 server_queries.fetch_add(1, Ordering::SeqCst);
                 let query_digest = request_digest(body, &request.sender_public_key_hex).unwrap();
-                let signed = sign_test_response(
+                let signed = signed_test_outcome(
                     &server_receiver_key,
-                    EffectResponseBodyV1 {
-                        schema_version: 1,
-                        receiver_id: server_contract.receiver_id.clone(),
-                        contract_digest: contract_digest.clone(),
-                        operation: "query".into(),
-                        response_to_digest: query_digest,
-                        effect_request_digest: body.effect_request_digest.clone(),
-                        identity: body.identity.clone(),
-                        outcome: EffectResponseOutcomeV1::NotFound { complete: true },
-                    },
+                    &server_contract,
+                    ("query", query_digest, body.effect_request_digest.clone()),
+                    body.identity.clone(),
+                    EffectResponseOutcomeV1::NotFound { complete: true },
                 );
                 write_test_http_response(&mut stream, &signed);
                 continue;
@@ -623,18 +599,12 @@ fn formal_effect_localhost_lost_reply_fresh_store_and_successor_queries_receipt_
                 None => EffectResponseOutcomeV1::NotFound { complete: true },
             };
             let query_digest = request_digest(body, &request.sender_public_key_hex).unwrap();
-            let signed = sign_test_response(
+            let signed = signed_test_outcome(
                 &server_receiver_key,
-                EffectResponseBodyV1 {
-                    schema_version: 1,
-                    receiver_id: server_contract.receiver_id.clone(),
-                    contract_digest: contract_digest.clone(),
-                    operation: "query".into(),
-                    response_to_digest: query_digest,
-                    effect_request_digest: body.effect_request_digest.clone(),
-                    identity: body.identity.clone(),
-                    outcome,
-                },
+                &server_contract,
+                ("query", query_digest, body.effect_request_digest.clone()),
+                body.identity.clone(),
+                outcome,
             );
             write_test_http_response(&mut stream, &signed);
         }
@@ -709,18 +679,12 @@ fn formal_effect_signed_complete_not_found_authorizes_only_same_identity_idempot
                 server_queries.fetch_add(1, Ordering::SeqCst);
                 assert!(completed.is_none());
                 let query_digest = request_digest(body, &request.sender_public_key_hex).unwrap();
-                let response = sign_test_response(
+                let response = signed_test_outcome(
                     &server_receiver,
-                    EffectResponseBodyV1 {
-                        schema_version: 1,
-                        receiver_id: server_contract.receiver_id.clone(),
-                        contract_digest: contract_digest.clone(),
-                        operation: "query".into(),
-                        response_to_digest: query_digest,
-                        effect_request_digest: body.effect_request_digest.clone(),
-                        identity: body.identity.clone(),
-                        outcome: EffectResponseOutcomeV1::NotFound { complete: true },
-                    },
+                    &server_contract,
+                    ("query", query_digest, body.effect_request_digest.clone()),
+                    body.identity.clone(),
+                    EffectResponseOutcomeV1::NotFound { complete: true },
                 );
                 write_test_http_response(&mut stream, &response);
                 continue;
@@ -754,19 +718,13 @@ fn formal_effect_signed_complete_not_found_authorizes_only_same_identity_idempot
                 server_effects.fetch_add(1, Ordering::SeqCst);
                 completed = Some((body.effect_request_digest.clone(), receipt.clone()));
             }
-            let response = sign_test_response(
+            let response = signed_test_outcome(
                 &server_receiver,
-                EffectResponseBodyV1 {
-                    schema_version: 1,
-                    receiver_id: server_contract.receiver_id.clone(),
-                    contract_digest: contract_digest.clone(),
-                    operation: "deliver".into(),
-                    response_to_digest: rpc_digest,
-                    effect_request_digest: body.effect_request_digest.clone(),
-                    identity: body.identity.clone(),
-                    outcome: EffectResponseOutcomeV1::Delivered {
-                        receipt_payload: receipt,
-                    },
+                &server_contract,
+                ("deliver", rpc_digest, body.effect_request_digest.clone()),
+                body.identity.clone(),
+                EffectResponseOutcomeV1::Delivered {
+                    receipt_payload: receipt,
                 },
             );
             write_test_http_response(&mut stream, &response);
@@ -849,18 +807,16 @@ fn formal_effect_signed_not_found_does_not_retry_without_idempotent_post_guarant
         assert_eq!(request.body.operation, "query");
         verify_test_request(&request, &server_contract, &server_contract_digest);
         let query_digest = request_digest(&request.body, &request.sender_public_key_hex).unwrap();
-        let response = sign_test_response(
+        let response = signed_test_outcome(
             &server_receiver,
-            EffectResponseBodyV1 {
-                schema_version: 1,
-                receiver_id: server_contract.receiver_id.clone(),
-                contract_digest: server_contract_digest,
-                operation: "query".into(),
-                response_to_digest: query_digest,
-                effect_request_digest: request.body.effect_request_digest.clone(),
-                identity: request.body.identity.clone(),
-                outcome: EffectResponseOutcomeV1::NotFound { complete: true },
-            },
+            &server_contract,
+            (
+                "query",
+                query_digest,
+                request.body.effect_request_digest.clone(),
+            ),
+            request.body.identity.clone(),
+            EffectResponseOutcomeV1::NotFound { complete: true },
         );
         write_test_http_response(&mut stream, &response);
     });
@@ -891,118 +847,9 @@ fn formal_effect_signed_not_found_does_not_retry_without_idempotent_post_guarant
     ));
 }
 
-fn verify_test_request(
-    request: &SignedEffectRequestV1,
-    contract: &FormalEffectReceiverContractV1,
-    contract_digest: &str,
-) {
-    assert!(
-        contract
-            .authorized_sender_public_keys_hex
-            .contains(&request.sender_public_key_hex)
-    );
-    assert_eq!(request.body.receiver_id, contract.receiver_id);
-    assert_eq!(request.body.contract_digest, contract_digest);
-    assert_eq!(
-        request.body.delivery_key,
-        delivery_identity_key(&request.body.identity).unwrap()
-    );
-    if request.body.operation == "deliver" {
-        assert_eq!(
-            request.body.effect_request_digest,
-            stable_effect_request_digest_fields(
-                &request.body.identity,
-                request.body.intent.as_ref().unwrap(),
-                &request.body.payload_digest,
-                &request.body.target_id,
-                contract_digest,
-            )
-            .unwrap()
-        );
-    } else {
-        assert_eq!(request.body.operation, "query");
-        assert!(valid_digest(&request.body.effect_request_digest));
-        assert!(valid_digest(
-            &request_digest(&request.body, &request.sender_public_key_hex).unwrap()
-        ));
-    }
-    let signature = decode_signature(&request.signature_hex).unwrap();
-    let bytes = serde_cbor::to_vec(&(REQUEST_DOMAIN, &request.body)).unwrap();
-    decode_verifying_key(&request.sender_public_key_hex)
-        .unwrap()
-        .verify_strict(&bytes, &signature)
-        .unwrap();
-}
-
-fn sign_test_response(receiver: &SigningKey, body: EffectResponseBodyV1) -> SignedEffectResponseV1 {
-    let bytes = serde_cbor::to_vec(&(RESPONSE_DOMAIN, &body)).unwrap();
-    SignedEffectResponseV1 {
-        body,
-        signature_hex: hex::encode(receiver.sign(&bytes).to_bytes()),
-    }
-}
-
-fn read_test_http_request(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
-    const MAX_TEST_HEADER: usize = 16 * 1024;
-    let mut header = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        if header.len() >= MAX_TEST_HEADER {
-            return Err("test receiver request header too large".into());
-        }
-        stream
-            .read_exact(&mut byte)
-            .map_err(|error| error.to_string())?;
-        header.push(byte[0]);
-        if header.ends_with(b"\r\n\r\n") {
-            break;
-        }
-    }
-    let text = std::str::from_utf8(&header).map_err(|error| error.to_string())?;
-    let length = text
-        .split("\r\n")
-        .find_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            key.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse::<usize>().ok())
-                .flatten()
-        })
-        .ok_or("test receiver Content-Length missing")?;
-    if length > MAX_HTTP_BODY_BYTES {
-        return Err("test receiver body exceeds bound".into());
-    }
-    let mut body = vec![0; length];
-    stream
-        .read_exact(&mut body)
-        .map_err(|error| error.to_string())?;
-    Ok(body)
-}
-
-fn write_test_http_response(stream: &mut TcpStream, response: &SignedEffectResponseV1) {
-    let body = serde_cbor::to_vec(response).unwrap();
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: application/cbor\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    )
-    .unwrap();
-    stream.write_all(&body).unwrap();
-    stream.flush().unwrap();
-}
-
-fn cbor_record_phase_is(bytes: &[u8], expected: &str) -> bool {
-    let Ok(CborValue::Map(record)) = serde_cbor::from_slice::<CborValue>(bytes) else {
-        return false;
-    };
-    let Some(CborValue::Map(phase)) = record.get(&CborValue::Text("phase".into())) else {
-        return false;
-    };
-    phase.get(&CborValue::Text("state".into())) == Some(&CborValue::Text(expected.into()))
-}
-
-const _: () = {
-    let _ = (
-        FormalEffectDeliveryStore::replace_terminal_response_for_test,
-        super::test_support::LocalEffectReceiverFixture::wait_for_queries,
-    );
+#[path = "formal_effect_transport_test_http_harness.rs"]
+mod test_http_harness;
+use test_http_harness::{
+    cbor_record_phase_is, read_test_http_request, signed_test_outcome, verify_test_request,
+    write_test_http_response,
 };

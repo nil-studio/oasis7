@@ -349,6 +349,70 @@ impl RingServerAllocation for RingFlightCredits {
     }
 }
 
+fn timed_tcp_pair(seconds: u64) -> (TcpStream, TcpStream) {
+    let (socket, peer) = tcp_pair();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(seconds)))
+        .unwrap();
+    (socket, peer)
+}
+
+fn start_slot_handshake<'profile, 'io, 'socket>(
+    client: &mut ClientConnection,
+    socket: &mut TcpStream,
+    transport: &'io mut Timed<'socket>,
+    slot: &'io Admission<'io>,
+    profile: &'profile RingTls13ServerProfile,
+) -> crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake<
+    'profile,
+    'io,
+    'socket,
+> {
+    write_flight_fixture_client_hello(client, socket);
+    let pending =
+        crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake::start(
+            transport, slot, profile,
+        )
+        .unwrap();
+    while client.is_handshaking() {
+        assert_ne!(client.read_tls(socket).unwrap(), 0);
+        client.process_new_packets().unwrap();
+    }
+    pending
+}
+
+fn read_tls_until_closed(client: &mut ClientConnection, socket: &mut TcpStream) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut reply = Vec::new();
+    loop {
+        assert_ne!(client.read_tls(socket).unwrap(), 0);
+        let state = client.process_new_packets().unwrap();
+        let start = reply.len();
+        reply.resize(start + state.plaintext_bytes_to_read(), 0);
+        client.reader().read_exact(&mut reply[start..]).unwrap();
+        if state.peer_has_closed() {
+            return reply;
+        }
+    }
+}
+
+fn read_tls_at_least(
+    client: &mut ClientConnection,
+    socket: &mut TcpStream,
+    min_bytes: usize,
+) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut reply = Vec::new();
+    while reply.len() < min_bytes {
+        assert_ne!(client.read_tls(socket).unwrap(), 0);
+        let state = client.process_new_packets().unwrap();
+        let start = reply.len();
+        reply.resize(start + state.plaintext_bytes_to_read(), 0);
+        client.reader().read_exact(&mut reply[start..]).unwrap();
+    }
+    reply
+}
+
 fn write_flight_fixture_client_hello(client: &mut ClientConnection, socket: &mut TcpStream) {
     while client.wants_write() {
         assert!(client.write_tls(socket).unwrap() > 0);
