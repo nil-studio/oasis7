@@ -1,4 +1,4 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::Serialize;
 
 use super::node_consensus_action::NodeConsensusAction;
@@ -245,9 +245,14 @@ fn verify_message_signature(
         VerifyingKey::from_bytes(&public_key_bytes).map_err(|err| NodeConsensusError {
             reason: format!("parse consensus public key failed: {err}"),
         })?;
+    if verifying_key.is_weak() {
+        return Err(NodeConsensusError {
+            reason: "consensus public key is weak".to_string(),
+        });
+    }
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
-        .verify(&payload, &signature)
+        .verify_strict(&payload, &signature)
         .map_err(|err| NodeConsensusError {
             reason: format!("verify {label} signature failed: {err}"),
         })
@@ -268,5 +273,30 @@ fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], N
         Err(oasis7_proto::HexArrayDecodeError::LengthMismatch { .. }) => Err(NodeConsensusError {
             reason: format!("{label} must be {N}-byte hex"),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_message_signature_rejects_weak_ed25519_public_key() {
+        let mut weak_pk = [0u8; 32];
+        weak_pk[0] = 1;
+        assert!(
+            VerifyingKey::from_bytes(&weak_pk)
+                .expect("identity point")
+                .is_weak()
+        );
+        let err = verify_message_signature(
+            Some(&hex::encode(weak_pk)),
+            Some(&"00".repeat(64)),
+            b"payload".to_vec(),
+            true,
+            "commit",
+        )
+        .expect_err("weak consensus public key must be rejected");
+        assert_eq!(err.reason, "consensus public key is weak");
     }
 }
