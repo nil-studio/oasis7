@@ -100,8 +100,8 @@ fn host_owns_identity_but_does_not_recompute_deltas() {
 mod sandbox {
     use super::*;
     use oasis7_wasm_abi::{
-        ModuleCallCaller, ModuleCallErrorCode, ModuleCallInput, ModuleCallOrigin, ModuleCallRequest,
-        ModuleContext, ModuleLimits, ModuleSandbox, encode_canonical_cbor,
+        ModuleCallCaller, ModuleCallErrorCode, ModuleCallInput, ModuleCallOrigin,
+        ModuleCallRequest, ModuleContext, ModuleLimits, ModuleSandbox, encode_canonical_cbor,
     };
     use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
     use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
@@ -112,27 +112,34 @@ mod sandbox {
     const TARGET: &str = "wasm32-unknown-unknown";
 
     fn build_guest() -> Vec<u8> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let dir = root.join("../oasis7_builtin_wasm_modules/economic_contract_expiry");
+        let cwd = std::env::current_dir().unwrap();
+        let local = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let guest = "crates/oasis7_builtin_wasm_modules/economic_contract_expiry";
+        let dir = cwd
+            .ancestors()
+            .chain(local.ancestors())
+            .map(|root| root.join(guest))
+            .find(|dir| dir.join("Cargo.toml").is_file())
+            .expect("checked out economic contract guest");
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let name = format!("expiry-{}-{nonce}", std::process::id());
+        // keep(raw_temp_dir): exclusive target directory removed before any build assertions.
         let target = std::env::temp_dir().join(name);
         std::fs::create_dir(&target).unwrap();
         let status = Command::new(env!("CARGO"))
             .current_dir(dir)
             .args(["build", "--locked", "--release", "--target", TARGET])
             .env("CARGO_TARGET_DIR", &target)
-            .status()
-            .unwrap();
+            .status();
         let file = target
             .join(TARGET)
             .join("release/oasis7_builtin_wasm_economic_contract_expiry.wasm");
         let bytes = std::fs::read(file);
         std::fs::remove_dir_all(target).unwrap();
-        assert!(status.success());
+        assert!(status.unwrap().success());
         bytes.unwrap()
     }
 
