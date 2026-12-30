@@ -77,6 +77,7 @@ export function BrowserByokSurface(props) {
   function refresh() {
     const value = driver()?.snapshot(); setState(value || null);
     if (value?.code && !["original_action_committed", "original_action_rejected", "original_action_expired"].includes(value.code)) showFailure(value, "game_session");
+    else if (!value?.code) setError("");
   }
   const ownerKey = (owner) => owner?.identityId || owner?.publicKey || "";
   const trustKey = (trusted) => JSON.stringify(trusted || null);
@@ -283,7 +284,7 @@ export function BrowserByokSurface(props) {
         </div></Show>
         <div class="model-connection-panel__actions">
           <button type="button" onClick={() => driver()?.stop()}>{tr("停止新决策", "Stop new decisions")}</button>
-          <button type="button" disabled={state()?.phase === "running"} onClick={() => void act((session) => session.recover(), "executor_recover")}>{tr("只读核对原件", "Look up original operations")}</button>
+          <button type="button" disabled={["unprepared", "stopped", "running", "preparing"].includes(state()?.phase)} onClick={() => void act((session) => session.recover(), "executor_recover")}>{tr("只读核对原件", "Look up original operations")}</button>
           <Show when={modelSource() === "byok" && byokEnabled()}><button type="button" onClick={() => void act((session) => session.forget(), "executor_forget")}>{tr("忘记本机 Key", "Forget local key")}</button></Show>
         </div>
         <p role="status">{tr("运行状态", "Execution state")}: {state()?.phase || "—"}</p>
