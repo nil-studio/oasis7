@@ -115,7 +115,7 @@ fn role_rank(tag: &str) -> Option<u8> {
 }
 
 pub fn decide(input: Input) -> Decision {
-    use Decision::*;
+    use self::Decision::{InvalidPrefix, Rank, ReadBalances, ReadRole, ReadStock};
     match input {
         Input::Factory {
             factory_id,

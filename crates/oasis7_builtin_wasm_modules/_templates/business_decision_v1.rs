@@ -6,7 +6,6 @@ use oasis7_wasm_sdk::{
 };
 
 const INPUT_LIMIT: usize = 65_536;
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn dispatch(bytes: &[u8]) -> Vec<u8> {
     let input = decode_input(bytes).expect("business decision envelope");
