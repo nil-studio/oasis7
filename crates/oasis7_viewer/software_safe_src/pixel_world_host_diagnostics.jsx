@@ -208,7 +208,7 @@ export function PixelWorldHostDiagnostics(props) {
           onToggle={(event) => {
             const open = event.currentTarget.open;
             if (open === Boolean(props.diagnosticsDrawerOpen())) return;
-            if (open) props.setPersistentDiagnosticsDrawerOpen(true);
+            if (open) props.focusController.noteDiagnosticsDrawerSummaryOpen(event.currentTarget);
             else props.focusController.closeDiagnosticsDrawer({ returnFocus: true });
           }}
         >
