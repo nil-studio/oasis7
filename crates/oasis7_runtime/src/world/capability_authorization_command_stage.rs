@@ -48,7 +48,7 @@ pub(in crate::world) mod module_raw;
 #[allow(unused_imports)]
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(all(test, any(feature = "test_tier_full", feature = "wasmtime")))]
 pub(in crate::world) use indexed_sandbox::raw::{PaidRawModuleOutcome, run_ordinary_raw_call};
 #[cfg(all(test, feature = "test_tier_full"))]
 pub(in crate::world) use indexed_sandbox::run_raw_call;

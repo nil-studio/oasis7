@@ -3,13 +3,20 @@
 use super::super::super::build_factory::tests::with_frame;
 use super::super::tests::{CREATOR, PEER, accept, open, settle, world};
 use super::*;
+use crate::domains::decision_guest;
 use crate::domains::institutions::economic_contract_expiry::{
-    Candidate, Expiry,
+    Candidate, Expiry, VERSION,
     tests::sandbox::{guest, invoke},
 };
+use crate::world::capability_authorization_command_stage::{
+    PaidRawModuleOutcome, run_ordinary_raw_call,
+};
 use crate::{EconomicContractFulfillmentKind, WorldEventBody};
-use oasis7_wasm_abi::ModuleCallRequest;
-use oasis7_wasm_executor::WasmExecutor;
+use oasis7_wasm_abi::{
+    ModuleCallErrorCode, ModuleCallRequest,
+    module_raw_output::{ModuleSandboxRawOutputV1, validate_module_output_limits_v1},
+};
+use oasis7_wasm_executor::{WasmExecutor, bounded_worker::WorkerExecutionErrorV1};
 
 const MAX: usize = 1 << 20;
 
@@ -137,6 +144,68 @@ fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
             drop(staged);
             assert_eq!(memory.used(), baseline);
             assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+
+            // Never call a provider inside frame.contribute: the raw callback
+            // itself charges and decodes through this frame's indexed control.
+            let fuel = req.limits.max_gas;
+            for cut in [None, Some(2), None] {
+                let mut attempts = 0;
+                let mut selected = 0;
+                let mut reader = &*frame;
+                let scan = frame.contracts.select_due(MAX, &mut reader, |row, _| {
+                    attempts += 1;
+                    let candidate = Candidate::new(row, now);
+                    req.limits.max_gas = if cut == Some(attempts) { 100 } else { fuel };
+                    req.input = decision_guest::encode(
+                        &req,
+                        VERSION,
+                        "contract-expiry",
+                        now,
+                        &candidate.input(),
+                    );
+                    let used = memory.used();
+                    let outcome =
+                        run_ordinary_raw_call(frame.control, &req, MAX, &mut |sink, poll, work| {
+                            assert!(!poll());
+                            assert!(work(1, req.input.len() as u64));
+                            executor
+                                .call_to(&req, sink)
+                                .map_err(WorkerExecutionErrorV1::Vm)
+                        })
+                        .unwrap();
+                    assert!(memory.used() > used);
+                    match outcome {
+                        PaidRawModuleOutcome::Output(output) => {
+                            validate_module_output_limits_v1(&req, output.output()).unwrap();
+                            let decision = candidate.consume(output.output()).unwrap();
+                            selected += usize::from(decision.is_some());
+                            drop(output);
+                            assert_eq!(memory.used(), used);
+                            Ok(decision)
+                        }
+                        PaidRawModuleOutcome::Vm(failure) => {
+                            assert_eq!(cut, Some(attempts));
+                            assert_eq!(failure.failure().code, ModuleCallErrorCode::OutOfFuel);
+                            drop(failure);
+                            assert_eq!(memory.used(), used);
+                            Err(invalid())
+                        }
+                    }
+                });
+                if cut.is_some() {
+                    assert!(scan.is_err());
+                    assert_eq!((attempts, selected), (2, 1));
+                } else {
+                    let due = scan.unwrap();
+                    assert_eq!((attempts, selected), (4, 2));
+                    assert_eq!(due.len(), events.len());
+                    for (item, expected) in due.iter().zip(&events) {
+                        assert_eq!(&*item.event, expected);
+                    }
+                }
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+            }
 
             // Trap after one selected event. No partial vector may escape.
             let mut attempted = 0;
