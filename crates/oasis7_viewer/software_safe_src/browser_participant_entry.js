@@ -393,6 +393,20 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const { originalRaw, correlationRaw, lookupRaw } = material;
     const formal = discovery.phase_capabilities.formal_participant_lookup === true;
     if (!formal && (record.formalRegistration || record.registrationFormalLookup)) fail("participant_discovery_mismatch");
+    if (record.registrationTerminalReply && (!formal || record.registrationFormalLookup)) {
+      const raw = checkedLookup(material, record.registrationTerminalReply, record.registrationFormalLookup);
+      const state = decoded(field(raw, ["outcome", "status"]));
+      if (!terminalDisposition(state)) fail("participant_storage_corrupt");
+      if (state !== "committed") {
+        if (["rejected", "expired"].includes(state)) fail(state === "expired" ? "participant_registration_expired" : "participant_registration_rejected");
+        fail("participant_storage_corrupt");
+      }
+      validate("participant_receipt", record.owner.request, raw);
+      const receipt = decoded(field(raw, ["outcome", "receipt"]));
+      if (receipt.owner_public_key !== ownerSigner.publicKeyHex || receipt.account_id !== accountId) fail("participant_owner_mismatch");
+      canonicalAgentId = receipt.agent_id;
+      return receipt;
+    }
     const formalRaw = formal ? await formalRequest(lookupRaw) : undefined;
     const response = await transport.gatewayCall("/participant/lookup", null, { rawBody: formalRaw ?? lookupRaw, beforeSend: active });
     const candidate = checkedLookup(material, response, formalRaw);
