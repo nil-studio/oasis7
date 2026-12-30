@@ -17,7 +17,7 @@ import { createViewerSelectionProjectionModule } from "./viewer_selection_projec
 import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
 
 describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotspot Escape Persistence, Layer Filter Isolation & Explorer Control (P1-P6)", () => {
-  it("P1 & P3: aligns DOM hit targets with live runtime camera telemetry, cycles repeated pointer clicks while preserving direct keyboard/distinct-button selection, and syncs controlled legend resets", () => {
+  it("P1 & P3: aligns DOM hit targets with live runtime camera telemetry, cycles repeated pointer clicks (including 2-agent co-located pairs) while preserving direct keyboard/distinct-button selection, and syncs controlled legend resets", () => {
     const [selection, setSelection] = createSignal(null);
     const [controlledLegend, setControlledLegend] = createSignal(null);
     const sharedPos = { x_cm: 5000, y_cm: 4000, z_cm: 0 };
@@ -105,20 +105,35 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     expect(agentBtn).not.toBeDisabled();
     expect(locBtn).not.toBeDisabled();
 
-    // Panning camera far offscreen via core.updatePixelWorldRuntimeMeta disables offscreen hit targets
+    // 2-agent-only co-located pair (spread by [-18, -18] and [18, -18] decorative offsets) still cycles cleanly by anchorX/anchorY!
+    const [pairSel, setPairSel] = createSignal(null);
     const unmountedHitView = render(() => (
       <div style={{ width: "960px", height: "540px" }}>
         <PixelWorldCanvasAgentHitTargets
           locale={() => "en"}
-          renderState={renderState}
-          selection={selection}
+          renderState={() => ({
+            world_bounds: worldBounds,
+            agents: [
+              { id: "agent-a", label: "Scout A", pos: sharedPos },
+              { id: "agent-b", label: "Scout B", pos: sharedPos },
+            ],
+            module_visual_entities: [],
+          })}
+          selection={pairSel}
           onHover={() => {}}
-          onSelect={(sel) => setSelection(sel)}
+          onSelect={(sel) => setPairSel(sel)}
         />
       </div>
     ));
+    const pairBtnA = unmountedHitView.container.querySelector('[data-agent-id="agent-a"]');
+    fireEvent.click(pairBtnA);
+    expect(pairSel()).toEqual({ kind: "agent", id: "agent-a" });
+    fireEvent.click(pairBtnA);
+    expect(pairSel()).toEqual({ kind: "agent", id: "agent-b" });
+
+    // Panning camera far offscreen via core.updatePixelWorldRuntimeMeta disables offscreen hit targets
     core.updatePixelWorldRuntimeMeta({ camera: { zoom: 3, pan_x_px: 2500, pan_y_px: 2500 } });
-    expect(unmountedHitView.container.querySelector('[data-agent-id="agent-a"]')).toBeDisabled();
+    expect(pairBtnA).toBeDisabled();
     core.updatePixelWorldRuntimeMeta({ camera: null });
 
     unmountedHitView.unmount();

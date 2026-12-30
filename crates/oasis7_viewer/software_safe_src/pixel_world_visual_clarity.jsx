@@ -22,7 +22,7 @@ const FRAGMENT_TERRAIN_PALETTE = {
   unknown: [148, 163, 184],
 };
 
-const COLOCATED_CLUSTER_RADIUS_PX = 28;
+const COLOCATED_CLUSTER_RADIUS_PX = 24;
 const AGENT_MARKER_OFFSETS = [[-18, -18], [18, -18], [-18, 18], [18, 18], [0, -30], [0, 30], [-30, 0], [30, 0], [-28, -28], [28, 28]];
 const MODULE_MARKER_OFFSETS = [[0, 0], [-12, -12], [12, -12], [-12, 12], [12, 12], [-24, 0], [24, 0], [0, -24], [0, 24]];
 
@@ -165,10 +165,7 @@ export function resolveColocatedClickTarget(clickedRef, candidates, currentSelec
     return clickedRef;
   }
   const opts = typeof options === "boolean" ? { reverse: options } : (options || {});
-  if (opts.keyboard) {
-    return clickedRef;
-  }
-  if (opts.repeatedSameTarget === false && !pixelWorldSelectionMatches(currentSelection, clickedRef.kind, clickedRef.id)) {
+  if (opts.keyboard || opts.repeatedSameTarget === false) {
     return clickedRef;
   }
   const origin = candidates.find((entry) => entry.kind === clickedRef.kind && entry.id === clickedRef.id);
@@ -291,7 +288,7 @@ function buildClusterCandidates(vs, cam, stageSize, isLayerEnabled, includeLocat
     if (!item?.id || !item?.pos || !isLayerEnabled(layerKey)) return;
     const projected = projectWorldEntityPoint(item.pos, bounds, cam || { zoom: 1, pan_x_px: 0, pan_y_px: 0 }, stageSize, offsetPx);
     if (projected && (!cam || projected.visible)) {
-      entries.push({ kind, id: item.id, point: { x: projected.x, y: projected.y } });
+      entries.push({ kind, id: item.id, point: { x: projected.anchorX, y: projected.anchorY } });
     }
   };
   vs.agents.slice(0, 64).forEach((agent, idx) => pushItem("agent", "agent", agent, agentMarkerOffset(idx)));
