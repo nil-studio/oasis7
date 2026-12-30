@@ -176,6 +176,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "organizations",
         "crates/oasis7_world_state/src/world_rules/organization/organization_lifecycle_census.rs",
     ),
+    (
+        "industrial.factory_service",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/factory_service_admission.rs",
+    ),
+    (
+        "industrial.material_quote",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/economy_emit.rs",
+    ),
+    (
+        "industrial.recipe_inputs",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs",
+    ),
 ];
 
 fn check_candidates(root: &Path, published: &Tokens) -> BTreeMap<String, String> {
