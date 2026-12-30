@@ -20,12 +20,6 @@ ed25519-dalek = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[target.'cfg(unix)'.dev-dependencies]
-polling = "3.11.0"
-
-[target.'cfg(windows)'.dev-dependencies]
-polling = "3.11.0"
-
 [package.metadata.ci]
 schema_version = 1
 ring = "L1"

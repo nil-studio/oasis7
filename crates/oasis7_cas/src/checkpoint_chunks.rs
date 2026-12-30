@@ -12,7 +12,7 @@ use std::{
     io::{self, Read, Seek},
 };
 
-pub const CHECKPOINT_CHUNK_BYTES: usize = 256 * 1024;
+pub(crate) const CHECKPOINT_CHUNK_BYTES: usize = 256 * 1024;
 // RootSetV1 accepts world identifiers up to 256 encoded bytes.
 const MAX_CHECKPOINT_WORLD_ID_BYTES: usize = 256;
 const MAX_CHECKPOINT_PIN_COMPONENT_BYTES: usize = 255;
