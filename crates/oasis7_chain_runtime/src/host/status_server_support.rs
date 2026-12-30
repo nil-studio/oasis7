@@ -697,7 +697,7 @@ fn read_complete_status_http_request(stream: &mut TcpStream) -> Result<Vec<u8>, 
     }
 }
 
-pub(super) fn status_http_request_is_complete(request: &[u8]) -> Result<bool, String> {
+pub fn status_http_request_is_complete(request: &[u8]) -> Result<bool, String> {
     let Some(header_end) = request
         .windows(4)
         .position(|window| window == b"\r\n\r\n")

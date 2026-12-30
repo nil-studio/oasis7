@@ -102,6 +102,15 @@
       },
       {
         "package": "oasis7_chain_runtime",
+        "target_kind": "test",
+        "target_name": "host_cli_and_peer_record",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8500
+      },
+      {
+        "package": "oasis7_chain_runtime",
         "target_kind": "lib",
         "target_name": "oasis7_chain_runtime",
         "variant": "required",

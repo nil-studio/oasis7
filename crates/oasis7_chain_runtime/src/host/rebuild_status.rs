@@ -16,70 +16,70 @@ const MAX_REBUILD_PROOF_FILE_BYTES: u64 = 512 * 1024;
 const REBUILD_PROOF_SCHEMA: &str = "oasis7.rebuild_proof.v1";
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildStatusResponse {
-    pub(super) schema_version: &'static str,
-    pub(super) observed_at_unix_ms: i64,
-    pub(super) ok: bool,
-    pub(super) liveness: RebuildLiveness,
-    pub(super) readiness: RebuildReadiness,
-    pub(super) heights: RebuildHeights,
-    pub(super) network_head: RebuildNetworkHead,
-    pub(super) checkpoint: Option<RebuildCheckpoint>,
-    pub(super) local_peer_id: String,
-    pub(super) connected_peers: Vec<String>,
-    pub(super) connected_peer_count: usize,
-    pub(super) proof: RebuildProofEnvelope,
+pub struct RebuildStatusResponse {
+    pub schema_version: &'static str,
+    pub observed_at_unix_ms: i64,
+    pub ok: bool,
+    pub liveness: RebuildLiveness,
+    pub readiness: RebuildReadiness,
+    pub heights: RebuildHeights,
+    pub network_head: RebuildNetworkHead,
+    pub checkpoint: Option<RebuildCheckpoint>,
+    pub local_peer_id: String,
+    pub connected_peers: Vec<String>,
+    pub connected_peer_count: usize,
+    pub proof: RebuildProofEnvelope,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildLiveness {
-    pub(super) running: bool,
-    pub(super) last_error: Option<String>,
+pub struct RebuildLiveness {
+    pub running: bool,
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildReadiness {
-    pub(super) status: &'static str,
-    pub(super) failed_gates: Vec<String>,
+pub struct RebuildReadiness {
+    pub status: &'static str,
+    pub failed_gates: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildHeights {
-    pub(super) committed_height: u64,
-    pub(super) network_committed_height: u64,
-    pub(super) last_execution_height: u64,
+pub struct RebuildHeights {
+    pub committed_height: u64,
+    pub network_committed_height: u64,
+    pub last_execution_height: u64,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildNetworkHead {
-    pub(super) source: String,
-    pub(super) decision: String,
-    pub(super) height: Option<u64>,
-    pub(super) block_hash: Option<String>,
-    pub(super) execution_block_hash: Option<String>,
-    pub(super) execution_state_root: Option<String>,
-    pub(super) observed_peer_count: usize,
-    pub(super) fresh_peer_count: usize,
+pub struct RebuildNetworkHead {
+    pub source: String,
+    pub decision: String,
+    pub height: Option<u64>,
+    pub block_hash: Option<String>,
+    pub execution_block_hash: Option<String>,
+    pub execution_state_root: Option<String>,
+    pub observed_peer_count: usize,
+    pub fresh_peer_count: usize,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildCheckpoint {
-    pub(super) schema_version: u32,
-    pub(super) checkpoint_id: String,
-    pub(super) world_id: String,
-    pub(super) height: u64,
-    pub(super) execution_block_hash: String,
-    pub(super) execution_state_root: String,
-    pub(super) manifest_hash: String,
+pub struct RebuildCheckpoint {
+    pub schema_version: u32,
+    pub checkpoint_id: String,
+    pub world_id: String,
+    pub height: u64,
+    pub execution_block_hash: String,
+    pub execution_state_root: String,
+    pub manifest_hash: String,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildProofEnvelope {
-    pub(super) schema_version: &'static str,
-    pub(super) signer_id: String,
-    pub(super) signer_public_key_hex: String,
-    pub(super) signed_payload_sha256: String,
-    pub(super) signature_hex: String,
+pub struct RebuildProofEnvelope {
+    pub schema_version: &'static str,
+    pub signer_id: String,
+    pub signer_public_key_hex: String,
+    pub signed_payload_sha256: String,
+    pub signature_hex: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,14 +157,14 @@ struct RebuildProofEnvelopeWire {
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct RebuildProofVerificationReceipt {
+pub struct RebuildProofVerificationReceipt {
     schema_version: &'static str,
     proof_schema_version: &'static str,
     signer_id: String,
     signer_public_key_hex: String,
     signed_payload_sha256: String,
-    pub(super) local_peer_id: String,
-    pub(super) proof_sha256: String,
+    pub local_peer_id: String,
+    pub proof_sha256: String,
     verified: bool,
 }
 
@@ -185,7 +185,7 @@ struct RebuildProofClaims<'a> {
     connected_peer_count: usize,
 }
 
-pub(super) fn build_rebuild_status_with_signer(
+pub fn build_rebuild_status_with_signer(
     snapshot: NodeSnapshot,
     network: ReplicationNetworkDebugSnapshot,
     checkpoint: Option<ExecutionCheckpointStatusEvidence>,
@@ -363,7 +363,7 @@ fn sign_rebuild_proof(
     })
 }
 
-pub(super) fn verify_rebuild_proof(response: &RebuildStatusResponse) -> Result<(), String> {
+pub fn verify_rebuild_proof(response: &RebuildStatusResponse) -> Result<(), String> {
     if response.proof.schema_version != REBUILD_PROOF_SCHEMA {
         return Err("unsupported rebuild proof schema".to_string());
     }
@@ -391,7 +391,7 @@ pub(super) fn verify_rebuild_proof(response: &RebuildStatusResponse) -> Result<(
 /// Verify a bounded proof file independently of the HTTP producer. The
 /// expected signer values are deployment-truth inputs; they are never taken
 /// from the proof itself.
-pub(super) fn verify_rebuild_proof_file(
+pub fn verify_rebuild_proof_file(
     path: &Path,
     trusted_signer_id: &str,
     trusted_public_key_hex: &str,
@@ -461,7 +461,7 @@ pub(super) fn verify_rebuild_proof_file(
     })
 }
 
-pub(super) fn run_verify<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), String> {
+pub fn run_verify<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), String> {
     let mut proof_path = None;
     let mut trusted_signer_id = None;
     let mut trusted_public_key_hex = None;
