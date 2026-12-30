@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="../deck.css?v=20261230-ux-convergence" />
   </head>
   <body>
+    <a class="skip-link" href="#deck-main">Skip to slides</a>
     <div class="deck-chrome">
       <a class="deck-brand" href="../../en/index.html">
         <span class="deck-brand-mark"></span>
@@ -46,13 +47,13 @@
       <span class="deck-status-chip">limited playable technical preview</span>
     </div>
 
-    <div class="deck-mobile-nav" aria-label="Mobile slide navigation">
+    <div class="deck-mobile-nav" role="group" aria-label="Mobile slide navigation">
       <button type="button" data-deck-prev aria-label="Previous slide">‹</button>
-      <span data-deck-count>1 / 12</span>
+      <span data-deck-count aria-live="polite" aria-atomic="true">1 / 12</span>
       <button type="button" data-deck-next aria-label="Next slide">›</button>
     </div>
 
-    <div class="reveal">
+    <main id="deck-main" class="reveal" tabindex="-1">
       <div class="slides">
         <section class="slide cover-slide" data-background-gradient="linear-gradient(140deg, #07111a 0%, #081f27 52%, #05161d 100%)">
           <div class="slide-shell">
@@ -383,7 +384,7 @@
           </div>
         </section>
       </div>
-    </div>
+    </main>
 
     <script src="../../vendor/reveal.js/dist/reveal.js"></script>
     <script>
@@ -406,6 +407,10 @@
       });
 
       deck.initialize();
+      document.querySelector(".skip-link")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        document.getElementById("deck-main")?.focus();
+      });
 
       const mobileCount = document.querySelector("[data-deck-count]");
       const mobilePrev = document.querySelector("[data-deck-prev]");

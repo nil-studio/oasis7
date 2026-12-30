@@ -160,7 +160,7 @@ impl ReceiveUsage for UsageReceiver<'_> {
                 "usage final cancellation",
             ));
         }
-        // #9410: zero remaining Store fuel can describe a successful
+        // Zero remaining Store fuel can describe a successful
         // but saturated measurement. It is not sufficient evidence of
         // exact logical usage for the new rule-plan settlement path.
         // Preserve the legacy worker path; refuse before any publication.

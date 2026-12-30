@@ -51,7 +51,7 @@ fn config(
 
 #[cfg(unix)]
 fn tcp_peer_address(network: &Libp2pNetwork) -> Multiaddr {
-    wait_until(
+    crate::wait_until(
         "TCP receiver test listener",
         Instant::now() + Duration::from_secs(10),
         || !network.listening_addrs().is_empty(),
@@ -66,7 +66,7 @@ fn tcp_peer_address(network: &Libp2pNetwork) -> Multiaddr {
 
 #[cfg(unix)]
 fn connect(network: &Libp2pNetwork, peer: PeerId) {
-    wait_until(
+    crate::wait_until(
         "TCP peer connection",
         Instant::now() + Duration::from_secs(10),
         || network.connected_peers().contains(&peer),
@@ -256,7 +256,7 @@ fn tcp_dht_receiver_persists_v2_floor_across_restart_and_allows_higher_sequence(
     Libp2pNetwork::initialize_peer_record_publication(&receiver_config)
         .expect("initialize independent V2 publisher for strict receiver startup");
     // Network shutdown may release the original receiver lock asynchronously.
-    wait_until(
+    crate::wait_until(
         "receiver policy upgrade after shutdown",
         Instant::now() + Duration::from_secs(5),
         || Libp2pNetwork::upgrade_peer_record_receiver(&receiver_config).is_ok(),

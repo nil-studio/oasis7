@@ -1,5 +1,5 @@
 import { browserGameDiagnostic } from "./browser_game_diagnostics.js";
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, createUniqueId } from "solid-js";
 import { BrowserModelConnectionPanel } from "./browser_model_connection_panel.jsx";
 import { BrowserDeviceModelPanel } from "./browser_device_model_panel.jsx";
 import { createBrowserModelStore } from "./browser_model_store.js";
@@ -10,6 +10,11 @@ import { BrowserFirstDelegation } from "./browser_first_delegation.jsx";
 import { BrowserFirstSessionPane } from "./browser_first_session_pane.jsx";
 
 export function BrowserByokSurface(props) {
+  const uid = createUniqueId();
+  const formalGoalHintId = `byok-formal-goal-hint-${uid}`;
+  const prepareEntryHintId = `byok-prepare-entry-hint-${uid}`;
+  const registerExecutorHintId = `byok-register-executor-hint-${uid}`;
+  const startAgentHintId = `byok-start-agent-hint-${uid}`;
   const read = (value) => typeof value === "function" ? value() : value;
   const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
   const [driver, setDriver] = createSignal(null), [state, setState] = createSignal(null);
@@ -228,9 +233,18 @@ export function BrowserByokSurface(props) {
               <p role="status">{tr("含格式的目标字节数", "Encoded goal bytes")} {goalContentBytes(goal())} / 4096</p>
               <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy()} onChange={event => setEntryConsent(event.currentTarget.checked)} />
                 {tr("我确认将目标正文保留在本机和主节点的私有存储中，仅公开目标引用。发布不会启动生产。", "Keep the goal text on this device and in private storage on the primary node. Publish only its reference. This does not start production.")}</label>
-              <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096} onClick={() => void publishFirstGoal()}>
+              <button type="button" aria-busy={entryBusy() ? "true" : undefined} aria-describedby={(!entryBusy() && (!entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096)) ? formalGoalHintId : undefined} disabled={entryBusy() || !entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096} onClick={() => void publishFirstGoal()}>
                 {entryState().goal ? tr("继续发布原目标", "Continue with retained goal") : tr("发布任务目标", "Publish task goal")}
               </button>
+              <Show when={!entryBusy() && (!entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096)}>
+                <p id={formalGoalHintId} class="model-connection-panel__hint" data-testid="byok-formal-goal-hint">
+                  {!goal().trim()
+                    ? tr("请先填写上方任务目标，并勾选私有存储确认项。", "Enter a task goal above and check the private storage confirmation box first.")
+                    : goalContentBytes(goal()) > 4096
+                      ? tr("任务目标超出 4096 字节上限，请精简后再发布。", "Task goal exceeds the 4096-byte limit; shorten it before publishing.")
+                      : tr("请先勾选上方私有存储确认项，再发布任务目标。", "Check the private storage confirmation box above to publish the task goal.")}
+                </p>
+              </Show>
             </Show>
             <Show when={!entryState().formalGoal && entryState()?.state === "formal_task_readonly"}>
               <p>{tr("正式地图暂未开放目标发布与生产。", "Goal publication and production are unavailable on this map.")}</p>
@@ -243,9 +257,9 @@ export function BrowserByokSurface(props) {
             <label>{tr("任务目标", "Task goal")}<textarea aria-label={tr("任务目标", "Task goal")} value={goal()} maxlength="8192" disabled={entryBusy() || Boolean(entryState()?.state === "unsent" && entryState()?.goal)} onInput={(event) => { setGoal(event.currentTarget.value); setEntryConsent(false); }} /></label>
             <p role="status">{tr("目标按 UTF-8 字节计量", "Goal size in UTF-8 bytes")}: {goalBytes()} / 8192</p>
             <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy() || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state)} onChange={(event) => setEntryConsent(event.currentTarget.checked)} />{tr("确认使用当前本机玩家身份登记或核对本账号原绑定，仅为缺失任务或目标使用上述目标；已有任务目标保持原状，原绑定不符时停止，不替换 Agent。", "Confirm registration or verification of this account's binding with the current browser owner identity and use this goal only for a missing Task or goal. Preserve an existing task goal. Stop on an owner mismatch; never replace the Agent.")}</label>
-            <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending", "unsent"].includes(entryState()?.state)} onClick={() => void prepareEntry()}>{tr("准备玩家、Agent 与任务", "Prepare player, Agent and Task")}</button>
+            <button type="button" aria-busy={entryBusy() ? "true" : undefined} aria-describedby={(entryState()?.state !== "unsent" && (entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state))) ? prepareEntryHintId : undefined} disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending", "unsent"].includes(entryState()?.state)} onClick={() => void prepareEntry()}>{tr("准备玩家、Agent 与任务", "Prepare player, Agent and Task")}</button>
             <Show when={entryState()?.state !== "unsent" && (entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state))}>
-              <p class="model-connection-panel__hint" data-testid="byok-prepare-entry-hint">
+              <p id={prepareEntryHintId} class="model-connection-panel__hint" data-testid="byok-prepare-entry-hint">
                 {["failed", "owner_mismatch", "pending"].includes(entryState()?.state)
                   ? tr("当前入口存在未确认或冲突状态，请先只读核对账号入口原件。", "Entry has an unconfirmed or mismatched state; inspect account entry originals first.")
                   : !goal().trim()
@@ -291,7 +305,14 @@ export function BrowserByokSurface(props) {
         <button type="button" disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
         <Show when={!entryState()?.formalInspection || entryState()?.state === "formal_executor_setup"}>
         <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{entryState()?.formalInspection ? tr("确认任务并首次登记本机执行身份，不接管其他设备。", "Confirm this task and register this browser without replacing another executor.") : tr("确认核对既有任务并授权此浏览器执行身份；若已有其他执行方，明确同意切换。", "Confirm the existing task and authorize this browser executor; explicitly switch if another executor is bound.")}</label>
-        <button type="button" disabled={!state()?.fence || !confirm() || ["running", "preparing"].includes(state()?.phase)} onClick={() => { const confirmedFence = state()?.fence; setConfirm(false); void act((session) => session.prepare({ takeover: !entryState()?.formalInspection, confirmedFence }), "executor_prepare"); }}>{tr("核对任务并登记执行身份", "Check task and register executor")}</button>
+        <button type="button" aria-describedby={(!["running", "preparing"].includes(state()?.phase) && (!state()?.fence || !confirm())) ? registerExecutorHintId : undefined} disabled={!state()?.fence || !confirm() || ["running", "preparing"].includes(state()?.phase)} onClick={() => { const confirmedFence = state()?.fence; setConfirm(false); void act((session) => session.prepare({ takeover: !entryState()?.formalInspection, confirmedFence }), "executor_prepare"); }}>{tr("核对任务并登记执行身份", "Check task and register executor")}</button>
+        <Show when={!["running", "preparing"].includes(state()?.phase) && (!state()?.fence || !confirm())}>
+          <p id={registerExecutorHintId} class="model-connection-panel__hint" data-testid="byok-register-executor-hint">
+            {!state()?.fence
+              ? tr("请先点击「只读核对当前任务」获取已核对任务围栏，再确认登记执行身份。", "Click Inspect current task first to load the verified task fence before registering this browser executor.")
+              : tr("请勾选上方执行身份确认项，再完成本机执行身份登记。", "Check the executor confirmation box above to register this browser executor.")}
+          </p>
+        </Show>
         </Show>
         <Show when={state()?.phase === "formal_bound"}>
           <p role="status">{tr("已核对本机执行身份。当前可查看正式起步方案，生产操作尚未开放。", "Browser executor verified. Starter details are available. Production is still disabled.")}</p>
@@ -306,7 +327,7 @@ export function BrowserByokSurface(props) {
         <Show when={modelSource() !== "manual" && !props.firstSession && !entryState()?.formalInspection}>
         <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{modelSource() === "device" ? tr("确认上述实际 Agent、任务和目标；仅使用已安装模型的设备资源。每轮最多 8 次、131072 UTF-8 字节预留、120 秒。", "Confirm the actual Agent, Task and goal. Use only installed on-device model resources: at most 8 calls, 131072 reserved UTF-8 bytes and 120 seconds per run.") : tr("确认上述实际 Agent、任务和目标；开始后供应商账户计费。检查与执行共享本站账号最多 8 次调用、131072 token；每次执行输出最多 512 token，本轮 120 秒。", "Confirm the actual Agent, Task and goal above. Starting charges your provider account. Checks and execution share an account limit of 8 calls and 131072 reserved tokens. Each execution call allows 512 output tokens; this run lasts 120 seconds.")}</label>
         <Show when={state()?.phase !== "running" && (!state()?.ready || !modelReady() || !runConsent())}>
-          <p class="model-connection-panel__hint" data-testid="byok-start-agent-hint">
+          <p id={startAgentHintId} class="model-connection-panel__hint" data-testid="byok-start-agent-hint">
             {!state()?.ready
               ? tr("请先只读核对当前任务并完成本机执行身份登记。", "Inspect the current task and register this browser executor first.")
               : !modelReady()
@@ -315,7 +336,7 @@ export function BrowserByokSurface(props) {
           </p>
         </Show>
         <div class="model-connection-panel__actions">
-          <button type="button" disabled={!runConsent() || !state()?.ready || !modelReady() || state()?.phase === "running"} onClick={() => void act((session) => session.start({ modelConfirmed: true }), "executor_start")}>{tr("确认开始 Agent", "Confirm Agent start")}</button>
+          <button type="button" aria-describedby={(state()?.phase !== "running" && (!state()?.ready || !modelReady() || !runConsent())) ? startAgentHintId : undefined} disabled={!runConsent() || !state()?.ready || !modelReady() || state()?.phase === "running"} onClick={() => void act((session) => session.start({ modelConfirmed: true }), "executor_start")}>{tr("确认开始 Agent", "Confirm Agent start")}</button>
         </div></Show>
         <div class="model-connection-panel__actions">
           <button type="button" onClick={() => driver()?.stop()}>{tr("停止新决策", "Stop new decisions")}</button>

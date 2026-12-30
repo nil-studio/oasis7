@@ -104,7 +104,6 @@ ci_storage_acceptance = []
 oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
 url = "2"
-unicode-normalization = "0.1"
 # Signed History fixtures use the existing test authority; no production feature changes.
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
@@ -117,10 +116,7 @@ oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
-tungstenite = "0.30.0"
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
-oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "tracing-log"] }
 
 [target.'cfg(unix)'.dependencies]
 tokio = { version = "1", features = ["rt", "net", "time"] }

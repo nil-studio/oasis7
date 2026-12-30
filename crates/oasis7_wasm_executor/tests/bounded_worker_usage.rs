@@ -165,7 +165,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(higher_sink.calls, 1);
     assert_eq!(higher_sink.bytes, first.bytes);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
-    // #9410: do not admit saturated Store measurements as exact usage.
+    // Do not admit saturated Store measurements as exact usage.
     // CI 49238468195 observed successful execution at both 8 and 7 fuel
     // after an 8-unit high-headroom measurement of this finite guest.
     assert!(actual.fuel_used > 1);

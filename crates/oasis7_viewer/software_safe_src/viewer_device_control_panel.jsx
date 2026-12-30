@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show, createUniqueId } from "solid-js";
 
 const KNOWN_DEVICE_MATERIAL_LABELS = Object.freeze({
   iron_ore: ["铁矿石", "Iron ore"],
@@ -54,7 +54,10 @@ const formatMarketQuote = (rows, t) => (rows || []).map((entry) => {
   const side = entry.side === "buy" ? t("采购", "Buy") : entry.side === "sell" ? t("售出", "Sell") : "";
   const head = [side, `${kindLabel}${amount}`.trim()].filter(Boolean).join(" ");
   if (price != null) return `${head} @ ${price}`;
-  const extra = Object.entries(entry).filter(([k]) => k !== "kind").map(([k, v]) => `${k}: ${v}`).join(" · ");
+  const extra = Object.entries(entry)
+    .filter(([k, v]) => k !== "kind" && v !== null && v !== undefined && typeof v !== "object")
+    .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)
+    .join(" · ");
   return [head, extra].filter(Boolean).join(" · ");
 }).filter(Boolean).join("; ");
 
@@ -77,6 +80,8 @@ export function DeviceControlPanel(props) {
   const [busy, setBusy] = createSignal(false);
   const [viewing, setViewing] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
+  const [codeInvalid, setCodeInvalid] = createSignal(false);
+  const noticeId = `device-control-notice-${createUniqueId()}`;
   let mapToggle;
   const showMap = () => {
     if (viewing()) {
@@ -166,6 +171,7 @@ export function DeviceControlPanel(props) {
         }
         device = parsed;
       } catch {
+        setCodeInvalid(true);
         setNotice(t("交接码格式无效。请粘贴新设备生成的完整交接码 JSON。", "Invalid handover code format. Paste the complete JSON code generated on the new device."));
         return;
       }
@@ -230,7 +236,7 @@ export function DeviceControlPanel(props) {
         {viewing() ? t("返回生产面板", "Back to production") : t("在地图上查看机器人", "Show robot on map")}
       </button>
     </Show>
-    <p role="status">{busy() ? t("正在核对…", "Checking…") : notice()}</p>
+    <p id={noticeId} role="status">{busy() ? t("正在核对…", "Checking…") : notice()}</p>
     <Show when={receipt()?.status === "committed"}>
       <p>{t("已提交至世界", "Committed")} · {t("代次", "Generation")} {receipt().generation} · {t("时刻", "Tick")} {receipt().committed_tick}</p>
       <Show when={receipt().delivery}>{delivery =>
@@ -267,7 +273,7 @@ export function DeviceControlPanel(props) {
                       return;
                     }
                     void Promise.resolve(writeText.call(globalThis.navigator.clipboard, target()))
-                      .then(() => { if (active()) setCopied(true); })
+                      .then(() => { if (active()) { setCopied(true); setNotice(t("已复制交接码。", "Handover code copied.")); } })
                       .catch(() => {
                         if (!active()) return;
                         setCopied(false);
@@ -308,7 +314,7 @@ export function DeviceControlPanel(props) {
               <Show when={!data().current}>
                 <label>{t("授权批数", "Batch allowance")}<input inputmode="numeric" value={batches()} onInput={e => setBatches(e.currentTarget.value)} /></label>
                 <label>{t("到期时刻", "Expires at tick")}<input inputmode="numeric" value={until()} onInput={e => setUntil(e.currentTarget.value)} /></label>
-                <label>{t("目标设备交接码", "Target device code")}<textarea value={code()} onInput={e => setCode(e.currentTarget.value)} /></label>
+                <label>{t("目标设备交接码", "Target device code")}<textarea value={code()} aria-invalid={codeInvalid() ? "true" : undefined} aria-describedby={codeInvalid() ? noticeId : undefined} onInput={e => { setCode(e.currentTarget.value); if (codeInvalid()) { setCodeInvalid(false); setNotice(""); } }} /></label>
                 <button onClick={() => authorize(true)}>{t("核对单次批准", "Review one-time approval")}</button>
                 <button onClick={() => authorize(false)}>{t("核对预授权", "Review preauthorization")}</button>
               </Show>

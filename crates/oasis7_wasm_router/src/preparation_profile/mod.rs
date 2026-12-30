@@ -10,6 +10,4 @@ use crate::{PreparedMatchRule, PreparedSubscription, PreparedSubscriptionFilters
 
 mod generated;
 mod raw_value_profile;
-pub use generated::{
-    PREPARE_PROFILE_FINGERPRINT, PreparePhaseAllocation, ProfileError, prepare_phase_allocation,
-};
+pub use generated::{PREPARE_PROFILE_FINGERPRINT, ProfileError, prepare_phase_allocation};

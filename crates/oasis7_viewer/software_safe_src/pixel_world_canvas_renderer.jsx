@@ -398,6 +398,16 @@ export function PixelWorldCanvasRenderer(props) {
 export function PixelWorldFocusHud(props) {
   let moreControlsRef = null;
   const surface = () => props.renderState().commercial_surface;
+  const [drawerTargets, setDrawerTargets] = createSignal({ command: false, diagnostics: false });
+  const syncDrawerTargets = () => {
+    if (typeof document === "undefined") return;
+    setDrawerTargets({
+      command: Boolean(document.getElementById("viewer-focus-command-drawer")),
+      diagnostics: Boolean(document.getElementById("viewer-focus-diagnostics-drawer")),
+    });
+  };
+  onMount(syncDrawerTargets);
+  createEffect(() => { props.commandOpen?.(); props.diagnosticsOpen?.(); syncDrawerTargets(); });
   const closeMoreControls = (event, { returnFocus = false } = {}) => {
     const details = event?.currentTarget?.closest?.("details") || moreControlsRef;
     if (!details) return;
@@ -454,13 +464,13 @@ export function PixelWorldFocusHud(props) {
           <span>{tr(props.locale(), "阻塞", "Blocker")}</span>
           <strong>{surface().blocker?.label || tr(props.locale(), "暂无阻塞", "No blocker")}</strong>
         </div>
-        <div class="pixel-world-focus-controls" aria-label={tr(props.locale(), "电影视图控制", "Cinematic controls")}>
+        <div class="pixel-world-focus-controls" role="group" aria-label={tr(props.locale(), "电影视图控制", "Cinematic controls")}>
           <Show when={props.legendFilter?.()}>
             <button type="button" class="pixel-world-focus-control pixel-world-focus-control--filter" data-testid="pixel-world-focus-legend-reset" onClick={() => props.onClearLegendFilter?.()}>
               {tr(props.locale(), "✕ 全部图层", "✕ All Layers")}
             </button>
           </Show>
-          <button type="button" class="pixel-world-focus-control pixel-world-focus-control--primary" aria-expanded={props.commandOpen?.() ? "true" : "false"} onClick={props.onOpenCommand}>{tr(props.locale(), "命令与目标", "Command & Target")}</button>
+          <button type="button" class="pixel-world-focus-control pixel-world-focus-control--primary" aria-expanded={props.commandOpen?.() ? "true" : "false"} aria-controls={drawerTargets().command ? "viewer-focus-command-drawer" : undefined} onClick={props.onOpenCommand}>{tr(props.locale(), "命令与目标", "Command & Target")}</button>
           <button id="viewer-focus-exit" type="button" class="pixel-world-focus-control pixel-world-focus-control--quiet" onClick={props.onExit}>{tr(props.locale(), "退出电影视图", "Exit Cinematic")}</button>
           <details
             ref={(el) => { moreControlsRef = el; }}
@@ -475,7 +485,7 @@ export function PixelWorldFocusHud(props) {
           >
             <summary>{tr(props.locale(), "更多控制", "More controls")}</summary>
             <div class="pixel-world-focus-more-controls__menu" role="group" aria-label={tr(props.locale(), "更多电影视图控制", "More cinematic controls")}>
-              <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"} onClick={(event) => { closeMoreControls(event); props.onOpenDiagnostics(event); }}>{tr(props.locale(), "世界状态", "World Status")}</button>
+              <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"} aria-controls={drawerTargets().diagnostics ? "viewer-focus-diagnostics-drawer" : undefined} onClick={(event) => { closeMoreControls(event); props.onOpenDiagnostics(event); }}>{tr(props.locale(), "世界状态", "World Status")}</button>
               <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" onClick={(event) => { closeMoreControls(event); props.onToggleMaximized(event); }}>{props.maximized() ? tr(props.locale(), "还原布局", "Restore Layout") : tr(props.locale(), "最大化", "Maximize")}</button>
             </div>
           </details>

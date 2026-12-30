@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal, createUniqueId } from "solid-js";
 import { MAX_CUSTOM_CALLSIGN_SCALARS, sanitizeCustomCallsign } from "./agent_service_record_model.js";
 import { tr } from "./viewer_i18n.js";
 
@@ -50,10 +50,15 @@ export function AgentServiceRecordBadges(props) {
 }
 
 export function AgentCallsignEditor(props) {
+  const errorId = `callsign-error-${createUniqueId()}`;
   const [draft, setDraft] = createSignal(String(props.currentCallsign || ""));
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  createEffect(() => { void props.agentId; setDraft(String(props.currentCallsign || "")); });
+  createEffect(() => {
+    void props.agentId;
+    setDraft(String(props.currentCallsign || ""));
+    setError("");
+  });
 
   const submit = async (rawValue) => {
     const agentId = String(props.agentId || "").trim(), send = props.core?.sendAgencyControl;
@@ -62,14 +67,20 @@ export function AgentCallsignEditor(props) {
     setBusy(true); setError("");
     try {
       const res = await send(agentId, { operation: "set_agent_custom_callsign", custom_callsign: sanitized }, null, { awaitAck: true });
-      if (res && (res.ok === false || res.status === "error")) setError(String(res.error?.message || res.reason || "rejected"));
-      else setDraft(sanitized);
+      if (res && (res.ok === false || res.status === "error")) {
+        const rawErr = String(res.error?.message || res.reason || "").trim();
+        setError(rawErr || tr(props.locale, "代号保存被拒绝，请重试。", "Callsign update rejected. Please try again."));
+      } else {
+        setDraft(sanitized);
+      }
     } catch (err) {
       setError(String(err?.message || err));
     } finally {
       setBusy(false);
     }
   };
+
+  const canClear = () => Boolean(draft().trim() || String(props.currentCallsign || "").trim());
 
   return (
     <div class="agent-callsign-editor" data-callsign-editor data-callsign-agent={props.agentId}>
@@ -82,14 +93,17 @@ export function AgentCallsignEditor(props) {
         data-callsign-input
         value={draft()}
         disabled={busy()}
+        aria-busy={busy() ? "true" : undefined}
+        aria-invalid={error() ? "true" : undefined}
+        aria-describedby={error() ? errorId : undefined}
         aria-label={tr(props.locale, "私人代号（仅本人可见）", "Private callsign (owner only)")}
         placeholder={tr(props.locale, "私人代号（≤24字）", "Private callsign (≤24)")}
-        onInput={(e) => setDraft(e.currentTarget.value)}
+        onInput={(e) => { setDraft(e.currentTarget.value); if (error()) setError(""); }}
         onKeyDown={(e) => { if (!e.isComposing && e.keyCode !== 229 && e.key === "Enter") { e.preventDefault(); submit(draft()); } }}
       />
-      <button type="button" class="route-handoff-btn" data-callsign-save disabled={busy()} onClick={() => submit(draft())}>{tr(props.locale, "保存", "Save")}</button>
-      <button type="button" class="route-handoff-btn" data-callsign-clear disabled={busy()} onClick={() => submit("")}>{tr(props.locale, "清除", "Clear")}</button>
-      <Show when={error()}><span class="badge badge--warn" data-callsign-error role="alert">{error()}</span></Show>
+      <button type="button" class="route-handoff-btn" data-callsign-save disabled={busy()} aria-busy={busy() ? "true" : undefined} onClick={() => submit(draft())}>{busy() ? tr(props.locale, "保存中…", "Saving…") : tr(props.locale, "保存", "Save")}</button>
+      <button type="button" class="route-handoff-btn" data-callsign-clear disabled={busy() || !canClear()} aria-busy={busy() ? "true" : undefined} onClick={() => submit("")}>{tr(props.locale, "清除", "Clear")}</button>
+      <Show when={error()}><span id={errorId} class="badge badge--warn" data-callsign-error role="alert">{error()}</span></Show>
     </div>
   );
 }

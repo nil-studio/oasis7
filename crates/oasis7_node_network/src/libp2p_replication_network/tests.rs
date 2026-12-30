@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
+pub(super) fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
     while Instant::now() < deadline {
         if condition() {
             return;
@@ -16,7 +16,7 @@ fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool
     panic!("timed out waiting for condition: {what}");
 }
 
-fn test_peer_record(node_id: &str) -> PeerRecord {
+pub(super) fn test_peer_record(node_id: &str) -> PeerRecord {
     PeerRecord {
         peer_id: String::new(),
         node_id: node_id.to_string(),
@@ -40,7 +40,7 @@ fn test_peer_record(node_id: &str) -> PeerRecord {
     }
 }
 
-fn listening_addr_with_peer_id(network: &Libp2pReplicationNetwork) -> Multiaddr {
+pub(super) fn listening_addr_with_peer_id(network: &Libp2pReplicationNetwork) -> Multiaddr {
     network
         .listening_addrs()
         .into_iter()
