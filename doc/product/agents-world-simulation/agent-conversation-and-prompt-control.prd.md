@@ -120,7 +120,7 @@ Trace ID: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293
 - 设计验证方法：`V-ENTRY`（PV14 内容来源、PV01/02 本地与权威值）。
 - 实现状态：部分实现
 - 实现与验证依据：[software-safe聊天、草稿与独立预览/应用入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3450-L3606)及[草稿与权威刷新隔离](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_module.js#L139-L166)确认聊天输入和Prompt草稿分开，编辑只置dirty，预览/应用由独立操作触发；[权威snapshot后刷新测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_protocol.test.jsx#L412)为测试定义；[历史runtime交付#3686][r6]仅证明原 runtime/Agent 子集。
-- 核对日期与基线：2026-12-26（延续 `B-3c0a`，增量登记 `#11107` / `#11133` 在 `preflight_intent_echo_card.jsx` 等面板接入 `H07–H10` 双语情境帮助与首产后可跳过、不代签提交的 `C10` 委托过渡卡）。
+- 核对日期与基线：2026-12-26（延续 `B-3c0a`，增量登记 `#11107` / `#11133` 在 `preflight_intent_echo_card.jsx` 等面板接入 `H07–H10` 双语情境帮助与首产后可跳过、不代签提交的 `C10` 委托过渡卡）。；2026-12-28 增量登记 `#11109` / `#11251` 6 槽 `<= 384 B` 老兵作战教条卡 `pin / mute / retire` 显式覆写控制与 `4,096 B` Harness 记忆预算拼装
 - 剩余范围：已确认的聊天/Prompt草稿及预览/应用分离切片保留；仍须接通各真实入口的来源、目标绑定与显式动作，并按PV14和原Chat方法验证玩家区分。未提供preset/持续配置的包装准确说明缺项，不据设计补造当前能力。
 
 - 适用条件：玩家查看、填充、编辑或发送内容。
@@ -212,7 +212,7 @@ Trace ID: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd
 - 系统设计依据：[失权优先的原authority][r9]及[Command权限结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)先核控制/授权，再判断版本；失权隐藏最新值/差异，旧草稿只保持未提交和安全原因，不提供提交、重放或转移。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 权限闭环、PV07 隐私/失权）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L330`）](#prompt-shared-review-baselines)（`control_lost` 先于版本检查且 hidden 返回）；剩余草稿不可提交/迁移与多会话 UI 恢复完整验收待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L330`）](#prompt-shared-review-baselines)（`control_lost` 先于版本检查且 hidden 返回）；剩余草稿不可提交/迁移与多会话 UI 恢复完整验收待补。（2026-12-28 增量登记 `#11109` / `#11251` 老兵教条卡 `owner_generation` 换主归档隔离、解锁回执缓存清空与待决请求冻结重确认护栏）
 - 剩余范围：仍须落实草稿不可提交/迁移、当前身份的权限过滤、切账号/Agent后的私有值清理和迟到回包隔离；多会话/多表面按原S6及PV07取得真实结果，新的合法读取不复活旧草稿权限。
 
 - 适用条件：编辑期间 Agent 绑定、转让、撤销、owner/组织授权或玩家控制资格发生变化。

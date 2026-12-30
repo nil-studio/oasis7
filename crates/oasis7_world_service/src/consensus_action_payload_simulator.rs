@@ -1,4 +1,4 @@
-//! Dark #8337. Only fully represented Simulator variants are accepted.
+//! Only fully represented Simulator variants are accepted.
 use super::{ActionSubmitter, ConsensusActionPayloadEnvelope, SimulatorAction};
 use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},

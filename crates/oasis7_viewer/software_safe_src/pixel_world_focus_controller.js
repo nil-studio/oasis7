@@ -20,14 +20,26 @@ export function createPixelWorldFocusController({
     return candidate;
   }
 
+  function resolveVisibleInvoker(invoker) {
+    if (!(invoker instanceof HTMLElement) || !document.contains(invoker)) {
+      return null;
+    }
+    const closedDetails = invoker.closest("details:not([open])");
+    if (closedDetails) {
+      const summary = closedDetails.querySelector(":scope > summary") || closedDetails.querySelector("summary");
+      if (summary instanceof HTMLElement && summary !== invoker) {
+        return resolveVisibleInvoker(summary);
+      }
+    }
+    return invoker;
+  }
+
   function restoreFocus(invoker) {
     if (!invoker) {
       return;
     }
     queueMicrotask(() => {
-      if (document.contains(invoker)) {
-        invoker.focus();
-      }
+      resolveVisibleInvoker(invoker)?.focus();
     });
   }
 
@@ -141,11 +153,31 @@ export function createPixelWorldFocusController({
     exitFocusMode();
   }
 
+  function noteCommandDrawerSummaryOpen(detailsEl) {
+    const summary = detailsEl?.querySelector?.(":scope > summary") || detailsEl?.querySelector?.("summary");
+    if (summary instanceof HTMLElement) {
+      commandDrawerInvoker = summary;
+    }
+    setCommandDrawerOpen(true);
+    setDiagnosticsDrawerOpen(false);
+  }
+
+  function noteDiagnosticsDrawerSummaryOpen(detailsEl) {
+    const summary = detailsEl?.querySelector?.(":scope > summary") || detailsEl?.querySelector?.("summary");
+    if (summary instanceof HTMLElement) {
+      diagnosticsDrawerInvoker = summary;
+    }
+    setDiagnosticsDrawerOpen(true);
+    setCommandDrawerOpen(false);
+  }
+
   return {
     enterFocusMode,
     exitFocusMode,
     openCommandDrawer,
     openDiagnosticsDrawer,
+    noteCommandDrawerSummaryOpen,
+    noteDiagnosticsDrawerSummaryOpen,
     toggleCommandDrawer,
     toggleDiagnosticsDrawer,
     closeCommandDrawer,

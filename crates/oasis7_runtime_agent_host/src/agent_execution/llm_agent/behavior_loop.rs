@@ -81,9 +81,9 @@ impl<C: LlmCompletionClient> AgentBehavior for LlmAgentBehavior<C> {
         let trace_chat_start = self
             .conversation_trace_cursor
             .min(self.conversation_history.len());
-
         self.memory
             .record_observation(observation.time, Self::observe_memory_summary(observation));
+        self.pull_synced_phase4_wave2_doctrines();
 
         if let Some(decision) =
             self.try_continue_active_execute_until(observation, trace_chat_start)

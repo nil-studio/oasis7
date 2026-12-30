@@ -318,6 +318,8 @@ fn real_tcp_shipped_viewer_lost_ack_preserves_original_lookup() {
     verify_signed_collect_data(true);
 }
 
+const COLLECT_DATA_REQUEST_NONCE: u64 = 55;
+
 fn verify_signed_collect_data(lost_ack: bool) {
     use oasis7_client_api::{
         viewer_auth::sign_collect_data_auth_proof,
@@ -372,7 +374,13 @@ fn verify_signed_collect_data(lost_ack: bool) {
             auth: None,
         },
     };
-    let auth = sign_collect_data_auth_proof(&command, 55, &public, &fixture.owner).unwrap();
+    let auth = sign_collect_data_auth_proof(
+        &command,
+        COLLECT_DATA_REQUEST_NONCE,
+        &public,
+        &fixture.owner,
+    )
+    .unwrap();
     if let CollectDataCommand::Submit { request } = &mut command {
         request.auth = Some(auth);
     }
@@ -398,7 +406,7 @@ fn verify_signed_collect_data(lost_ack: bool) {
             .get("owner-a")
             .and_then(|nonces| nonces.get(&public))
             .copied()
-            == Some(55)
+            == Some(COLLECT_DATA_REQUEST_NONCE)
         {
             break;
         }
@@ -411,7 +419,7 @@ fn verify_signed_collect_data(lost_ack: bool) {
     let world = fixture.driver.lock().unwrap().execution_world.clone();
     let matching = world.journal().events.iter().filter(|event| matches!(&event.body,
         oasis7_runtime::WorldEventBody::Domain(oasis7_runtime::DomainEvent::DataCollectedAuthenticated {
-            collector_agent_id, electricity_cost: 7, data_amount: 11, player_id, nonce: 55, ..
+            collector_agent_id, electricity_cost: 7, data_amount: 11, player_id, nonce: COLLECT_DATA_REQUEST_NONCE, ..
         }) if collector_agent_id == "agent-a" && player_id == "owner-a"
     )).count();
     assert_eq!(
@@ -462,7 +470,9 @@ fn verify_collect_data_feedback_isolation(process: &mut ViewerProcess, owner: &m
             .player_gameplay
             .expect("actual owner snapshot contains gameplay");
         if gameplay.recent_feedback.as_ref().is_some_and(|feedback| {
-            feedback.action == "world_service_intent" && feedback.stage == "committed"
+            feedback.action == "collect_data"
+                && feedback.stage == "committed"
+                && feedback.request_auth_nonce == Some(COLLECT_DATA_REQUEST_NONCE)
         }) {
             break;
         }
@@ -517,8 +527,12 @@ fn verify_collect_data_feedback_isolation(process: &mut ViewerProcess, owner: &m
         .expect("actual owner snapshot contains gameplay")
         .recent_feedback
         .expect("anonymous reads must not clear the original connection's feedback");
-    assert_eq!(retained.action, "world_service_intent");
+    assert_eq!(retained.action, "collect_data");
     assert_eq!(retained.stage, "committed");
+    assert_eq!(
+        retained.request_auth_nonce,
+        Some(COLLECT_DATA_REQUEST_NONCE)
+    );
     println!("PRE2_SHIPPED_VIEWER_ORIGINAL_TERMINAL_FEEDBACK_ISOLATION_PASSED");
 }
 

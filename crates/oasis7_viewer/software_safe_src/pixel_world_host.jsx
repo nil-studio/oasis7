@@ -727,7 +727,7 @@ export function PixelWorldHost(props) {
             const open = event.currentTarget.open;
             if (open === Boolean(commandDrawerOpen())) return;
             if (open) {
-              setPersistentCommandDrawerOpen(true);
+              focusController.noteCommandDrawerSummaryOpen(event.currentTarget);
             } else {
               focusController.closeCommandDrawer({ returnFocus: true });
             }

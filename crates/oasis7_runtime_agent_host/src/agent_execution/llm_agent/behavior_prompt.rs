@@ -69,7 +69,8 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
         let memory_selector_config = self.config.memory_selector_config();
         let memory_selection =
             MemorySelector::select(&self.memory, observation.time, &memory_selector_config);
-        let memory_digest = Self::memory_digest_for_prompt(memory_selection.digest.as_str());
+        let memory_digest =
+            self.memory_digest_with_veteran_doctrines_for_prompt(memory_selection.digest.as_str());
         let conversation_json = self.conversation_history_json_for_prompt();
         let prompt_budget = self.config.prompt_budget();
         PromptAssembler::assemble(PromptAssemblyInput {

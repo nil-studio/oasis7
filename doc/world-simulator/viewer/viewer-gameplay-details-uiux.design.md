@@ -478,7 +478,7 @@ FactoryFailure当前source存在disabledReason说明但按钮无disabled属性�
 沿用原14张概览与兼容入口，不移除旧authority锚点。新稿先按具体source/条件接入，不将target-only按钮启用为当前。文档/资产回退只恢复对应呈现规范，不撤销任何外部世界效果；本设计不改变运行合同。
 
 <a id="r-game-27"></a>
-### R-GAME-27 紧凑战术摘要与本地脱敏编年史明信片导出（`target_only` / `text_spec_only`，当前实现状态：未实现）
+### R-GAME-27 紧凑战术摘要与本地脱敏编年史明信片导出（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 - 适用条件：玩家达成首个里程碑进入 `Tier 2+` 渐进披露阶段，回访读取与 `pure_api` 同源的 [`TacticalDigestV1`](external-agent-world-view.design.md#view-tactical-digest-and-chronicle-export)（`<= 8 KiB`），或从已确认里程碑战报触发本地 `ChronicleCardV1` 静态 SVG/JSON 明信片下载。
 - 交互与安全边界：

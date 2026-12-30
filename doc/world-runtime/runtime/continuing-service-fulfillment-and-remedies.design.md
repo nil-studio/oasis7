@@ -60,7 +60,7 @@
 源索引是同一根的受验证派生事实。按 agreement/party/asset/work/original effect 有界查完整集合；不全仓扫描合同、不把未读页当空。自由消息、LLM 解释、链外付款、当前余额和一个 event ID 均不单独证明履行、责任、权限或结果完整性。
 
 <a id="corridor-template-execution"></a>
-### 4.1 免陪审团快速走廊档位（`CorridorTemplateV1`）确定性结算边界（目标设计，当前实现状态：未实现）
+### 4.1 免陪审团快速走廊档位（`CorridorTemplateV1`）确定性结算边界（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。承接 [REQ-WR-CR-002][r12] 与[免陪审团快速供能/物流走廊玩法条款](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#corridor-auto-settlement-tier)：当 `ServiceTerms` 采用受限 schema `CorridorTemplateV1`（仅限 2 名独立 principal、`2..=4` 个非重叠检查点、标的类型限定为共址 `Electricity` 交付或指定边 `TransferMaterial` 终端接收回执、单位抵押 `c_i <= ceil(p_i * 2500 / 10000)`）时，实例免除 `local-service.review` 管辖 artifact 与 64 人随机抽签前置；每个检查点仅消费匹配的 `ServiceWorkBindingV1` 物理终端回执自动比例结算价款与解押，并在 `due_at_i + Q` 按接收端失权/满仓阻塞或重叠 `CrisisInstanceV2` 权威不可抗力记录执行确定性中立双退或封顶定额赔付，输出的 `ServiceOutcomeSourceV1` 显式标记 `resolution_mode = deterministic_corridor_auto` 供下游声誉轨只读消费。
 

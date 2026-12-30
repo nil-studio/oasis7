@@ -57,7 +57,16 @@ export function PixelWorldCanvasRenderer(props) {
   const [stageSize, setStageSize] = createSignal({ width: 960, height: 540 });
   const [rendererDimensions, setRendererDimensions] = createSignal({ width: 960, height: 540 });
   const metricRefreshEpoch = createScopedEpochTracker();
-  onCleanup(() => metricRefreshEpoch.dispose());
+  let metricRefreshRafId = 0;
+  let safeAreaRafId = 0;
+  let zoomAnnounceTimer = 0;
+  const [announcedZoomText, setAnnouncedZoomText] = createSignal("");
+  onCleanup(() => {
+    metricRefreshEpoch.dispose();
+    if (metricRefreshRafId) { cancelAnimationFrame(metricRefreshRafId); metricRefreshRafId = 0; }
+    if (safeAreaRafId) { cancelAnimationFrame(safeAreaRafId); safeAreaRafId = 0; }
+    if (zoomAnnounceTimer) { clearTimeout(zoomAnnounceTimer); zoomAnnounceTimer = 0; }
+  });
   const updateCanvasMetrics = () => {
     const rect = canvasRef?.getBoundingClientRect();
     if (!rect?.width || !rect?.height) return;
@@ -71,14 +80,24 @@ export function PixelWorldCanvasRenderer(props) {
   };
   const scheduleCanvasMetricsRefresh = () => {
     const isCurrent = metricRefreshEpoch.next();
+    if (metricRefreshRafId) { cancelAnimationFrame(metricRefreshRafId); metricRefreshRafId = 0; }
     let remainingFrames = 2;
     const refresh = () => {
+      metricRefreshRafId = 0;
       if (!isCurrent()) return;
       updateCanvasMetrics();
       remainingFrames -= 1;
-      if (remainingFrames > 0) requestAnimationFrame(refresh);
+      if (remainingFrames > 0) metricRefreshRafId = requestAnimationFrame(refresh);
     };
-    requestAnimationFrame(refresh);
+    metricRefreshRafId = requestAnimationFrame(refresh);
+  };
+  const scheduleMobileSelectionSafeAreaSync = () => {
+    if (safeAreaRafId) return;
+    safeAreaRafId = requestAnimationFrame(() => {
+      safeAreaRafId = 0;
+      const root = canvasRef?.closest?.(".pixel-world-canvas");
+      if (root && (!("isConnected" in root) || root.isConnected)) applyPixelWorldMobileSelectionSafeArea(root);
+    });
   };
   const rendererSize = () => rendererDimensions();
   let stageContainerRef;
@@ -198,6 +217,21 @@ export function PixelWorldCanvasRenderer(props) {
       props.onClearSelection();
     }
   };
+  let initialZoomSnapshot = null;
+  createEffect(() => {
+    const pct = zoomPercent();
+    if (initialZoomSnapshot === null) {
+      initialZoomSnapshot = pct;
+      return;
+    }
+    if (pct === initialZoomSnapshot && !announcedZoomText()) return;
+    initialZoomSnapshot = pct;
+    if (zoomAnnounceTimer) clearTimeout(zoomAnnounceTimer);
+    zoomAnnounceTimer = setTimeout(() => {
+      zoomAnnounceTimer = 0;
+      setAnnouncedZoomText(`${pct}%`);
+    }, 350);
+  });
   onMount(() => onCleanup(installPixelWorldMobileSelectionSafeArea(() => canvasRef?.closest(".pixel-world-canvas"))));
   createEffect(() => {
     props.cameraState?.();
@@ -206,7 +240,7 @@ export function PixelWorldCanvasRenderer(props) {
     stageSize();
     updateCanvasMetrics();
     scheduleCanvasMetricsRefresh();
-    requestAnimationFrame(() => applyPixelWorldMobileSelectionSafeArea(canvasRef?.closest('.pixel-world-canvas')));
+    scheduleMobileSelectionSafeAreaSync();
   });
   createEffect(() => {
     if (!canvasRef) {
@@ -218,7 +252,7 @@ export function PixelWorldCanvasRenderer(props) {
     props.renderInput?.();
     if (!canvasRef) return;
     props.onCanvasUpdate?.();
-    requestAnimationFrame(() => applyPixelWorldMobileSelectionSafeArea(canvasRef?.closest(".pixel-world-canvas")));
+    scheduleMobileSelectionSafeAreaSync();
   });
   createEffect(() => {
     const label = tr(props.locale(), "世界 Canvas 概览", "World canvas overview");
@@ -329,7 +363,7 @@ export function PixelWorldCanvasRenderer(props) {
       </Show>
       <Show when={hoverReadout()}>
         {(info) => (
-          <div class="pixel-world-canvas__hover-readout" data-testid="pixel-world-hover-readout" role="status" aria-live="polite">
+          <div class="pixel-world-canvas__hover-readout" data-testid="pixel-world-hover-readout">
             <span class="pixel-world-canvas__hover-badge">{info().kindBadge}</span>
             <strong>{info().name}</strong>
             <Show when={info().statusChip}>
@@ -347,10 +381,11 @@ export function PixelWorldCanvasRenderer(props) {
       <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
         <div class="pixel-world-canvas__camera-controls" data-testid="pixel-world-camera-controls" data-camera-modified={props.cameraModified?.() ? "true" : "false"} role="toolbar" aria-label={tr(props.locale(), "画布视角控制", "Canvas camera controls")}>
           <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-out" aria-keyshortcuts="- _" title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")} aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")} disabled={zoomPercent() <= 50} onClick={props.onZoomOut}>−</button>
-          <span class="pixel-world-canvas__camera-readout" data-testid="pixel-world-camera-zoom-readout" aria-live="polite">{`${zoomPercent()}%`}</span>
+          <span class="pixel-world-canvas__camera-readout" data-testid="pixel-world-camera-zoom-readout">{`${zoomPercent()}%`}</span>
+          <span class="sr-only" data-testid="pixel-world-camera-zoom-live" role="status" aria-live="polite">{announcedZoomText()}</span>
           <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-in" aria-keyshortcuts="+ =" title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")} aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")} disabled={zoomPercent() >= maxZoomPercent()} onClick={props.onZoomIn}>+</button>
           <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} densityMode={props.densityMode} onChangeDensityMode={props.onChangeDensityMode} focusMode={props.focusMode} maximized={props.maximized} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} onDirectorShot={props.onDirectorShot} onTogglePureTheater={props.onTogglePureTheater} />
-          <button type="button" class="pixel-world-canvas__camera-reset" data-testid="pixel-world-camera-reset" aria-keyshortcuts="0" title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")} aria-label={tr(props.locale(), "重置世界视角", "Reset world view")} onClick={props.onResetCamera}>
+          <button type="button" class="pixel-world-canvas__camera-reset" data-testid="pixel-world-camera-reset" tabIndex={props.cameraModified?.() ? 0 : -1} aria-hidden={props.cameraModified?.() ? undefined : "true"} aria-keyshortcuts="0" title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")} aria-label={tr(props.locale(), "重置世界视角", "Reset world view")} onClick={props.onResetCamera}>
             <span>{tr(props.locale(), "重置视角", "Reset")}</span>
             <kbd class="pixel-world-canvas__camera-kbd" aria-hidden="true">0</kbd>
           </button>

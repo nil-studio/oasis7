@@ -13,8 +13,6 @@ pub mod paged_errors;
 pub mod world;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime_kernel::{cognition_scheduler, cognition_wake, signer};
-#[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_state::{
     agent_cell::{self, *},
     agent_claims::{self, *},

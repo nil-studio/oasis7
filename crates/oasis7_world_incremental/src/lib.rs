@@ -28,7 +28,7 @@ pub use oasis7_world_incremental_core::incremental_cognition_json_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_cognition_json_receiver;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_world_incremental_core::{resolve_with_write_cancel, visit_iws_field};
+pub use oasis7_world_incremental_core::visit_iws_field;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_domains::incremental_authenticated_nonces;
 #[cfg(not(target_arch = "wasm32"))]

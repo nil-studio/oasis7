@@ -7062,8 +7062,6 @@ dependencies = [
  "oasis7_agent_api",
  "oasis7_cas",
  "oasis7_client_api",
- "oasis7_distfs_incremental",
- "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_local_wal",
  "oasis7_proto",

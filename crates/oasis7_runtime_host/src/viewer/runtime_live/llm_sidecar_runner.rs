@@ -11,14 +11,16 @@ struct RunnerRoster<'a> {
     ids: Vec<String>,
     memory_model: Option<&'a WorldModel>,
     phase4_mode: oasis7_agent_api::phase4_playability_escort::Phase4PlayabilityRuleModeV1,
+    world_state: Option<&'a crate::runtime::WorldState>,
 }
 
 impl<'a> RunnerRoster<'a> {
-    fn offline(world: &RuntimeWorld, seed: Option<&'a WorldModel>) -> Self {
+    fn offline(world: &'a RuntimeWorld, seed: Option<&'a WorldModel>) -> Self {
         Self {
             ids: world.state().agents.keys().cloned().collect(),
             memory_model: seed,
             phase4_mode: world.phase4_playability_rule_mode(),
+            world_state: Some(world.state()),
         }
     }
 
@@ -27,6 +29,7 @@ impl<'a> RunnerRoster<'a> {
             ids: facts.roster.agents.keys().cloned().collect(),
             memory_model: facts.seed.as_deref(),
             phase4_mode: Default::default(),
+            world_state: None,
         }
     }
 
@@ -313,7 +316,15 @@ impl RuntimeLlmSidecar {
         for agent_id in agent_ids {
             match runner {
                 RuntimeDecisionRunner::Builtin(runner) => {
+                    let w2_sync = roster.world_state.map(|s| {
+                        oasis7_world_service::projection::phase4_wave2_surface::resolve_wave2_agent_doctrines(s, &agent_id)
+                    });
                     if runner.has_agent(agent_id.as_str()) {
+                        if let (Some(dh), Some((m, cards, g))) =
+                            (self.wave2_doctrine_handles.get(&agent_id), w2_sync)
+                        {
+                            dh.push(m, cards, g);
+                        }
                         self.provider_agent_ids.insert(agent_id);
                         continue;
                     }
@@ -332,6 +343,11 @@ impl RuntimeLlmSidecar {
                             oasis7_agent_api::phase4_playability_escort::IdlePostureV1::TrickleHarvest,
                         );
                     }
+                    let dh = behavior.doctrine_sync_handle();
+                    if let Some((m, cards, g)) = w2_sync {
+                        behavior.configure_phase4_wave2_doctrines(m, cards, g);
+                    }
+                    self.wave2_doctrine_handles.insert(agent_id.clone(), dh);
                     let profile = self.prompt_profiles.get(agent_id.as_str());
                     behavior.apply_prompt_overrides(
                         profile.and_then(|profile| profile.system_prompt_override.clone()),
