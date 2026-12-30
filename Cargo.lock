@@ -5745,6 +5745,7 @@ dependencies = [
  "hex",
  "libc",
  "oasis7_proto",
+ "oasis7_test_support",
  "serde",
  "serde_cbor_2",
  "serde_json",
@@ -6584,6 +6585,7 @@ dependencies = [
  "oasis7_context",
  "oasis7_secure_envelope",
  "oasis7_signer_protocol",
+ "oasis7_test_support",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -6600,6 +6602,7 @@ dependencies = [
  "libc",
  "oasis7_cas",
  "oasis7_proto",
+ "oasis7_test_support",
  "windows-sys 0.61.2",
 ]
 
@@ -6780,6 +6783,7 @@ name = "oasis7_private_fs"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "oasis7_test_support",
  "windows-sys 0.61.2",
 ]
 

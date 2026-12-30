@@ -22,6 +22,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 bytes = "1"
+oasis7_test_support = { path = "../oasis7_test_support" }
 
 [package.metadata.ci]
 schema_version = 1

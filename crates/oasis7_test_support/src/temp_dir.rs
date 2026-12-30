@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::mem;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -98,6 +99,14 @@ impl TestTempDir {
     pub fn into_path(mut self) -> PathBuf {
         self.keep_on_drop = true;
         mem::take(&mut self.path)
+    }
+}
+
+impl Deref for TestTempDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Self::Target {
+        &self.path
     }
 }
 
