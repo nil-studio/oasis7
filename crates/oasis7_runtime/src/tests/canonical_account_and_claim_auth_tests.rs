@@ -26,7 +26,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     let (funder_pub, _funder_priv, funder_acct) = test_keypair(0x11);
     let (owner_pub, owner_priv, owner_acct) = test_keypair(0x22);
     let (_recipient_pub, _recipient_priv, recipient_acct) = test_keypair(0x33);
-    assert!(funder_pub.len() == 64);
+    assert_eq!(funder_pub.len(), 64);
 
     let mut world = World::new();
     world.set_chain_id_for_tests(CHAIN_ID);
@@ -40,7 +40,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         initial_supply: 10_000 * OC,
         ..MainTokenConfig::default()
     });
-    for agent_id in ["claimer", "target"] {
+    for agent_id in ["starter-agent", "claimer", "target"] {
         world.submit_action(Action::RegisterAgent {
             agent_id: agent_id.to_string(),
             pos: crate::tests::pos(0, 0),
@@ -75,7 +75,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         nonce: 1,
     });
     world.submit_action(Action::ClaimStarterOc {
-        agent_id: "claimer".to_string(),
+        agent_id: "starter-agent".to_string(),
         player_id: "owner-player".to_string(),
         public_key: Some(owner_pub.to_ascii_uppercase()),
     });
@@ -100,6 +100,12 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         .step()
         .expect("initialize genesis, starter claim, and canonical funding");
 
+    assert!(
+        !world
+            .state()
+            .main_token_balances
+            .contains_key("starter-agent")
+    );
     assert!(!world.state().main_token_balances.contains_key("claimer"));
     assert!(!world.state().main_token_balances.contains_key("target"));
     let funded_balance = world.main_token_liquid_balance(&owner_acct);
@@ -108,7 +114,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     // Signed ClaimAgent (nonce 1 under mtctrl:<owner_acct>) debits 325 OC upfront and locks 200 OC bond.
     let (claim_action, _) = sign_claim_agent_action(
         "claimer",
-        "claimer",
+        "target",
         &owner_acct,
         CHAIN_ID,
         1,
@@ -119,17 +125,18 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     world.submit_action(claim_action);
     world.step().expect("apply signed ClaimAgent");
 
-    let claim = world.agent_claim("claimer").expect("claim created").clone();
+    let claim = world.agent_claim("target").expect("claim created").clone();
     assert_eq!(claim.owner_account_id.as_deref(), Some(owner_acct.as_str()));
     assert_eq!(claim.locked_bond_amount, 200 * OC);
     assert_eq!(world.main_token_controller_last_nonce(&owner_acct), Some(1));
     assert_eq!(world.main_token_last_transfer_nonce(&owner_acct), None);
     assert!(!world.state().main_token_balances.contains_key("claimer"));
+    assert!(!world.state().main_token_balances.contains_key("target"));
 
     // Signed ReleaseAgentClaim (nonce 2 under mtctrl:<owner_acct>) + cooldown settlement refunds 200 OC bond.
     let (release_action, _) = sign_release_agent_claim_action(
         "claimer",
-        "claimer",
+        "target",
         &owner_acct,
         CHAIN_ID,
         2,
@@ -147,7 +154,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     }
     let before_refund = world.main_token_liquid_balance(&owner_acct);
     world.step().expect("settle cooldown bond refund");
-    assert!(world.agent_claim("claimer").is_none());
+    assert!(world.agent_claim("target").is_none());
     let after_refund = world.main_token_liquid_balance(&owner_acct);
     assert!(after_refund >= before_refund + 200 * OC - claim.upkeep_per_epoch);
 
@@ -186,6 +193,12 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     assert_eq!(world.main_token_liquid_balance(&recipient_acct), 200 * OC);
     assert_eq!(world.main_token_last_transfer_nonce(&owner_acct), Some(1));
     assert_eq!(world.main_token_controller_last_nonce(&owner_acct), Some(2));
+    assert!(
+        !world
+            .state()
+            .main_token_balances
+            .contains_key("starter-agent")
+    );
     assert!(!world.state().main_token_balances.contains_key("claimer"));
     assert!(!world.state().main_token_balances.contains_key("target"));
 
@@ -207,7 +220,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     let mut world = World::new();
     world.set_chain_id_for_tests(CHAIN_ID);
     world.set_main_token_config(MainTokenConfig {
-        initial_supply: 5_000 * OC,
+        initial_supply: 2_000 * OC,
         ..MainTokenConfig::default()
     });
     for agent_id in ["claimer", "target", "target-2"] {
@@ -216,38 +229,44 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
             pos: crate::tests::pos(0, 0),
         });
     }
-    world.step().expect("register agents");
-    world.set_main_token_supply(crate::MainTokenSupplyState {
-        total_supply: 2_000 * OC,
-        circulating_supply: 2_000 * OC,
-        total_issued: 2_000 * OC,
-        total_burned: 0,
+    world.submit_action(Action::InitializeMainTokenGenesis {
+        allocations: vec![
+            MainTokenGenesisAllocationPlan {
+                bucket_id: "owner_seed".to_string(),
+                ratio_bps: 5_000,
+                recipient: owner_acct.clone(),
+                cliff_epochs: 0,
+                linear_unlock_epochs: 0,
+                start_epoch: 0,
+            },
+            MainTokenGenesisAllocationPlan {
+                bucket_id: "attacker_seed".to_string(),
+                ratio_bps: 5_000,
+                recipient: attacker_acct.clone(),
+                cliff_epochs: 0,
+                linear_unlock_epochs: 0,
+                start_epoch: 0,
+            },
+        ],
+    });
+    world.submit_action(Action::ClaimMainTokenVesting {
+        bucket_id: "owner_seed".to_string(),
+        beneficiary: owner_acct.clone(),
+        nonce: 1,
+    });
+    world.submit_action(Action::ClaimMainTokenVesting {
+        bucket_id: "attacker_seed".to_string(),
+        beneficiary: attacker_acct.clone(),
+        nonce: 1,
     });
     world
-        .set_main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, 100 * OC)
-        .unwrap();
-    world
-        .set_main_token_account_balance(&owner_acct, 900 * OC, 0)
-        .unwrap();
-    world
-        .set_main_token_account_balance(&attacker_acct, 900 * OC, 0)
-        .unwrap();
-    world.state.starter_oc_claims.insert(
-        "claimer".to_string(),
-        crate::gameplay_state::StarterOcClaimState {
-            agent_id: "claimer".to_string(),
-            player_id: "owner-player".to_string(),
-            public_key: Some(owner_pub.clone()),
-            amount: 100_000_000,
-            claimed_at: 0,
-            source_treasury_bucket_id: Some(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.to_string()),
-        },
-    );
+        .step()
+        .expect("register agents and seed canonical balances");
 
     // 1) Wrong chain_id rejected.
     let (wrong_chain_claim, _) = sign_claim_agent_action(
         "claimer",
-        "claimer",
+        "target",
         &owner_acct,
         "oasis7-testnet-1",
         1,
@@ -257,36 +276,39 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     .unwrap();
     let id1 = world.submit_action(wrong_chain_claim);
     world.step().unwrap();
-    assert!(world.agent_claim("claimer").is_none());
+    assert!(world.agent_claim("target").is_none());
     assert!(world.journal().events.iter().any(|e| matches!(
         &e.body,
         WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, .. }) if *action_id == id1
     )));
 
-    // 2) Non-owner attacker signing for owner's bound claimer rejected.
-    let (attacker_claim, _) = sign_claim_agent_action(
+    // 2) Forged signer public_key vs owner_account_id rejected.
+    let (mut forged_claim, _) = sign_claim_agent_action(
         "claimer",
-        "claimer",
-        &attacker_acct,
+        "target",
+        &owner_acct,
         CHAIN_ID,
         1,
-        &attacker_pub,
-        &attacker_priv,
+        &owner_pub,
+        &owner_priv,
     )
     .unwrap();
-    let id2 = world.submit_action(attacker_claim);
+    if let Action::ClaimAgent { public_key, .. } = &mut forged_claim {
+        *public_key = Some(attacker_pub.clone());
+    }
+    let id2 = world.submit_action(forged_claim);
     world.step().unwrap();
-    assert!(world.agent_claim("claimer").is_none());
+    assert!(world.agent_claim("target").is_none());
     assert!(world.journal().events.iter().any(|e| matches!(
         &e.body,
         WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason: RejectReason::RuleDenied { notes } })
-            if *action_id == id2 && notes.iter().any(|n| n.contains("agent_claim_owner_account_mismatch"))
+            if *action_id == id2 && notes.iter().any(|n| n.contains("claim agent auth rejected"))
     )));
 
     // 3) Valid owner claim succeeds, then replayed nonce 1 is rejected, and attacker release is rejected.
     let (valid_claim, _) = sign_claim_agent_action(
         "claimer",
-        "claimer",
+        "target",
         &owner_acct,
         CHAIN_ID,
         1,
@@ -296,7 +318,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     .unwrap();
     world.submit_action(valid_claim);
     world.step().unwrap();
-    assert!(world.agent_claim("claimer").is_some());
+    assert!(world.agent_claim("target").is_some());
 
     let (replay_claim, _) = sign_claim_agent_action(
         "claimer",
@@ -318,7 +340,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
 
     let (attacker_release, _) = sign_release_agent_claim_action(
         "claimer",
-        "claimer",
+        "target",
         &attacker_acct,
         CHAIN_ID,
         1,
@@ -330,14 +352,15 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     world.step().unwrap();
     assert!(
         world
-            .agent_claim("claimer")
+            .agent_claim("target")
             .unwrap()
             .release_requested_at_epoch
             .is_none()
     );
     assert!(world.journal().events.iter().any(|e| matches!(
         &e.body,
-        WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, .. }) if *action_id == id4
+        WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason: RejectReason::RuleDenied { notes } })
+            if *action_id == id4 && notes.iter().any(|n| n.contains("owner_account_id mismatch"))
     )));
 
     // 4) Non-canonical TransferMainToken recipient keys are deterministically rejected under public chain guards.
