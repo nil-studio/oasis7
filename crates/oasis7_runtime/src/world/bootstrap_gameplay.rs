@@ -194,3 +194,7 @@ fn m5_gameplay_manifest(
 #[cfg(test)]
 #[path = "../../tests/unit/builtin_gameplay_registry_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/governance_tally_wasm_tests.rs"]
+mod governance_tally_wasm_tests;
