@@ -61,8 +61,10 @@ assert.ok(appJs.split('\n').length <= 800, 'S15: site/assets/app.js stays within
 const stylesBase = read('site/assets/styles_base.css');
 assert.ok(
   stylesBase.includes('.doc-code-copy[data-copied="true"]') &&
-    stylesBase.includes('.doc-code-copy[data-copy-error="true"]'),
-  'S15: styles_base.css provides visual state styles for copied and copy-error states',
+    stylesBase.includes('.doc-code-copy[data-copy-error="true"]') &&
+    stylesBase.includes('.sr-only {') &&
+    stylesBase.includes('clip-path: inset(50%);'),
+  'S15: styles_base.css provides copied/copy-error styles and visually hidden .sr-only utility for live announcements',
 );
 
 // S16: All 8 bilingual devlog & observations pages include zh-CN, en, and x-default hreflang links
