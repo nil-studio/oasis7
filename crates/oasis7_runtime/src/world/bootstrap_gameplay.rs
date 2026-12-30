@@ -210,3 +210,8 @@ mod tests;
 #[cfg(test)]
 #[path = "../../tests/unit/governance_tally_wasm_tests.rs"]
 mod governance_tally_wasm_tests;
+
+// tier_full(wasm_fixture): Run a live read against a materialized M5 council.
+#[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
+#[path = "../../tests/unit/council_vote_preview_tests.rs"]
+mod council_vote_preview_tests;
