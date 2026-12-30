@@ -18,7 +18,7 @@ Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-1bd30efb-22b7-40
 ## 3. 关键接口 / 入口
 - token 发行模型（全链路 `u128` 账本与 `decimals = 9` / `1 OC = 10^9` 原子量纲，JSON/API 线协议经 `oasis7_agent_api::decimal_u128_wire` 输出规范十进制字符串以消除 JS `Number.MAX_SAFE_INTEGER` 截断）
 - 分配对象与比例
-- `World::node_main_token_account` / `World::bind_node_main_token_account`
+- `World::node_main_token_account` / `World::bind_node_main_token_account` 及全链规范资产账户主键模型（`crates/oasis7_world_state_records/src/main_token_account.rs::validate_canonical_main_token_account_id`：普通用户账户统一为 `oc:pk:<64-char-lowercase-pubkey-hex>`，受控协议与多签账户限定为 `protocol:<id>` / `msig.<id>`，禁止裸 `agent_id`、`player:*`、`treasury:*` 或 `mtctrl:*` 落入 `main_token_balances`）
 - `Action::InitializeMainTokenGenesis`、`Action::DistributeMainTokenTreasury`（`MainTokenActionAuthProof` 强制签名绑定 `(chain_id, controller_nonce > 0)` 并按账户级 `mtctrl:<controller_account_id>` 维护共享单调防重放水位；创世支持托管账户 `vested_balance` 与规范 `treasury:<bucket_id>` 零锁仓直通金库桶）及 `Action::ClaimMainTokenVesting`（`MainTokenActionAuthProof` 强制绑定 `chain_id`、`controller_nonce: None`，沿用动作自带受益人 `nonce`）
 - `Action::FundMainTokenTreasury` 与 `DomainEvent::MainTokenTreasuryFunded`（`octreasuryfundauth:v1:` 强制绑定 `chain_id` 与 `main_token_transfer_nonces` 防重放）
 - `World::apply_endogenous_main_token_epoch_issuance` 与 `World::apply_endogenous_main_token_fee_settlement`（外部 `Action::ApplyMainTokenEpochIssuance` / `Action::SettleMainTokenFee` 在共识准入与 runtime `evaluate_monetary` 双层封口，仅允许协议内生触发）
@@ -29,7 +29,7 @@ Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-1bd30efb-22b7-40
 - 总量与分配比例必须可追溯、可审计。
 - 分配执行不得绕过治理与密码学鉴权约束：策略更新要求 `GovernanceAuthorizationV1` 证明及已批准或已应用 proposal；控制器多签货币动作强制绑定 `(chain_id, controller_nonce > 0)`；纪元增发与费用结算仅可经协议内生钩子执行。
 - distribution 会改变 recipient liquid balance 与 circulating supply，但不改变 total supply；反向 `FundMainTokenTreasury` 扣减出资方 `liquid_balance` 与 `circulating_supply` 并贷记受控运行时金库桶，同样保持 `total_supply` 守恒。
-- 地址绑定是 runtime 内部字符串模型，不扩展为外部钱包/跨链协议，也不改变经济参数。
+- 全链资产账户主键统一收口为 `oc:pk:<64-lowercase-hex>`（用户）与 `protocol:<id>` / `msig.<id>`（系统/多签），零 `agent_id` 余额孤岛与零双读兜底；`ClaimAgent` / `ReleaseAgentClaim` 强制绑定 `owner_account_id` 及 Ed25519 所有者签名（`ocagentclaimauth:v1:` / `ocagentclaimreleaseauth:v1:`，`mtctrl:<owner_account_id>` 独立单调防重放水位），不扩展为外部钱包/跨链协议，也不改变经济参数。
 
 ## 5. 设计演进计划
 - 先冻结主链 token 主模型。

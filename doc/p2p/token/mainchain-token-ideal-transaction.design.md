@@ -14,6 +14,7 @@ This stable design absorbs the dated 2026-06-08 ideal-transaction design. Its pu
 
 | Field group | Design rule |
 | --- | --- |
+| Canonical account keys | `from_account_id` must match the signer's `oc:pk:<64-lowercase-hex>` key, and `to_account_id` must satisfy canonical `oc:pk:<64-lowercase-hex>`, `protocol:<id>`, or `msig.<id>` grammar across HTTP preflight (`transfer_submit_api.rs`), node consensus admission (`node_runtime_main_token_policy.rs`), and runtime monetary publication (`#11199`). |
 | Chain identity | `chain_id` (`1..=64` ASCII `[A-Za-z0-9._:-]`) is mandatory on every `TransferMainToken` and verified against `NodeRuntime::effective_chain_id()` / `WorldState.main_token_expected_chain_id`; `chain_id: None` and legacy `octransferauth:v1:` payloads are retired. `network_id` remains live-runtime sourced signed metadata without launcher-local fallbacks. |
 | Context | All `TransferMainToken` proofs sign `octransferauth:v2:`; `tx_version=2` and `tx_type=asset_transfer` are required whenever v2 context fields are present. |
 | Expiry | `valid_until_unix_ms` is signed; non-positive values or requests expired relative to deterministic committed block timestamp (`committed_at_unix_ms > valid_until_unix_ms`) are rejected without consulting wall-clock time in runtime state-machine evaluation. |

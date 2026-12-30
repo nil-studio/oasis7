@@ -127,6 +127,10 @@ DomainEvent::NodePointsSettlementApplied {
 - 链域绑定与账户级控制器单调序号隔离：
   - 控制器授权动作（`InitializeMainTokenGenesis`、`DistributeMainTokenTreasury`、`TopUpRestrictedStarterClaimLiveopsPool`、`UpdateRestrictedStarterClaimAdminRegistry`）的 `MainTokenActionAuthProof` 统一强制携带并签名 `(chain_id, controller_nonce > 0)`；受益人自签的 `ClaimMainTokenVesting` 在 `MainTokenActionAuthProof` 中强制携带 `chain_id` 且保持 `controller_nonce: None`（沿用动作自带受益人领取 `nonce`，传入 `controller_nonce` 将被拒绝）；`FundMainTokenTreasury` 则在其 `octreasuryfundauth:v1:` 动作签名中强制绑定 `chain_id` 与出资方 `main_token_transfer_nonces` 序号；
   - 节点共识准入按 `NodeRuntime::effective_chain_id()` 强验链域与控制器单调水位，状态机按控制器账户维度以保留键 `mtctrl:<controller_account_id>` 维护跨动作共享的严格单调递增防重放水位（用户 `TransferMainToken` / `FundMainTokenTreasury` 严禁读写 `mtctrl:` 前缀键）。
+- 规范资产账户主键与 `ClaimAgent` / `ReleaseAgentClaim` 所有者密码学鉴权（`#11199`）：
+  - `main_token_balances` 与 `restricted_starter_claim_grants` 统一强制规范主键语法（`validate_canonical_main_token_account_id`）：用户侧唯一合法主键为 `oc:pk:<64-char-lowercase-pubkey-hex>`，系统与多签控制器账户限定为 `protocol:<id>` 或 `msig.<id>`；裸 `agent_id`、`player:*`、`treasury:*`、`mtctrl:*` 及大写/畸形 `oc:pk:*` 在 HTTP RPC、BFT 共识准入与 runtime 状态机三层确定性拒绝，零历史 `agent_id` 双读回退；
+  - `ClaimStarterOc` / `StarterOcClaimed` 强制校验 32 字节 Ed25519 `public_key` 并直接贷记 `oc:pk:<64-lowercase-hex>`；`AgentClaimState` 持久化绑定 `owner_account_id`（`oc:pk:<64-lowercase-hex>`），认领首付、受限启动金自动划拨、周期 `AgentClaimUpkeepSettled` 扣费、工业制造/平时协同冻结结算及主动释放/强制回收押金退还全链路读写同一规范所有者账户；
+  - `ClaimAgent` 与 `ReleaseAgentClaim` 在 `/v1/chain/agent-claim/{submit,release}`、`oasis7_node_types` / `oasis7_node` 共识准入与 `oasis7_runtime`（Hot 与 Paged Tick）统一强制校验 Ed25519 所有者签名（`ocagentclaimauth:v1:`、`ocagentclaimreleaseauth:v1:`）、`chain_id` 与按 `mtctrl:<owner_account_id>` 独立单调递增的 `nonce > 0`（不与 `TransferMainToken` 转账序号冲突），未签名 gameplay 动作入口（`ACTION_CLAIM_AGENT` / `ACTION_RELEASE_AGENT_CLAIM`）显式拒绝。
 - epoch 增发（协议内生执行）：
   - 外部共识准入与 runtime `evaluate_monetary` 均拒绝外部直接提交 `Action::ApplyMainTokenEpochIssuance`，统一收口至协议内生原语 `World::apply_endogenous_main_token_epoch_issuance`；
   - `effective_rate = clamp(base + gain * (target - actual) / 10000, min, max)`；
