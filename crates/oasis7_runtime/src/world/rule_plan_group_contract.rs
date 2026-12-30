@@ -18,9 +18,9 @@ pub(crate) enum KnownRuleGroupKind {
 }
 
 #[derive(Clone, Copy)]
-struct GroupContract {
+struct GroupContract<K = KnownRuleGroupKind> {
     stage: RuleStageId,
-    kind: KnownRuleGroupKind,
+    kind: K,
     rule: ScalarRule,
 }
 
@@ -37,51 +37,50 @@ const CONTRACTS: &[GroupContract] = &[
     },
 ];
 
-// Admission and both paged routes must agree, even if a new registration
-// collides in just one namespace. A stage can host multiple potential
-// registrations; the version policy still limits authority per active plan.
-fn checked_registry(contracts: &[GroupContract]) -> Option<&[GroupContract]> {
-    for (i, entry) in contracts.iter().enumerate() {
-        if contracts[..i].iter().any(|other| {
-            other.kind == entry.kind
-                || other.rule.group_id == entry.rule.group_id
-                || other.rule.source_id == entry.rule.source_id
-                || other.rule.sink_id == entry.rule.sink_id
-        }) {
-            return None;
+// Keep admission and both routes on the same validated table. A stage may
+// have alternative registrations, but the execution policy separately limits
+// authority in any one plan. The live entry points only use CONTRACTS.
+struct Registry<'a, K>(&'a [GroupContract<K>]);
+
+impl<'a, K: Copy + Eq> Registry<'a, K> {
+    fn checked(entries: &'a [GroupContract<K>]) -> Option<Self> {
+        for (i, entry) in entries.iter().enumerate() {
+            if entries[..i].iter().any(|other| {
+                other.kind == entry.kind
+                    || other.rule.group_id == entry.rule.group_id
+                    || other.rule.source_id == entry.rule.source_id
+                    || other.rule.sink_id == entry.rule.sink_id
+            }) {
+                return None;
+            }
         }
+        Some(Self(entries))
     }
-    Some(contracts)
-}
 
-// Only the built-in identities are immutable. Always verify the caller's
-// complete descriptor and column wiring against the selected entry.
-fn unique_contract(matches: impl Fn(&GroupContract) -> bool) -> Option<&'static GroupContract> {
-    static REGISTRY: std::sync::LazyLock<Option<&[GroupContract]>> =
-        std::sync::LazyLock::new(|| checked_registry(CONTRACTS));
-    (*REGISTRY)?.iter().find(|entry| matches(entry))
-}
+    fn find(&self, matches: impl Fn(&GroupContract<K>) -> bool) -> Option<&GroupContract<K>> {
+        self.0.iter().find(|entry| matches(entry))
+    }
 
-impl KnownRuleGroupKind {
-    pub(in crate::world) fn for_source(source: &RuleDescriptorRefV1) -> Option<Self> {
-        let contract = unique_contract(|c| c.rule.source_id == source.id)?;
+    fn for_source(&self, source: &RuleDescriptorRefV1) -> Option<K> {
+        let contract = self.find(|c| c.rule.source_id == source.id)?;
         (contract.rule.source() == *source).then_some(contract.kind)
     }
 
-    pub(in crate::world) fn for_sink(sink: &RuleDescriptorRefV1) -> Option<Self> {
-        let contract = unique_contract(|c| c.rule.sink_id == sink.id)?;
+    fn for_sink(&self, sink: &RuleDescriptorRefV1) -> Option<K> {
+        let contract = self.find(|c| c.rule.sink_id == sink.id)?;
         (contract.rule.sink() == *sink).then_some(contract.kind)
     }
 
-    pub(super) fn classify(
+    fn classify(
+        &self,
         group: &RuleGroupV1,
         group_index: usize,
-    ) -> Result<(Self, RuleStageId), RuleStagePlanError> {
+    ) -> Result<(K, RuleStageId), RuleStagePlanError> {
         let ([node], [sink]) = (group.nodes.as_slice(), group.sinks.as_slice()) else {
             return Err(RuleStagePlanError::InvalidGroupShape { group_index });
         };
         let mismatch = RuleStagePlanError::UnknownOrMismatchedGroup { group_index };
-        let Some(contract) = unique_contract(|c| c.rule.group_id == group.group_id) else {
+        let Some(contract) = self.find(|c| c.rule.group_id == group.group_id) else {
             return Err(mismatch);
         };
         let inputs = contract.rule.inputs();
@@ -97,6 +96,32 @@ impl KnownRuleGroupKind {
         Ok((contract.kind, contract.stage))
     }
 }
+
+// A conflict disables the entire table. Cache only the immutable registration
+// check, never an incoming descriptor, group, or activation decision.
+static REGISTRY: std::sync::LazyLock<Registry<'static, KnownRuleGroupKind>> =
+    std::sync::LazyLock::new(|| Registry::checked(CONTRACTS).unwrap_or(Registry(&[])));
+
+impl KnownRuleGroupKind {
+    pub(in crate::world) fn for_source(source: &RuleDescriptorRefV1) -> Option<Self> {
+        REGISTRY.for_source(source)
+    }
+
+    pub(in crate::world) fn for_sink(sink: &RuleDescriptorRefV1) -> Option<Self> {
+        REGISTRY.for_sink(sink)
+    }
+
+    pub(super) fn classify(
+        group: &RuleGroupV1,
+        group_index: usize,
+    ) -> Result<(Self, RuleStageId), RuleStagePlanError> {
+        REGISTRY.classify(group, group_index)
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/rule_contract_extension_tests.rs"]
+mod extension_tests;
 
 #[cfg(test)]
 mod registry_tests {
@@ -135,21 +160,23 @@ mod registry_tests {
             },
         ] {
             for pair in [[*first, collision], [collision, *first]] {
-                assert!(checked_registry(&pair).is_none());
+                assert!(Registry::checked(&pair).is_none());
             }
         }
     }
 
     #[test]
     fn every_registration_has_one_route_in_each_direction() {
-        assert!(unique_contract(|_| false).is_none());
+        assert!(REGISTRY.find(|_| false).is_none());
         for c in CONTRACTS {
             assert_eq!(
-                unique_contract(|x| x.rule.group_id == c.rule.group_id).map(|x| x.kind),
+                REGISTRY
+                    .find(|x| x.rule.group_id == c.rule.group_id)
+                    .map(|x| x.kind),
                 Some(c.kind)
             );
             assert_eq!(
-                unique_contract(|x| x.kind == c.kind).map(|x| x.rule.group_id),
+                REGISTRY.find(|x| x.kind == c.kind).map(|x| x.rule.group_id),
                 Some(c.rule.group_id)
             );
             assert_eq!(

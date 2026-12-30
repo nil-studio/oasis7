@@ -19,7 +19,6 @@ serde_cbor = { package = "serde_cbor_2", version = "0.13" }
 
 [dev-dependencies]
 oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }
-oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 
 [package.metadata.ci]
 schema_version = 1
