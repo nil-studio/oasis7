@@ -177,20 +177,37 @@ export function StandingPolicyDilemmaSurface(props) {
             </Show>
             <div class="toolbar dilemma-card__actions">
               <For each={visibleOptions(card)}>
-                {(opt, idx) => (
-                  <button
-                    type="button"
-                    class={idx() === 0 ? "button button--primary" : "button button--secondary"}
-                    disabled={!opt.allowed || isBusyKey(`card:${card.card_id}:${opt.kind}`)}
-                    data-dilemma-option={opt.kind}
-                    data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined}
-                    onClick={() => void runSafe(`card:${card.card_id}:${opt.kind}`, () => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp(), props.candidateGuardrails || null))}
-                  >
-                    {opt.label}
-                  </button>
-                )}
+                {(opt, idx) => {
+                  const busyKey = () => `card:${card.card_id}:${opt.kind}`;
+                  const reasonId = `dilemma-opt-reason-${card.card_id}-${opt.kind}`;
+                  return (
+                    <button
+                      type="button"
+                      class={idx() === 0 ? "button button--primary" : "button button--secondary"}
+                      disabled={!opt.allowed || isBusyKey(busyKey())}
+                      aria-busy={isBusyKey(busyKey()) ? "true" : undefined}
+                      aria-describedby={!opt.allowed ? reasonId : undefined}
+                      data-dilemma-option={opt.kind}
+                      data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined}
+                      onClick={() => void runSafe(busyKey(), () => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp(), props.candidateGuardrails || null))}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                }}
               </For>
             </div>
+            <For each={visibleOptions(card).filter((opt) => !opt.allowed)}>
+              {(opt) => (
+                <p
+                  id={`dilemma-opt-reason-${card.card_id}-${opt.kind}`}
+                  class="feedback-detail"
+                  data-testid={`dilemma-option-blocked-reason-${opt.kind}`}
+                >
+                  {`${opt.label}: ${opt.disabled_reason || opt.blocked_reason || opt.reason || (zh() ? "当前世界条件或权限尚未满足此裁决选项。" : "Current world state or authority does not permit this option.")}`}
+                </p>
+              )}
+            </For>
           </article>
         )}
       </For>
@@ -224,7 +241,7 @@ export function StandingPolicyDilemmaSurface(props) {
                 <strong class="dilemma-paused-bar__id">{pol.policy_id}</strong>
               </div>
               <Show when={isInFlightLocked()}>
-                <p class="feedback-detail" data-testid={`policy-locked-reason-${pol.policy_id}`} role="status">
+                <p id={`policy-locked-reason-${pol.policy_id}`} class="feedback-detail" data-testid={`policy-locked-reason-${pol.policy_id}`} role="status">
                   {zh()
                     ? "前序策略请求仍待确认或需对账，请先完成原单对账后再恢复或撤销。"
                     : "A prior policy request is still pending or unconfirmed; reconcile the original request before resuming or revoking."}
@@ -235,6 +252,8 @@ export function StandingPolicyDilemmaSurface(props) {
                   type="button"
                   class="button button--primary"
                   data-resume-standing-policy={pol.policy_id}
+                  aria-busy={isBusyKey(`policy:${pol.policy_id}`) ? "true" : undefined}
+                  aria-describedby={isInFlightLocked() ? `policy-locked-reason-${pol.policy_id}` : undefined}
                   disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
                   onClick={() => void runSafe(`policy:${pol.policy_id}`, () => resumePaused(pol))}
                 >
@@ -247,6 +266,8 @@ export function StandingPolicyDilemmaSurface(props) {
                       type="button"
                       class="button button--secondary"
                       data-revoke-standing-policy={pol.policy_id}
+                      aria-busy={isBusyKey(`policy:${pol.policy_id}`) ? "true" : undefined}
+                      aria-describedby={isInFlightLocked() ? `policy-locked-reason-${pol.policy_id}` : undefined}
                       disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
                       onClick={() => setConfirmRevokeId(pol.policy_id)}
                     >

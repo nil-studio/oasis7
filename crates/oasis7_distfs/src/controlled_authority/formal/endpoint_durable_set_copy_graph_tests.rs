@@ -367,7 +367,7 @@ fn healthy_copy_walker_preserves_raw_native_codecs_and_independently_rechecks_al
     )
     .unwrap();
     fs::write(first.unwrap(), b"corrupted independent native object").unwrap();
-    assert_durable_set_copy_graph_err(
+    crate::assert_nonempty_err(
         &super::super::store::durable_set::copy_authenticated_closure(
             &target,
             &native,
@@ -379,7 +379,7 @@ fn healthy_copy_walker_preserves_raw_native_codecs_and_independently_rechecks_al
         ),
         "super::super::store::durable_set::copy_authenticated_closure( &target...",
     );
-    assert_durable_set_copy_graph_err(
+    crate::assert_nonempty_err(
         &super::super::store::durable_set::copy_authenticated_closure(
             &target,
             &native,
@@ -391,20 +391,4 @@ fn healthy_copy_walker_preserves_raw_native_codecs_and_independently_rechecks_al
         ),
         "super::super::store::durable_set::copy_authenticated_closure( &target...",
     );
-}
-
-fn assert_durable_set_copy_graph_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

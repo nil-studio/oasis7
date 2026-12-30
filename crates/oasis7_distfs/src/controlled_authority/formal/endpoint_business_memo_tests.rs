@@ -85,7 +85,7 @@ fn candidate_memo_does_not_cache_absence_or_corrupt_source_bytes() {
 
     assert_eq!(memo.read_node(&digest).unwrap(), None);
     nodes.insert(digest.clone(), vec![0; good.len()]);
-    assert_endpoint_business_memo_err(&memo.read_node(&digest), "memo.read_node(&digest)");
+    crate::assert_nonempty_err(&memo.read_node(&digest), "memo.read_node(&digest)");
     nodes.insert(digest.clone(), good.clone());
     assert_eq!(memo.read_node(&digest).unwrap(), Some(good));
     assert_eq!(nodes.read_count(), 3);
@@ -102,24 +102,8 @@ fn a_new_candidate_memo_rechecks_mutated_source_cas() {
 
     let root_digest = root.node_root.clone();
     nodes.insert(root_digest, vec![0; 80]);
-    assert_endpoint_business_memo_err(
+    crate::assert_nonempty_err(
         &root.get(&key, &CandidateNodeMemo::new(&nodes)),
         "root.get(&key, &CandidateNodeMemo::new(&nodes))",
     );
-}
-
-fn assert_endpoint_business_memo_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

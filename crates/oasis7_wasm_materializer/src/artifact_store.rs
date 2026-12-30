@@ -5,12 +5,16 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::RwLock;
 
 use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore};
+#[cfg(test)]
 use oasis7_proto::world_error::WorldError;
 
-use crate::{BUILTIN_MODULE_HASH_INDEX_PATH, MaterializeError, is_sha256_hex, sha256_hex};
+#[cfg(test)]
+use crate::sha256_hex;
+use crate::{BUILTIN_MODULE_HASH_INDEX_PATH, MaterializeError, is_sha256_hex};
 
 /// Verified storage contract for host-side builtin WASM artifacts and their
 /// `module_id -> sha256` fallback index.
@@ -82,23 +86,27 @@ impl WasmArtifactStore for LocalCasWasmArtifactStore {
 
 /// Deterministic in-memory [`WasmArtifactStore`] enforcing SHA-256 verification
 /// on both writes and reads without touching disk.
+#[cfg(test)]
 #[derive(Debug, Default)]
-pub struct MemoryWasmArtifactStore {
+pub(crate) struct MemoryWasmArtifactStore {
     inner: RwLock<MemoryArtifactState>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Default)]
 struct MemoryArtifactState {
     blobs: BTreeMap<String, Vec<u8>>,
     module_hashes: BTreeMap<String, String>,
 }
 
+#[cfg(test)]
 impl MemoryWasmArtifactStore {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 }
 
+#[cfg(test)]
 impl WasmArtifactStore for MemoryWasmArtifactStore {
     fn has_blob(&self, expected_sha256: &str) -> Result<bool, MaterializeError> {
         let guard = self

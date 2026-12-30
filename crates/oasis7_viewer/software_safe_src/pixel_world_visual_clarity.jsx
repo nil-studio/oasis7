@@ -197,12 +197,6 @@ export function PixelWorldCanvasLegend(props) {
       window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: next } }));
     }
   };
-  const onItemKeyDown = (ev, layer) => {
-    if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      toggleLayer(layer);
-    }
-  };
   const items = () => [
     { key: "location", swatchClass: " pixel-world-canvas__legend-swatch--location", glyph: "▣", label: tr(props.locale(), "地点微仓", "Location") },
     { key: "agent", swatchClass: " pixel-world-canvas__legend-swatch--agent", glyph: "●", label: tr(props.locale(), "行动体", "Agent") },
@@ -219,6 +213,7 @@ export function PixelWorldCanvasLegend(props) {
       data-pixel-world-legend="true"
       data-legend-collapsed={collapsed() ? "true" : "false"}
       data-active-legend-filter={activeFilter() || undefined}
+      role="group"
       aria-label={tr(props.locale(), "世界图例", "World legend")}
     >
       <button
@@ -238,22 +233,23 @@ export function PixelWorldCanvasLegend(props) {
           const cnt = () => countFor(item.key);
           const hideVisually = () => collapsed() || (cnt() === 0 && !isActive());
           return (
-            <div
+            <button
+              type="button"
               role="button"
               tabIndex={hideVisually() ? -1 : 0}
+              aria-hidden={hideVisually() ? "true" : undefined}
               class={`pixel-world-canvas__legend-item pixel-world-canvas__legend-item--${item.key}${isActive() ? " pixel-world-canvas__legend-item--active" : ""}${hideVisually() ? " sr-only" : ""}`}
               data-legend-filter={item.key}
               data-legend-zero={cnt() === 0 ? "true" : undefined}
               aria-pressed={isActive() ? "true" : "false"}
               onClick={() => toggleLayer(item.key)}
-              onKeyDown={(ev) => onItemKeyDown(ev, item.key)}
             >
               <span class={`pixel-world-canvas__legend-swatch${item.swatchClass}`} aria-hidden="true">{item.glyph}</span>
               <span>{item.label}</span>
               <Show when={cnt() !== null}>
                 <span class="pixel-world-canvas__legend-count" data-testid={`legend-count-${item.key}`}>{cnt()}</span>
               </Show>
-            </div>
+            </button>
           );
         }}
       </For>
@@ -285,6 +281,7 @@ export function PixelWorldSparseSceneGuidance(props) {
       <div
         class="pixel-world-canvas__sparse-guidance"
         data-pixel-world-sparse-guidance="true"
+        role="group"
         aria-label={tr(typeof props.locale === "function" ? props.locale() : props.locale, "当前世界的已发布数据范围", "Published data coverage for this world")}
       >
         <div class="pixel-world-canvas__sparse-title">{tr(typeof props.locale === "function" ? props.locale() : props.locale, "已发布数据范围", "Published data coverage")}</div>

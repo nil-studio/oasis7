@@ -53,7 +53,7 @@ fn signed_protected_archive_chunk_pays_real_original_and_keeps_range_fee() {
         // error and must not retain a provisional response or memory.
         let limited = FormalArchiveReadWorkV1::new(2_000_000, 1).unwrap();
         let mut stop = || false;
-        assert_archive_chunk_paid_err(
+        crate::assert_nonempty_err(
             &paid_archive_chunk(
                 &endpoint.store,
                 &id,
@@ -66,7 +66,7 @@ fn signed_protected_archive_chunk_pays_real_original_and_keeps_range_fee() {
         assert_eq!(pool.used(), 0);
 
         let mut stop = || true;
-        assert_archive_chunk_paid_err(
+        crate::assert_nonempty_err(
             &paid_archive_chunk(
                 &endpoint.store,
                 &id,
@@ -78,7 +78,7 @@ fn signed_protected_archive_chunk_pays_real_original_and_keeps_range_fee() {
         );
         assert_eq!(pool.used(), 0);
 
-        assert_archive_chunk_paid_err(
+        crate::assert_nonempty_err(
             &paid_archive_chunk(
                 &endpoint.store,
                 &id,
@@ -90,20 +90,4 @@ fn signed_protected_archive_chunk_pays_real_original_and_keeps_range_fee() {
         );
         assert_eq!(pool.used(), 0);
     });
-}
-
-fn assert_archive_chunk_paid_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

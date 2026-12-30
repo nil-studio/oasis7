@@ -199,8 +199,16 @@
       pager.hidden = prevButton.hidden && nextButton.hidden;
     };
 
+    const navSummary = navDetails && typeof navDetails.querySelector === "function" ? navDetails.querySelector("summary") : null;
+    const progressNode = reader.querySelector("[data-story-progress]");
+
     const setStatus = (message, state, activeButton) => {
       status.textContent = message;
+      if (state === "error" || state === "empty") {
+        if (typeof status.setAttribute === "function") status.setAttribute("role", "alert");
+      } else if (typeof status.removeAttribute === "function") {
+        status.removeAttribute("role");
+      }
       reader.setAttribute("data-reader-state", state);
       panel.setAttribute("aria-busy", state === "loading" ? "true" : "false");
       setPagerVisibility(state === "ready", activeButton);
@@ -212,6 +220,16 @@
         button.classList.toggle("is-active", isActive);
         button.setAttribute("aria-pressed", isActive ? "true" : "false");
       });
+      const activeIndex = buttons.indexOf(activeButton);
+      if (navSummary && activeButton) {
+        const title = String(activeButton.textContent || "").trim();
+        navSummary.textContent = activeIndex >= 0
+          ? `章节目录 · 当前：${title} (${activeIndex + 1}/${buttons.length})`
+          : "章节目录 · 四卷十五章、间章与尾声";
+      }
+      if (progressNode && activeIndex >= 0) {
+        progressNode.textContent = `第 ${activeIndex + 1} / ${buttons.length} 章`;
+      }
     };
 
     const syncChapterQuery = (src) => {
@@ -347,7 +365,32 @@
         const selected = buttons.find((button) => button.getAttribute("aria-pressed") === "true");
         if (!selected) return;
         cache.delete(selected.getAttribute("data-story-src"));
-        loadChapter(selected);
+        loadChapter(selected, { userInitiated: true });
+      });
+    }
+
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", (event) => {
+        if (!event || event.defaultPrevented) return;
+        if (event.key === "Escape" && navDetails && navDetails.open) {
+          navDetails.open = false;
+          if (navSummary && typeof navSummary.focus === "function") {
+            navSummary.focus();
+          }
+          return;
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const target = event.target;
+        const tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target && target.isContentEditable)) return;
+        if (navDetails && navDetails.open && typeof navDetails.contains === "function" && navDetails.contains(target)) return;
+        const currentIndex = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true");
+        if (event.key === "ArrowLeft" && currentIndex > 0) {
+          loadChapter(buttons[currentIndex - 1], { userInitiated: true });
+        } else if (event.key === "ArrowRight" && currentIndex >= 0 && currentIndex < buttons.length - 1) {
+          loadChapter(buttons[currentIndex + 1], { userInitiated: true });
+        }
       });
     }
 

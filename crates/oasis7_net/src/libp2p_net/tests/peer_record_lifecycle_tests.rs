@@ -190,7 +190,7 @@ fn timed_network(bootstrap: Vec<Multiaddr>, ttl: i64) -> Libp2pNetwork {
     })
 }
 fn timed_listen(network: &Libp2pNetwork) -> Multiaddr {
-    wait_until("listener", Instant::now() + Duration::from_secs(10), || {
+    crate::wait_until("listener", Instant::now() + Duration::from_secs(10), || {
         !network.listening_addrs().is_empty()
     });
     network.listening_addrs()[0]
@@ -201,7 +201,7 @@ fn timed_listen(network: &Libp2pNetwork) -> Multiaddr {
 fn tcp_cached_record_expires_without_disconnecting_authenticated_sessions() {
     let b = timed_network(vec![], 2_000);
     let a = timed_network(vec![timed_listen(&b)], 60_000);
-    wait_until(
+    crate::wait_until(
         "A caches B",
         Instant::now() + Duration::from_secs(10),
         || {
@@ -211,7 +211,7 @@ fn tcp_cached_record_expires_without_disconnecting_authenticated_sessions() {
         },
     );
     let c = timed_network(vec![timed_listen(&a)], 60_000);
-    wait_until(
+    crate::wait_until(
         "C connects A",
         Instant::now() + Duration::from_secs(10),
         || c.connected_peers().contains(&a.peer_id()),
@@ -228,12 +228,12 @@ fn tcp_cached_record_expires_without_disconnecting_authenticated_sessions() {
         .unwrap()
         .expect("fresh cached B");
     super::super::peer_record::verify_signed_peer_record(&signed).unwrap();
-    wait_until(
+    crate::wait_until(
         "signed expiry",
         Instant::now() + Duration::from_secs(5),
         || now_ms() >= signed.record.expires_at_ms().unwrap(),
     );
-    wait_until(
+    crate::wait_until(
         "idle A loses expired B discovery evidence",
         Instant::now() + Duration::from_secs(2),
         || {
@@ -330,12 +330,12 @@ fn tcp_local_peer_record_publication_uses_durable_v2_sequence_after_restart() {
     );
     let first = Libp2pNetwork::try_new(first_config).expect("open V2 publisher");
     let first_client = client(&first);
-    wait_until(
+    crate::wait_until(
         "TCP client connected to first publisher",
         Instant::now() + Duration::from_secs(8),
         || first_client.connected_peers().contains(&first.peer_id()),
     );
-    wait_until(
+    crate::wait_until(
         "TCP client installs the publisher's signed peer record",
         Instant::now() + Duration::from_secs(8),
         || {
@@ -377,7 +377,7 @@ fn tcp_local_peer_record_publication_uses_durable_v2_sequence_after_restart() {
     );
 
     let proxy = client(&first_client);
-    wait_until(
+    crate::wait_until(
         "TCP proxy connected to record-cache holder",
         Instant::now() + Duration::from_secs(8),
         || proxy.connected_peers().contains(&first_client.peer_id()),
@@ -422,7 +422,7 @@ fn tcp_local_peer_record_publication_uses_durable_v2_sequence_after_restart() {
         }
     };
     let second_client = client(&second);
-    wait_until(
+    crate::wait_until(
         "TCP client connected to restarted publisher",
         Instant::now() + Duration::from_secs(8),
         || second_client.connected_peers().contains(&second.peer_id()),

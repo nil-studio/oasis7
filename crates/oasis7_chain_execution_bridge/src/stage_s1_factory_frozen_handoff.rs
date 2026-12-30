@@ -11,7 +11,7 @@ use crate::stage_s1_intent_classification::{
     BoundStreams, StageS1IntentOwner,
     factory_runtime::{FactoryHost, FactoryPages, Failure, invalid, io_failure, reborrow_fence},
 };
-use crate::stage_s1_snapshot_source::RetainedPageSource;
+use oasis7_chain_node_ops::stage_s1_snapshot_source::RetainedPageSource;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
 use oasis7_distfs::controlled_authority::formal::{
     VerifiedAuthorityV1, VerifiedFormalCommitV1, coordinator::ExecutableFormalFrozenV1,

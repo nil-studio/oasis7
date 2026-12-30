@@ -295,7 +295,11 @@ impl ViewerRuntimeLiveServer {
                 if let Some(prepared) = player {
                     self.write_player_snapshot(writer, prepared, None)?;
                 } else if let Some(snapshot) = snapshot {
-                    send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                    self.write_compat_snapshot_response(
+                        session,
+                        writer,
+                        &ViewerResponse::Snapshot { snapshot },
+                    )?;
                 }
                 if wants_recovery {
                     let response = if let Some((cursor, acknowledged_at_tick)) = recovery? {

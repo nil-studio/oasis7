@@ -95,18 +95,30 @@ export function StarterOcOnboardingPanel(props) {
             </div>
           )}
         >
-          {(starterAction) => (
-            <div class="toolbar">
-              <button
-                class={gameplayActionButtonClass(starterAction())}
-                aria-busy={gameplayActionButtonBusyAttrs(starterAction())}
-                disabled={gameplayActionButtonDisabled(starterAction(), gameplay(), locale())}
-                onClick={() => renderGameplayAction(starterAction())}
-              >
-                {gameplayActionDisplayLabel(starterAction(), locale())}
-              </button>
-            </div>
-          )}
+          {(starterAction) => {
+            const blockedReason = () => gameplayActionDisabledReason(starterAction(), gameplay(), locale());
+            const blockedReasonId = () => `starter-oc-onboarding-${gameplayActionBlockedReasonId(starterAction())}`;
+            return (
+              <div class="stack stack--compact">
+                <div class="toolbar">
+                  <button
+                    class={gameplayActionButtonClass(starterAction())}
+                    aria-busy={gameplayActionButtonBusyAttrs(starterAction())}
+                    aria-describedby={blockedReason() ? blockedReasonId() : undefined}
+                    disabled={gameplayActionButtonDisabled(starterAction(), gameplay(), locale())}
+                    onClick={() => renderGameplayAction(starterAction())}
+                  >
+                    {gameplayActionDisplayLabel(starterAction(), locale())}
+                  </button>
+                </div>
+                <Show when={blockedReason()}>
+                  <div id={blockedReasonId()} class="feedback-detail" data-testid="starter-oc-blocked-reason" role="status">
+                    {blockedReason()}
+                  </div>
+                </Show>
+              </div>
+            );
+          }}
         </Show>
       </Show>
       <Show when={hideActionButton() && !action()}>
@@ -433,6 +445,13 @@ export function StarterOcRequiredGate(props) {
                 ? tr(locale(), "不用空等：系统会自动推进确认。若本地世界暂时没有回执，下面的按钮可以手动补一次确认。", "No need to idle: confirmation runs automatically. If the local world has not responded yet, the button below can retry one confirmation.")
                 : tr(locale(), "这是进入 Agent 聊天和早期玩法动作前必须完成的一步。领取后会进入入账确认。", "This step is required before Agent chat and early gameplay actions. Claiming it moves you to credit confirmation.")}
             </div></Show>
+            <Show when={primaryAction() && gameplayActionDisabledReason(primaryAction(), gameplay(), locale())}>
+              {(reason) => (
+                <div id={`starter-oc-gate-${gameplayActionBlockedReasonId(primaryAction())}`} class="feedback-detail" data-testid="starter-oc-gate-blocked-reason" role="status">
+                  {reason()}
+                </div>
+              )}
+            </Show>
             <div class="toolbar">
               <Show when={primaryAction()}>
                 {(nextAction) => (
@@ -441,6 +460,7 @@ export function StarterOcRequiredGate(props) {
                     data-testid="viewer-playthrough-action-claim-starter-oc"
                     class={gameplayActionButtonClass(nextAction())}
                     aria-busy={gameplayActionButtonBusyAttrs(nextAction())}
+                    aria-describedby={gameplayActionDisabledReason(nextAction(), gameplay(), locale()) ? `starter-oc-gate-${gameplayActionBlockedReasonId(nextAction())}` : undefined}
                     disabled={gameplayActionButtonDisabled(nextAction(), gameplay(), locale())}
                     onClick={() => {
                       if (creditConfirmed()) {

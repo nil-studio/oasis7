@@ -11,9 +11,7 @@ pub(crate) use oasis7_chain_host_services::{controlled_execution_policy, runtime
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_chain_live_services::{formal_live_config, native_environment_capture};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use oasis7_chain_node_ops::{
-    cognition_authority_diagnostic, node_keypair_config, stage_s1_snapshot_source,
-};
+pub(crate) use oasis7_chain_node_ops::{cognition_authority_diagnostic, node_keypair_config};
 #[cfg(all(not(target_arch = "wasm32"), unix))]
 pub(crate) use oasis7_chain_node_ops::{
     formal_bft_prefix_transport, formal_live_original_pending_producer,

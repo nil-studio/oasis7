@@ -167,12 +167,12 @@ export function PixelWorldWorldViewExplorer(props) {
         const isSelected = () => pixelWorldSelectionMatches(activeRef(), entity.kind, entity.entity_id);
         const compactCoords = () => formatCompactPositionPair(position(entity));
         return <li class={isSelected() ? 'pixel-world-exploration__item pixel-world-exploration__item--selected' : 'pixel-world-exploration__item'}>
-          <button type="button" class="pixel-world-exploration__entity-btn" onClick={()=>select(entity)}>{entity.label || entity.entity_id}</button>
+          <button type="button" class="pixel-world-exploration__entity-btn" aria-pressed={isSelected() ? 'true' : 'false'} onClick={()=>select(entity)}>{entity.label || entity.entity_id}</button>
           <span class="pixel-world-exploration__entity-meta">{kindLabel(entity.kind)}{compactCoords() ? ` · ${compactCoords()}` : ''} · {freshnessLabel(entity.provenance?.freshness)}{entity.provenance?.geometry_source === 'location_derived' ? text(' · 地点派生',' · Derived') : ''}</span>
           <div class="pixel-world-exploration__entity-actions">
             <button type="button" disabled={!position(entity)} onClick={()=>{select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));}}>{text('定位','Locate')}</button>
             <button type="button" disabled={!regionBounds(entity)} onClick={()=>{select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));props.onQuery?.({bounds:regionBounds(entity)});}}>{text('查看周边区域','Explore region')}</button>
-            <button type="button" disabled={!followPosition(entity)} aria-pressed={following()===`${entity.kind}:${entity.entity_id}`} onClick={()=>{select(entity);setFollowing(`${entity.kind}:${entity.entity_id}`);props.onFollow?.({kind:entity.kind,id:entity.entity_id});}}>{text('跟随','Follow')}</button>
+            <button type="button" disabled={!followPosition(entity)} aria-pressed={following()===`${entity.kind}:${entity.entity_id}` ? 'true' : 'false'} onClick={()=>{const key=`${entity.kind}:${entity.entity_id}`;const next=following()===key?null:key;select(entity);setFollowing(next);props.onFollow?.(next?{kind:entity.kind,id:entity.entity_id}:null);}}>{text('跟随','Follow')}</button>
           </div>
           <Show when={!position(entity)}><span class="pixel-world-exploration__entity-untrusted"> {text('无当前可信位置','No current trusted position')}</span></Show>
         </li>;

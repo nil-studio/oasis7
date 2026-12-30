@@ -164,3 +164,29 @@ fn preimage_single_borrow_is_both_charged_and_verified() {
     assert_eq!(calls.get(), 1);
     assert_eq!(charges, vec![64, 128, 0]);
 }
+
+#[test]
+fn verify_with_preimage_rejects_weak_public_key_before_builder() {
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    assert!(
+        ed25519_dalek::VerifyingKey::from_bytes(&weak_pk)
+            .expect("identity point")
+            .is_weak()
+    );
+    let built = Cell::new(false);
+    let result = verify_with_preimage(
+        &"00".repeat(64),
+        &hex::encode(weak_pk),
+        || {
+            built.set(true);
+            Ok::<_, Error>(Vec::<u8>::new())
+        },
+        |_| Ok(()),
+    );
+    assert!(!built.get());
+    assert_eq!(
+        result,
+        Err(Error::Protocol(invalid("formal weak Ed25519 public key")))
+    );
+}

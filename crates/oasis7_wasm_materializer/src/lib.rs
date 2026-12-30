@@ -3,9 +3,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 mod artifact_store;
-pub use artifact_store::{LocalCasWasmArtifactStore, MemoryWasmArtifactStore, WasmArtifactStore};
+pub use artifact_store::{LocalCasWasmArtifactStore, WasmArtifactStore};
 #[cfg(test)]
-use artifact_store::{cached_module_hash_for, persist_cached_module_hash};
+use artifact_store::{MemoryWasmArtifactStore, cached_module_hash_for, persist_cached_module_hash};
 
 use std::fs;
 use std::path::{Path, PathBuf};

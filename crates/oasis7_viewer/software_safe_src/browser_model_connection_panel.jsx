@@ -131,11 +131,11 @@ export function BrowserModelConnectionPanel(props) {
         </Show>
         <label class="model-connection-panel__check"><input type="checkbox" checked={consent()} onChange={(event) => setConsent(event.currentTarget.checked)} disabled={busy()} />{tr("我同意保存到此浏览器的本站数据，并仅发送给 DeepSeek。", "I agree to save it in this browser's site data and send it only to DeepSeek.")}</label>
         <Show when={!consent()}>
-          <p class="model-connection-panel__hint" data-testid="byok-save-consent-hint">
+          <p id={`${inputId}-save-consent-hint`} class="model-connection-panel__hint" data-testid="byok-save-consent-hint">
             {tr("请先勾选上方本机存储同意项，再点击保存。", "Check the browser storage consent box above to enable Save key.")}
           </p>
         </Show>
-        <button disabled={busy() || !consent()} type="submit">{tr("保存 Key", "Save key")}</button>
+        <button disabled={busy() || !consent()} aria-busy={busy() ? "true" : undefined} aria-describedby={!consent() ? `${inputId}-save-consent-hint` : undefined} type="submit">{tr("保存 Key", "Save key")}</button>
       </form>
       <p role="status">{snapshot()?.hasKey ? tr("Key 已保存；尚未开始 Agent。", "Key saved; Agent has not started.") : tr("尚未保存 Key。", "No key saved.")} {snapshot()?.checked ? tr("工具连接检查通过。", "Tool connectivity check passed.") : ""}</p>
       <p>{tr("已占用检查次数 / token 预留", "Check calls used / tokens reserved")}: {snapshot()?.probeCallsReserved ?? snapshot()?.callsReserved}/4 · {snapshot()?.probeTokensReserved ?? snapshot()?.tokensReserved}/2048</p>
@@ -150,14 +150,14 @@ export function BrowserModelConnectionPanel(props) {
       </div>
       <label class="model-connection-panel__check"><input type="checkbox" checked={probeConsent()} onChange={(event) => setProbeConsent(event.currentTarget.checked)} disabled={busy() || !snapshot()?.hasKey} />{tr("同意一次两请求的有限付费工具检查，不写游戏世界。", "Consent to one bounded, two-request, billable tool check; no world writes.")}</label>
       <Show when={!snapshot()?.hasKey || !probeConsent()}>
-        <p class="model-connection-panel__hint" data-testid="byok-probe-hint">
+        <p id={`${inputId}-probe-hint`} class="model-connection-panel__hint" data-testid="byok-probe-hint">
           {!snapshot()?.hasKey
             ? tr("请先在上方保存密钥，再勾选付费检查同意项进行连接测试。", "Save an API key above first, then check the billable probe consent box to test connectivity.")
             : tr("请先勾选上方有限付费检查同意项，再点击测试连接。", "Check the bounded billable tool-check consent box above to enable Test connection.")}
         </p>
       </Show>
       <div class="model-connection-panel__actions">
-        <button type="button" disabled={busy() || !probeConsent() || !snapshot()?.hasKey} onClick={() => void act((active) => active.probe(snapshot().revision))}>{tr("测试连接", "Test connection")}</button>
+        <button type="button" aria-busy={busy() ? "true" : undefined} aria-describedby={(!snapshot()?.hasKey || !probeConsent()) ? `${inputId}-probe-hint` : undefined} disabled={busy() || !probeConsent() || !snapshot()?.hasKey} onClick={() => void act((active) => active.probe(snapshot().revision))}>{tr("测试连接", "Test connection")}</button>
         <button type="button" disabled={!session} onClick={stopDecisions}>{tr("停止新决策", "Stop new decisions")}</button>
         <Show
           when={confirmForget()}
