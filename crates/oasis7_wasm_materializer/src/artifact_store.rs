@@ -12,7 +12,9 @@ use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore};
 #[cfg(test)]
 use oasis7_proto::world_error::WorldError;
 
-use crate::{BUILTIN_MODULE_HASH_INDEX_PATH, MaterializeError, is_sha256_hex, sha256_hex};
+#[cfg(test)]
+use crate::sha256_hex;
+use crate::{BUILTIN_MODULE_HASH_INDEX_PATH, MaterializeError, is_sha256_hex};
 
 /// Verified storage contract for host-side builtin WASM artifacts and their
 /// `module_id -> sha256` fallback index.
