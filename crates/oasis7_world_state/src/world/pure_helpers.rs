@@ -67,6 +67,7 @@ pub fn recipe_preferred_tags_compatible(
     })
 }
 
+// dark: #11199
 pub(crate) fn validate_public_chain_monetary_account_id(
     enforce_public_chain_guards: bool,
     account_id: &str,

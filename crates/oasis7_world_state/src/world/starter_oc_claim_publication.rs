@@ -371,6 +371,7 @@ fn invalid(reason: impl Into<String>) -> WorldError {
 }
 
 impl WorldState {
+    // dark: #11199
     pub fn resolve_agent_owner_account_id(&self, agent_id: &str) -> Result<Option<String>, String> {
         if let Some(account_id) = self.resolve_bound_starter_owner_account_id(agent_id)? {
             return Ok(Some(account_id));
@@ -385,6 +386,7 @@ impl WorldState {
         Ok(None)
     }
 
+    // dark: #11199
     pub fn resolve_industrial_funding_account_key(
         &self,
         owner_agent_id: &str,
