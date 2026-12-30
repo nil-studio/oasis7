@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel, hasActiveSafeAlternativeState } from "./safe_alternative_panel.jsx";
@@ -15,7 +15,6 @@ import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_sur
 import { SubsurfaceDiscoverySurface } from "./subsurface_discovery_surface.jsx";
 import { resolveHarvestUnpackView, resolveOutcomeDispatchView } from "./outcome_dispatch_model.js";
 import {
-  isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
@@ -30,6 +29,7 @@ import {
 } from "./viewer_command_tactical_cards.jsx";
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
 
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
@@ -121,6 +121,8 @@ export function PixelWorldFocusCommandSurface(props) {
   const [selectionRevision, setSelectionRevision] = createSignal(0);
   const [focusPosture, setFocusPosture] = createSignal("balanced");
   const [focusGuardrails, setFocusGuardrails] = createSignal(null);
+  const [localSendError, setLocalSendError] = createSignal("");
+  const perAgentDrafts = new Map();
   const visibleAgents = () => {
     selectionRevision();
     const rawAgents = core.entityCollections?.().agents
@@ -143,6 +145,19 @@ export function PixelWorldFocusCommandSurface(props) {
     if (sel?.kind && sel.kind !== "agent") return null;
     const id = String(sel?.id || core.selectedAgentId() || "").trim();
     return id && core.isAgentVisibleToCurrentSession(id) ? id : null;
+  };
+  let prevTargetAgent = undefined;
+  createEffect(() => {
+    const cur = agentId();
+    if (prevTargetAgent !== undefined && cur !== prevTargetAgent) {
+      setLocalSendError("");
+    }
+    prevTargetAgent = cur;
+  });
+  const boundControllableAgentId = () => {
+    const bound = String(core.state.auth?.boundAgentId || "").trim();
+    if (!bound || bound === agentId()) return null;
+    return core.isAgentVisibleToCurrentSession?.(bound) ? bound : null;
   };
   const selectedFocusLocation = () => {
     const sel = activeSelection();
@@ -186,11 +201,36 @@ export function PixelWorldFocusCommandSurface(props) {
   };
   const switchTargetAgent = (targetId) => {
     if (!targetId) return;
+    setLocalSendError("");
     selectFocusTarget({ kind: "agent", id: targetId });
   };
   const authSurface = () => core.buildAuthSurfaceModel();
-  const chatCapability = () => authSurface().capabilities.agent_chat;
-  const binding = () => core.selectedAgentBindingInfo();
+  const chatCapability = () => {
+    const base = authSurface().capabilities.agent_chat;
+    const curId = agentId();
+    const boundId = String(core.state.auth?.boundAgentId || "").trim();
+    if (curId && core.state.selectedId && core.state.selectedId !== curId && boundId && curId !== boundId && base.enabled) {
+      return {
+        enabled: false,
+        reason: tr(
+          locale(),
+          "当前舞台选中的行动体未绑定到你的控制会话。",
+          "The stage-selected agent is not bound to your active control session.",
+        ),
+      };
+    }
+    return base;
+  };
+  const binding = () => {
+    const curId = agentId();
+    if (curId && core.state.selectedId !== curId) {
+      return {
+        playerId: core.state.snapshot?.model?.agent_player_bindings?.[curId] || null,
+        publicKey: core.state.snapshot?.model?.agent_player_public_key_bindings?.[curId] || null,
+      };
+    }
+    return core.selectedAgentBindingInfo();
+  };
   const bindingBadgeLabel = () => {
     const boundId = String(binding()?.playerId || "").trim();
     if (!boundId) return null;
@@ -199,7 +239,13 @@ export function PixelWorldFocusCommandSurface(props) {
       ? tr(locale(), "已绑定当前玩家", "Bound to you")
       : tr(locale(), "已绑定玩家", "Bound player");
   };
-  const chatFeedback = () => core.snapshotSemanticFeedback(core.state.lastChatFeedback);
+  const chatFeedback = () => {
+    selectionRevision();
+    const fb = core.snapshotSemanticFeedback(core.state.lastChatFeedback);
+    if (!fb) return null;
+    const fbOwner = fb.agentId || fb.targetAgentId || null;
+    return !fbOwner || fbOwner === agentId() ? fb : null;
+  };
   const chatFeedbackDisplay = () => core.describeSemanticFeedback(chatFeedback(), locale());
   const chatControlsEnabled = () => chatCapability().enabled && !core.isAgentChatInFlight();
   const gameplaySummary = () => core.buildGameplaySummary(locale());
@@ -219,11 +265,42 @@ export function PixelWorldFocusCommandSurface(props) {
       .slice(0, 12);
   const chatDraftMessage = () => {
     draftRevision();
-    return String(core.state.chatDraft.message || "");
+    selectionRevision();
+    const curId = agentId();
+    const draftOwner = core.state.chatDraft?.agentId;
+    if (draftOwner && curId && draftOwner !== curId) {
+      return String(perAgentDrafts.get(curId) || "");
+    }
+    if (curId && perAgentDrafts.has(curId) && !core.state.chatDraft?.message) {
+      return String(perAgentDrafts.get(curId) || "");
+    }
+    return String(core.state.chatDraft?.message || "");
   };
   const updateChatDraft = (nextText) => {
-    core.updateChatDraftIntent({ message: nextText });
+    const curId = agentId();
+    if (curId) perAgentDrafts.set(curId, nextText);
+    setLocalSendError("");
+    core.updateChatDraftIntent({ ...(curId ? { agentId: curId } : {}), message: nextText });
     setDraftRevision((n) => n + 1);
+  };
+  const canSendChat = () => chatControlsEnabled() && chatDraftMessage().trim().length > 0;
+  const submitFocusChat = () => {
+    const curId = agentId();
+    const message = chatDraftMessage();
+    if (!message.trim()) return;
+    setLocalSendError("");
+    const result = core.sendAgentChat(curId, message);
+    if (result && result.ok === false) {
+      setLocalSendError(String(result.reason || tr(locale(), "消息发送失败，请稍后重试。", "Message send failed; try again.")));
+      return;
+    }
+    if (curId) perAgentDrafts.delete(curId);
+    setDraftRevision((n) => n + 1);
+  };
+  const composerDescribedBy = () => {
+    if (!chatCapability().enabled) return "focus-chat-disabled-reason";
+    if (localSendError()) return "focus-chat-send-error";
+    return undefined;
   };
   const quickChatPrompts = () => [
     {
@@ -378,7 +455,42 @@ export function PixelWorldFocusCommandSurface(props) {
           </div>
         </div>
         <Show when={!chatCapability().enabled}>
-          <div class="empty">{chatCapability().reason}</div>
+          <div id="focus-chat-disabled-reason" class="empty stack stack--compact">
+            <span>{chatCapability().reason}</span>
+            <Show
+              when={boundControllableAgentId()}
+              fallback={
+                <Show when={typeof props.onCloseDrawer === "function"}>
+                  <div>
+                    <button
+                      type="button"
+                      class="route-handoff-btn"
+                      data-testid="focus-open-details-unlock"
+                      onClick={() => {
+                        props.onCloseDrawer?.();
+                        focusViewerPanel("viewer-details-panel");
+                      }}
+                    >
+                      {tr(locale(), "前往详情面板解锁控制", "Open details to unlock control")}
+                    </button>
+                  </div>
+                </Show>
+              }
+            >
+              {(boundId) => (
+                <div>
+                  <button
+                    type="button"
+                    class="route-handoff-btn"
+                    data-testid="focus-switch-bound-agent"
+                    onClick={() => switchTargetAgent(boundId())}
+                  >
+                    {tr(locale(), "切换到受控行动体", "Switch to bound agent")}
+                  </button>
+                </div>
+              )}
+            </Show>
+          </div>
         </Show>
         <div class="panel panel--nested focus-command-chat-card">
           <div class="panel__header sr-only">
@@ -435,20 +547,28 @@ export function PixelWorldFocusCommandSurface(props) {
                 placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
                 disabled={!chatControlsEnabled()}
                 value={chatDraftMessage()}
+                aria-invalid={localSendError() ? "true" : undefined}
+                aria-describedby={composerDescribedBy()}
                 aria-keyshortcuts="Control+Enter Meta+Enter"
                 onInput={(event) => updateChatDraft(event.currentTarget.value)}
                 onKeyDown={(event) => handleAgentChatComposerKeyDown(event, {
-                  enabled: chatControlsEnabled(),
-                  onSubmit: () => core.sendAgentChat(agentId(), core.state.chatDraft.message),
+                  enabled: canSendChat(),
+                  onSubmit: submitFocusChat,
                 })}
               />
             </div>
+            <Show when={localSendError()}>
+              <div id="focus-chat-send-error" role="alert" class="feedback-detail">
+                {localSendError()}
+              </div>
+            </Show>
             <div class="toolbar chat-submit-toolbar">
               <button
                 type="button"
                 data-chat-send="1"
-                disabled={!chatControlsEnabled()}
-                onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
+                disabled={!canSendChat()}
+                aria-describedby={!chatCapability().enabled ? "focus-chat-disabled-reason" : undefined}
+                onClick={submitFocusChat}
               >
                 {tr(locale(), "发送聊天", "Send Chat")}
               </button>
