@@ -4,7 +4,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     use oasis7_client_dev_test_tools::{
         dev_test_accounts_remote::handle_http, dev_test_remote_deadline::serve_loopback_mcp,
     };
-    use oasis7_game_client::{
+    use oasis7_game_client_dev_test::{
         dev_test_private_config::load_config, dev_test_service::call_service_until,
     };
     serve_loopback_mcp(

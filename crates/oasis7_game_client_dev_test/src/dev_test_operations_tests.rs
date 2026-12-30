@@ -195,7 +195,7 @@ fn authorized_context_preserves_full_verified_goal_and_source_binding() {
     use oasis7_agent_api::game::GameTaskFenceV1;
     use oasis7_client_api::world_service::task_context::GoalExecutionSnapshotV1;
     let snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     let fence = GameTaskFenceV1::from_control(&snapshot.control);
@@ -310,7 +310,7 @@ fn restored_history_is_lookup_only_and_each_request_uses_new_grant_budget() {
 
     // Journal-only fixture: execution separately verifies the native identity.
     let template: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     let identity = serde_json::json!({

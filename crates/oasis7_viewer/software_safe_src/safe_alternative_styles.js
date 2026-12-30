@@ -139,4 +139,20 @@ export const safeAlternativeStyles = `
   outline: 2px solid rgba(244, 193, 93, 0.85);
   outline-offset: 2px;
 }
+.safe-alternative-panel__field { display: grid; gap: 5px; min-width: 0; }
+.safe-alternative-panel__field-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.safe-alternative-panel__helper-bar { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.safe-alternative-panel button.safe-alternative-panel__btn--helper { min-height: 25px; padding: 2px 8px; font-size: 11px; border-radius: 999px; background: rgba(141, 199, 170, 0.1); border-color: rgba(141, 199, 170, 0.3); }
+.safe-alternative-panel__actions--split { justify-content: space-between; align-items: center; }
+.safe-alternative-panel__recovery-group { display: inline-flex; flex-wrap: wrap; gap: 6px; padding-left: 6px; border-left: 1px solid rgba(152, 177, 150, 0.2); }
+.entry-menu__account-scroll { max-height: min(60dvh, calc(100dvh - 140px)); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 `;
+
+export function ensureSafeAlternativeStyles(doc = globalThis.document) {
+  if (!doc?.head) return;
+  if (doc.head.querySelector('style[data-viewer-scoped-style="safe-alternative"]')) return;
+  const styleEl = doc.createElement("style");
+  styleEl.setAttribute("data-viewer-scoped-style", "safe-alternative");
+  styleEl.textContent = safeAlternativeStyles;
+  doc.head.appendChild(styleEl);
+}

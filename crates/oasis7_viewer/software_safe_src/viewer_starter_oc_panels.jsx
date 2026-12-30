@@ -222,30 +222,79 @@ export function StarterOcRequiredGate(props) {
     }
     return pendingCredit() ? confirmationAction() : action();
   };
+  const [confirmHold, setConfirmHold] = createSignal(false);
+  let dialogRef;
+  let previousFocus = null;
+  let releaseFocusGuard = null;
   let primaryButtonRef;
   let scheduledAutoConfirmAttempt = -1;
   const timers = createScopedTimerRegistry();
   const clearFocusTimer = () => timers.clearNamed("focus");
   const clearAutoConfirmTimer = () => timers.clearNamed("autoConfirm");
+  const finishStarterGateNow = () => {
+    timers.clearNamed("autoComplete");
+    setConfirmHold(false);
+    completeStarterOcOnboarding();
+    setAutoConfirmAttempts(0);
+    setManualConfirmAttempts(0);
+    setLastConfirmMode("auto");
+    core.requestRender();
+  };
+  const trapStarterGateTab = (event) => {
+    if (event.key !== "Tab" || !dialogRef) return;
+    if (creditConfirmed()) setConfirmHold(true);
+    const focusables = [...dialogRef.querySelectorAll('a[href], summary, button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.closest("[hidden], [inert]") && !el.hasAttribute("aria-hidden"));
+    const globals = typeof document !== "undefined"
+      ? [...document.querySelectorAll("[data-viewer-global-control] button:not([disabled])")].filter((el) => !el.closest("[hidden], [inert]") && !el.hasAttribute("aria-hidden"))
+      : [];
+    if (focusables.length === 0) {
+      event.preventDefault();
+      (globals[0] || dialogRef).focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      (globals[globals.length - 1] || last).focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      (globals[0] || first).focus();
+    }
+  };
   createEffect(() => {
     clearFocusTimer();
     if (gateOpen()) {
+      if (!releaseFocusGuard) {
+        previousFocus = typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        releaseFocusGuard = keepFocusInDialog(() => dialogRef);
+      }
       timers.setNamedTimeout("focus", () => {
-        primaryButtonRef?.focus();
+        (primaryButtonRef || dialogRef)?.focus();
       }, 0);
+    } else if (releaseFocusGuard) {
+      releaseFocusGuard();
+      releaseFocusGuard = null;
+      setConfirmHold(false);
+      const restore = previousFocus;
+      previousFocus = null;
+      if (restore && typeof document !== "undefined" && document.contains(restore)) {
+        restore.focus();
+      }
     }
   });
   createEffect(() => {
     if (creditConfirmed()) {
       clearAutoConfirmTimer();
       scheduledAutoConfirmAttempt = -1;
+      if (confirmHold()) {
+        timers.clearNamed("autoComplete");
+        return;
+      }
       if (!timers.hasNamed("autoComplete")) {
         timers.setNamedTimeout("autoComplete", () => {
-          completeStarterOcOnboarding();
-          setAutoConfirmAttempts(0);
-          setManualConfirmAttempts(0);
-          setLastConfirmMode("auto");
-          core.requestRender();
+          finishStarterGateNow();
         }, 1200);
       }
       return;
@@ -280,6 +329,8 @@ export function StarterOcRequiredGate(props) {
   });
 
   onCleanup(() => {
+    releaseFocusGuard?.();
+    releaseFocusGuard = null;
     timers.dispose();
   });
 
@@ -287,13 +338,20 @@ export function StarterOcRequiredGate(props) {
     <Show when={gateOpen()}>
       {() => (
         <div
+          ref={dialogRef}
           class="auth-gate"
           role="dialog"
           aria-modal="true"
           aria-labelledby="starter-oc-gate-title"
+          tabIndex="-1"
           data-viewer-fixture-state="starter_oc_required_gate"
+          onKeyDown={trapStarterGateTab}
         >
-          <div class="auth-gate__dialog">
+          <div
+            class="auth-gate__dialog"
+            onMouseEnter={() => { if (creditConfirmed()) setConfirmHold(true); }}
+            onMouseLeave={() => setConfirmHold(false)}
+          >
             <div class="auth-gate__header">
               <div>
                 <div class="panel__eyebrow">{tr(locale(), "新手必经步骤", "Required Onboarding Step")}</div>
@@ -410,18 +468,14 @@ export function StarterOcRequiredGate(props) {
                   </button>
                 )}
               </Show>
-              <Show when={creditConfirmed() && !primaryAction()}>
+              <Show when={creditConfirmed()}>
                 <button
-                  ref={primaryButtonRef}
-                  onClick={() => {
-                    completeStarterOcOnboarding();
-                    setAutoConfirmAttempts(0);
-                    setManualConfirmAttempts(0);
-                    setLastConfirmMode("auto");
-                    core.requestRender();
-                  }}
+                  type="button"
+                  ref={(el) => { if (!primaryAction()) primaryButtonRef = el; }}
+                  data-testid="starter-oc-gate-continue"
+                  onClick={finishStarterGateNow}
                 >
-                  {tr(locale(), "继续", "Continue")}
+                  {primaryAction() ? tr(locale(), "已到账，进入世界", "Continue to World") : tr(locale(), "继续", "Continue")}
                 </button>
               </Show>
             </div>

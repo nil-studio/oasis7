@@ -30,7 +30,7 @@ fn private_directory(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-pub(crate) fn run(args: &[String]) -> Result<(), String> {
+pub fn run(args: &[String]) -> Result<(), String> {
     if args.len() < 3 || args[1] != "--directory" {
         return Err("dev-test-catalog-list --directory PATH | dev-test-catalog-register --directory PATH --identity-config PATH --operation ID --alias NAME".into());
     }

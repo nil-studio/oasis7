@@ -1,7 +1,7 @@
 //! Sort the current live contracts by embedded ID before any lifecycle writes.
 use super::*;
-use crate::world::gameplay_loop::{expires, expiry_event};
 use oasis7_world_state::control_page_cbor::OwnedTickEvent;
+use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
 
 pub(in crate::world) struct ContractExpiryEvent(OwnedTickEvent);
 impl ContractExpiryEvent {
@@ -63,9 +63,9 @@ impl ContractRows<'_> {
                 }
             }
             let row = self.current(id, ctx)?.ok_or_else(invalid)?.terms;
-            if !expires(row, now) {
+            let Some(expiry) = AtomicContractExpiry::due_at(row, now) else {
                 continue;
-            }
+            };
             longest = longest.max(row.contract_id.len());
             let bytes = add(
                 add(size_of::<DomainEvent>(), row.contract_id.len())?,
@@ -75,7 +75,7 @@ impl ContractRows<'_> {
             remaining = remaining.checked_sub(bytes).ok_or_else(invalid)?;
             rows.push(Due {
                 ordinal,
-                event: paid.retain(expiry_event(row)),
+                event: paid.retain(expiry.event()),
             });
         }
         let visits = rows
@@ -118,39 +118,19 @@ where
                     .current(contract_id, ctx)?
                     .ok_or_else(invalid)?
                     .terms;
-                if !matches!(
-                    row.status,
-                    EconomicContractStatus::Accepted | EconomicContractStatus::Open
-                ) || row.fulfillment_kind
-                    != crate::EconomicContractFulfillmentKind::AtomicExchange
-                {
-                    return Err(invalid());
-                }
-                let notes = "auto expired by gameplay lifecycle";
+                let expiry = AtomicContractExpiry::for_publication(row).ok_or_else(invalid)?;
                 let mut bytes = size_of::<EconomicContractState>();
                 for s in [
                     row.contract_id.as_str(),
                     &row.creator_agent_id,
                     &row.counterparty_agent_id,
                     &row.description,
-                    notes,
+                    AtomicContractExpiry::NOTES,
                 ] {
                     bytes = add(bytes, s.len())?;
                 }
                 let fee = reserve(bytes, maximum, ctx)?;
-                let row = fee.retain(EconomicContractState {
-                    contract_id: row.contract_id.clone(),
-                    creator_agent_id: row.creator_agent_id.clone(),
-                    counterparty_agent_id: row.counterparty_agent_id.clone(),
-                    description: row.description.clone(),
-                    status: EconomicContractStatus::Expired,
-                    settled_at: Some(now),
-                    settlement_success: Some(false),
-                    transfer_amount: 0,
-                    tax_amount: 0,
-                    settlement_notes: Some(notes.into()),
-                    ..*row
-                });
+                let row = fee.retain(expiry.project(now));
                 let patch = self.contracts.prepare(
                     contract_id,
                     ContractPatch {

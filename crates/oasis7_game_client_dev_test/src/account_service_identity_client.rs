@@ -544,7 +544,7 @@ fn parse_cli_flags<'a>(
     Ok(map)
 }
 
-pub(crate) fn run_cli(args: &[String]) -> Result<(), String> {
+pub fn run_cli(args: &[String]) -> Result<(), String> {
     let Some(cmd) = args.first().map(String::as_str) else {
         return Err(HELP.into());
     };

@@ -1117,16 +1117,10 @@
 .command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel > .panel__header {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel {
-  padding: 6px 10px; border: 0; background: transparent;
-}
-.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel > .panel__body {
-  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 0;
-}
+.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel { padding: 6px 10px; border: 0; background: transparent; }
+.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel > .panel__body { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 0; }
 #viewer-diagnostics-panel[open] > .diagnostic-surface__summary { padding-block: 8px; }
-.diagnostics-telemetry-disclosure > summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer;
-}
+.diagnostics-telemetry-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
 
 /* Issue #11117 Wave 5: touch-action pan lock, Cinematic stacking/filter escape, selection status clear, and mobile reset capsule */
 .pixel-world-canvas__surface { touch-action: none; -webkit-user-select: none; user-select: none; }
@@ -1142,30 +1136,34 @@ body.pixel-world-focus-active [data-hotspot-tooltip] { z-index: 125; right: 96px
 [data-viewer-overlay="world-hud"] .pixel-world-canvas__selection:has(.pixel-world-selection-status):has(.pixel-world-canvas__selection-clear) { flex-direction: row; align-items: center; gap: 8px; }
 [data-viewer-overlay="world-hud"] .pixel-world-canvas__selection:has(.pixel-world-selection-status) .pixel-world-canvas__selection-clear { pointer-events: auto; }
 @media (max-width: 640px) {
-  .pixel-world-canvas__camera-controls[data-camera-modified="true"] {
-    position: absolute; top: 264px; right: 10px; bottom: auto; z-index: 24;
-    display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px;
-    border-radius: 999px; border: 1px solid rgba(244, 193, 93, 0.48);
-    background: rgba(9, 16, 22, 0.9); backdrop-filter: blur(10px);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36); pointer-events: auto;
+  .pixel-world-canvas__camera-controls {
+    position: absolute; top: 264px; right: calc(10px + var(--safe-right, 0px)); bottom: auto; z-index: 24;
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 999px;
+    border: 1px solid rgba(152, 177, 150, 0.34); background: rgba(9, 16, 22, 0.84);
+    backdrop-filter: blur(10px); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34); pointer-events: auto;
   }
-  .pixel-world-host--focus .pixel-world-canvas__camera-controls[data-camera-modified="true"] { top: auto; bottom: 14px; z-index: 121; }
+  .pixel-world-canvas__camera-controls[data-camera-modified="true"] { border-color: rgba(244, 193, 93, 0.48); background: rgba(9, 16, 22, 0.92); }
+  .pixel-world-canvas__camera-controls .pixel-world-canvas__camera-btn { width: 36px; min-width: 36px; min-height: 36px; font-size: 16px; }
+  .pixel-world-canvas__camera-controls .pixel-world-zoom-preset-btn--fit,
+  .pixel-world-canvas__camera-controls .pixel-world-canvas__camera-reset { min-height: 36px; padding: 4px 10px; font-size: 12px; }
+  .pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset { display: none; }
+  .pixel-world-host--focus .pixel-world-canvas__camera-controls,
+  .pixel-world-host--focus .pixel-world-canvas__camera-controls[data-camera-modified="true"] { top: auto; bottom: calc(14px + var(--safe-bottom, 0px)); z-index: 121; }
   .pixel-world-host--focus:has(.pixel-world-focus-receipt) .pixel-world-canvas__camera-controls[data-camera-modified="true"] { bottom: 66px; }
-  [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout,
-  .pixel-world-host--focus .pixel-world-canvas__hover-readout { left: 10px; right: 10px; width: fit-content; max-width: calc(100vw - 20px); flex-wrap: wrap; }
+  .pixel-world-host--focus:has(.pixel-world-focus-receipt) .pixel-world-canvas__camera-controls,
+  .pixel-world-host--focus:has(.pixel-world-focus-receipt) .pixel-world-canvas__camera-controls[data-camera-modified="true"] { bottom: calc(66px + var(--safe-bottom, 0px)); }
+  [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, .pixel-world-host--focus .pixel-world-canvas__hover-readout { left: 10px; right: 10px; width: fit-content; max-width: calc(100vw - 20px); flex-wrap: wrap; }
   body.pixel-world-focus-active [data-hotspot-tooltip] { left: 10px; right: 10px; max-width: calc(100vw - 20px); }
-  .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-zoom-tier-badge,
-  .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-zoom-preset-btn,
-  .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-director-sep,
-  .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-canvas__camera-kbd { display: none; }
+  .pixel-world-canvas__camera-controls .pixel-world-zoom-tier-badge,
+  .pixel-world-canvas__camera-controls .pixel-world-zoom-preset-btn:not(.pixel-world-zoom-preset-btn--fit),
+  .pixel-world-canvas__camera-controls .pixel-world-director-sep,
+  .pixel-world-canvas__camera-controls .pixel-world-canvas__camera-kbd { display: none; }
   html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
   html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
   body:has(#viewer-gameplay-details[open]) [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
   body:has(#viewer-diagnostics-panel[open]) [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
   body:has(#viewer-director-panel) [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
-  .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__camera-controls {
-    opacity: 0; visibility: hidden; pointer-events: none;
-  }
+  .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__camera-controls { opacity: 0; visibility: hidden; pointer-events: none; }
 }
 
 /* Issue #11117 Wave 7: Cinematic exploration disclosure stacking/hide, >=641px selection/hover clamping, <=640px reset clearance */
@@ -1184,5 +1182,6 @@ body.pixel-world-focus-active [data-hotspot-tooltip] { z-index: 125; right: 96px
   .pixel-world-host--focus:has(.pixel-world-focus-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection, .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__hover-readout { max-width: calc(100vw - 468px); }
 }
 @media (max-width: 640px) {
+  [data-viewer-overlay="world-hud"]:not(.pixel-world-host--focus) .pixel-world-canvas:has(.pixel-world-canvas__selection) .pixel-world-canvas__camera-controls { top: 312px; }
   [data-viewer-overlay="world-hud"]:not(.pixel-world-host--focus) .pixel-world-canvas:has(.pixel-world-canvas__selection) .pixel-world-canvas__camera-controls[data-camera-modified="true"] { top: 312px; }
 }

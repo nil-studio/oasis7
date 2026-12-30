@@ -3,51 +3,19 @@ use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, M
 use serde::Deserialize;
 
 use super::super::{
-    CrisisStatus, DomainEvent, EconomicContractFulfillmentKind, EconomicContractStatus,
-    GovernanceProposalStatus, ModuleRole, WarParticipantOutcome, WorldError, WorldEvent,
-    WorldEventBody,
+    CrisisStatus, DomainEvent, GovernanceProposalStatus, ModuleRole, WarParticipantOutcome,
+    WorldError, WorldEvent, WorldEventBody,
 };
 use super::{
     World,
     war_settlement::{self, Summary, WarScores, WarSpoils},
 };
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
 
-pub(super) fn expires(contract: &crate::EconomicContractState, now: u64) -> bool {
-    matches!(
-        contract.status,
-        EconomicContractStatus::Open | EconomicContractStatus::Accepted
-    ) && contract.fulfillment_kind == EconomicContractFulfillmentKind::AtomicExchange
-        && contract.expires_at <= now
-}
-pub(super) fn expiry_event(contract: &crate::EconomicContractState) -> DomainEvent {
-    let contract_id = contract.contract_id.clone();
-    let creator_agent_id = contract.creator_agent_id.clone();
-    let counterparty_agent_id = contract.counterparty_agent_id.clone();
-    let status = contract.status;
-    let reputation_stake = contract.reputation_stake.max(1);
-    let (creator_reputation_delta, counterparty_reputation_delta) = match status {
-        EconomicContractStatus::Open => (-reputation_stake, 0),
-        EconomicContractStatus::Accepted => (
-            -reputation_stake,
-            -reputation_stake
-                .saturating_div(CONTRACT_EXPIRY_COUNTERPARTY_PENALTY_DIVISOR)
-                .max(1),
-        ),
-        EconomicContractStatus::Settled | EconomicContractStatus::Expired => (0, 0),
-    };
-    DomainEvent::EconomicContractExpired {
-        contract_id,
-        creator_agent_id,
-        counterparty_agent_id,
-        creator_reputation_delta,
-        counterparty_reputation_delta,
-    }
-}
 const CRISIS_AUTO_INTERVAL_TICKS: u64 = 8;
 const CRISIS_DEFAULT_DURATION_TICKS: u64 = 6;
 const CRISIS_TIMEOUT_PENALTY_PER_SEVERITY: i64 = 10;
-const CONTRACT_EXPIRY_COUNTERPARTY_PENALTY_DIVISOR: i64 = 2;
 const GAMEPLAY_LIFECYCLE_EMIT_KIND: &str = "gameplay.lifecycle.directives";
 
 #[derive(Debug, Deserialize)]
@@ -343,10 +311,10 @@ impl World {
             .state
             .economic_contracts
             .values()
-            .filter(|c| expires(c, now))
+            .filter_map(|c| AtomicContractExpiry::due_at(c, now))
             .collect::<Vec<_>>();
-        due.sort_by(|a, b| a.contract_id.cmp(&b.contract_id));
-        due.into_iter().map(expiry_event).collect()
+        due.sort_by_key(|row| row.contract_id());
+        due.into_iter().map(AtomicContractExpiry::event).collect()
     }
 
     #[cfg(test)]
@@ -667,8 +635,9 @@ pub(super) fn crisis_timeout_impact(severity: u32) -> i64 {
 mod tests {
     use super::*;
     use crate::{
-        EconomicContractState, ModuleAbiContract, ModuleKind, ModuleLimits, ModuleManifest,
-        ModuleRecord, ModuleRegistry, ModuleRole,
+        EconomicContractFulfillmentKind, EconomicContractState, EconomicContractStatus,
+        ModuleAbiContract, ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry,
+        ModuleRole,
     };
     use serde_json::json;
 

@@ -136,4 +136,5 @@ for required in \
   fi
 done
 node "${REPO_ROOT}/scripts/tests/site-release-candidate.test.cjs"
+node "${REPO_ROOT}/scripts/tests/site-release-candidate-ux-slice3.test.cjs"
 echo "ok: site download entry and candidate-bound assets are present"

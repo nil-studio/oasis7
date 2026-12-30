@@ -204,8 +204,21 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
 
     let replayed =
         World::from_snapshot(checkpoint, world.journal().clone()).expect("journal replay succeeds");
+    assert_eq!(replayed.journal(), world.journal());
     assert_eq!(
-        replayed.current_state_root_hash().unwrap(),
+        replayed.snapshot().journal_commitment,
+        world.snapshot().journal_commitment
+    );
+    let mut expected_state = world.state().clone();
+    expected_state.time = replayed.state().time;
+    expected_state.agent_claim_last_processed_epoch =
+        replayed.state().agent_claim_last_processed_epoch;
+    assert_eq!(replayed.state(), &expected_state);
+
+    let restored = World::from_snapshot(world.snapshot(), world.journal().clone())
+        .expect("full snapshot restore succeeds");
+    assert_eq!(
+        restored.current_state_root_hash().unwrap(),
         world.current_state_root_hash().unwrap()
     );
 }

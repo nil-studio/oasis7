@@ -10,6 +10,9 @@ use super::super::{
 use super::World;
 use super::module_routing_runtime::MovementRulePhase;
 
+#[path = "scalar_rule_group.rs"]
+pub(in crate::world) mod scalar_rule_group;
+
 // keep(dead_code): retains canonical factory-wear plan builders and shadow helpers alongside live adapter
 #[allow(dead_code)]
 #[path = "factory_wear_rule_adapter.rs"]

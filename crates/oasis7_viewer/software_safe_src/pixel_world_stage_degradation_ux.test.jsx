@@ -31,7 +31,7 @@ describe("PixelWorld stage loading and software-safe degradation UX", () => {
       tone: "loading",
       badge: "世界画面初始化",
       resourceCopy: "正在查找世界画面资源…",
-      derivingCopy: "Rust bridge 正在生成世界显示状态。",
+      derivingCopy: "世界桥接层正在生成画面显示状态。",
     });
 
     const syncing = describePixelWorldStageFallback({
@@ -46,6 +46,7 @@ describe("PixelWorld stage loading and software-safe degradation UX", () => {
       tone: "syncing",
       badge: "范围同步中",
       title: "正在重新确认可见范围；旧内容已清除。",
+      retryLabel: "重试画面渲染",
     });
 
     const degraded = describePixelWorldStageFallback({

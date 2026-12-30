@@ -1538,6 +1538,7 @@ class WindowsClientQualification(unittest.TestCase):
             ('oasis7_game_client_formal', 'crates/oasis7_game_client_formal/src/lib.rs'),
             ('oasis7_game_client_identity', 'crates/oasis7_game_client_identity/src/lib.rs'),
             ('oasis7_game_client_sdk', 'crates/oasis7_game_client_sdk/src/lib.rs'),
+            ('oasis7_game_client_dev_test', 'crates/oasis7_game_client_dev_test/src/lib.rs'),
             ('oasis7_game_client', 'crates/oasis7_game_client/src/lib.rs'),
             ('oasis7_client_cli', 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'),
             ('oasis7_private_fs', 'crates/oasis7_private_fs/src/lib.rs'),

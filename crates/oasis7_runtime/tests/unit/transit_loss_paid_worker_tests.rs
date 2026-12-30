@@ -6,7 +6,10 @@ use crate::world::{
         raw_command_worker_tests::{binary, install},
         tests::{quota, work},
     },
-    paid_rule_budget_scope::runtime_adapter::{PaidRuleFailureKind, PaidSerialRuleRunner},
+    paid_rule_budget_scope::{
+        PaidControlBacking,
+        runtime_adapter::{PaidRuleFailureKind, PaidSerialRuleRunner},
+    },
     rule_plan_stage_dispatch::StageLogicalLedger,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -42,9 +45,11 @@ fn shadow(
     let mut adapter = TransitLossDomainAdapter::new(world, world.state.time);
     let frozen = adapter.freeze(&binding(), &src_desc(), 3, 3).unwrap();
     let should_fail = failure.is_some();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(memory, &mut io, work(), 2_000_000, || false).unwrap();
     let ledger = paid_batches(
         worker,
-        memory,
+        &mut ctx,
         FrozenBatchCase {
             binding: binding(),
             time: world.state.time,
@@ -57,6 +62,7 @@ fn shadow(
         prefix,
         failure,
     );
+    assert_eq!(ctx.is_poisoned(), should_fail);
     if should_fail {
         assert!(!adapter.is_staged() && adapter.staged_event_bodies().is_empty());
         assert!(adapter.into_staged().is_err());
@@ -77,9 +83,9 @@ pub(in crate::world) struct FrozenBatchCase<'a> {
     pub(in crate::world) call_rate: u32,
 }
 
-pub(in crate::world) fn paid_batches(
+pub(in crate::world) fn paid_batches<B: PaidControlBacking>(
     worker: &RawCommandWorker<'_>,
-    memory: &MemoryBudget,
+    backing: &mut B,
     case: FrozenBatchCase<'_>,
     sink: &mut dyn SinkPort,
     prefix: Option<StageLogicalLedger>,
@@ -126,8 +132,6 @@ pub(in crate::world) fn paid_batches(
     };
     assert_eq!(group.source, src_desc());
     assert_eq!(frozen.row_count(), 3);
-    let mut io = quota();
-    let mut ctx = ControlPageContext::new(memory, &mut io, work(), 2_000_000, || false).unwrap();
     let stage = prefix.unwrap_or_else(|| {
         StageLogicalLedger::new(LogicalUsage {
             calls: 2,
@@ -141,7 +145,7 @@ pub(in crate::world) fn paid_batches(
         })
     });
     let before = stage.accounting();
-    let mut scope = stage.into_paid_scope(&mut ctx).unwrap();
+    let mut scope = stage.into_paid_scope(backing).unwrap();
     let mut runner = PaidSerialRuleRunner::new(worker, work()).unwrap();
     let mut verified = 0usize;
     let mut at_terminal = false;
@@ -208,7 +212,7 @@ pub(in crate::world) fn paid_batches(
         // A poisoned runner must not expose any of the provisional receipts.
         assert_eq!(result.unwrap_err().kind, kind);
         assert_eq!(verified, if at_terminal { batches } else { 1 });
-        assert!(runner.is_poisoned() && ctx.is_poisoned());
+        assert!(runner.is_poisoned());
         assert!(runner.receipts().is_empty());
         assert!(runner.into_receipts().is_empty());
         assert_eq!(ledger, before);
@@ -216,7 +220,7 @@ pub(in crate::world) fn paid_batches(
         result.expect("paid shadow batches");
         assert_eq!(verified, batches);
         assert_eq!(runner.receipts().len(), batches);
-        assert!(!runner.is_poisoned() && !ctx.is_poisoned());
+        assert!(!runner.is_poisoned());
         assert_eq!(ledger.used(), expected);
     }
     ledger

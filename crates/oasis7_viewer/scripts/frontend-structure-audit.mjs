@@ -2,6 +2,7 @@ import { access, readFile, readdir } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { auditViewerA11yDirectory } from "./viewer-a11y-contract-audit.mjs";
 import { auditViewerI18nDirectory } from "./viewer-i18n-audit.mjs";
+import { auditViewerModuleGraphAndBindings, auditViewerSoftLineRatchet } from "./viewer-module-binding-audit.mjs";
 import { auditViewerLayerBoundaries } from "./viewer-layer-boundary-audit.mjs";
 
 const viewerRoot = resolve(new URL("..", import.meta.url).pathname);
@@ -108,6 +109,11 @@ async function validateLineThresholds() {
       failures.push(`${relPath} has a frontend structure debt exemption but is not audited as source`);
     }
   }
+  const softRatchetFailures = await auditViewerSoftLineRatchet({
+    repoRoot,
+    auditedFiles: files,
+  });
+  failures.push(...softRatchetFailures);
   return { failures, debtFindings };
 }
 
@@ -260,8 +266,10 @@ const compatFailures = await validateCanonicalCompatContracts();
 const i18nFailures = await validateViewerI18nContracts();
 const layerBoundaryAudit = await auditViewerLayerBoundaries({ repoRoot });
 const a11yFailures = await auditViewerA11yDirectory(sourceDir, repoRoot);
+const moduleBindingFailures = await auditViewerModuleGraphAndBindings(sourceDir, repoRoot);
 const generatedRuntimeFailures = await validateGeneratedRuntimeContracts();
 const failures = [
+  ...moduleBindingFailures,
   ...lineAudit.failures,
   ...compatFailures,
   ...i18nFailures,
