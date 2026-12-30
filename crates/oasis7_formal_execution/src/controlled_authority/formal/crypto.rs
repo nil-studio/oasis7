@@ -84,6 +84,9 @@ pub fn verify_with_preimage<B: AsRef<[u8]>, E: From<FormalError>>(
         .try_into()
         .map_err(|_| invalid("formal signature"))?;
     let key = VerifyingKey::from_bytes(&key).map_err(|_| invalid("formal public key"))?;
+    if key.is_weak() {
+        return Err(invalid("formal weak Ed25519 public key").into());
+    }
     let preimage = build()?;
     let preimage = preimage.as_ref();
     work(preimage.len())?;

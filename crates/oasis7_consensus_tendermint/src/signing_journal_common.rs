@@ -143,7 +143,10 @@ pub fn validate_journal_local_identity(
         .map_err(|_| invalid_key_msg)?
         .try_into()
         .map_err(|_| invalid_key_msg)?;
-    ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).map_err(|_| invalid_key_msg)?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).map_err(|_| invalid_key_msg)?;
+    if key.is_weak() {
+        return Err(invalid_key_msg.into());
+    }
     if active_set
         .validator(local_validator_id)
         .is_some_and(|validator| validator.public_key_hex != local_signing_public_key)
@@ -352,5 +355,46 @@ mod tests {
             .expect_err("padded or control-char local_validator_id must fail");
             assert_eq!(err, "bad id");
         }
+    }
+
+    #[test]
+    fn validate_journal_local_identity_rejects_weak_ed25519_public_key() {
+        use ed25519_dalek::SigningKey;
+        use oasis7_bft_protocol::v2::BftValidatorV2;
+
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let pubkey_hex = hex::encode(key.verifying_key().to_bytes());
+        let scope = BftScopeV2 {
+            world_id: "w-v2".into(),
+            chain_id: "c-v2".into(),
+            genesis_hash: "11".repeat(32),
+        };
+        let set = BftValidatorSetV2::new(
+            scope,
+            vec![BftValidatorV2 {
+                validator_id: "v1".into(),
+                public_key_hex: pubkey_hex,
+                voting_power: 1,
+            }],
+        )
+        .expect("valid v2 set");
+
+        let mut weak_pk = [0u8; 32];
+        weak_pk[0] = 1;
+        assert!(
+            ed25519_dalek::VerifyingKey::from_bytes(&weak_pk)
+                .expect("identity point")
+                .is_weak()
+        );
+        let err = validate_journal_local_identity(
+            &set,
+            "v2",
+            &hex::encode(weak_pk),
+            "bad id",
+            "bad key",
+            "mismatch",
+        )
+        .expect_err("weak local_signing_public_key must fail");
+        assert_eq!(err, "bad key");
     }
 }
