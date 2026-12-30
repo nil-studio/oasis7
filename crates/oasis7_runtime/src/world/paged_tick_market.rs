@@ -258,34 +258,72 @@ where
             }
             reject!("{label} rejected: bid {bid_order_id} not found for {actor}");
         }
+        use crate::domains::module_lifecycle::market_admission::{Decision, Request, admit};
+        let request = match action {
+            Action::BuyModuleArtifact { .. } => Some(Request::Buy(actor, book.listing)),
+            Action::PlaceModuleArtifactBid {
+                price_kind,
+                price_amount,
+                ..
+            } => Some(Request::Bid(actor, *price_kind, *price_amount)),
+            _ => None,
+        };
+        if let Some(request) = request {
+            let decision = admit(
+                request,
+                ctx,
+                |ctx, seller| self.agents.build_actor_exists(seller, ctx),
+                |ctx| view.has_module_artifact(key, ctx),
+                |ctx| view.artifact_owner(key, ctx),
+                |ctx| {
+                    self.organization
+                        .actor_has_unbuilt_pioneer_lease(actor, &self.factories, ctx)
+                },
+                |ctx, kind| payer_row.amount(&self.agents, actor, kind, ctx),
+            )?;
+            return match decision {
+                Decision::Buy(listing) => sale(key, listing, actor, book.sale, None, maximum, ctx),
+                Decision::Bid(kind, price_amount) => Ok(ctx.construct_tick_domain_event_body(
+                    DomainEventParts::ModuleArtifactBidPlaced {
+                        bidder_agent_id: actor,
+                        wasm_hash,
+                        order_id: book.order,
+                        price_kind: &kind,
+                        price_amount,
+                    },
+                    maximum,
+                )?),
+                Decision::MissingSeller(seller) => rejection(
+                    id,
+                    RejectReasonParts::AgentNotFound { agent_id: seller },
+                    maximum,
+                    ctx,
+                ),
+                Decision::Insufficient {
+                    kind,
+                    requested,
+                    available,
+                } => rejection(
+                    id,
+                    RejectReasonParts::InsufficientResource {
+                        agent_id: actor,
+                        kind: &kind,
+                        requested,
+                        available,
+                    },
+                    maximum,
+                    ctx,
+                ),
+                Decision::Denied(rule) => {
+                    rule.with_note(actor, key, |msg| deny(id, msg, maximum, ctx))
+                }
+            };
+        }
         let mut order_id = None;
-        if matches!(
-            action,
-            Action::BuyModuleArtifact { .. } | Action::DelistModuleArtifact { .. }
-        ) {
+        if matches!(action, Action::DelistModuleArtifact { .. }) {
             let Some(listing) = book.listing else {
                 reject!("{label} rejected: listing missing for {key}");
             };
-            if matches!(action, Action::BuyModuleArtifact { .. }) {
-                if listing.seller_agent_id == *actor {
-                    reject!("{label} rejected: buyer {actor} already owns listing {key}");
-                }
-                if !self
-                    .agents
-                    .build_actor_exists(&listing.seller_agent_id, ctx)?
-                {
-                    return rejection(
-                        id,
-                        RejectReasonParts::AgentNotFound {
-                            agent_id: &listing.seller_agent_id,
-                        },
-                        maximum,
-                        ctx,
-                    );
-                }
-                require!(listing.price_kind, listing.price_amount);
-                return sale(key, listing, actor, book.sale, None, maximum, ctx);
-            }
             if listing.seller_agent_id != *actor {
                 reject!("{label} rejected: seller {actor} does not own listing {key}");
             }
@@ -296,27 +334,6 @@ where
         let Some(owner) = view.artifact_owner(key, ctx)? else {
             reject!("{label} rejected: owner missing for {key}");
         };
-        if let Action::PlaceModuleArtifactBid {
-            price_amount,
-            price_kind,
-            ..
-        } = action
-        {
-            if owner == actor {
-                reject!("{label} rejected: bidder {actor} already owns {key}");
-            }
-            require!(*price_kind, *price_amount);
-            return Ok(ctx.construct_tick_domain_event_body(
-                DomainEventParts::ModuleArtifactBidPlaced {
-                    bidder_agent_id: actor,
-                    wasm_hash,
-                    order_id: book.order,
-                    price_kind,
-                    price_amount: *price_amount,
-                },
-                maximum,
-            )?);
-        }
         if owner != actor {
             let role = if matches!(action, Action::DestroyModuleArtifact { .. }) {
                 "owner"
