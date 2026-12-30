@@ -264,6 +264,7 @@ fn industrial_guest_batch_projection_keeps_the_admitted_plan_and_rejects_excess(
     }
 }
 
+// tier_full(wasm_fixture): Materialize all M4 factory, recipe and product artifacts for Wasmtime.
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 pub(crate) mod real {
     use super::*;
