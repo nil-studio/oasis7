@@ -58,6 +58,43 @@ use crate::{
     },
 };
 
+#[path = "governed_v2_carrier_tests.rs"]
+mod governed_v2_carrier_tests;
+
+fn assert_missing_before_fifo(
+    owner: &crate::PagedActionWorld<Pages>,
+    pages: &Pages,
+    worker_file: &std::fs::File,
+) {
+    use crate::world::capability_authorization_command_stage::event_route::EventRouteFailure;
+    let memory = owner.memory_budget();
+    let roots = owner.roots().clone();
+
+    let mut sink = pages.clone();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(memory, &mut q, work(), 8_000_000, no_stop).unwrap();
+    let mut tx =
+        ExecutionTransaction::begin(parent(roots.clone()), [8; 32], pages, memory, limits())
+            .unwrap();
+    let control =
+        IndexedCommandControl::new(&mut tx, pages, &mut sink, &mut ctx, 8192, MAX_OWNED).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut w = raw_worker(worker_file, &stop);
+    assert!(matches!(
+        TickFrame::begin_before_fifo(
+            owner,
+            &control,
+            FactoryDepreciationRoute::WithModules(&mut w),
+            MAX_OWNED,
+        ),
+        Err(EventRouteFailure::Fatal(crate::PagedActionError::Invalid(
+            "governed RulePlan manifest missing VerifiedActiveRulePlan binding",
+        ),))
+    ));
+    control.with_io(|_, _, _, c| assert!(c.is_poisoned()));
+    assert_eq!(owner.roots(), &roots);
+}
+
 struct CountingSandbox {
     inner: WasmExecutor,
     rule_plan_calls: usize,
@@ -538,41 +575,7 @@ fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_fai
         paged_h2_world.journal.events.clear();
         paged_h2_world.next_event_id = 41;
         let (mut owner_h2, p_h2) = bootstrap_paged_owner(paged_h2_world, memory);
-        {
-            let mut sink = p_h2.clone();
-            let mut q = quota();
-            let mut ctx =
-                ControlPageContext::new(memory, &mut q, work(), 8_000_000, no_stop).unwrap();
-            let mut tx = ExecutionTransaction::begin(
-                parent(owner_h2.roots().clone()),
-                [8; 32],
-                &p_h2,
-                memory,
-                limits(),
-            )
-            .unwrap();
-            let control =
-                IndexedCommandControl::new(&mut tx, &p_h2, &mut sink, &mut ctx, 8192, MAX_OWNED)
-                    .unwrap();
-            let stop = AtomicBool::new(false);
-            let mut w = raw_worker(worker_file, &stop);
-            assert!(matches!(
-                TickFrame::begin_before_fifo(
-                    &owner_h2,
-                    &control,
-                    FactoryDepreciationRoute::WithModules(&mut w),
-                    MAX_OWNED,
-                ),
-                Err(
-                    crate::world::capability_authorization_command_stage::event_route::EventRouteFailure::Fatal(
-                        crate::world::paged_actions::PagedActionError::Invalid(
-                            "governed RulePlan manifest missing VerifiedActiveRulePlan binding",
-                        ),
-                    )
-                )
-            ));
-            control.with_io(|_, _, _, c| assert!(c.is_poisoned()));
-        }
+        assert_missing_before_fifo(&owner_h2, &p_h2, worker_file);
         owner_h2
             .set_active_rule_binding(fx.mint_binding_at(owner_h2.memory_budget(), 2, 2))
             .unwrap();
