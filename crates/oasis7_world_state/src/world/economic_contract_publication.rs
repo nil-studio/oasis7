@@ -10,6 +10,9 @@ use super::super::{
 };
 use super::economy_data_publication::serialize_sparse_map;
 
+#[path = "economic_contract_exchange.rs"]
+pub mod exchange;
+
 const REPUTATION_WINDOW_TICKS: u64 = 20;
 
 /// An outstanding atomic contract eligible for an expiry transition.
@@ -185,51 +188,34 @@ impl PreparedEconomicContractEvent {
                 require_agent(state, operator_agent_id)?;
                 reject_service(&contract)?;
                 if !success {
-                    return Err(invalid("atomic exchange settlement requires success=true"));
+                    return Err(invalid(exchange::SUCCESS_REQUIRED));
                 }
-                if *transfer_amount <= 0 {
-                    return Err(invalid(format!(
-                        "economic contract settlement transfer must be > 0, got {transfer_amount}"
-                    )));
-                }
-                if *tax_amount < 0 {
-                    return Err(invalid(format!(
-                        "economic contract settlement tax must be >= 0, got {tax_amount}"
-                    )));
-                }
-                let debit = transfer_amount.checked_add(*tax_amount).ok_or_else(|| {
-                    invalid(format!(
-                        "economic contract settlement debit overflow transfer={transfer_amount} tax={tax_amount}"
-                    ))
+                let balances = exchange::prepare_exchange(
+                    &contract,
+                    *transfer_amount,
+                    *tax_amount,
+                    &mut (),
+                    |_, id, kind| {
+                        Ok::<_, std::convert::Infallible>(
+                            state
+                                .agents
+                                .get(id)
+                                .map(|cell| cell.state.resources.get(kind)),
+                        )
+                    },
+                    |_, _| Ok(()),
+                    |_, kind| Ok(state.resources.get(&kind).copied().unwrap_or(0)),
+                )
+                .map_err(|err| match err {
+                    exchange::SettlementError::Source(never) => match never {},
+                    exchange::SettlementError::MissingAgent(id) => WorldError::AgentNotFound {
+                        agent_id: id.into(),
+                    },
+                    exchange::SettlementError::Invalid(reason) => invalid(reason.to_string()),
                 })?;
                 let creator_id = contract.creator_agent_id.clone();
                 let counterparty_id = contract.counterparty_agent_id.clone();
                 let kind = contract.settlement_kind;
-                let creator_current = require_agent(state, &creator_id)?.state.resources.get(kind);
-                if creator_current < debit {
-                    return Err(invalid(format!(
-                        "economic contract settlement debit failed agent={creator_id} kind={kind:?} amount={debit} available={creator_current}"
-                    )));
-                }
-                let creator_after = creator_current - debit;
-                let counterparty_next = if creator_id == counterparty_id {
-                    creator_after.checked_add(*transfer_amount)
-                } else {
-                    Some(
-                        require_agent(state, &counterparty_id)?
-                            .state
-                            .resources
-                            .get(kind),
-                    )
-                    .and_then(|value| value.checked_add(*transfer_amount))
-                }
-                .ok_or_else(|| invalid(format!(
-                    "economic contract settlement credit failed agent={counterparty_id} kind={kind:?} amount={transfer_amount} overflow"
-                )))?;
-                let treasury_current = state.resources.get(&kind).copied().unwrap_or(0);
-                let treasury_next = treasury_current.checked_add(*tax_amount).ok_or_else(|| invalid(format!(
-                    "economic contract settlement treasury overflow kind={kind:?} current={treasury_current} delta={tax_amount}"
-                )))?;
                 let creator_score =
                     checked_reputation(state, &creator_id, *creator_reputation_delta, "creator")?;
                 if let Some(next) = creator_score {
@@ -245,27 +231,11 @@ impl PreparedEconomicContractEvent {
                     reputation.insert(counterparty_id.clone(), next);
                 }
 
-                set_resource(
-                    state,
-                    &mut agents,
-                    &creator_id,
-                    kind,
-                    if creator_id == counterparty_id {
-                        counterparty_next
-                    } else {
-                        creator_after
-                    },
-                )?;
-                if creator_id != counterparty_id {
-                    set_resource(
-                        state,
-                        &mut agents,
-                        &counterparty_id,
-                        kind,
-                        counterparty_next,
-                    )?;
+                set_resource(state, &mut agents, &creator_id, kind, balances.creator)?;
+                if let Some(credit) = balances.counterparty {
+                    set_resource(state, &mut agents, &counterparty_id, kind, credit)?;
                 }
-                resources.insert(kind, treasury_next);
+                resources.insert(kind, balances.treasury);
                 pair_settled.insert(
                     WorldState::economic_contract_pair_key(&creator_id, &counterparty_id),
                     now,
@@ -568,9 +538,7 @@ fn touch(
 }
 fn reject_service(contract: &EconomicContractState) -> Result<(), WorldError> {
     if contract.fulfillment_kind == EconomicContractFulfillmentKind::Service {
-        Err(invalid(
-            "service contracts unavailable: collateral/evidence/remedy not implemented",
-        ))
+        Err(invalid(exchange::SERVICE_UNAVAILABLE))
     } else {
         Ok(())
     }

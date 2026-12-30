@@ -1,4 +1,5 @@
 use super::*;
+use crate::domains::module_lifecycle::instance_admission::InstanceChange;
 
 impl World {
     pub(super) fn apply_rollback_module_instance_action(
@@ -21,67 +22,15 @@ impl World {
             )?;
             return Ok(true);
         }
-        let target_module_version = target_module_version.trim();
-        if target_module_version.is_empty() {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![
-                            "rollback module rejected: target_module_version is empty".to_string(),
-                        ],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-
-        let Some(instance) = self.state.module_instances.get(instance_id).cloned() else {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "rollback module rejected: instance not found {}",
-                            instance_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
+        let Some((instance, target_module_version)) = self.admit_module_instance(
+            action_id,
+            operator_agent_id,
+            instance_id,
+            InstanceChange::Rollback(target_module_version),
+        )?
+        else {
             return Ok(true);
         };
-        if instance.owner_agent_id != operator_agent_id {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "rollback module rejected: operator {} does not own instance {} (owner {})",
-                            operator_agent_id, instance_id, instance.owner_agent_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        if instance.module_version == target_module_version {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "rollback module rejected: target version equals current version {}",
-                            target_module_version
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
 
         let current_key = oasis7_wasm_abi::ModuleRegistry::record_key(
             instance.module_id.as_str(),

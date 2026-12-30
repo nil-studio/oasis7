@@ -3058,6 +3058,16 @@
         "wasm_compile_feature_sets": []
       }
     },
+    "oasis7_test_support": {
+      "ordinary_package": false,
+      "support_profile": {
+        "profile_id": "oasis7_test_support",
+        "partition": "other",
+        "requires_host_runner": false,
+        "extra_features": [],
+        "wasm_compile_feature_sets": []
+      }
+    },
     "oasis7_formal_bft": {
       "ordinary_package": true
     },
@@ -3741,6 +3751,9 @@
       "workspace_support"
     ],
     "oasis7_formal_fixture_support": [
+      "workspace_support"
+    ],
+    "oasis7_test_support": [
       "workspace_support"
     ],
     "oasis7_formal_bft": [

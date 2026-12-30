@@ -2,22 +2,41 @@
 use super::*;
 #[test]
 fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
-    check_paged_paid_tail(1, 1, false);
+    check_paged_paid_tail(Tail::Complete);
 }
 
 #[test]
 fn paged_paid_tail_rolls_back_when_one_call_is_missing() {
-    check_paged_paid_tail(2, 1, true);
+    check_paged_paid_tail(Tail::ShortCall);
 }
 
 #[test]
 fn paged_paid_tail_rolls_back_when_one_original_event_is_missing() {
-    check_paged_paid_tail(1, 2, true);
+    check_paged_paid_tail(Tail::ShortEvent);
+}
+
+#[test]
+fn paged_paid_tail_refuses_forged_sink_after_event_charge() {
+    check_paged_paid_tail(Tail::WrongSink);
+}
+
+#[test]
+fn paged_paid_tail_discards_complete_candidate_on_final_cancel() {
+    check_paged_paid_tail(Tail::CancelAfterStage);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tail {
+    Complete,
+    ShortCall,
+    ShortEvent,
+    WrongSink,
+    CancelAfterStage,
 }
 
 // Each case owns its worker and private frame. Keep both batches in one
 // execution so the failure cases must discard the verified first receipt.
-fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
+fn check_paged_paid_tail(tail: Tail) {
     use crate::world::{
         paged_actions::commands::authorization::tick::{
             factory_depreciation::FactoryDepreciationRoute,
@@ -34,7 +53,16 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
     use oasis7_world_state::control_page_cbor::{
         ControlBudgetFloor, ControlPageError, indexed_action_count,
     };
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (consumed, events, failure) = match tail {
+        Tail::Complete => (1, 1, None),
+        Tail::ShortCall => (2, 1, Some(PortError::Limit)),
+        Tail::ShortEvent => (1, 2, Some(PortError::Limit)),
+        Tail::WrongSink => (1, 1, Some(PortError::Refused)),
+        Tail::CancelAfterStage => (1, 1, Some(PortError::Cancelled)),
+    };
+    let fail = failure.is_some();
 
     struct Terminal<F>(F);
     impl<F> SinkPort for Terminal<F>
@@ -173,18 +201,51 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
                 batch_size: 2,
                 call_rate: 2,
             };
-            let actual = paid_batches(
+            // Only a successful final budget check may return a candidate.
+            let mut pending_port = Some(port);
+            let mut terminal_calls = 0;
+            let (actual, candidate) = paid_batches(
                 &worker,
                 &mut backing,
                 case,
-                &mut Terminal(
-                    |b: &ExecutionBinding, d: &RuleDescriptorRefV1, r: &FrozenRows| {
-                        assert_eq!(*b, binding);
-                        port.stage_terminal(&mut frame, b, d, r, MAX_OWNED)
-                    },
-                ),
+                |staging, running| {
+                    let port = pending_port.as_mut().unwrap();
+                    staging.stage_all(
+                        &mut Terminal(
+                            |b: &ExecutionBinding, d: &RuleDescriptorRefV1, r: &FrozenRows| {
+                                terminal_calls += 1;
+                                assert_eq!(*b, binding);
+                                if tail == Tail::WrongSink {
+                                    let mut forged = d.clone();
+                                    forged.hash[0] ^= 1;
+                                    return port
+                                        .stage_terminal(&mut frame, b, &forged, r, MAX_OWNED);
+                                }
+                                port.stage_terminal(&mut frame, b, d, r, MAX_OWNED)
+                            },
+                        ),
+                        running,
+                    )?;
+                    assert_eq!(port.factory_wear.freeze_calls, 0);
+                    assert_eq!(port.transit_loss.stage_calls, 1);
+                    assert_eq!(port.transit_loss.staged_original_events, 3);
+                    let staged = pending_port.take().unwrap().transit_loss.into_staged()?;
+                    if tail == Tail::CancelAfterStage {
+                        stop.store(true, Ordering::Release);
+                    }
+                    Ok(staged)
+                },
                 Some(ledger),
-                fail.then_some(PaidRuleFailureKind::Logical(PortError::Limit)),
+                failure.map(PaidRuleFailureKind::Logical),
+            );
+            assert_eq!(stop.load(Ordering::Acquire), tail == Tail::CancelAfterStage);
+            assert_eq!(
+                terminal_calls,
+                if matches!(tail, Tail::ShortCall | Tail::ShortEvent) {
+                    0
+                } else {
+                    1
+                }
             );
             control.with_io(|tx, _, _, ctx| {
                 assert_eq!(ctx.is_poisoned(), fail);
@@ -193,17 +254,22 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
                     fail
                 );
             });
-            assert_eq!(port.factory_wear.freeze_calls, 0);
             if fail {
                 assert_eq!(actual, prefix);
-                assert_eq!(port.transit_loss.stage_calls, 0);
-                assert!(port.transit_loss.into_staged().is_err());
+                assert!(candidate.is_none());
+                if tail == Tail::CancelAfterStage {
+                    assert!(pending_port.is_none());
+                } else {
+                    let port = pending_port.unwrap();
+                    assert_eq!(port.factory_wear.freeze_calls, 0);
+                    assert_eq!(port.transit_loss.stage_calls, 0);
+                    assert!(port.transit_loss.into_staged().is_err());
+                }
             } else {
                 backing.verify_floor_intact().unwrap();
                 assert_eq!(actual.used().calls, 3);
                 assert_eq!(actual.used().original_events, 4);
-                assert_eq!(port.transit_loss.stage_calls, 1);
-                let staged = port.transit_loss.into_staged().unwrap();
+                let staged = candidate.unwrap();
                 assert_eq!(staged.staged_event_bodies(), native.bodies.as_slice());
                 assert_eq!(
                     staged.logistics_sla_metrics(),

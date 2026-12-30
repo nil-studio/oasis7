@@ -449,8 +449,8 @@ fn starter_folding_reads_canonical_owner_account_without_agent_id_balance_fallba
     let claim_metric = with_canonical_balance
         .secondary_metrics
         .iter()
-        .find(|m| m.metric_id == "restricted_slot1_claim")
-        .expect("restricted_slot1_claim metric");
-    assert_eq!(liquid_metric.amount, 25_000_000_000);
-    assert_eq!(claim_metric.amount, 125_000_000_000);
+        .find(|m| m.metric_id == "restricted_slot_1_claim")
+        .expect("restricted_slot_1_claim metric");
+    assert_eq!(liquid_metric.current_value, 25_000_000_000);
+    assert_eq!(claim_metric.current_value, 125_000_000_000);
 }

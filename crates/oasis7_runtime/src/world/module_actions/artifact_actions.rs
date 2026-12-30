@@ -1,4 +1,5 @@
 use super::*;
+use crate::domains::module_lifecycle::instance_admission::InstanceChange;
 
 impl World {
     pub(in crate::world) fn module_deploy_fee_amount(bytes_len: usize) -> i64 {
@@ -491,6 +492,33 @@ impl World {
         Ok(true)
     }
 
+    pub(super) fn admit_module_instance<'a>(
+        &mut self,
+        action_id: u64,
+        actor: &str,
+        instance_id: &str,
+        change: InstanceChange<'a>,
+    ) -> Result<Option<(crate::state::ModuleInstanceState, &'a str)>, WorldError> {
+        match change.admit(
+            actor,
+            instance_id,
+            || self.state.module_instances.get(instance_id),
+            |note| note.to_string(),
+        ) {
+            Ok((instance, version)) => Ok(Some((instance.clone(), version))),
+            Err(note) => {
+                self.append_event(
+                    WorldEventBody::Domain(DomainEvent::ActionRejected {
+                        action_id,
+                        reason: RejectReason::RuleDenied { notes: vec![note] },
+                    }),
+                    Some(CausedBy::Action(action_id)),
+                )?;
+                Ok(None)
+            }
+        }
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "Upgrade action fields include the stable module release/finality transaction context."
@@ -521,81 +549,15 @@ impl World {
             return Ok(true);
         }
 
-        let Some(instance) = self.state.module_instances.get(instance_id).cloned() else {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "upgrade module rejected: instance not found {}",
-                            instance_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
+        let Some((instance, _)) = self.admit_module_instance(
+            action_id,
+            upgrader_agent_id,
+            instance_id,
+            InstanceChange::upgrade(from_module_version, manifest),
+        )?
+        else {
             return Ok(true);
         };
-        if instance.owner_agent_id != upgrader_agent_id {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "upgrade module rejected: upgrader {} does not own instance {} (owner {})",
-                            upgrader_agent_id, instance_id, instance.owner_agent_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        if instance.module_version != from_module_version {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "upgrade module rejected: from_version mismatch for instance {} expected {} got {}",
-                            instance_id, instance.module_version, from_module_version
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        if manifest.module_id != instance.module_id {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "upgrade module rejected: manifest module_id mismatch for instance {} expected {} got {}",
-                            instance_id, instance.module_id, manifest.module_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        if manifest.version == instance.module_version {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "upgrade module rejected: target version equals current version {}",
-                            manifest.version
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
         if let Some(owner_agent_id) = self.state.module_artifact_owners.get(&manifest.wasm_hash)
             && owner_agent_id != upgrader_agent_id
         {
