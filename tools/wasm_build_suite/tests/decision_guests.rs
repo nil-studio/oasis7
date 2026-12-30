@@ -44,7 +44,10 @@ fn check_artifact(dir: &Path, id: &str) {
             _ => {}
         }
     }
-    assert!(alloc && call && memory, "{id}: missing a decision ABI export");
+    assert!(
+        alloc && call && memory,
+        "{id}: missing a decision ABI export"
+    );
 }
 
 #[test]
@@ -96,7 +99,16 @@ fn locked_decision_guests_build_with_the_shared_template() {
         ids.push((id.to_owned(), dir.join("Cargo.toml")));
     }
     ids.sort();
-    assert!(!ids.is_empty());
+    for required in [
+        "agent.claim_due",
+        "economic.contract_expiry",
+        "emergency.supply_allocation",
+        "industrial.production_priority",
+        "market.matching",
+        "power.redemption",
+    ] {
+        assert!(ids.iter().any(|(id, _)| id == required), "{required}");
+    }
     for (id, manifest) in ids {
         let tests = Command::new(env!("CARGO"))
             .args(["test", "--locked", "--lib", "--manifest-path"])
