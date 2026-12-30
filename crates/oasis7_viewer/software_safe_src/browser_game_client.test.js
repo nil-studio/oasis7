@@ -797,4 +797,3 @@ it("fails closed with delegation_not_committed when lookup stays pending past th
   .rejects.toMatchObject({ code: "delegation_not_committed" });
  expect(f.calls.filter((call) => call.body.operation?.kind === "submit")).toHaveLength(1);
 });
-

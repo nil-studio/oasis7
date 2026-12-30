@@ -596,4 +596,3 @@ it("allows read-only recover() after a blocked prepare() aborted its controller 
  session.stop();
  await expect(session.recover()).rejects.toMatchObject({ code: "task_scope_required" });
 });
-
