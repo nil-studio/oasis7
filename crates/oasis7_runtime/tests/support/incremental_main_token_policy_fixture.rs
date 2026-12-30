@@ -63,6 +63,7 @@ pub(crate) fn source() -> WorldState {
                 slash_burn_bps: 11,
                 module_fee_burn_bps: 12,
             },
+            ..MainTokenConfig::default()
         },
         ..Default::default()
     };

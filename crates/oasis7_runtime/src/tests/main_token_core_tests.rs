@@ -201,6 +201,7 @@ fn enabling_production_release_policy_leaves_main_token_config_unchanged() {
         inflation_policy: MainTokenInflationPolicy::default(),
         issuance_split: MainTokenIssuanceSplitPolicy::default(),
         burn_policy: MainTokenBurnPolicy::default(),
+        ..MainTokenConfig::default()
     });
     custom_world.enable_production_release_policy();
     assert_eq!(custom_world.main_token_config().initial_supply, 777);
@@ -222,6 +223,7 @@ fn setting_production_release_policy_leaves_main_token_config_unchanged() {
         inflation_policy: MainTokenInflationPolicy::default(),
         issuance_split: MainTokenIssuanceSplitPolicy::default(),
         burn_policy: MainTokenBurnPolicy::default(),
+        ..MainTokenConfig::default()
     });
     custom_world.set_release_security_policy(ReleaseSecurityPolicy::production_hardened());
     assert_eq!(custom_world.main_token_config().initial_supply, 555);
@@ -248,6 +250,8 @@ fn main_token_snapshot_roundtrip_persists_state() {
             gas_base_fee_burn_bps: 3_200,
             ..MainTokenBurnPolicy::default()
         },
+        tx_base_fee: Some(1_000_000),
+        min_account_existential_deposit: Some(10_000_000),
     });
     world.set_main_token_supply(MainTokenSupplyState {
         total_supply: 1_050_000_000,

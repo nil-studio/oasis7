@@ -550,6 +550,8 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenConfig {
                 <oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy as Fixture>::fixture(),
             burn_policy: <oasis7_agent_api::world_action::MainTokenBurnPolicy as Fixture>::fixture(
             ),
+            tx_base_fee: <Option<u128> as Fixture>::fixture(),
+            min_account_existential_deposit: <Option<u128> as Fixture>::fixture(),
         }
     }
 }

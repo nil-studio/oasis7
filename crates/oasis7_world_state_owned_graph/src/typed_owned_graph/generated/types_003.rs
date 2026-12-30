@@ -700,6 +700,8 @@ max_supply:Option<u128>,
 inflation_policy:oasis7_agent_api::world_action::MainTokenInflationPolicy,
 issuance_split:oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy,
 burn_policy:oasis7_agent_api::world_action::MainTokenBurnPolicy,
+tx_base_fee:Option<u128>,
+min_account_existential_deposit:Option<u128>,
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: MainTokenFeeKind

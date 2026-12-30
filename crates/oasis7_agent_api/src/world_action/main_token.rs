@@ -26,6 +26,28 @@ pub struct MainTokenConfig {
     pub inflation_policy: MainTokenInflationPolicy,
     pub issuance_split: MainTokenIssuanceSplitPolicy,
     pub burn_policy: MainTokenBurnPolicy,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::decimal_u128_wire::option"
+    )]
+    pub tx_base_fee: Option<u128>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::decimal_u128_wire::option"
+    )]
+    pub min_account_existential_deposit: Option<u128>,
+}
+
+impl MainTokenConfig {
+    pub fn effective_tx_base_fee(&self) -> u128 {
+        self.tx_base_fee.unwrap_or(0)
+    }
+
+    pub fn effective_min_account_existential_deposit(&self) -> u128 {
+        self.min_account_existential_deposit.unwrap_or(0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +102,8 @@ impl Default for MainTokenConfig {
             inflation_policy: MainTokenInflationPolicy::default(),
             issuance_split: MainTokenIssuanceSplitPolicy::default(),
             burn_policy: MainTokenBurnPolicy::default(),
+            tx_base_fee: None,
+            min_account_existential_deposit: None,
         }
     }
 }

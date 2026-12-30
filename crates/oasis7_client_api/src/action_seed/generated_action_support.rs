@@ -419,6 +419,8 @@ decode_struct!(oasis7_agent_api::world_action::MainTokenConfig, roundtrip_main_t
         required
     ),
     burn_policy: ("burn_policy", oasis7_agent_api::world_action::MainTokenBurnPolicy, required),
+    tx_base_fee: ("tx_base_fee", Option<u128>, default),
+    min_account_existential_deposit: ("min_account_existential_deposit", Option<u128>, default),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenGenesisAllocationPlan
