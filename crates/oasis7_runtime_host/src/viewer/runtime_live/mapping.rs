@@ -36,9 +36,10 @@ pub(super) use mapping_events::{
     runtime_fallback_event_kind, runtime_reject_reason_to_simulator, runtime_structured_event,
     seed_location_id_for_agent_or_pos, seed_location_id_for_pos,
 };
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "mapping_module_visual_tests.rs"]
 mod module_visual_tests;
+// tier_full(slow): Multi-seed world state to simulator model projection suite (>= 300 LOC compile-budgeted suite)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "mapping_seed_tests.rs"]
 mod seed_tests;
@@ -714,6 +715,7 @@ pub(super) fn map_runtime_domain_event(
     }
 }
 
+// tier_full(slow): Full live viewer runtime mapping & event projection suite (>= 300 LOC)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "mapping_tests.rs"]
 mod tests;
