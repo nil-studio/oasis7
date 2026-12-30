@@ -489,7 +489,7 @@ world-fact provenance。上述 policy 是 Agent-private P0 gate，不等于 Goal
 只有显式 future authority/feature gate 才可开启 `agent_private_long_term`，仍不属于 P0 target。
 
 <a id="operational-doctrine-cards-v1"></a>
-### 8.1 老兵历练作战教条卡与癖好取舍（`OperationalDoctrineCardV1`）（目标设计，当前实现状态：未实现）
+### 8.1 老兵历练作战教条卡与癖好取舍（`OperationalDoctrineCardV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 在不突破本节 `4096 bytes` 规范化记忆配额、不增加额外唤醒节拍且不开放自由黑盒长期记忆的前提下，未来受治理 `feature gate` 可将老兵机体的累计服役履历固化为至多 `6` 槽结构化**作战教条卡（`OperationalDoctrineCardV1`）**，让服役 3–14 天的老兵产生可感知、可调教的策略性格差异：
 

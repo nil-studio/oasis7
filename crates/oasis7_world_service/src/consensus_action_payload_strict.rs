@@ -1,4 +1,4 @@
-//! Dark #8337: concrete paid RuntimeAction root; wire into the complete
+//! Concrete paid RuntimeAction root; wire into the complete
 //! production owner or retire. No execution permission is established here.
 use super::{ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope};
 use oasis7_client_api::consensus_action_wire::{
@@ -29,7 +29,7 @@ fn runtime_root(
     })
 }
 
-// Dark #8337. Classify inside the same preflight and typed comparison.
+// Classify inside the same preflight and typed comparison.
 // A selected branch owns its error. No other decoder gets a second attempt.
 fn catalog_root(
     frame: &mut DecodeFrame<'_, '_>,
@@ -243,7 +243,7 @@ fn check_metadata(
 
 type Intent = crate::SubmitIntentRequest<crate::WorldServicePayloadV1>;
 
-/// Dark #8337. The converted child exists only for nested Runtime intents.
+/// The converted child exists only for nested Runtime intents.
 /// Direct requests borrow the original catalog root without another owner.
 pub struct RetainedRecordV1 {
     envelope: PaidValue<ConsensusActionPayloadEnvelope>,
@@ -279,7 +279,7 @@ impl RetainedCatalogV1 {
     }
 }
 
-/// Dark #8337. Retain the same roots that passed the metadata probe. Publish
+/// Retain the same roots that passed the metadata probe. Publish
 /// the ordered batch only after every nested conversion and final checkpoint.
 pub fn retain_paid_committed_catalog_v1(
     inputs: &[ReservedValue<Vec<u8>>],
@@ -291,7 +291,7 @@ pub fn retain_paid_committed_catalog_v1(
     retain_catalog(inputs, memory, work, cancelled, maximum_per_root)
 }
 
-/// Dark #8337. Borrow complete committed payload allocations under the same
+/// Borrow complete committed payload allocations under the same
 /// per-buffer reservation checks as owned input. The caller keeps the action
 /// backing and original reservations live throughout the read.
 pub fn retain_borrowed_committed_catalog_v1(
@@ -402,7 +402,7 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
     Ok(routes)
 }
 
-/// Dark #8337: qualify an ordered batch without switching ingress. The caller
+/// Qualify an ordered batch without switching ingress. The caller
 /// retains the input storage. The outer reservation covers the entire output
 /// vector backing, and each element keeps its own conservative root charge
 /// so nested intent conversion can borrow it directly. No execution authority.
@@ -453,7 +453,7 @@ fn batch_storage<T>(
 /// allocation's same-pool owner throughout the full canonical comparison.
 /// Side DTOs are rejected until their complete typed roots are available.
 /// The caller owns ingress IO and retains both budgets through consumption.
-/// Dark #8337: no legacy fallback or active caller switch.
+/// No legacy fallback or active caller switch.
 pub fn decode_paid_runtime_consensus_payload_v1(
     raw: &ReservedValue<Vec<u8>>,
     memory: &MemoryBudget,

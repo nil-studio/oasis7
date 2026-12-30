@@ -5,6 +5,7 @@ use crate::runtime::{MaterialLedgerId, WorldState};
 use crate::simulator::PlayerGameplaySnapshot;
 use crate::world_service::verified_view::VerifiedWorldView;
 use oasis7_agent_api::world_action::{MountedCapabilityStatus, is_industrial_byproduct_kind};
+use oasis7_world_service::projection::phase4_wave2_surface as w2_surf;
 use oasis7_world_state::ResolvedAgentOwnerV1;
 use serde_json::{Value, json};
 
@@ -12,6 +13,7 @@ pub(super) const CAPABILITY: &str = "player_snapshot_v1";
 
 pub(super) struct PreparedPlayerSnapshot<'a> {
     pub view: &'a VerifiedWorldView,
+    pub owner_rs: Option<(String, Value)>,
     pub gameplay: PlayerGameplaySnapshot,
     pub owner: Option<(String, String)>,
 }
@@ -35,6 +37,21 @@ impl ViewerRuntimeLiveServer {
         if state.time != view.logical_tick() {
             return None;
         }
+        let owner_rs = audience.owner_view.and_then(|ov| {
+            let same = ov.version().commit == view.version().commit
+                && ov.logical_tick() == view.logical_tick();
+            let ch = same.then_some(ov.projection().canonical_agent_chat.as_ref())??;
+            let scope_ok =
+                ov.version().visibility_scope.strip_prefix("agent:") == Some(ch.agent_id.as_str());
+            let key_ok = self
+                .session_policy
+                .validate_known_session_key(&ch.player_id, &ch.public_key)
+                .is_ok();
+            (scope_ok && audience.player == Some(ch.player_id.as_str()) && key_ok).then_some((
+                ch.agent_id.clone(),
+                ov.projection().world_rule_status.clone()?,
+            ))
+        });
         let presentation = self.project_player_gameplay(state, Some(view), audience);
         // An asserted player id is not proof of a private audience. Do not
         // acknowledge its cursor after reconnect before ownership is restored.
@@ -48,6 +65,7 @@ impl ViewerRuntimeLiveServer {
         }
         Some(PreparedPlayerSnapshot {
             view,
+            owner_rs,
             gameplay: presentation.gameplay,
             owner: presentation.owner,
         })
@@ -129,17 +147,18 @@ impl ViewerRuntimeLiveServer {
                 standing_policies: &pols,
                 dilemma_inbox: fw.map(|f| &f.dilemma_inbox),
             };
-            if pg.is_some()
-                && let Some(td) =
-                    oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(
-                        self.world.state(),
-                        &q,
-                    )
-                && let Ok(td_val) = serde_json::to_value(td)
-            {
+            let st = self.world.state();
+            let w2 = pg.and_then(|_| w2_surf::project_w2_card(st, ag, ag.is_some()));
+            let td = pg.and_then(|_| oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(st, &q).and_then(|d| serde_json::to_value(d).ok()));
+            if w2.is_some() || td.is_some() {
                 let mut val = serde_json::to_value(&response)
                     .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;
-                val["snapshot"]["player_gameplay"]["tactical_digest"] = td_val;
+                if let Some(v) = w2 {
+                    val["snapshot"]["player_gameplay"]["phase4_wave2_surface"] = v;
+                }
+                if let Some(v) = td {
+                    val["snapshot"]["player_gameplay"]["tactical_digest"] = v;
+                }
                 return write_frame(writer, &val);
             }
         }
@@ -163,9 +182,18 @@ impl ViewerRuntimeLiveServer {
                 == Some(agent.as_str()))
             .then_some((player.as_str(), agent.as_str(), key))
         });
+        let rs = owner
+            .and_then(|(_, a, _)| {
+                prepared
+                    .owner_rs
+                    .as_ref()
+                    .filter(|(s, _)| s == a)
+                    .map(|(_, r)| r)
+            })
+            .or_else(|| prepared.view.projection().world_rule_status.as_ref());
         let snapshot = self.player_frame_with_rule_status(
             &prepared.view.projection().state,
-            prepared.view.projection().world_rule_status.as_ref(),
+            rs,
             &prepared.gameplay,
             owner,
         );
@@ -285,6 +313,10 @@ impl ViewerRuntimeLiveServer {
             super::phase4_wave1_host::project_phase4_wave1_card(state, owner.map(|(p, _, _)| p))
         {
             frame["player_gameplay"]["phase4_wave1_surface"] = w1;
+        }
+        let ag = owner.map(|(_, a, _)| a);
+        if let Some(w2) = w2_surf::resolve_w2_card(state, world_rule_status, ag, ag.is_some()) {
+            frame["player_gameplay"]["phase4_wave2_surface"] = w2;
         }
         let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
             world_id: &self.config.world_id,

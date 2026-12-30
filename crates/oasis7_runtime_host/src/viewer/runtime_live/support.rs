@@ -387,7 +387,7 @@ pub(super) fn runtime_metrics(
         || server.verified_world_view.is_some()
     {
         let (total_ticks, total_agents) = server.published_metric_counts()?;
-        // #4478: neither a filtered history nor a local journal measures
+        // Neither a filtered history nor a local journal measures
         // service actions. Keep the existing numeric defaults for unmeasured
         // fields; a missing publication must never yield a zero-valued frame.
         RunnerMetrics {

@@ -140,7 +140,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。原个人合同 v1 的
 本节的正向采用、全消费者隔离、原程序路由及完整来源分别由 [REP09–REP13](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)验证；单独通过 v1 的 REP01–REP08 不代表后继完整合同通过。
 
 <a id="three-track-merit-reputation-and-anti-wash"></a>
-### 5.5 最小实质履约防刷门槛与三条正交实绩声誉轨（目标设计，当前实现状态：未实现）
+### 5.5 最小实质履约防刷门槛与三条正交实绩声誉轨（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e。针对 §5.2 静态算例显式指出的“`1` 单位微额交换也可计分、需进一步反刷平衡”缺口，以及中后期专精分工缺少可读履历区分的问题，在严守**零全局唯一总分、不可转让、不可买卖**红线的前提下冻结以下演进契约：
 

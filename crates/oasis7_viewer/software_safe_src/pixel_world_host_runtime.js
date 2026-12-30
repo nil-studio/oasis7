@@ -213,10 +213,12 @@ export function createPixelWorldHostRuntimeController({
       }
     };
     const up = () => { start = null; };
-    const events = [["webglcontextlost", lost], ["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["wheel", stopFollow]];
+    const events = [["webglcontextlost", lost], ["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["lostpointercapture", up], ["wheel", stopFollow]];
     for (const [type, listener] of events) canvas.addEventListener(type, listener);
+    if (typeof window !== "undefined") window.addEventListener("blur", up);
     removeContextListener = () => {
       for (const [type, listener] of events) canvas.removeEventListener(type, listener);
+      if (typeof window !== "undefined") window.removeEventListener("blur", up);
     };
   }
 

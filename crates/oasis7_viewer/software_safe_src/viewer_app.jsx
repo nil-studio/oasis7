@@ -111,7 +111,7 @@ import { GlobalViewerLocaleSwitch, MobileJumpRail, SecondaryViewerNavigation, cl
 import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; import { createViewerDirectorSession } from "./director_viewer_integration.js";
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
-import { Phase4Wave1IndustrialFrontierCard } from "./phase4_wave1_industrial_frontier_card.jsx";
+import { Phase4Wave1IndustrialFrontierCard } from "./phase4_wave1_industrial_frontier_card.jsx"; import { Phase4Wave2VeteranCorridorCard } from "./phase4_wave2_veteran_corridor_card.jsx";
 import { RecoveryOptionComparisonPanel } from "./recovery_option_comparison_panel.jsx"; import { FallbackTradeoffPanel } from "./fallback_tradeoff_panel.jsx"; import { WaitResolutionQuoteCard } from "./wait_resolution_quote_card.jsx";
 import { GameplayQuoteSimulatorsSection } from "./gameplay_quote_panels.jsx";
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
@@ -436,7 +436,7 @@ function WorldSummaryPanel(props = {}) {
               <WaitResolutionQuoteCard quote={gameplay().waitResolutionQuote} locale={locale()} tr={tr} />
               <FallbackTradeoffPanel options={gameplay().fallbackTradeoffPreview} noSafeFallbackHandoff={gameplay().noSafeFallbackHandoff} locale={locale()} tr={tr} />
               <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} />
-              <Phase4Wave1IndustrialFrontierCard surface={gameplay().phase4Wave1Frontier} locale={locale} />
+              <Phase4Wave1IndustrialFrontierCard surface={gameplay().phase4Wave1Frontier} locale={locale} /> <Phase4Wave2VeteranCorridorCard surface={gameplay().phase4Wave2Veteran} locale={locale} />
               <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} onLearnDelegation={() => {
                 document.querySelector("[data-preflight-intent-echo], #viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.scrollIntoView?.({ block: "nearest" });
                 document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.focus?.();

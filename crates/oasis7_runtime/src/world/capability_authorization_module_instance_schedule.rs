@@ -5,7 +5,7 @@ use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, Trusted
 use crate::World;
 use crate::world::module_tick_runtime::{
     MODULE_SCHEDULE_RECORD_MISSING, module_has_tick_subscription_with_work,
-    prepare_module_instance_schedule_with,
+    prepare_module_instance_schedule_with, scan_due_module_ticks,
 };
 use crate::world::paged_actions::PagedActionError;
 use crate::world::paged_actions::commands::authorization::tick::module_failure::{
@@ -329,12 +329,15 @@ impl TrustedCommandStage<'_> {
         now: u64,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<()> {
-        for wake in self.module_tick_schedule.values() {
-            ctx.charge_work(1, 8)?;
-            if *wake <= now {
-                return Err(PagedActionError::Invalid("due module Tick schedule"));
-            }
-        }
+        scan_due_module_ticks(
+            &self.module_tick_schedule,
+            now,
+            || {
+                ctx.charge_work(1, 8)?;
+                Ok(())
+            },
+            |_| Err(PagedActionError::Invalid("due module Tick schedule")),
+        )?;
         Ok(())
     }
 }

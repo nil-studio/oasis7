@@ -82,7 +82,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 多个工作或义务可以在同一份一般服务条款中组合；其依赖必须无环且分别有完整来源、最大责任和退出。激活一次建立完整原领域义务，后续以原 obligation/unit identity 执行。组合不是任意脚本：不能嵌入未声明义务、隐藏 fee hook、先产生不可逆效果再补其他方接受，或用结果未知的既有工作作新资金。
 
 <a id="corridor-template-fast-formation"></a>
-### 5.1 免陪审团快速供能/物流走廊模板（`CorridorTemplateV1`）（目标设计，当前实现状态：未实现）
+### 5.1 免陪审团快速供能/物流走廊模板（`CorridorTemplateV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f; O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。在单次现货挂单信标（`SiteBeacon`）与依赖 64 人可验证随机名册及双审庭的定制多方服务合同之间，为支撑第 3–14 天跨玩家稳定分工，增设**免陪审团确定性自动结算走廊档位（`CorridorTemplateV1`）**：
 
