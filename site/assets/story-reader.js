@@ -258,9 +258,17 @@
       if (userInitiated || syncQuery) {
         syncChapterQuery(src);
       }
-      if (userInitiated && typeof panel.scrollIntoView === "function") {
-        const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-        panel.scrollIntoView({ block: "start", behavior: reduced ? "instant" : "smooth" });
+      if (userInitiated) {
+        if (!panel.hasAttribute("tabindex")) {
+          panel.setAttribute("tabindex", "-1");
+        }
+        if (typeof panel.scrollIntoView === "function") {
+          const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+          panel.scrollIntoView({ block: "start", behavior: reduced ? "instant" : "smooth" });
+        }
+        if (typeof panel.focus === "function") {
+          panel.focus({ preventScroll: true });
+        }
       }
 
       const currentRequest = requestId + 1;
@@ -292,6 +300,13 @@
         }
         content.innerHTML = renderMarkdown(markdown);
         setStatus(`已加载：${button.textContent.trim()}`, "ready", button);
+        if (userInitiated && typeof content.querySelector === "function") {
+          const heading = content.querySelector("h1, h2, h3");
+          if (heading && typeof heading.setAttribute === "function" && typeof heading.focus === "function") {
+            heading.setAttribute("tabindex", "-1");
+            heading.focus({ preventScroll: true });
+          }
+        }
       } catch {
         if (currentRequest !== requestId) {
           return;

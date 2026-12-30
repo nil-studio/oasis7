@@ -111,6 +111,7 @@ class FakeEl {
     this.parentNode = null;
     this.listeners = {};
     this.scrollCalls = 0;
+    this.focusCalls = 0;
     this.classes = new Set(String(attrs.class || '').split(/\s+/).filter(Boolean));
     this.classList = {
       add: (c) => this.classes.add(c),
@@ -141,7 +142,7 @@ class FakeEl {
   closest() { return null; }
   matches() { return false; }
   getBoundingClientRect() { return { top: 600 }; }
-  focus() {}
+  focus() { this.focusCalls += 1; }
   querySelector(sel) {
     if (sel === 'code') return this.children.find((c) => c.tagName === 'CODE') || null;
     return null;
@@ -218,6 +219,7 @@ class FakeEl {
   assert.ok(replacedUrl.includes('chapter=volume-01-chapter-03'), 'S7: URL query updates to chapter 3 slug');
   assert.equal(navDetails.open, false, 'S7: open TOC drawer auto-closes on user chapter change');
   assert.equal(panel.scrollCalls, 1, 'S7: reader panel scrolls to top on user chapter change');
+  assert.equal(panel.focusCalls, 1, 'S7: reader panel receives programmatic focus when TOC/pager buttons hide');
   assert.equal(nextBtn.hidden, true, 'S7: final chapter hides next button');
 
   // 2. Verify S9 & S11 in app.js: #contribute hash auto-open, aria-current="location", and progressive doc code copy + tabindex="0"
