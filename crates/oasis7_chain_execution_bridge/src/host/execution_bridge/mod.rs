@@ -50,7 +50,6 @@ pub mod world_service_cleanup_v2;
 #[doc(hidden)]
 pub mod world_service_execution;
 pub mod world_service_read;
-#[cfg(any(test, feature = "test_tier_required"))]
 #[doc(hidden)]
 pub mod world_service_resident;
 
@@ -673,7 +672,8 @@ pub use self::driver::load_execution_world;
 #[allow(unused_imports)]
 pub use self::driver::load_execution_world_with_policy;
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-pub use self::driver::{
+#[allow(unused_imports)]
+pub(crate) use self::driver::{
     ArchivedOriginalSourceReaderV1, CommittedPrefixArchiveRefV1, FormalBftHeaderExecutionV3,
     FormalBftHeaderLedgerExecutionV3, FormalBftHeaderNodeDriverV3, FormalBftPrefixExecutionV1,
     FormalBftReadExecutionV1, OriginalCandidateArchivePinV1, OriginalSourceArchivePinV1,
@@ -682,7 +682,7 @@ pub use self::driver::{
 };
 #[allow(unused_imports)]
 pub use self::driver_committed_heights::bridge_committed_heights;
-#[cfg(any(test, feature = "test_tier_required"))]
+#[doc(hidden)]
 pub use self::driver_observability::reset_execution_bridge_commit_timing_for_tests;
 #[allow(unused_imports)]
 pub use self::driver_observability::{

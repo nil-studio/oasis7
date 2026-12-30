@@ -77,7 +77,7 @@ fn decode_publication(bytes: &[u8], position: u64) -> Result<Published, String> 
 /// Read the current complete file before looking up its parsed proof. A hit
 /// saves only repeated budget scanning/deserialization of these exact bytes;
 /// the caller still verifies every signature, context and history transition.
-pub(crate) fn read_published_proof_at(
+pub fn read_published_proof_at(
     writer_directory: &Path,
     position: u64,
 ) -> Result<Option<FormalQualifiedCommitProofV1>, String> {
@@ -100,7 +100,7 @@ pub(crate) fn read_published_proof_at(
 
 /// Material consumers always perform the original complete decode. Seed only
 /// its parsed proof after envelope and record/proof identity checks succeed.
-pub(crate) fn read_published_candidate_at(
+pub fn read_published_candidate_at(
     writer_directory: &Path,
     position: u64,
 ) -> Result<Option<(FormalCandidateMaterialV1, FormalQualifiedCommitProofV1)>, String> {

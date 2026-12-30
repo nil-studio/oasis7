@@ -15,7 +15,8 @@ pub(super) fn hot_release(world: &World, action_id: ActionId, action: &Action) -
     let verified_auth = match verify_inline_claim_or_release_auth(
         action,
         world.bound_main_token_chain_id(),
-        world.bft_governance_parent.is_some(),
+        world.bft_governance_parent.is_some()
+            || world.release_security_policy().is_production_hardened(),
         |nonce_key| {
             Ok(world
                 .state

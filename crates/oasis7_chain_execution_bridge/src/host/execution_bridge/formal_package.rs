@@ -42,10 +42,10 @@ pub mod original_input;
 #[cfg(test)]
 #[path = "formal_package_tests.rs"]
 pub mod tests;
-pub use frozen_snapshot::VerifiedFrozenSnapshot;
+pub(crate) use frozen_snapshot::VerifiedFrozenSnapshot;
 #[path = "formal_package_candidate.rs"]
 mod candidate;
-pub use candidate::{
+pub(crate) use candidate::{
     FormalRetainedExecutionOutputs, assemble_record, candidate_with_business_reader, sign_candidate,
 };
 

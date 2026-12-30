@@ -1,5 +1,5 @@
 //! Test-binary-only interruption after one endpoint has published the original proof.
-#![cfg(all(test, unix))]
+#![cfg(all(test, feature = "test_tier_required", unix))]
 use oasis7_distfs::controlled_authority::{
     formal::{
         coordinator::FormalDurabilityEndpoint, endpoint::*, transport::RemoteFormalEndpoint, *,

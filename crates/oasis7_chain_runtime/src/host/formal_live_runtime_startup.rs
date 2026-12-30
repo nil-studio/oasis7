@@ -342,14 +342,14 @@ fn validate_loaded_execution_policy(validated: &ValidatedFormalLiveConfigV1) -> 
     validated.require_execution_policy_digest(&policy_digest)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, feature = "test_tier_required", unix))]
 fn writer_endpoint(
     endpoint: RemoteFormalEndpoint,
     role: EndpointRole,
 ) -> super::super::formal_live_crash_endpoint::CrashBoundaryFormalEndpoint {
     super::super::formal_live_crash_endpoint::CrashBoundaryFormalEndpoint::new(endpoint, role)
 }
-#[cfg(not(all(test, unix)))]
+#[cfg(not(all(test, feature = "test_tier_required", unix)))]
 fn writer_endpoint(endpoint: RemoteFormalEndpoint, _: EndpointRole) -> RemoteFormalEndpoint {
     endpoint
 }

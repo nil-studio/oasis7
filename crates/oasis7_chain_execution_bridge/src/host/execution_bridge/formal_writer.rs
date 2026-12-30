@@ -181,6 +181,7 @@ pub struct FormalWriter<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint
 }
 #[path = "formal_writer_published.rs"]
 mod published;
+#[allow(unused_imports)]
 pub use published::{read_published_candidate_at, read_published_proof_at};
 
 #[path = "formal_writer_restore.rs"]

@@ -183,7 +183,10 @@ fn admit_policy(
     // compared trusted keys instead of inventing a second policy lookup.
     if !matches!(
         action,
-        Action::TransferMainToken { .. } | Action::ClaimMainTokenVesting { .. }
+        Action::TransferMainToken { .. }
+            | Action::ClaimMainTokenVesting { .. }
+            | Action::ClaimAgent { .. }
+            | Action::ReleaseAgentClaim { .. }
     ) {
         charge(source, 1, config.genesis_controller_account_id.len())?;
         text = add(text, config.genesis_controller_account_id.len())?;
@@ -280,10 +283,30 @@ impl NodeRuntime {
                 "Main Token runtime body required",
             )));
         };
-        let Some(ConsensusActionAuthEnvelope::MainTokenAction(proof)) = &envelope.auth else {
-            return Err(QualificationError::Work(WorkError::Invalid(
-                "Main Token proof required",
-            )));
+        let inline_proof;
+        let proof = match &envelope.auth {
+            Some(ConsensusActionAuthEnvelope::MainTokenAction(proof)) => proof,
+            None if matches!(
+                action,
+                Action::ClaimAgent { .. } | Action::ReleaseAgentClaim { .. }
+            ) =>
+            {
+                inline_proof =
+                    oasis7_client_api::runtime_action_auth::extract_inline_agent_claim_auth_proof(
+                        action,
+                    )
+                    .ok()
+                    .flatten()
+                    .ok_or(QualificationError::Work(WorkError::Invalid(
+                        "Main Token proof required",
+                    )))?;
+                &inline_proof
+            }
+            _ => {
+                return Err(QualificationError::Work(WorkError::Invalid(
+                    "Main Token proof required",
+                )));
+            }
         };
         self.qualify_typed_main_token_v1(action, proof, work, cancelled)
     }

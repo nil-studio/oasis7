@@ -503,8 +503,9 @@ fn emit_execution_bridge_observation(
     oasis7_observability::emit_stderr_or_event(level, stderr_message.as_str(), event_message);
 }
 
-#[cfg(any(test, feature = "test_tier_required"))]
+#[doc(hidden)]
 pub fn reset_execution_bridge_commit_timing_for_tests() {
+    #[cfg(test)]
     MODULE_TICK_ROUTING_METRICS.with(|metrics| *metrics.borrow_mut() = None);
     *commit_timing_state()
         .lock()

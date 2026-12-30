@@ -44,7 +44,6 @@ pub(super) struct VerifiedInlineAgentClaimAuth {
     pub(super) nonce: u64,
 }
 
-// dark: #11199
 pub(super) fn verify_inline_claim_or_release_auth(
     action: &Action,
     expected_chain_id: Option<&str>,
@@ -126,7 +125,8 @@ pub(super) fn hot_claim(
     let verified_auth = match verify_inline_claim_or_release_auth(
         action,
         world.bound_main_token_chain_id(),
-        world.bft_governance_parent.is_some(),
+        world.bft_governance_parent.is_some()
+            || world.release_security_policy().is_production_hardened(),
         |nonce_key| {
             Ok(world
                 .state

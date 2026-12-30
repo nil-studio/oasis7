@@ -3,7 +3,7 @@ use super::*;
 
 /// Encode an actual executed result under the original formal reservation.
 /// Canonical output identity excludes all receipts and finalizer envelopes.
-pub(in super::super) struct FormalRetainedExecutionOutputs {
+pub(crate) struct FormalRetainedExecutionOutputs {
     pub participant: Option<Box<oasis7_runtime::service_admission::participant_handover::transaction::retained::Evidence>>,
     pub new_results: Vec<oasis7_world_service::CanonicalIntentResultV1>,
     pub event_root: String,
@@ -16,7 +16,7 @@ pub(in super::super) struct FormalRetainedExecutionOutputs {
     clippy::too_many_arguments,
     reason = "Candidate construction receives exact execution outputs and authenticated inputs from separate verified stages."
 )]
-pub(in super::super) fn candidate_with_business_reader(
+pub(crate) fn candidate_with_business_reader(
     frozen: &ExecutableFormalFrozenV1,
     authority: &VerifiedAuthorityV1,
     parent: &VerifiedFormalCommitV1,
@@ -178,7 +178,7 @@ pub(in super::super) fn candidate_with_business_reader(
     clippy::too_many_arguments,
     reason = "Both executors share the same canonical artifact builder. Keep typed inputs separate from verified bytes."
 )]
-pub(in super::super) fn assemble_record(
+pub(crate) fn assemble_record(
     original: &ClosedRecord,
     body: &FormalFrozenBodyV1,
     authority: &VerifiedAuthorityV1,
@@ -402,7 +402,7 @@ pub(in super::super) fn assemble_record(
     Ok((canonical, material))
 }
 
-pub(in super::super) fn sign_candidate(
+pub(crate) fn sign_candidate(
     frozen: &ExecutableFormalFrozenV1,
     authority: &VerifiedAuthorityV1,
     parent: &VerifiedFormalCommitV1,

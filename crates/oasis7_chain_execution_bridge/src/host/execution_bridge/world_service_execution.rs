@@ -198,7 +198,7 @@ impl StagedResults {
 #[cfg(test)]
 pub struct VerifiedResults(StagedResults);
 
-#[cfg(any(test, feature = "test_tier_required"))]
+#[doc(hidden)]
 pub const RESULT_KEY_BYTES: usize = "blake3:".len() + 64;
 
 // Own the candidate until the last read. No extraction, mutation or clone.

@@ -115,7 +115,13 @@ pub(crate) use oasis7_chain_node_ops::formal_effect_transport;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/formal_live_config.rs"]
 mod formal_live_config;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test, unix))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "node-libp2p",
+    test,
+    feature = "test_tier_required",
+    unix
+))]
 #[path = "host/formal_live_crash_endpoint.rs"]
 mod formal_live_crash_endpoint;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]

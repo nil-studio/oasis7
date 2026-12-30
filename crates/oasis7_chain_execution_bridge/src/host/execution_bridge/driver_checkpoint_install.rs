@@ -857,7 +857,7 @@ pub fn install_checkpoint_bundle(
     })
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test_tier_required")))]
 fn inject_fault(_: CheckpointInstallFault) -> Result<(), String> {
     Ok(())
 }

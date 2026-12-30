@@ -117,7 +117,6 @@ oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
-oasis7_chain_execution_bridge = { path = "../oasis7_chain_execution_bridge", default-features = false, features = ["test_tier_required"] }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]

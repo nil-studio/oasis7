@@ -5424,41 +5424,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 11582,
         "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_chain_execution_bridge",
-          "crates/oasis7_chain_execution_bridge/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_chain_execution_bridge"
-        ],
-        "state": "active",
-        "reason": "Enable test_tier_required dev-only test seams on oasis7_chain_execution_bridge during oasis7_chain_runtime test builds while keeping production binaries free of crash-boundary hooks (#11580).",
-        "owner_role": "repository_health_engineer",
-        "issue": 11580,
-        "exit_condition": "Retain while oasis7_chain_runtime protected process and HTTP host tests exercise oasis7_chain_execution_bridge test_tier_required seams (#11580)."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_chain_execution_bridge",
-          "crates/oasis7_chain_execution_bridge/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_chain_execution_bridge",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Enable test_tier_required dev-only test seams on oasis7_chain_execution_bridge during oasis7_chain_runtime test builds while keeping production binaries free of crash-boundary hooks (#11580).",
-        "owner_role": "repository_health_engineer",
-        "issue": 11580,
-        "exit_condition": "Retain while oasis7_chain_runtime protected process and HTTP host tests exercise oasis7_chain_execution_bridge test_tier_required seams (#11580)."
       }
     ]
   },

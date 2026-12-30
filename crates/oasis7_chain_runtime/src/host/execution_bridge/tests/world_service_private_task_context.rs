@@ -44,8 +44,10 @@ fn verify_live_task_evidence_retention(
     for height in 7..tip {
         commit(driver, height, create.clone());
     }
+    #[cfg(feature = "test_tier_required")]
     checkpoint::task_evidence::reset_protected_height_validation_count();
     commit_empty_context_block(driver, tip);
+    #[cfg(feature = "test_tier_required")]
     assert_eq!(
         checkpoint::task_evidence::protected_height_validation_count(),
         1,

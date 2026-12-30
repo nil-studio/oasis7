@@ -22,7 +22,7 @@ use super::{
     ExecutionBridgeRecord, ExecutionBridgeState, persist_world_head_proof_for_record,
 };
 
-pub(crate) fn bridge_committed_heights(
+pub fn bridge_committed_heights(
     snapshot: &NodeSnapshot,
     observed_at_unix_ms: i64,
     execution_world: &mut RuntimeWorld,

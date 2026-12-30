@@ -66,7 +66,8 @@ pub use state::{ExecutionResourceIdentity, NodeRuntimeExecutionDriver};
 #[path = "driver_bft.rs"]
 mod bft_execution;
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-pub use bft_execution::{
+#[allow(unused_imports)]
+pub(crate) use bft_execution::{
     ArchivedOriginalSourceReaderV1, CommittedPrefixArchiveRefV1, FormalBftHeaderExecutionV3,
     FormalBftHeaderLedgerExecutionV3, FormalBftHeaderNodeDriverV3, FormalBftPrefixExecutionV1,
     FormalBftReadExecutionV1, OriginalCandidateArchivePinV1, OriginalSourceArchivePinV1,

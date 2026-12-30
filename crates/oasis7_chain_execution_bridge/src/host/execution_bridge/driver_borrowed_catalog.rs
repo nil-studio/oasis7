@@ -33,7 +33,7 @@ pub struct Batch<'a> {
 /// The retained batch owns all decoded records until the last borrow ends.
 pub struct CheckedAgents<'a>(Batch<'a>);
 impl CheckedAgents<'_> {
-    #[cfg(any(test, feature = "test_tier_required"))]
+    #[doc(hidden)]
     pub fn uses_budget(&self, memory: &MemoryBudget) -> bool {
         self.0._views.uses_budget(memory)
     }
@@ -142,7 +142,7 @@ pub struct OwnedBatch {
 }
 
 impl OwnedBatch {
-    #[cfg(any(test, feature = "test_tier_required"))]
+    #[doc(hidden)]
     pub fn uses_budget(&self, memory: &MemoryBudget) -> bool {
         self.actions.uses_budget(memory)
     }
