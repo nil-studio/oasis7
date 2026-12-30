@@ -179,6 +179,7 @@ fn council_quotes_and_native_close_match_ballot_vectors() {
 }
 
 // Like the M5 bootstrap suite, this requires materialized built-in artifacts.
+// tier_full(wasm_fixture): Load the materialized M5 governance council artifact for Wasmtime.
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn council_wasmtime_replays_ballots_and_finalizes_once_at_deadline() {
