@@ -65,19 +65,23 @@ fn read(path: &Path) -> String {
 // Only top-level declarations count. References in tests and aliases in
 // generated payload strings must not mask a missing guest identity.
 fn module_id(source: &str) -> Result<String, String> {
+    literal_identity(source, "MODULE_ID")
+}
+
+fn literal_identity(source: &str, name: &str) -> Result<String, String> {
     let file = parse_rust_file(source).map_err(|e| e.to_string())?;
     let mut ids = file.items.iter().filter_map(|item| match item {
-        Item::Const(c) if c.ident == "MODULE_ID" => Some(&*c.expr),
+        Item::Const(c) if c.ident == name => Some(&*c.expr),
         _ => None,
     });
     let Some(Expr::Lit(literal)) = ids.next() else {
-        return Err("missing literal MODULE_ID".into());
+        return Err(format!("missing literal {name}"));
     };
     let Lit::Str(id) = &literal.lit else {
-        return Err("expected string MODULE_ID".into());
+        return Err(format!("expected string {name}"));
     };
     if ids.next().is_some() {
-        return Err(format!("duplicate MODULE_ID after {}", id.value()));
+        return Err(format!("duplicate {name} after {}", id.value()));
     }
     Ok(id.value())
 }
@@ -94,6 +98,68 @@ fn rows(text: &str, label: &str) -> BTreeMap<String, Vec<String>> {
         );
     }
     result
+}
+
+// Pre-register review targets independently of publication. An absent directory
+// is planned only. Once present it must satisfy the full guest source contract.
+// Promotion removes the candidate row in the same change as registration.
+const CANDIDATES: &[(&str, &str, &str, &str)] = &[
+    (
+        "market.matching",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
+    ),
+    (
+        "industrial.production_priority",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/domains/industrial/economy_scheduling.rs",
+    ),
+    (
+        "economic.contract_expiry",
+        "0.1.0",
+        "contracts",
+        "crates/oasis7_runtime/src/world/paged_tick_contract_expiry.rs",
+    ),
+];
+
+fn check_candidates(root: &Path, published: &Tokens) -> BTreeMap<String, String> {
+    let mut sources = published.clone();
+    let mut planned = BTreeSet::new();
+    let mut expected = BTreeMap::new();
+    for &(id, version, domain, target) in CANDIDATES {
+        assert!(planned.insert(id), "duplicate candidate {id}");
+        assert!(!published.contains_key(id), "{id}: already published");
+        assert!(
+            OWNERS.iter().any(|(owner, _)| *owner == domain),
+            "{id}: unknown domain {domain}"
+        );
+        assert!(
+            root.join(target).is_file(),
+            "{id}: missing review target {target}"
+        );
+        let path = format!("{SOURCES}/{}", id.replace('.', "_"));
+        let dir = root.join(&path);
+        if !dir.try_exists().unwrap() {
+            continue;
+        }
+        assert!(dir.join("Cargo.lock").is_file(), "{id}: missing guest lock");
+        let source = read(&dir.join("src/lib.rs"));
+        assert_eq!(
+            literal_identity(&source, "VERSION").unwrap(),
+            version,
+            "{id}: wire version drift"
+        );
+        sources.insert(id.to_owned(), vec![format!("{path}/Cargo.toml")]);
+        expected.insert(id, version);
+        println!("{domain} {id} candidate={version} review={target} unpublished");
+    }
+    let versions = check_sources(root, &sources);
+    for (id, version) in expected {
+        assert_eq!(versions[id], version, "{id}: package version drift");
+    }
+    versions
 }
 
 fn check_sources(root: &Path, mapping: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, String> {
@@ -211,7 +277,7 @@ fn builtin_guest_owners_cover_sources_and_versioned_artifacts() {
         owners.push((domain, ids));
     }
     check_owners(&declared, &owners).unwrap();
-    let versions = check_sources(&root, &mapping);
+    let versions = check_candidates(&root, &mapping);
     let load = |set: &str, stem: &str| {
         release(
             set,
@@ -267,6 +333,14 @@ fn builtin_guest_owners_cover_sources_and_versioned_artifacts() {
 
 #[test]
 fn builtin_guest_source_rejects_missing_and_duplicate_declarations() {
+    assert!(literal_identity("mod tests {const VERSION: &str = \"0.1.0\";}", "VERSION").is_err());
+    assert!(
+        literal_identity(
+            "const VERSION: &str = env!(\"CARGO_PKG_VERSION\");",
+            "VERSION"
+        )
+        .is_err()
+    );
     let hidden = r#"mod tests {const MODULE_ID: &str = "m1.fake";}"#;
     assert!(module_id(hidden).is_err());
     let real = r#"const MODULE_ID: &str = "m1.real";"#;
