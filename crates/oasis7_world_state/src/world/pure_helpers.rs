@@ -81,9 +81,9 @@ pub(crate) fn validate_public_chain_monetary_account_id(
             reason: reserved_prefix_error.to_string(),
         });
     }
-    oasis7_world_state_records::validate_canonical_main_token_account_id(account_id).map_err(
-        |reason| crate::WorldError::ResourceBalanceInvalid {
+    oasis7_world_state_records::validate_canonical_main_token_account_id(account_id)
+        .map(|_| ())
+        .map_err(|reason| crate::WorldError::ResourceBalanceInvalid {
             reason: reason.to_string(),
-        },
-    )
+        })
 }
