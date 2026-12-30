@@ -956,3 +956,19 @@ body::selection {
     font-size: 0.76rem;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal *,
+  .reveal *::before,
+  .reveal *::after,
+  .deck-chrome *,
+  .deck-link-card {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .deck-link-card:hover {
+    transform: none;
+  }
+}

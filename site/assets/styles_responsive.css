@@ -50,12 +50,7 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    margin-right: 2.3rem;
-  }
-
-  .lang-switch {
-    right: 0.8rem;
-    top: 0.26rem;
+    margin-right: 0;
   }
 
   .lang-icon-button {
@@ -301,11 +296,9 @@
   }
 
   .subtitle {
-    display: -webkit-box;
+    display: block;
     max-width: 100%;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 5;
+    overflow: visible;
   }
 }
 
@@ -350,10 +343,6 @@
 
   .hero-figure figcaption {
     font-size: 0.72rem;
-  }
-
-  .subtitle {
-    -webkit-line-clamp: 4;
   }
 
   .hero-figure,
