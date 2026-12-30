@@ -423,7 +423,7 @@ export async function auditViewerModuleGraphAndBindings(sourceDir, repoRoot) {
   // and conflicting star-exports from distinct origins are marked AMBIGUOUS_EXPORT.
   const resolvedExports = new Map();
   const explicitExportNames = new Map();
-  const hasExternalStarExport = new Map();
+  const externalStarPackages = new Map();
   for (const [fp, sum] of summaries.entries()) {
     const map = new Map(sum.explicitExports);
     const expNames = new Set(sum.explicitExports.keys());
@@ -437,94 +437,123 @@ export async function auditViewerModuleGraphAndBindings(sourceDir, repoRoot) {
     }
     resolvedExports.set(fp, map);
     explicitExportNames.set(fp, expNames);
-    hasExternalStarExport.set(
+    externalStarPackages.set(
       fp,
-      sum.exportAllFrom.some((star) => !star.specifier.startsWith(".")),
+      new Set(
+        sum.exportAllFrom
+          .filter((star) => !star.specifier.startsWith("."))
+          .map((star) => star.specifier),
+      ),
     );
   }
 
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const [fp, sum] of summaries.entries()) {
-      const dst = resolvedExports.get(fp);
-      const ownExplicit = explicitExportNames.get(fp);
+  function externalStarOriginFor(target, importedName) {
+    if (!target || importedName === "default") return null;
+    const pkgs = externalStarPackages.get(target);
+    if (!pkgs || pkgs.size === 0) return null;
+    return `external_star:${[...pkgs].sort().join("|")}:${importedName}`;
+  }
 
-      // Propagate `import { a } from "./target.js"; export { a as b };` to original binding origin
-      for (const item of sum.localExportSpecifiers) {
-        const impInfo = sum.importedBindings.get(item.local);
-        if (!impInfo) continue;
-        if (!impInfo.specifier.startsWith(".")) {
-          const extOrigin = `external:${impInfo.specifier}:${impInfo.imported}`;
-          if (dst.get(item.exported) !== extOrigin) {
-            dst.set(item.exported, extOrigin);
-            changed = true;
-          }
-          continue;
-        }
-        const target = resolveRelativeModulePath(fp, impInfo.specifier, filesSet);
-        const targetMap = target ? resolvedExports.get(target) : null;
-        if (!targetMap || !targetMap.has(impInfo.imported)) continue;
-        const origin = targetMap.get(impInfo.imported);
-        if (dst.get(item.exported) !== origin) {
-          dst.set(item.exported, origin);
-          changed = true;
-        }
-      }
+  function propagateExportsFixedPoint(allowExternalStarFallback) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [fp, sum] of summaries.entries()) {
+        const dst = resolvedExports.get(fp);
+        const ownExplicit = explicitExportNames.get(fp);
+        const ownExtStars = externalStarPackages.get(fp);
 
-      // Propagate named re-exports (`export { a as b } from "./target.js"`) with explicit precedence
-      for (const reExp of sum.reExports) {
-        if (!reExp.specifier.startsWith(".")) {
-          for (const item of reExp.items) {
-            const extOrigin = `external:${reExp.specifier}:${item.imported}`;
+        // Propagate `import { a } from "./target.js"; export { a as b };` to original binding origin
+        for (const item of sum.localExportSpecifiers) {
+          const impInfo = sum.importedBindings.get(item.local);
+          if (!impInfo) continue;
+          if (!impInfo.specifier.startsWith(".")) {
+            const extOrigin = `external:${impInfo.specifier}:${impInfo.imported}`;
             if (dst.get(item.exported) !== extOrigin) {
               dst.set(item.exported, extOrigin);
               changed = true;
             }
+            continue;
           }
-          continue;
-        }
-        const target = resolveRelativeModulePath(fp, reExp.specifier, filesSet);
-        const targetMap = target ? resolvedExports.get(target) : null;
-        if (!targetMap) continue;
-        for (const item of reExp.items) {
-          if (!targetMap.has(item.imported)) continue;
-          const origin = targetMap.get(item.imported);
+          const target = resolveRelativeModulePath(fp, impInfo.specifier, filesSet);
+          const targetMap = target ? resolvedExports.get(target) : null;
+          if (!targetMap) continue;
+          const origin = targetMap.has(impInfo.imported)
+            ? targetMap.get(impInfo.imported)
+            : (allowExternalStarFallback ? externalStarOriginFor(target, impInfo.imported) : null);
+          if (!origin) continue;
           if (dst.get(item.exported) !== origin) {
             dst.set(item.exported, origin);
             changed = true;
           }
         }
-      }
 
-      // Propagate `export * from "./target.js"` (non-default, subordinate to explicit exports)
-      for (const star of sum.exportAllFrom) {
-        if (!star.specifier.startsWith(".")) continue;
-        const target = resolveRelativeModulePath(fp, star.specifier, filesSet);
-        if (target && hasExternalStarExport.get(target) && !hasExternalStarExport.get(fp)) {
-          hasExternalStarExport.set(fp, true);
-          changed = true;
-        }
-        const targetMap = target ? resolvedExports.get(target) : null;
-        if (!targetMap) continue;
-        for (const [expName, incomingOrigin] of targetMap.entries()) {
-          if (expName === "default" || ownExplicit.has(expName)) {
+        // Propagate named re-exports (`export { a as b } from "./target.js"`) with explicit precedence
+        for (const reExp of sum.reExports) {
+          if (!reExp.specifier.startsWith(".")) {
+            for (const item of reExp.items) {
+              const extOrigin = `external:${reExp.specifier}:${item.imported}`;
+              if (dst.get(item.exported) !== extOrigin) {
+                dst.set(item.exported, extOrigin);
+                changed = true;
+              }
+            }
             continue;
           }
-          if (!dst.has(expName)) {
-            dst.set(expName, incomingOrigin);
-            changed = true;
-          } else {
-            const existingOrigin = dst.get(expName);
-            if (existingOrigin !== incomingOrigin && existingOrigin !== AMBIGUOUS_EXPORT) {
-              dst.set(expName, AMBIGUOUS_EXPORT);
+          const target = resolveRelativeModulePath(fp, reExp.specifier, filesSet);
+          const targetMap = target ? resolvedExports.get(target) : null;
+          if (!targetMap) continue;
+          for (const item of reExp.items) {
+            const origin = targetMap.has(item.imported)
+              ? targetMap.get(item.imported)
+              : (allowExternalStarFallback ? externalStarOriginFor(target, item.imported) : null);
+            if (!origin) continue;
+            if (dst.get(item.exported) !== origin) {
+              dst.set(item.exported, origin);
               changed = true;
+            }
+          }
+        }
+
+        // Propagate `export * from "./target.js"` (non-default, subordinate to explicit exports)
+        for (const star of sum.exportAllFrom) {
+          if (!star.specifier.startsWith(".")) continue;
+          const target = resolveRelativeModulePath(fp, star.specifier, filesSet);
+          const targetExtStars = target ? externalStarPackages.get(target) : null;
+          if (targetExtStars && ownExtStars) {
+            for (const pkg of targetExtStars) {
+              if (!ownExtStars.has(pkg)) {
+                ownExtStars.add(pkg);
+                changed = true;
+              }
+            }
+          }
+          const targetMap = target ? resolvedExports.get(target) : null;
+          if (!targetMap) continue;
+          for (const [expName, incomingOrigin] of targetMap.entries()) {
+            if (expName === "default" || ownExplicit.has(expName)) {
+              continue;
+            }
+            if (!dst.has(expName)) {
+              dst.set(expName, incomingOrigin);
+              changed = true;
+            } else {
+              const existingOrigin = dst.get(expName);
+              if (existingOrigin !== incomingOrigin && existingOrigin !== AMBIGUOUS_EXPORT) {
+                dst.set(expName, AMBIGUOUS_EXPORT);
+                changed = true;
+              }
             }
           }
         }
       }
     }
   }
+
+  // Pass 1 converges all concrete exports and transitive external-star package sets first;
+  // Pass 2 then propagates unknown external-star bindings through named/local re-export edges.
+  propagateExportsFixedPoint(false);
+  propagateExportsFixedPoint(true);
 
   for (const [filePath, summary] of summaries.entries()) {
     const relFile = repoRelative(repoRoot, filePath);
@@ -547,10 +576,10 @@ export async function auditViewerModuleGraphAndBindings(sourceDir, repoRoot) {
           `${relFile}:${imp.line} [missing-default-export] "${imp.specifier}" (${relTarget}) has no default export for "${imp.defaultLocal}"`,
         );
       }
-      const targetHasExtStar = Boolean(hasExternalStarExport.get(target));
+      const targetHasExtStar = (externalStarPackages.get(target)?.size || 0) > 0;
       for (const named of imp.named) {
         if (!targetExports.has(named.imported)) {
-          if (!targetHasExtStar) {
+          if (!(targetHasExtStar && named.imported !== "default")) {
             violations.push(
               `${relFile}:${named.line} [missing-named-export] "${named.imported}" is not exported by "${imp.specifier}" (${relTarget})`,
             );
@@ -586,10 +615,10 @@ export async function auditViewerModuleGraphAndBindings(sourceDir, repoRoot) {
       }
       const targetExports = resolvedExports.get(target) || new Map();
       const relTarget = repoRelative(repoRoot, target);
-      const reTargetHasExtStar = Boolean(hasExternalStarExport.get(target));
+      const reTargetHasExtStar = (externalStarPackages.get(target)?.size || 0) > 0;
       for (const item of reExp.items) {
         if (!targetExports.has(item.imported)) {
-          if (!reTargetHasExtStar) {
+          if (!(reTargetHasExtStar && item.imported !== "default")) {
             violations.push(
               `${relFile}:${item.line} [missing-named-export] re-exported "${item.imported}" is not exported by "${reExp.specifier}" (${relTarget})`,
             );

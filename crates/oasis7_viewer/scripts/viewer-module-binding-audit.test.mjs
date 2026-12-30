@@ -304,3 +304,42 @@ test("treats export default <identifier_expr> as a distinct *default* binding pe
   assert.equal(violations.length, 1, violations.join("\n"));
   assert.match(violations[0], /\[ambiguous-star-export\].*"helper"/);
 });
+test("propagates unknown external star exports through named and imported-local re-exports while rejecting default forwarding", async (t) => {
+  const tempRoot = await mkdtemp(join(tmpdir(), "oasis7-viewer-ext-star-named-"));
+  t.after(async () => {
+    await rm(tempRoot, { recursive: true, force: true });
+  });
+  const src = join(tempRoot, "software_safe_src");
+  await mkdir(src, { recursive: true });
+
+  await writeFile(join(src, "ext_barrel.js"), 'export * from "solid-js";\n', "utf8");
+  await writeFile(join(src, "named_re.js"), 'export { createSignal, createMemo } from "./ext_barrel.js";\n', "utf8");
+  await writeFile(
+    join(src, "local_re.js"),
+    'import { createSignal, createEffect } from "./ext_barrel.js";\nexport { createSignal, createEffect };\n',
+    "utf8",
+  );
+  await writeFile(
+    join(src, "diamond.js"),
+    'export * from "./named_re.js";\nexport * from "./local_re.js";\n',
+    "utf8",
+  );
+  await writeFile(
+    join(src, "consumer.js"),
+    'import { createSignal, createMemo, createEffect } from "./diamond.js";\nexport const all = [createSignal, createMemo, createEffect];\n',
+    "utf8",
+  );
+
+  const cleanViolations = await auditViewerModuleGraphAndBindings(src, tempRoot);
+  assert.deepEqual(cleanViolations, []);
+
+  // `export *` never forwards `default`, so named `default` re-exports/imports from an external-star barrel must fail
+  await writeFile(
+    join(src, "bad_default.js"),
+    'import { default as badImp } from "./ext_barrel.js";\nexport { default as badRe } from "./ext_barrel.js";\nexport const used = badImp;\n',
+    "utf8",
+  );
+  const defViolations = await auditViewerModuleGraphAndBindings(src, tempRoot);
+  assert.equal(defViolations.length, 2, defViolations.join("\n"));
+  assert.ok(defViolations.every((v) => v.includes("[missing-named-export]") && v.includes('"default"')));
+});
