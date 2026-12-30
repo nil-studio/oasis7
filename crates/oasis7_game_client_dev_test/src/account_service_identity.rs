@@ -450,7 +450,7 @@ struct WireCloseResult {
 
 #[path = "account_service_identity_client.rs"]
 mod client;
-pub(crate) use client::run_cli;
+pub use client::run_cli;
 #[cfg(feature = "hosted-custody")]
 pub use client::verify_oasis7_account_session_with_catalog;
 pub use client::{

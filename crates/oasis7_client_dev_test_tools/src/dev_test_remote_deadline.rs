@@ -51,10 +51,12 @@ pub fn serve_loopback_mcp<L, H>(
 where
     L: FnMut(
         &std::path::Path,
-    )
-        -> Result<oasis7_game_client::dev_test_service::Config, Box<dyn std::error::Error>>,
+    ) -> Result<
+        oasis7_game_client_dev_test::dev_test_service::Config,
+        Box<dyn std::error::Error>,
+    >,
     H: FnMut(
-        &oasis7_game_client::dev_test_service::Config,
+        &oasis7_game_client_dev_test::dev_test_service::Config,
         &str,
         crate::dev_test_accounts_remote::HttpRequest<'_>,
         std::time::Instant,

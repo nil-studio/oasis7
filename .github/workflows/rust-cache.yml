@@ -252,7 +252,7 @@ jobs:
         run: |
           env -u RUSTC_WRAPPER cargo test --locked -p pixel_world_bridge --lib --no-run
           env -u RUSTC_WRAPPER cargo check --locked -p pixel_world_bridge --target wasm32-unknown-unknown
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client --lib
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client -p oasis7_game_client_dev_test --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_owned_graph -p oasis7_world_state_records --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_owned_graph -p oasis7_world_state_records --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test_tier_full --tests
@@ -274,7 +274,7 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_runtime --features test_tier_required --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_runtime --features test_tier_full --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_node -p oasis7_node_types --lib --tests
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client -p oasis7_node -p oasis7_node_network -p oasis7_world_service -p oasis7_executable_image --no-default-features --lib
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client -p oasis7_game_client_dev_test -p oasis7_node -p oasis7_node_network -p oasis7_world_service -p oasis7_executable_image --no-default-features --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_executable_image --no-default-features --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_launcher_backend -p oasis7_ops_tools -p oasis7_provider_tools --no-default-features --bins
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_ops_tools -p oasis7_client_cli -p oasis7_provider_tools -p oasis7_runtime_agent_host -p oasis7_runtime_host --tests

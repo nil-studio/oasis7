@@ -687,7 +687,7 @@ jobs:
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
           direct_client_packages = {
-              'oasis7_client_storage', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client_identity', 'oasis7_game_client_sdk', 'oasis7_game_client', 'oasis7_client_cli',
+              'oasis7_client_storage', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client_identity', 'oasis7_game_client_sdk', 'oasis7_game_client_dev_test', 'oasis7_game_client', 'oasis7_client_cli',
               'oasis7_private_fs', 'oasis7_domain_types', 'oasis7_proto',
               'oasis7_client_api', 'oasis7_client_gateway', 'oasis7_task_read_api', 'oasis7_agent_api', 'oasis7_wasm_abi',
               'oasis7_bft_protocol', 'oasis7_formal_bft', 'oasis7_formal_execution', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
@@ -718,6 +718,7 @@ jobs:
                       'crates/oasis7_game_client_formal/',
                       'crates/oasis7_game_client_identity/',
                       'crates/oasis7_game_client_sdk/',
+                      'crates/oasis7_game_client_dev_test/',
                       'crates/oasis7_game_client/',
                       'crates/oasis7_client_cli/',
                       'crates/oasis7_private_fs/',

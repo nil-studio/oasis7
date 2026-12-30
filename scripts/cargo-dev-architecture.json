@@ -1099,20 +1099,6 @@
       {
         "fact": [
           "feature-token",
-          "oasis7_game_client",
-          "crates/oasis7_game_client/Cargo.toml",
-          "hosted-custody",
-          "dep:oasis7_custody_core"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature-token",
           "oasis7_launcher_backend",
           "crates/oasis7_launcher_backend/Cargo.toml",
           "default",
@@ -2728,23 +2714,6 @@
       {
         "fact": [
           "internal-optional",
-          "oasis7_game_client",
-          "crates/oasis7_game_client/Cargo.toml",
-          "oasis7_custody_core",
-          "crates/oasis7_custody_core/Cargo.toml",
-          "normal",
-          "cfg(unix)",
-          "oasis7_custody_core"
-        ],
-        "state": "active",
-        "reason": "Existing optional internal dependency edge; preserve its exact activation and platform scope.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire only after capability boundary or dependency isolation is migrated and verified."
-      },
-      {
-        "fact": [
-          "internal-optional",
           "oasis7_launcher_backend",
           "crates/oasis7_launcher_backend/Cargo.toml",
           "oasis7_custody_core",
@@ -3504,7 +3473,7 @@
           "crates/oasis7_game_client_dev_test/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3517,7 +3486,7 @@
           "crates/oasis7_game_client_dev_test/Cargo.toml",
           "hosted-custody"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3531,7 +3500,7 @@
           "default",
           "hosted-custody"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3545,7 +3514,7 @@
           "hosted-custody",
           "dep:oasis7_custody_core"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3562,7 +3531,7 @@
           "cfg(unix)",
           "oasis7_custody_core"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3576,7 +3545,7 @@
           "hosted-custody",
           "oasis7_game_client_dev_test/hosted-custody"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3593,7 +3562,7 @@
           "<unconditional>",
           "oasis7_game_client_dev_test"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
@@ -3611,7 +3580,7 @@
           "oasis7_game_client_identity",
           "test-support"
         ],
-        "state": "pending",
+        "state": "active",
         "owner_role": "repository_health_engineer",
         "issue": 11484,
         "reason": "Allow extracted oasis7_game_client_dev_test unit tests (account_service_identity_tests) to use oasis7_game_client_identity loopback session test helpers in dev-dependencies only.",
@@ -3646,6 +3615,11 @@
         },
         {
           "name": "oasis7_game_client_sdk",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_game_client_dev_test",
           "source": null,
           "version": "0.1.0"
         }
@@ -3884,6 +3858,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -4076,7 +4053,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -4194,6 +4171,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -4272,7 +4252,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -4390,6 +4370,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -4456,7 +4439,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
+      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -4559,6 +4542,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -4641,7 +4627,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -4697,6 +4683,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -4757,7 +4746,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -4852,7 +4841,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4875,7 +4864,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -5597,6 +5586,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -5919,6 +5911,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -6255,6 +6250,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -7011,6 +7009,9 @@
           "name": "oasis7_runtime_agent_host"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -7687,6 +7688,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -8258,7 +8262,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -8415,6 +8419,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -8659,6 +8666,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -8849,6 +8859,9 @@
           "name": "oasis7_runtime_agent_host"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -8898,6 +8911,9 @@
       "forbidden": [
         {
           "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -8986,7 +9002,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -9155,6 +9171,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -9176,7 +9195,7 @@
     },
     {
       "key": "world-state-effects",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_effects",
@@ -9342,6 +9361,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -9363,7 +9385,7 @@
     },
     {
       "key": "world-state-owned-graph",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_owned_graph",
@@ -9524,6 +9546,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -9711,6 +9736,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -10108,6 +10136,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -10442,6 +10473,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -10621,6 +10655,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -10963,6 +11000,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -11627,6 +11667,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -11843,6 +11886,9 @@
           "name": "oasis7_game_client_identity"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -12049,6 +12095,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -12386,6 +12435,9 @@
         },
         {
           "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         },
         {
           "name": "oasis7_game_client_sdk"
@@ -12768,6 +12820,9 @@
           "name": "libp2p"
         },
         {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
           "name": "oasis7_game_client_sdk"
         }
       ],
@@ -12993,6 +13048,9 @@
         },
         {
           "name": "libp2p"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
         }
       ],
       "kinds": [
@@ -13029,6 +13087,227 @@
       ],
       "allows": [
         "Zero-feature L1 oasis7_game_client_sdk isolates authenticated/native executor device clients, task lifecycle, bounded wait, native tools, and orthogonal native client/CLI over oasis7_game_client_identity, oasis7_client_storage, and oasis7_game_client_formal, completely free of oasis7_game_client CLI/self-entry/cold-entry/dev-test shells, oasis7_custody_core, Agent/LLM harnesses, and World/Runtime/Chain hosts (#11483)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "game-client-dev-test-isolation",
+      "upstream": "doc/world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001",
+      "roots": [
+        {
+          "name": "oasis7_game_client_dev_test",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_owned_graph"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_chain_entry"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "libp2p"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L1 oasis7_game_client_dev_test isolates Unix dev-test service, hosted-custody operations, account-service identity, and runtime broker modules over oasis7_game_client_sdk, oasis7_game_client_identity, oasis7_client_storage, and optional oasis7_custody_core, completely free of oasis7_game_client CLI/self-entry/cold-entry shells, Agent/LLM harnesses, and World/Runtime/Chain hosts (#11484)"
       ],
       "exceptions": [],
       "required_profiles": [
