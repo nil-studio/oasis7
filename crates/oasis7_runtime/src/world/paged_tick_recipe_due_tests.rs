@@ -416,7 +416,7 @@ fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_de
                         &mut emitted
                     )
                     .unwrap(),
-                    Some(false)
+                    crate::world::economy_product_validation::ValidationPath::Resume(())
                 );
                 assert_eq!(
                     bounded
@@ -431,7 +431,7 @@ fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_de
                             &mut Vec::new()
                         )
                         .unwrap(),
-                    Some(false)
+                    crate::world::economy_product_validation::ValidationPath::Resume(())
                 );
                 assert_eq!(
                     bounded.state.product_validation_delivery_cursor,

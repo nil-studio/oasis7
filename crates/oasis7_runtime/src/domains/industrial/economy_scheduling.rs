@@ -9,6 +9,7 @@ use oasis7_wasm_abi::ModuleSandbox;
 pub(crate) use oasis7_runtime_kernel::world::factory_depreciation;
 
 use super::World;
+use super::economy_product_validation::{ValidationPath, product_validation_seed};
 use crate::{
     DomainEvent, FactoryBuildJobState, ProductValidationReceiptV1, RecipeJobState, WorldError,
     WorldEvent, WorldEventBody,
@@ -194,7 +195,7 @@ impl World {
             let outputs = job.produce.iter().chain(job.byproducts.iter());
             for (output_index, stack) in outputs.enumerate() {
                 let validation_index = Some(output_index as u32);
-                if let Some(rejected) = self.resume_product_validation_receipt(
+                let path = self.resume_product_validation_receipt(
                     job.job_id,
                     validation_index,
                     job.requester_agent_id.as_str(),
@@ -203,91 +204,61 @@ impl World {
                     stack,
                     sandbox,
                     &mut emitted,
-                )? {
-                    validation_rejected = rejected;
-                    if rejected {
+                )?;
+                let (module_id, decision, failure_detail) = match path {
+                    ValidationPath::Resume(()) => continue,
+                    ValidationPath::Rejected(()) => {
+                        validation_rejected = true;
                         break;
                     }
-                    continue;
-                }
-                let prior_attempt = self.product_validation_attempt_for_output(
-                    job.job_id,
-                    validation_index,
-                    job.requester_agent_id.as_str(),
-                    stack,
-                    None,
-                )?;
-                let Some(module_id) = prior_attempt
-                    .as_ref()
-                    .map(|attempt| attempt.module_id.clone())
-                    .or_else(|| self.resolve_product_module_for_stack(stack.kind.as_str()))
-                else {
-                    continue;
-                };
-                let request = ProductValidationRequest {
-                    product_id: stack.kind.clone(),
-                    stack: stack.clone(),
-                    deterministic_seed: job
-                        .job_id
-                        .wrapping_mul(1_000_003)
-                        .wrapping_add(output_index as u64)
-                        .wrapping_add(self.state.time),
-                };
-                let mut failure_detail = None;
-                let decision = if let Some(cached) = self.cached_product_validation_decision(
-                    job.job_id,
-                    validation_index,
-                    job.requester_agent_id.as_str(),
-                    module_id.as_str(),
-                    stack,
-                )? {
-                    cached
-                } else if let Some(attempt) = prior_attempt {
-                    if attempt.requester_agent_id != job.requester_agent_id
-                        || attempt.module_id != module_id
-                        || attempt.stack != *stack
-                    {
-                        return Err(WorldError::ResourceBalanceInvalid {
-                            reason: format!(
-                                "product validation retry conflicts with persisted attempt: job_id={} index={validation_index:?}",
-                                job.job_id
-                            ),
-                        });
+                    ValidationPath::Interrupted(module_id) => {
+                        let (decision, detail) = Self::fail_closed_product_validation(
+                            module_id.as_str(),
+                            stack,
+                            "attempt had no committed decision; module call was not retried",
+                        );
+                        (module_id, decision, Some(detail))
                     }
-                    let (decision, detail) = Self::fail_closed_product_validation(
-                        module_id.as_str(),
-                        stack,
-                        "attempt had no committed decision; module call was not retried",
-                    );
-                    failure_detail = Some(detail);
-                    decision
-                } else {
-                    self.record_product_validation_attempt(
-                        job.job_id,
-                        validation_index,
-                        job.requester_agent_id.as_str(),
-                        module_id.as_str(),
-                        stack,
-                        sandbox,
-                        &mut emitted,
-                    )?;
-                    product_validation_checkpoint(self)?;
-                    match self.evaluate_product_with_module(
-                        module_id.as_str(),
-                        job.job_id,
-                        Some(output_index),
-                        &request,
-                        sandbox,
-                    ) {
-                        Ok(decision) => decision,
-                        Err(error) => {
-                            let (decision, detail) = Self::fail_closed_product_validation(
-                                module_id.as_str(),
-                                stack,
-                                format!("{error:?}"),
-                            );
-                            failure_detail = Some(detail);
-                            decision
+                    ValidationPath::Fresh => {
+                        let Some(module_id) = self.resolve_product_module_for_stack(&stack.kind)
+                        else {
+                            continue;
+                        };
+                        let request = ProductValidationRequest {
+                            product_id: stack.kind.clone(),
+                            stack: stack.clone(),
+                            deterministic_seed: product_validation_seed(
+                                job.job_id,
+                                output_index,
+                                self.state.time,
+                            ),
+                        };
+                        self.record_product_validation_attempt(
+                            job.job_id,
+                            validation_index,
+                            job.requester_agent_id.as_str(),
+                            module_id.as_str(),
+                            stack,
+                            sandbox,
+                            &mut emitted,
+                        )?;
+                        product_validation_checkpoint(self)?;
+                        match self.evaluate_product_with_module(
+                            module_id.as_str(),
+                            job.job_id,
+                            Some(output_index),
+                            &request,
+                            sandbox,
+                        ) {
+                            Ok(decision) => (module_id, decision, None),
+                            Err(error) => {
+                                let (decision, detail) = Self::fail_closed_product_validation(
+                                    module_id.as_str(),
+                                    stack,
+                                    format!("{error:?}"),
+                                );
+                                (module_id, decision, Some(detail))
+                            }
                         }
                     }
                 };
