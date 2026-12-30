@@ -3,6 +3,30 @@
 //! for requests that the guest refuses before constructing an override.
 use super::*;
 
+// Historical binary from #8351 CI, run 47365657191, artifact 15857236234.
+// Source HEAD 54ac407fbc27791bbf1ebce3bcb2615faaf86e68; tested tree
+// 94c2157c5722f9c89103066b168e054dff654e73. Never rebuild this fixture.
+// The original is checked in; ordinary native Wasmtime CI executes it.
+pub(super) fn frozen_transfer_guest() -> (World, String, &'static [u8]) {
+    let bytes: &[u8] =
+        include_bytes!("../../tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm");
+    assert_eq!(bytes.len(), 349_764);
+    let hash = util::sha256_hex(bytes);
+    assert_eq!(
+        hash,
+        "2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316"
+    );
+    assert_eq!(&bytes[..8], b"\0asm\x01\0\0\0");
+
+    let base_world = {
+        let mut world = World::new();
+        world.register_module_artifact(hash.clone(), bytes).unwrap();
+        install_m1_transfer_rule_from_hash(&mut world, hash.clone());
+        world
+    };
+    (base_world, hash, bytes)
+}
+
 #[test]
 fn frozen_transfer_wasm_matches_native_fifo() {
     let (world, hash, bytes) = frozen_transfer_guest();
