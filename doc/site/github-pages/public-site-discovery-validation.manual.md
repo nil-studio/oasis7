@@ -6,7 +6,7 @@
 
 ## 自动检查
 
-执行 `./scripts/site-link-check.sh`、`./scripts/site-homepage-claim-check.sh`、`./scripts/site-download-check.sh` 与 `./scripts/site-manual-sync-check.sh`。首页门禁保留既有公开口径检查并核对四步静态阅读路径、正文/摘要/RSS 与双语身份；下载门禁覆盖实际候选资产、缺失 checksum、混版/重复/不可信链接。结构检查不证明原材料真实、真人理解或线上可用。
+执行 `./scripts/site-link-check.sh`、`./scripts/site-homepage-claim-check.sh`、`./scripts/site-download-check.sh` 与 `./scripts/site-manual-sync-check.sh`。首页门禁保留既有公开口径检查并核对四步静态阅读路径、正文/摘要/RSS 与双语身份；下载门禁覆盖实际候选资产、缺失 checksum、混版/重复/不可信链接；`./scripts/site-download-check.sh` 现同时串联 `scripts/tests/site-release-candidate-ux-slice3.test.cjs` 校验响应式顶栏、折叠稳定性、语言持久化与双语文案。结构检查不证明原材料真实、真人理解或线上可用。
 
 ## 外部浏览器验证
 
