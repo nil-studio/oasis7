@@ -1,50 +1,25 @@
+use super::tests::{listening_addr_with_peer_id, test_peer_record, wait_until};
 use std::time::{Duration, Instant};
 
 use oasis7_proto::distributed::DistributedErrorCode;
-use oasis7_proto::distributed_dht::{PeerDeploymentMode, PeerNodeRole, PeerReachabilityClass};
 
 use super::*;
 
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for condition: {what}");
-}
-
-fn listening_addr_with_peer_id(network: &Libp2pReplicationNetwork) -> Multiaddr {
-    network
-        .listening_addrs()
-        .into_iter()
-        .find(|addr| addr.to_string().contains("127.0.0.1"))
-        .expect("listener visible addr")
-        .with(libp2p::multiaddr::Protocol::P2p(network.peer_id()))
-}
-
-fn test_peer_record(node_id: &str) -> PeerRecord {
-    PeerRecord {
-        peer_id: String::new(),
-        node_id: node_id.to_string(),
-        world_id: "world-a".to_string(),
-        network_id: "world-a".to_string(),
-        node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-        deployment_mode: PeerDeploymentMode::Private,
-        reachability_class: PeerReachabilityClass::Private,
-        direct_addrs: Vec::new(),
-        hole_punch_addrs: Vec::new(),
-        relay_addrs: Vec::new(),
-        discovery_sources: vec![
-            PeerDiscoverySource::StaticBootstrap,
-            PeerDiscoverySource::Dht,
-        ],
-        capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
+fn peer_health(
+    peer_id: PeerId,
+    status: PeerManagerHealthStatus,
+    issues: Vec<PeerManagerHealthIssue>,
+    discovery_sources: Vec<PeerDiscoverySource>,
+    active_path_kind: Option<&str>,
+) -> PeerManagerPeerHealth {
+    PeerManagerPeerHealth {
+        peer_id: peer_id.to_string(),
+        status,
+        issues,
+        discovery_sources,
+        active_path_kind: active_path_kind.map(str::to_string),
         source_operator: None,
         source_asn: None,
-        published_at_ms: 0,
-        ttl_ms: 60_000,
     }
 }
 
@@ -52,15 +27,13 @@ fn test_peer_record(node_id: &str) -> PeerRecord {
 fn connected_or_active_transport_peers_prefers_connected_snapshot() {
     let peer_a = PeerId::random();
     let peer_b = PeerId::random();
-    let active_only = vec![PeerManagerPeerHealth {
-        peer_id: PeerId::random().to_string(),
-        status: PeerManagerHealthStatus::Active,
-        issues: Vec::new(),
-        discovery_sources: Vec::new(),
-        active_path_kind: Some("direct".to_string()),
-        source_operator: None,
-        source_asn: None,
-    }];
+    let active_only = vec![peer_health(
+        PeerId::random(),
+        PeerManagerHealthStatus::Active,
+        Vec::new(),
+        Vec::new(),
+        Some("direct"),
+    )];
 
     let resolved =
         connected_or_active_transport_peers(vec![peer_b, peer_a], active_only.as_slice());
@@ -75,24 +48,20 @@ fn connected_or_active_transport_peers_falls_back_to_active_health_peers() {
     let active_peer = PeerId::random();
     let candidate_peer = PeerId::random();
     let healths = vec![
-        PeerManagerPeerHealth {
-            peer_id: candidate_peer.to_string(),
-            status: PeerManagerHealthStatus::Candidate,
-            issues: Vec::new(),
-            discovery_sources: vec![PeerDiscoverySource::Dht],
-            active_path_kind: None,
-            source_operator: None,
-            source_asn: None,
-        },
-        PeerManagerPeerHealth {
-            peer_id: active_peer.to_string(),
-            status: PeerManagerHealthStatus::Active,
-            issues: Vec::new(),
-            discovery_sources: vec![PeerDiscoverySource::Dht],
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
+        peer_health(
+            candidate_peer,
+            PeerManagerHealthStatus::Candidate,
+            Vec::new(),
+            vec![PeerDiscoverySource::Dht],
+            None,
+        ),
+        peer_health(
+            active_peer,
+            PeerManagerHealthStatus::Active,
+            Vec::new(),
+            vec![PeerDiscoverySource::Dht],
+            Some("direct"),
+        ),
     ];
 
     let resolved = connected_or_active_transport_peers(Vec::new(), healths.as_slice());
@@ -105,28 +74,24 @@ fn connected_or_active_transport_peers_excludes_blocked_peer() {
     let blocked_peer = PeerId::random();
     let active_peer = PeerId::random();
     let healths = vec![
-        PeerManagerPeerHealth {
-            peer_id: blocked_peer.to_string(),
-            status: PeerManagerHealthStatus::Blocked,
-            issues: vec![PeerManagerHealthIssue::RelayBudgetExceeded {
+        peer_health(
+            blocked_peer,
+            PeerManagerHealthStatus::Blocked,
+            vec![PeerManagerHealthIssue::RelayBudgetExceeded {
                 relayed_active_peers: 2,
                 active_peer_count: 2,
                 limit_per_mille: 500,
             }],
-            discovery_sources: vec![PeerDiscoverySource::Dht],
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
-        PeerManagerPeerHealth {
-            peer_id: active_peer.to_string(),
-            status: PeerManagerHealthStatus::Active,
-            issues: Vec::new(),
-            discovery_sources: vec![PeerDiscoverySource::Dht],
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
+            vec![PeerDiscoverySource::Dht],
+            Some("direct"),
+        ),
+        peer_health(
+            active_peer,
+            PeerManagerHealthStatus::Active,
+            Vec::new(),
+            vec![PeerDiscoverySource::Dht],
+            Some("direct"),
+        ),
     ];
 
     let resolved =
@@ -138,20 +103,18 @@ fn connected_or_active_transport_peers_excludes_blocked_peer() {
 #[test]
 fn connected_or_active_transport_peers_rejects_fully_blocked_connected_set() {
     let blocked_peer = PeerId::random();
-    let healths = vec![PeerManagerPeerHealth {
-        peer_id: blocked_peer.to_string(),
-        status: PeerManagerHealthStatus::Blocked,
-        issues: vec![PeerManagerHealthIssue::OperatorConcentration {
+    let healths = vec![peer_health(
+        blocked_peer,
+        PeerManagerHealthStatus::Blocked,
+        vec![PeerManagerHealthIssue::OperatorConcentration {
             source_operator: "op-a".to_string(),
             peers_in_bucket: 2,
             active_peer_count: 2,
             limit_per_mille: 500,
         }],
-        discovery_sources: vec![PeerDiscoverySource::Dht],
-        active_path_kind: Some("direct".to_string()),
-        source_operator: None,
-        source_asn: None,
-    }];
+        vec![PeerDiscoverySource::Dht],
+        Some("direct"),
+    )];
 
     let resolved = connected_or_active_transport_peers(vec![blocked_peer], healths.as_slice());
 
@@ -163,30 +126,26 @@ fn connected_or_active_transport_peers_prefers_known_record_peer_over_missing_re
     let blocked_peer = PeerId::random();
     let active_peer = PeerId::random();
     let healths = vec![
-        PeerManagerPeerHealth {
-            peer_id: blocked_peer.to_string(),
-            status: PeerManagerHealthStatus::Blocked,
-            issues: vec![
+        peer_health(
+            blocked_peer,
+            PeerManagerHealthStatus::Blocked,
+            vec![
                 PeerManagerHealthIssue::MissingPeerRecord,
                 PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                     observed_sources: 1,
                     required_sources: 2,
                 },
             ],
-            discovery_sources: vec![PeerDiscoverySource::StaticBootstrap],
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
-        PeerManagerPeerHealth {
-            peer_id: active_peer.to_string(),
-            status: PeerManagerHealthStatus::Active,
-            issues: Vec::new(),
-            discovery_sources: vec![PeerDiscoverySource::Dht],
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
+            vec![PeerDiscoverySource::StaticBootstrap],
+            Some("direct"),
+        ),
+        peer_health(
+            active_peer,
+            PeerManagerHealthStatus::Active,
+            Vec::new(),
+            vec![PeerDiscoverySource::Dht],
+            Some("direct"),
+        ),
     ];
 
     let resolved =
@@ -198,15 +157,13 @@ fn connected_or_active_transport_peers_prefers_known_record_peer_over_missing_re
 #[test]
 fn connected_or_active_transport_peers_falls_back_to_missing_record_peer_when_needed() {
     let blocked_peer = PeerId::random();
-    let healths = vec![PeerManagerPeerHealth {
-        peer_id: blocked_peer.to_string(),
-        status: PeerManagerHealthStatus::Blocked,
-        issues: vec![PeerManagerHealthIssue::MissingPeerRecord],
-        discovery_sources: vec![PeerDiscoverySource::StaticBootstrap],
-        active_path_kind: Some("direct".to_string()),
-        source_operator: None,
-        source_asn: None,
-    }];
+    let healths = vec![peer_health(
+        blocked_peer,
+        PeerManagerHealthStatus::Blocked,
+        vec![PeerManagerHealthIssue::MissingPeerRecord],
+        vec![PeerDiscoverySource::StaticBootstrap],
+        Some("direct"),
+    )];
 
     let resolved = connected_or_active_transport_peers(vec![blocked_peer], healths.as_slice());
 
@@ -217,21 +174,19 @@ fn connected_or_active_transport_peers_falls_back_to_missing_record_peer_when_ne
 fn connected_or_active_transport_peers_falls_back_to_bootstrap_peer_while_record_exchange_is_pending()
  {
     let bootstrap_peer = PeerId::random();
-    let healths = vec![PeerManagerPeerHealth {
-        peer_id: bootstrap_peer.to_string(),
-        status: PeerManagerHealthStatus::Blocked,
-        issues: vec![
+    let healths = vec![peer_health(
+        bootstrap_peer,
+        PeerManagerHealthStatus::Blocked,
+        vec![
             PeerManagerHealthIssue::MissingPeerRecord,
             PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                 observed_sources: 1,
                 required_sources: 2,
             },
         ],
-        discovery_sources: vec![PeerDiscoverySource::StaticBootstrap],
-        active_path_kind: Some("direct".to_string()),
-        source_operator: None,
-        source_asn: None,
-    }];
+        vec![PeerDiscoverySource::StaticBootstrap],
+        Some("direct"),
+    )];
 
     let resolved = connected_or_active_transport_peers(vec![bootstrap_peer], healths.as_slice());
 
@@ -403,15 +358,13 @@ fn unverified_discovery_is_visible_but_does_not_hard_block_admissible_transport(
         replication_peer_health_issue_label(issue.clone()),
         "discovery_independence_unverified"
     );
-    let health = PeerManagerPeerHealth {
-        peer_id: peer.to_string(),
-        status: PeerManagerHealthStatus::Suspect,
-        issues: vec![issue],
-        discovery_sources: Vec::new(),
-        active_path_kind: Some("direct".into()),
-        source_operator: None,
-        source_asn: None,
-    };
+    let health = peer_health(
+        peer,
+        PeerManagerHealthStatus::Suspect,
+        vec![issue],
+        Vec::new(),
+        Some("direct"),
+    );
     assert!(!peer_is_request_blocked(&health));
     assert_eq!(
         connected_or_active_transport_peers(vec![peer], &[health]),

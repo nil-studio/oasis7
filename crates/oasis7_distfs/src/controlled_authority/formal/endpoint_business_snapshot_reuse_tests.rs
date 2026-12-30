@@ -107,7 +107,7 @@ fn prepare_original_delta_snapshot_reuse_matches_full_verification_and_rejects_w
     .unwrap();
     assert_eq!(retained.envelope(), original.envelope());
     let clone = candidate.clone();
-    assert_snapshot_reuse_err(
+    crate::assert_nonempty_err(
         &verify_formal_business_material_with_closure(
             &fixture.authority,
             &clone,
@@ -132,11 +132,11 @@ fn prepare_original_delta_snapshot_reuse_matches_full_verification_and_rejects_w
             .unwrap()
             .bytes
             .push(0);
-        assert_snapshot_reuse_err(
+        crate::assert_nonempty_err(
             &VerifiedCandidateMaterialClosureV1::verify_retaining_snapshots(&corrupt),
             "VerifiedCandidateMaterialClosureV1::verify_retaining_snapshots(&corrupt)",
         );
-        assert_snapshot_reuse_err(
+        crate::assert_nonempty_err(
             &verify_formal_business_material_with_closure(
                 &fixture.authority,
                 &corrupt,
@@ -163,7 +163,7 @@ fn prepare_original_delta_snapshot_reuse_matches_full_verification_and_rejects_w
         material
             .objects
             .retain(|object| object.content_hash != dependency);
-        assert_snapshot_reuse_err(
+        crate::assert_nonempty_err(
             &VerifiedCandidateMaterialClosureV1::verify_retaining_snapshots(&missing),
             "VerifiedCandidateMaterialClosureV1::verify_retaining_snapshots(&missing)",
         );
@@ -171,20 +171,4 @@ fn prepare_original_delta_snapshot_reuse_matches_full_verification_and_rejects_w
     // The same candidate still passes every normal Prepare/certificate check;
     // the reusable token itself never grants writer or qualification authority.
     primary.prepare(candidate.clone()).unwrap();
-}
-
-fn assert_snapshot_reuse_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

@@ -1,23 +1,5 @@
+use super::tests::{listening_addr_with_peer_id, wait_until};
 use super::*;
-
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for condition: {what}");
-}
-
-fn listening_addr_with_peer_id(network: &Libp2pReplicationNetwork) -> Multiaddr {
-    network
-        .listening_addrs()
-        .into_iter()
-        .find(|addr| addr.to_string().contains("127.0.0.1"))
-        .expect("listener visible address")
-        .with(libp2p::multiaddr::Protocol::P2p(network.peer_id()))
-}
 
 #[test]
 fn admitted_handler_rejects_invalid_remote_request_before_expensive_work() {

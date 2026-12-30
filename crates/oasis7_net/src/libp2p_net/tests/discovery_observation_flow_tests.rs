@@ -20,7 +20,7 @@ fn network(node: &str, bootstrap_peers: Vec<Multiaddr>) -> Libp2pNetwork {
 }
 
 fn listen(network: &Libp2pNetwork) -> Multiaddr {
-    wait_until(
+    crate::wait_until(
         "TCP listener",
         Instant::now() + Duration::from_secs(10),
         || !network.listening_addrs().is_empty(),
@@ -37,7 +37,7 @@ fn listen(network: &Libp2pNetwork) -> Multiaddr {
 fn discovery_observation_three_node_tcp_cache_keeps_signature_and_local_seed_boundary() {
     let publisher_b = network("publisher-b", vec![]);
     let cache_a = network("cache-a", vec![listen(&publisher_b)]);
-    wait_until(
+    crate::wait_until(
         "A observes configured seed B",
         Instant::now() + Duration::from_secs(10),
         || {
@@ -50,7 +50,7 @@ fn discovery_observation_three_node_tcp_cache_keeps_signature_and_local_seed_bou
         },
     );
     let receiver_c = network("receiver-c", vec![listen(&cache_a)]);
-    wait_until(
+    crate::wait_until(
         "C connects to cache A",
         Instant::now() + Duration::from_secs(10),
         || receiver_c.connected_peers().contains(&cache_a.peer_id()),
@@ -70,7 +70,7 @@ fn discovery_observation_three_node_tcp_cache_keeps_signature_and_local_seed_bou
         forwarded.record.discovery_sources,
         vec![crate::dht::PeerDiscoverySource::Dht]
     );
-    wait_until(
+    crate::wait_until(
         "C independently records B without inheriting A's seed trust",
         Instant::now() + Duration::from_secs(10),
         || {

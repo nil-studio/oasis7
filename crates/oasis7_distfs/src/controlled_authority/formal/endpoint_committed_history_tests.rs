@@ -93,7 +93,7 @@ fn committed_historical_cut_uses_current_canonical_inclusion_and_keeps_main_anch
         if let FormalRequestStateV1::Qualified { proof, .. } = &mut corrupt {
             proof.primary_complete.signature_hex = h(1);
         }
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &verify_committed_historical_material(
                 &cut,
                 corrupt,
@@ -105,7 +105,7 @@ fn committed_historical_cut_uses_current_canonical_inclusion_and_keeps_main_anch
         if let FormalRequestStateV1::Qualified { candidate, .. } = &mut corrupt {
             candidate.material.objects[0].bytes.push(0);
         }
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &verify_committed_historical_material(
                 &cut,
                 corrupt,
@@ -115,29 +115,29 @@ fn committed_historical_cut_uses_current_canonical_inclusion_and_keeps_main_anch
         );
 
         assert_eq!(anchor.head().head(), current_head);
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &VerifiedCommittedHistoricalCutV1::verify(&origin, &tree, &inclusion, position),
             "VerifiedCommittedHistoricalCutV1::verify(&origin, &tree, &inclusion, ...",
         );
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &VerifiedCommittedHistoricalCutV1::verify(&anchor, &tree, &inclusion, position + 1),
             "VerifiedCommittedHistoricalCutV1::verify(&anchor, &tree, &inclusion, ...",
         );
         let mut corrupt = inclusion.clone();
         corrupt.siblings[0] = h(203);
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &VerifiedCommittedHistoricalCutV1::verify(&anchor, &tree, &corrupt, position),
             "VerifiedCommittedHistoricalCutV1::verify(&anchor, &tree, &corrupt, po...",
         );
         let mut corrupt = inclusion.clone();
         corrupt.leaf.canonical_value.push(0);
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &VerifiedCommittedHistoricalCutV1::verify(&anchor, &tree, &corrupt, position),
             "VerifiedCommittedHistoricalCutV1::verify(&anchor, &tree, &corrupt, po...",
         );
         let mut count = tree.clone();
         count.leaf_count += 1;
-        assert_committed_history_err(
+        crate::assert_nonempty_err(
             &VerifiedCommittedHistoricalCutV1::verify(&anchor, &count, &inclusion, position),
             "VerifiedCommittedHistoricalCutV1::verify(&anchor, &count, &inclusion,...",
         );
@@ -146,19 +146,3 @@ fn committed_historical_cut_uses_current_canonical_inclusion_and_keeps_main_anch
 
 #[path = "business_history_transition_tests.rs"]
 mod transition_tests;
-
-fn assert_committed_history_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}

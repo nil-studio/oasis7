@@ -58,24 +58,13 @@ fn sign_and_verify_peer_record_round_trip() {
 #[test]
 fn legacy_peer_record_v1_signing_vector_remains_stable() {
     let keypair = Keypair::ed25519_from_bytes([7u8; 32]).expect("fixed test key");
-    let record = PeerRecord {
-        peer_id: PeerId::from(keypair.public()).to_string(),
-        node_id: "node-vector".into(),
-        world_id: "world-vector".into(),
-        network_id: "network-vector".into(),
-        node_role: PeerNodeRole::FullStorage.as_str().into(),
-        deployment_mode: PeerDeploymentMode::Hybrid,
-        reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-        direct_addrs: Vec::new(),
-        hole_punch_addrs: Vec::new(),
-        relay_addrs: Vec::new(),
-        discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-        capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-        source_operator: None,
-        source_asn: None,
-        published_at_ms: 42,
-        ttl_ms: 60_000,
-    };
+    let record = crate::base_peer_record(
+        PeerId::from(keypair.public()).to_string(),
+        "node-vector".into(),
+        "world-vector".into(),
+        "network-vector".into(),
+        42,
+    );
     let signed = sign_peer_record(&record, &keypair).expect("sign fixed V1 vector");
     verify_signed_peer_record(&signed).expect("verify fixed V1 vector");
     assert_eq!(signed.publication, None);

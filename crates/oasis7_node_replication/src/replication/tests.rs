@@ -43,7 +43,28 @@ fn stale_corruption_observation_cannot_discard_a_valid_pinned_member() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-fn deterministic_keypair_hex(seed: u8) -> (String, String) {
+pub(super) fn empty_action_root() -> String {
+    crate::compute_consensus_action_root(&[]).expect("empty action root")
+}
+
+pub(super) fn committed_decision(height: u64) -> PosDecision {
+    PosDecision {
+        height,
+        slot: height,
+        epoch: 0,
+        proposer_id: "node-a".to_string(),
+        status: PosConsensusStatus::Committed,
+        block_hash: format!("block-{height}"),
+        action_root: empty_action_root(),
+        committed_actions: Vec::new(),
+        approved_stake: 100,
+        rejected_stake: 0,
+        required_stake: 67,
+        total_stake: 100,
+    }
+}
+
+pub(super) fn deterministic_keypair_hex(seed: u8) -> (String, String) {
     let bytes = [seed; 32];
     let signing_key = SigningKey::from_bytes(&bytes);
     (
@@ -52,7 +73,7 @@ fn deterministic_keypair_hex(seed: u8) -> (String, String) {
     )
 }
 
-fn signed_remote_message(
+pub(super) fn signed_remote_message(
     seed: u8,
     world_id: &str,
     node_id: &str,
@@ -98,10 +119,6 @@ fn cold_entry_content_hash(
         .expect("cold entry")
         .content_hash()
         .to_string()
-}
-
-fn empty_action_root() -> String {
-    crate::compute_consensus_action_root(&[]).expect("empty action root")
 }
 
 #[test]

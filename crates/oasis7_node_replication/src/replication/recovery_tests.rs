@@ -15,44 +15,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
     ))
 }
 
-fn signed_remote_message(
-    seed: u8,
-    world_id: &str,
-    node_id: &str,
-    sequence: u64,
-) -> GossipReplicationMessage {
-    let bytes = [seed; 32];
-    let signing_key = SigningKey::from_bytes(&bytes);
-    let private_hex = hex::encode(signing_key.to_bytes());
-    let public_hex = hex::encode(signing_key.verifying_key().to_bytes());
-    let signer = ReplicationSigningKey {
-        signing_key: signing_key_from_hex(private_hex.as_str()).expect("signing key"),
-        public_key_hex: public_hex.clone(),
-    };
-    let payload = format!("payload-{seed}-{sequence}").into_bytes();
-    let path = format!("{COMMIT_FILE_PREFIX}/{:020}.json", sequence.max(1));
-    let record = build_replication_record_with_epoch(
-        world_id,
-        public_hex.as_str(),
-        1,
-        sequence.max(1),
-        path.as_str(),
-        payload.as_slice(),
-        1_000,
-    )
-    .expect("record");
-    let mut message = GossipReplicationMessage {
-        version: REPLICATION_VERSION,
-        world_id: world_id.to_string(),
-        node_id: node_id.to_string(),
-        record,
-        payload,
-        public_key_hex: Some(public_hex),
-        signature_hex: None,
-    };
-    message.signature_hex = Some(sign_replication_message(&message, &signer).expect("sign"));
-    message
-}
+use super::tests::signed_remote_message;
 
 #[test]
 fn cold_index_alias_recovery_does_not_prune_newer_pack_segments() {

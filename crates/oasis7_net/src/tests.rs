@@ -15,16 +15,6 @@ use oasis7_proto::distributed_dht::DistributedDht as _;
 use oasis7_proto::distributed_net::DistributedNetwork as _;
 
 #[cfg(feature = "libp2p")]
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for {what}");
-}
-
 #[cfg(feature = "libp2p")]
 #[test]
 fn libp2p_smoke_request_response_and_pubsub_work_between_peers() {
@@ -69,16 +59,6 @@ fn libp2p_smoke_request_response_and_pubsub_work_between_peers() {
         ttl_ms: 60_000,
     };
 
-    fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-        while Instant::now() < deadline {
-            if condition() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("timed out waiting for condition: {what}");
-    }
-
     let listen_addr: Multiaddr = "/ip4/127.0.0.1/tcp/0".parse().expect("multiaddr");
     let net1 = Libp2pNetwork::new(Libp2pNetworkConfig {
         listen_addrs: vec![listen_addr],
@@ -88,7 +68,7 @@ fn libp2p_smoke_request_response_and_pubsub_work_between_peers() {
     });
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    wait_until("net1 listening addrs", deadline, || {
+    crate::wait_until("net1 listening addrs", deadline, || {
         !net1.listening_addrs().is_empty()
     });
     let dial_addr = net1
@@ -164,7 +144,7 @@ fn libp2p_smoke_request_response_and_pubsub_work_between_peers() {
     let _sub1 = net1.subscribe("aw.smoke").expect("sub1");
     // 订阅传播是异步的；只重试尚无接收 peer 的错误，发布与接收共享总预算。
     let deadline = Instant::now() + Duration::from_secs(10);
-    wait_until("gossipsub publish readiness", deadline, || {
+    crate::wait_until("gossipsub publish readiness", deadline, || {
         match net1.publish("aw.smoke", b"hello") {
             Ok(()) => true,
             Err(err) => match err.diagnostic_source() {
@@ -181,7 +161,7 @@ fn libp2p_smoke_request_response_and_pubsub_work_between_peers() {
         }
     });
 
-    wait_until("gossipsub deliver", deadline, || {
+    crate::wait_until("gossipsub deliver", deadline, || {
         sub2.drain().iter().any(|msg| msg == b"hello")
     });
 }
@@ -219,7 +199,7 @@ fn libp2p_best_effort_publish_does_not_surface_gossipsub_failures() {
         .expect("best-effort publish should enqueue without waiting for gossipsub result");
 
     let deadline = Instant::now() + Duration::from_secs(2);
-    wait_until("best-effort publish failure recorded", deadline, || {
+    crate::wait_until("best-effort publish failure recorded", deadline, || {
         net.debug_errors()
             .iter()
             .any(|err| err.contains("libp2p publish failed topic=aw.publish.best_effort_fail"))

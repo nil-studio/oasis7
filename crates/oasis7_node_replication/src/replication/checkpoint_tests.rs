@@ -1,3 +1,4 @@
+use super::tests::{committed_decision, deterministic_keypair_hex};
 use super::*;
 use crate::{NodeExecutionCheckpointBlob, NodeExecutionCheckpointBundle};
 use std::path::PathBuf;
@@ -10,19 +11,6 @@ fn temp_dir(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "oasis7-replication-checkpoint-tests-{prefix}-{unique}"
     ))
-}
-
-fn deterministic_keypair_hex(seed: u8) -> (String, String) {
-    let bytes = [seed; 32];
-    let signing_key = SigningKey::from_bytes(&bytes);
-    (
-        hex::encode(signing_key.to_bytes()),
-        hex::encode(signing_key.verifying_key().to_bytes()),
-    )
-}
-
-fn empty_action_root() -> String {
-    crate::compute_consensus_action_root(&[]).expect("empty action root")
 }
 
 fn checkpoint_bundle(
@@ -40,23 +28,6 @@ fn checkpoint_bundle(
             content_hash: oasis7_cas::blake3_hex(snapshot_bytes),
             bytes: snapshot_bytes.to_vec(),
         }],
-    }
-}
-
-fn committed_decision(height: u64) -> PosDecision {
-    PosDecision {
-        height,
-        slot: height,
-        epoch: 0,
-        proposer_id: "node-a".to_string(),
-        status: PosConsensusStatus::Committed,
-        block_hash: format!("block-{height}"),
-        action_root: empty_action_root(),
-        committed_actions: Vec::new(),
-        approved_stake: 100,
-        rejected_stake: 0,
-        required_stake: 67,
-        total_stake: 100,
     }
 }
 
