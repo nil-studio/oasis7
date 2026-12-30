@@ -13,6 +13,7 @@
 
 | Field | Current status | Contract |
 | --- | --- | --- |
+| `from_account_id` / `to_account_id` | implemented | Canonical account key guard (`#11199`)：`from_account_id` 必须为与签名公钥一致的 `oc:pk:<64-lowercase-hex>`；`to_account_id` 必须为规范 `oc:pk:<64-lowercase-hex>`、`protocol:<id>` 或 `msig.<id>`，裸 `agent_id`、`player:*`、`treasury:*`、`mtctrl:*` 及非小写十六进制 `oc:pk:*` 在 RPC、共识准入与 runtime 状态机全链路拒绝。 |
 | `chain_id` / `network_id` | implemented | Signed metadata；`chain_id`（`1..=64` ASCII `[A-Za-z0-9._:-]`）在全部 `TransferMainToken` 中为必填（缺省 `None` 或旧 `octransferauth:v1:` 签名在客户端、共识准入与 runtime 执行全链路拒绝）且必须匹配运行态权威 `effective_chain_id`；客户端只从 live runtime chain status 获取 chain/network identity，缺失即 launcher submit fail-fast，不得 fallback。 |
 | `tx_version` / `tx_type` | implemented | 全量采用 `octransferauth:v2:` 规范签名信封（`octransferauth:v1:` 已退役）；携带 v2 context 字段时强制 `2` / `asset_transfer`。 |
 | `valid_until_unix_ms` | implemented | 携带时非正或相对已提交区块确定性时间戳（`committed_tick_unix_ms` / `committed_at_unix_ms > valid_until_unix_ms`）已过期即 reject；状态机执行不读取本地物理墙钟。 |
