@@ -256,9 +256,9 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Agent 0");
     expect(document.querySelector('[data-focus-minimap="true"]')).not.toHaveTextContent("agent-0");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Agents 1");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("targets=1");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("routes=1");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("fragments=2");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Locations 1");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Routes 1");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Veins 2");
     expect(document.querySelector(".pixel-world-focus-controls")).toHaveAttribute("aria-label", "Cinematic controls");
     expect(document.querySelector(".pixel-world-focus-controls")).toContainElement(screen.getByRole("button", { name: "Command & Target" }));
     expect(document.querySelector(".pixel-world-focus-hud__cell--prompt")).toHaveTextContent("Current Objective");
@@ -390,8 +390,8 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(document.querySelector(".pixel-world-focus-hud__cell--receipt")).toBeNull();
     expect(document.querySelector(".pixel-world-focus-receipt")).toHaveTextContent("Action blocked");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Agents 2");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("routes=2");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("fragments=4");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Routes 2");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Veins 4");
     expect(document.querySelector(".pixel-world-focus-drawer--command")).toHaveTextContent("Agent 0");
     expect(document.querySelector(".pixel-world-focus-drawer--command")).not.toHaveTextContent("agent=agent-0");
   }, HEAVY_UI_TEST_TIMEOUT_MS);
@@ -516,7 +516,7 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(minimap).toHaveTextContent("Agents 0");
     expect(minimap).toHaveTextContent("Locations 0");
     expect(minimap).toHaveTextContent("Routes 0");
-    expect(minimap).toHaveTextContent("fragments=0");
+    expect(minimap).toHaveTextContent("Veins 0");
     expect(minimap).toHaveTextContent("Unassigned");
     expect(minimap).not.toHaveTextContent("Selected");
   });
