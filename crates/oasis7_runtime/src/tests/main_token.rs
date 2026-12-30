@@ -150,14 +150,17 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
             .is_some()
     );
 
+    let starter_pk = "1111111111111111111111111111111111111111111111111111111111111111";
+    let starter_acct = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
     w.submit_action(Action::ClaimStarterOc {
         agent_id: "c".into(),
         player_id: "p1".into(),
-        public_key: Some("k1".into()),
+        public_key: Some(starter_pk.into()),
     });
     w.step()
         .expect("claim starter from the initialized treasury");
-    assert_eq!(w.main_token_liquid_balance("c"), STARTER);
+    assert_eq!(w.main_token_liquid_balance(starter_acct), STARTER);
+    assert_eq!(w.main_token_liquid_balance("c"), 0);
     let starter = &w.state().starter_oc_claims["c"];
     assert_eq!(starter.amount, STARTER);
     assert_eq!(
@@ -178,7 +181,7 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
     let rejected_claim = w.submit_action(crate::new_claim_agent_action("c", "t"));
     w.step().expect("reject the unaffordable claim");
     assert!(w.agent_claim("t").is_none());
-    assert_eq!(w.main_token_liquid_balance("c"), STARTER);
+    assert_eq!(w.main_token_liquid_balance(starter_acct), STARTER);
     // A real starter is already bound. An ordinary second actor is rejected
     // by the industrial-delivery rule before any funding quote is evaluated.
     let reason = w

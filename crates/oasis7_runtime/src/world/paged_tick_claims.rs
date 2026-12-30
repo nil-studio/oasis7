@@ -6,8 +6,10 @@ use super::{
     build_factory::MapGrowth,
     materials::PreparedBuildMaterials,
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
+    starter_claims::PreparedTransferNonce,
 };
 use crate::world::{
+    claim_acquisition_admission::{CanonicalOwnerAccountBuf, verify_inline_claim_or_release_auth},
     claim_release_admission::{ReleaseDenial, ReleaseRequest, decide_release},
     paged_actions::PagedActionError,
     paid_diagnostic,
@@ -142,7 +144,11 @@ impl<'a> ClaimRows<'a> {
         for key in self.base.agent_claims.keys().chain(self.rows.keys()) {
             ctx.charge_work(2, owner.len() as u64)?;
             if self.latest(key, ctx)?.is_some_and(|row| {
-                row.claim_owner_id == owner && row.claim_bond_locked_restricted_amount != 0
+                row.owner_account_id
+                    .as_deref()
+                    .unwrap_or(row.claim_owner_id.as_str())
+                    == owner
+                    && row.claim_bond_locked_restricted_amount != 0
             }) {
                 return Ok(true);
             }
@@ -411,6 +417,7 @@ impl PreparedAcquiredClaim {
 
 struct PreparedRelease {
     claim: PreparedClaim,
+    nonce: Option<PreparedTransferNonce>,
     actor: PreparedBuildActor,
     materials: PreparedBuildMaterials,
 }
@@ -493,6 +500,44 @@ where
         else {
             return Ok(None);
         };
+        let world = self.agents.projection_base();
+        let mut nonce_error: Option<PagedActionError> = None;
+        let verified_auth = match verify_inline_claim_or_release_auth(
+            &selected.action,
+            world.bound_main_token_chain_id(),
+            world.bft_governance_parent.is_some(),
+            |nonce_key| match self.starter_claims.transfer_nonce(nonce_key, ctx) {
+                Ok(last) => Ok(last),
+                Err(err) => {
+                    nonce_error = Some(err);
+                    Err("paged_nonce_read_failed".into())
+                }
+            },
+        ) {
+            Ok(auth) => auth,
+            Err(reason) => {
+                if let Some(err) = nonce_error {
+                    return Err(err);
+                }
+                let (note, _fee) = paid_diagnostic::prepare(
+                    format_args!("release agent claim auth rejected: {reason}"),
+                    0,
+                    maximum,
+                    CAPACITY,
+                    ctx,
+                )?;
+                let event = ctx.construct_tick_domain_event_body(
+                    DomainEventParts::ActionRejected {
+                        action_id: selected.id,
+                        reason: RejectReasonParts::RuleDenied {
+                            notes: TickTextList::Texts(&[&note]),
+                        },
+                    },
+                    maximum,
+                )?;
+                return Ok(Some((event, None)));
+            }
+        };
         let decision = if self.agents.build_actor_exists(claimer_agent_id, ctx)? {
             let claim = self.claims.latest(target_agent_id, ctx)?;
             if let Some(row) = claim {
@@ -503,26 +548,129 @@ where
                         .saturating_add(row.claim_owner_id.len()) as u64,
                 )?;
             }
-            let epoch = self.agents.projection_base().governance_epoch_for_time(now);
+            let epoch = world.governance_epoch_for_time(now);
             decide_release(claimer_agent_id, target_agent_id, claim, epoch)
         } else {
             Err(ReleaseDenial::MissingAgent(claimer_agent_id))
         };
         let (event, writes) = match decision {
             Ok(request) => {
+                if let Some(auth) = &verified_auth {
+                    let expected_owner = match request.claim.owner_account_id.as_deref() {
+                        Some(acct) => match CanonicalOwnerAccountBuf::from_account_id(acct) {
+                            Ok(buf) => Some(buf),
+                            Err(reason) => {
+                                let (note, _fee) = paid_diagnostic::prepare(
+                                    format_args!("release agent claim auth rejected: {reason}"),
+                                    0,
+                                    maximum,
+                                    CAPACITY,
+                                    ctx,
+                                )?;
+                                let event = ctx.construct_tick_domain_event_body(
+                                    DomainEventParts::ActionRejected {
+                                        action_id: selected.id,
+                                        reason: RejectReasonParts::RuleDenied {
+                                            notes: TickTextList::Texts(&[&note]),
+                                        },
+                                    },
+                                    maximum,
+                                )?;
+                                return Ok(Some((event, None)));
+                            }
+                        },
+                        None => {
+                            let starter =
+                                match self.starter_claims.accepted_raw(claimer_agent_id, ctx)? {
+                                    Some((_, row)) => Some(row),
+                                    None => {
+                                        pay_lookup(
+                                            world.state.starter_oc_claims.len(),
+                                            claimer_agent_id,
+                                            ctx,
+                                        )?;
+                                        world.state.starter_oc_claims.get(claimer_agent_id)
+                                    }
+                                };
+                            match starter.and_then(|s| s.public_key.as_deref()) {
+                                Some(pk) => match CanonicalOwnerAccountBuf::from_public_key(pk) {
+                                    Ok(buf) => Some(buf),
+                                    Err(reason) => {
+                                        let (note, _fee) = paid_diagnostic::prepare(
+                                            format_args!(
+                                                "release agent claim auth rejected: {reason}"
+                                            ),
+                                            0,
+                                            maximum,
+                                            CAPACITY,
+                                            ctx,
+                                        )?;
+                                        let event = ctx.construct_tick_domain_event_body(
+                                            DomainEventParts::ActionRejected {
+                                                action_id: selected.id,
+                                                reason: RejectReasonParts::RuleDenied {
+                                                    notes: TickTextList::Texts(&[&note]),
+                                                },
+                                            },
+                                            maximum,
+                                        )?;
+                                        return Ok(Some((event, None)));
+                                    }
+                                },
+                                None => None,
+                            }
+                        }
+                    };
+                    if let Some(expected) = expected_owner
+                        && expected != auth.owner_account
+                    {
+                        let (note, _fee) = paid_diagnostic::prepare(
+                            format_args!(
+                                "release agent claim auth rejected: owner_account_id mismatch for target={target_agent_id} expected={} got={}",
+                                expected.as_str(),
+                                auth.owner_account.as_str()
+                            ),
+                            0,
+                            maximum,
+                            CAPACITY,
+                            ctx,
+                        )?;
+                        let event = ctx.construct_tick_domain_event_body(
+                            DomainEventParts::ActionRejected {
+                                action_id: selected.id,
+                                reason: RejectReasonParts::RuleDenied {
+                                    notes: TickTextList::Texts(&[&note]),
+                                },
+                            },
+                            maximum,
+                        )?;
+                        return Ok(Some((event, None)));
+                    }
+                }
+                let auth_nonce = verified_auth.as_ref().map(|a| a.nonce);
                 let event = ctx.construct_tick_domain_event_body(
                     DomainEventParts::AgentClaimReleaseRequested {
                         claimer_agent_id: request.claimer,
                         target_agent_id: request.target,
                         requested_at_epoch: request.dates.requested_at_epoch,
                         ready_at_epoch: request.dates.ready_at_epoch,
-                        owner_account_id: None,
-                        owner_auth_nonce: &None,
+                        owner_account_id: verified_auth.as_ref().map(|a| a.owner_account.as_str()),
+                        owner_auth_nonce: &auth_nonce,
                     },
                     maximum,
                 )?;
+                let nonce = match &verified_auth {
+                    Some(auth) => Some(self.starter_claims.prepare_transfer_nonce(
+                        &auth.nonce_key,
+                        auth.nonce,
+                        maximum,
+                        ctx,
+                    )?),
+                    None => None,
+                };
                 let prepared = PreparedRelease {
                     claim: self.claims.prepare(&request, maximum, ctx)?,
+                    nonce,
                     actor: self
                         .agents
                         .prepare_build_actor(request.claimer, None, now, ctx)?,
@@ -543,6 +691,9 @@ where
 
     fn install_claim_release(&mut self, writes: PreparedRelease) {
         writes.claim.apply(&mut self.claims);
+        if let Some(nonce) = writes.nonce {
+            nonce.apply(&mut self.starter_claims);
+        }
         writes.actor.apply(&mut self.agents);
         writes.materials.apply(&mut self.materials);
     }

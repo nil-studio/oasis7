@@ -155,11 +155,13 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
         500_000_000 * OC
     );
 
-    // Day-0 Starter OC claim succeeds directly from ecosystem_pool.
+    // Day-0 Starter OC claim succeeds directly from ecosystem_pool onto canonical oc:pk account.
     world.submit_action(Action::ClaimStarterOc {
         agent_id: "starter-agent".to_string(),
         player_id: "player-starter".to_string(),
-        public_key: Some("pk-starter".to_string()),
+        public_key: Some(
+            "1111111111111111111111111111111111111111111111111111111111111111".to_string(),
+        ),
     });
     // Day-0 slot-1 Agent claim for a zero-balance account auto-funds from liveops pool.
     world.submit_action(crate::new_claim_agent_action(
@@ -169,9 +171,12 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
     world.step().expect("day0 starter OC and slot-1 claim");
 
     assert_eq!(
-        world.main_token_liquid_balance("starter-agent"),
+        world.main_token_liquid_balance(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+        ),
         100_000_000
     );
+    assert_eq!(world.main_token_liquid_balance("starter-agent"), 0);
     assert_eq!(world.main_token_liquid_balance("claimer-agent"), 0);
     assert_eq!(
         world

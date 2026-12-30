@@ -202,7 +202,7 @@ fn staged_raw_order_aliases_and_claim_rows_use_the_native_distinct_cap_and_root_
     let root = StarterOcClaimState {
         agent_id: OWNER.into(),
         player_id: "player".into(),
-        public_key: Some("key".into()),
+        public_key: Some("1111111111111111111111111111111111111111111111111111111111111111".into()),
         amount: 1,
         claimed_at: 0,
         source_treasury_bucket_id: None,
@@ -380,14 +380,22 @@ fn quote_uses_latest_account_and_inert_rejection_when_the_real_budget_is_short()
 #[test]
 fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_claim_rows() {
     use crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECOSYSTEM;
+    const OWNER_PK: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+    const OWNER_ACCT: &str =
+        "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+    const MEMBER_ACCT: &str =
+        "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
     let (starter_amount, topup) = (100_000_000, 488_000_000_000 - 100_000_000);
     let mut world = fixture(0, 0);
     let m_bal = MainTokenAccountBalance {
-        account_id: MEMBER.into(),
+        account_id: MEMBER_ACCT.into(),
         liquid_balance: topup,
         ..Default::default()
     };
-    world.state.main_token_balances.insert(MEMBER.into(), m_bal);
+    world
+        .state
+        .main_token_balances
+        .insert(MEMBER_ACCT.into(), m_bal);
     world.state.main_token_supply.circulating_supply = topup;
     world.state.main_token_supply.total_supply = topup + starter_amount * 2;
     world.state.main_token_supply.total_issued = world.state.main_token_supply.total_supply;
@@ -409,7 +417,7 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
     world.submit_action(Action::ClaimStarterOc {
         agent_id: OWNER.into(),
         player_id: "player".into(),
-        public_key: Some("signed-identity".into()),
+        public_key: Some(OWNER_PK.into()),
     });
     world.submit_action(action(OWNER, TARGET));
     world.submit_action(crate::new_release_agent_claim_action(OWNER, TARGET));
@@ -429,8 +437,8 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
             assert_eq!(expected, WorldEventBody::Domain(bought.value().clone()));
             hot.state.apply_domain_event(bought.value(), now).unwrap();
             let transfer = DomainEvent::MainTokenTransferred {
-                from_account_id: MEMBER.into(),
-                to_account_id: OWNER.into(),
+                from_account_id: MEMBER_ACCT.into(),
+                to_account_id: OWNER_ACCT.into(),
                 amount: topup,
                 nonce: 1,
                 asset_id: None,
@@ -474,8 +482,8 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
                         hot.state.agent_claim_last_processed_epoch
                     );
                     assert_eq!(
-                        frame.starter_claims.account(OWNER, ctx)?.unwrap(),
-                        &hot.state.main_token_balances[OWNER]
+                        frame.starter_claims.account(OWNER_ACCT, ctx)?.unwrap(),
+                        &hot.state.main_token_balances[OWNER_ACCT]
                     );
                     assert_eq!(
                         frame.starter_claims.supply(ctx)?,

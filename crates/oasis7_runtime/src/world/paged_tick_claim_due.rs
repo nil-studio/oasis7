@@ -83,7 +83,11 @@ impl<C: FnMut() -> bool> ClaimDueRead for PaidDue<'_, '_, '_, '_, C> {
         claim: &AgentClaimState,
         amount: u128,
     ) -> Result<Option<AgentClaimFundingSplit>> {
-        let account = self.tokens.account(&claim.claim_owner_id, self.ctx)?;
+        let funding_key = claim
+            .owner_account_id
+            .as_deref()
+            .unwrap_or(claim.claim_owner_id.as_str());
+        let account = self.tokens.account(funding_key, self.ctx)?;
         // Quote failures format only fixed text and bounded integer fields.
         let _diagnostic = self
             .ctx
@@ -254,8 +258,11 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
         raw: Option<&'view AgentClaimState>,
     ) -> Result<PreparedOutcome> {
         let (actor, _) = claim_event_keys(first.value());
+        let funding_key = raw
+            .and_then(|c| c.owner_account_id.as_deref())
+            .unwrap_or(actor);
         let tokens = self.tokens;
-        let account = tokens.account(actor, self.ctx)?;
+        let account = tokens.account(funding_key, self.ctx)?;
         let supply = tokens.supply(self.ctx)?;
         let plan = match prepare_claim_upkeep_replay(
             first.value(),
@@ -279,7 +286,7 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
         };
         let token_write = tokens.prepare_token_write(
             ClaimTokenWrite {
-                key: actor,
+                key: funding_key,
                 account_id: plan.account_id,
                 liquid: plan.liquid,
                 vested: plan.vested,

@@ -134,43 +134,49 @@ pub(super) fn extend_available_actions(
     if !supports_runtime_gameplay_actions() {
         return;
     }
+    let make_action = |id: &str, label: &str, target: &str, disabled_reason| PlayerGameplayAction {
+        action_id: id.to_string(),
+        label: label.to_string(),
+        protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
+        target_agent_id: Some(target.to_string()),
+        disabled_reason,
+    };
     let Some(agent_id) = first_agent_id else {
         if first_agent_claim_target_available {
-            actions.push(PlayerGameplayAction {
-                action_id: ACTION_CLAIM_FIRST_AGENT.to_string(),
-                label: "Claim first Agent".to_string(),
-                protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
-                target_agent_id: Some(FIRST_AGENT_CLAIM_TARGET_AGENT_ID.to_string()),
-                disabled_reason: None,
-            });
+            actions.push(make_action(
+                ACTION_CLAIM_FIRST_AGENT,
+                "Claim first Agent",
+                FIRST_AGENT_CLAIM_TARGET_AGENT_ID,
+                None,
+            ));
         }
         return;
     };
-    let agent_exists = state.agents.contains_key(agent_id);
+    let funding_key = state
+        .resolve_industrial_funding_account_key(agent_id)
+        .unwrap_or_else(|_| agent_id.to_string());
     let starter_oc_required = state
         .main_token_balances
-        .get(agent_id)
-        .map(|balance| balance.liquid_balance == 0)
-        .unwrap_or(true)
+        .get(funding_key.as_str())
+        .is_none_or(|b| b.liquid_balance == 0)
         && !state.starter_oc_claims.contains_key(agent_id);
     if starter_oc_required {
-        let disabled_reason =
-            "claim starter OC before using LLM/agent chat for this Agent".to_string();
-        for action in actions.iter_mut() {
-            if action.action_id == "chat_first_agent" {
-                action.disabled_reason = Some(disabled_reason.clone());
-            }
+        let msg = "claim starter OC before using LLM/agent chat for this Agent".to_string();
+        for action in actions
+            .iter_mut()
+            .filter(|a| a.action_id == "chat_first_agent")
+        {
+            action.disabled_reason = Some(msg.clone());
         }
-        if !agent_exists {
+        if !state.agents.contains_key(agent_id) {
             return;
         }
-        actions.push(PlayerGameplayAction {
-            action_id: ACTION_CLAIM_STARTER_OC.to_string(),
-            label: "Claim starter OC".to_string(),
-            protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
-            target_agent_id: Some(agent_id.to_string()),
-            disabled_reason: None,
-        });
+        actions.push(make_action(
+            ACTION_CLAIM_STARTER_OC,
+            "Claim starter OC",
+            agent_id,
+            None,
+        ));
     }
 
     let smelter_exists = state.factories.contains_key(FACTORY_SMELTER_MK1);
@@ -186,17 +192,12 @@ pub(super) fn extend_available_actions(
         .unwrap_or(IndustryStage::Bootstrap);
 
     if !smelter_exists {
-        actions.push(PlayerGameplayAction {
-            action_id: ACTION_BUILD_SMELTER_MK1.to_string(),
-            label: "Queue Smelter MK1 construction".to_string(),
-            protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
-            target_agent_id: Some(agent_id.to_string()),
-            disabled_reason: factory_build_disabled_reason(
-                state,
-                agent_id,
-                ACTION_BUILD_SMELTER_MK1,
-            ),
-        });
+        actions.push(make_action(
+            ACTION_BUILD_SMELTER_MK1,
+            "Queue Smelter MK1 construction",
+            agent_id,
+            factory_build_disabled_reason(state, agent_id, ACTION_BUILD_SMELTER_MK1),
+        ));
         extend_progression_mining_power_actions(state, agent_id, actions);
         return;
     }
@@ -204,16 +205,14 @@ pub(super) fn extend_available_actions(
     extend_smelter_actions(state, agent_id, industry_stage, actions);
 
     if !assembler_exists {
-        actions.push(PlayerGameplayAction {
-            action_id: ACTION_BUILD_ASSEMBLER_MK1.to_string(),
-            label: "Queue Assembler MK1 construction".to_string(),
-            protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
-            target_agent_id: Some(agent_id.to_string()),
-            disabled_reason: starter_assembler_build_disabled_reason(
-                starter_industrial_feasibility,
-            )
-            .or_else(|| factory_build_disabled_reason(state, agent_id, ACTION_BUILD_ASSEMBLER_MK1)),
-        });
+        actions.push(make_action(
+            ACTION_BUILD_ASSEMBLER_MK1,
+            "Queue Assembler MK1 construction",
+            agent_id,
+            starter_assembler_build_disabled_reason(starter_industrial_feasibility).or_else(|| {
+                factory_build_disabled_reason(state, agent_id, ACTION_BUILD_ASSEMBLER_MK1)
+            }),
+        ));
         extend_progression_mining_power_actions(state, agent_id, actions);
         extend_capability_backpressure_actions(state, agent_id, actions);
         extend_spatial_beacon_actions(state, agent_id, actions);

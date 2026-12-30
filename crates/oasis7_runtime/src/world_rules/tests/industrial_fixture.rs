@@ -2,15 +2,26 @@
 use super::*;
 use oasis7_agent_api::world_action::ResourceKind;
 
+pub(crate) const INDUSTRIAL_OWNER_PK: &str =
+    "1111111111111111111111111111111111111111111111111111111111111111";
+pub(crate) const INDUSTRIAL_OWNER_ACCT: &str =
+    "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+
 pub(crate) fn industrial_fixture() -> WorldState {
     let mut state = fixture();
     state.agent_claims.clear();
+    if let Some(mut bal) = state.main_token_balances.remove("owner") {
+        bal.account_id = INDUSTRIAL_OWNER_ACCT.into();
+        state
+            .main_token_balances
+            .insert(INDUSTRIAL_OWNER_ACCT.into(), bal);
+    }
     state.starter_oc_claims.insert(
         "owner".into(),
         crate::gameplay_state::StarterOcClaimState {
             agent_id: "owner".into(),
             player_id: "player".into(),
-            public_key: Some("owner-key".into()),
+            public_key: Some(INDUSTRIAL_OWNER_PK.into()),
             ..Default::default()
         },
     );

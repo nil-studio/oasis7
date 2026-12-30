@@ -267,9 +267,10 @@ impl WorldState {
         let upfront = into_u128(cost.activation_fee_amount)
             + into_u128(cost.claim_bond_amount)
             + into_u128(cost.upkeep_per_epoch);
+        let account_key = self.resolve_industrial_funding_account_key(owner)?;
         let account = self
             .main_token_balances
-            .get(owner)
+            .get(&account_key)
             .cloned()
             .unwrap_or_default();
         let liquid_after = account
@@ -390,13 +391,18 @@ impl PreparedWorldRule {
                     .resources
                     .remove(ResourceKind::Electricity, quote.electricity)
                     .map_err(|e| invalid(format!("electricity_reservation:{e:?}")))?;
+                let account_key = state.resolve_industrial_funding_account_key(actor)?;
                 let mut account = state
                     .main_token_balances
-                    .get(actor)
+                    .get(&account_key)
                     .cloned()
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| crate::MainTokenAccountBalance {
+                        account_id: account_key.clone(),
+                        ..Default::default()
+                    });
+                account.account_id = account_key.clone();
                 account.liquid_balance = into_u128(quote.liquid_after_reservation);
-                self.token_accounts.insert(actor.into(), account);
+                self.token_accounts.insert(account_key, account);
                 let target = format!("industrial:{}", crate::util::hash_json(&key)?);
                 if state.agents.contains_key(&target) {
                     return Err(invalid("target_identity_conflict"));
@@ -596,16 +602,21 @@ impl PreparedWorldRule {
                 .add(ResourceKind::Electricity, order.quote.electricity)
                 .map_err(|error| invalid(format!("electricity_refund:{error:?}")))?;
         }
+        let account_key = state.resolve_industrial_funding_account_key(&order.owner_id)?;
         let mut account = state
             .main_token_balances
-            .get(&order.owner_id)
+            .get(&account_key)
             .cloned()
-            .unwrap_or_default();
+            .unwrap_or_else(|| crate::MainTokenAccountBalance {
+                account_id: account_key.clone(),
+                ..Default::default()
+            });
+        account.account_id = account_key.clone();
         account.liquid_balance = account
             .liquid_balance
             .checked_add(into_u128(order.quote.upfront_liquid))
             .ok_or_else(|| invalid("refund_overflow"))?;
-        self.token_accounts.insert(order.owner_id.clone(), account);
+        self.token_accounts.insert(account_key, account);
         order.refund_pending = false;
         order.refunded_at = Some(now);
         Ok(())
@@ -645,7 +656,20 @@ impl PreparedWorldRule {
         if let Some(actor_cell) = self.agents.get(actor) {
             funded.agents.insert(actor.into(), actor_cell.clone());
         }
-        let account = funded.main_token_balances.entry(actor.into()).or_default();
+        let owner_account_id = state
+            .resolve_agent_owner_account_id(actor)
+            .map_err(invalid)?;
+        let account_key = owner_account_id
+            .clone()
+            .unwrap_or_else(|| actor.to_string());
+        let account = funded
+            .main_token_balances
+            .entry(account_key.clone())
+            .or_insert_with(|| crate::MainTokenAccountBalance {
+                account_id: account_key.clone(),
+                ..Default::default()
+            });
+        account.account_id = account_key;
         account.liquid_balance = account
             .liquid_balance
             .checked_add(into_u128(order.quote.upfront_liquid))
@@ -664,7 +688,7 @@ impl PreparedWorldRule {
             acquisition_contract_version: 1,
             claimer_agent_id: actor.into(),
             target_agent_id: order.target_agent_id.clone(),
-            owner_account_id: None,
+            owner_account_id,
             reputation_tier: q.reputation_tier,
             slot_index: q.slot_index,
             activation_fee_amount: q.activation_fee_amount,

@@ -8,6 +8,13 @@ use std::cell::Cell;
 const ALICE: &str = "alice";
 const BOB: &str = "bob";
 const CAROL: &str = "carol";
+const ALICE_PK: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const ALICE_ACCT: &str = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+const BOB_PK: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+const BOB_ACCT: &str = "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
+const CAROL_PK: &str = "3333333333333333333333333333333333333333333333333333333333333333";
+const OLD_PK: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const NEW_PK: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const MAX: usize = 1 << 20;
 const AWARD: u128 = STARTER_OC_CLAIM_AMOUNT;
 
@@ -42,9 +49,9 @@ fn fixture(treasury: bool) -> World {
             .insert(ECOSYSTEM.into(), AWARD * 2);
     }
     world.state.main_token_balances.insert(
-        ALICE.into(),
+        ALICE_ACCT.into(),
         MainTokenAccountBalance {
-            account_id: ALICE.into(),
+            account_id: ALICE_ACCT.into(),
             liquid_balance: 0,
             vested_balance: if treasury { 5 } else { 0 },
             restricted_starter_claim_balance: if treasury { 3 } else { 0 },
@@ -60,15 +67,17 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
     source.chain_resource_manifest.world_id = "starter-world".into();
     source.chain_resource_manifest.chain_id = "starter-chain".into();
     source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    let alice_padded = format!(" {ALICE_PK} ");
+    let bob_padded = format!("  {BOB_PK}  ");
     for action in [
         claim(" ", "", None),
         claim("unknown", "", None),
-        claim(" alice ", " player-a ", Some(" key-a ")),
-        claim(ALICE, "another", None),
-        claim(BOB, "player-a", None),
-        claim(BOB, "player-b", Some("key-a")),
-        claim(BOB, "player-b", Some("  ")),
-        claim(CAROL, "player-c", None),
+        claim(" alice ", " player-a ", Some(alice_padded.as_str())),
+        claim(ALICE, "another", Some(ALICE_PK)),
+        claim(BOB, "player-a", Some(BOB_PK)),
+        claim(BOB, "player-b", Some(ALICE_PK)),
+        claim(BOB, "player-b", Some(bob_padded.as_str())),
+        claim(CAROL, "player-c", Some(CAROL_PK)),
     ] {
         source.submit_action(action);
     }
@@ -129,20 +138,20 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
             }
             frame
                 .contribute(|ctx| {
-                    for id in [ALICE, BOB] {
+                    for (id, acct) in [(ALICE, ALICE_ACCT), (BOB, BOB_ACCT)] {
                         let (key, row) = frame.starter_claims.accepted_raw(id, ctx)?.unwrap();
                         assert_eq!(key, id);
                         assert_eq!(row, &hot.state.starter_oc_claims[id]);
                         assert_eq!(
-                            frame.starter_claims.account(id, ctx)?.unwrap(),
-                            &hot.state.main_token_balances[id]
+                            frame.starter_claims.account(acct, ctx)?.unwrap(),
+                            &hot.state.main_token_balances[acct]
                         );
                         assert_eq!(frame.agents.read(id, ctx)?.unwrap().last_active(), now);
                     }
                     assert_eq!(
                         frame
                             .starter_claims
-                            .account(ALICE, ctx)?
+                            .account(ALICE_ACCT, ctx)?
                             .unwrap()
                             .vested_balance,
                         5
@@ -150,7 +159,7 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
                     assert_eq!(
                         frame
                             .starter_claims
-                            .account(ALICE, ctx)?
+                            .account(ALICE_ACCT, ctx)?
                             .unwrap()
                             .restricted_starter_claim_balance,
                         3
@@ -199,8 +208,8 @@ fn selected_starter_claim_publishes_native_results_and_its_token_state() {
     source.chain_resource_manifest.world_id = "starter-dispatch-world".into();
     source.chain_resource_manifest.chain_id = "starter-dispatch-chain".into();
     source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
-    source.submit_action(claim(ALICE, "first-player", None));
-    source.submit_action(claim(ALICE, "another-player", None));
+    source.submit_action(claim(ALICE, "first-player", Some(ALICE_PK)));
+    source.submit_action(claim(ALICE, "another-player", Some(BOB_PK)));
     let treasury = source.state.resources.clone();
     let mut hot = source.clone();
     with_frame(
@@ -311,7 +320,7 @@ fn zero_supply_mints_once_and_corrupt_accounts_keep_exact_native_replay_failure(
             source
                 .state
                 .main_token_balances
-                .get_mut(ALICE)
+                .get_mut(ALICE_ACCT)
                 .unwrap()
                 .account_id = "wrong-key".into();
         }
@@ -319,8 +328,8 @@ fn zero_supply_mints_once_and_corrupt_accounts_keep_exact_native_replay_failure(
             source.state.main_token_supply.total_supply = u128::MAX;
             source.state.main_token_supply.circulating_supply = u128::MAX;
         }
-        source.submit_action(claim(ALICE, "player", None));
-        source.submit_action(claim(BOB, "other-player", None));
+        source.submit_action(claim(ALICE, "player", Some(ALICE_PK)));
+        source.submit_action(claim(BOB, "other-player", Some(BOB_PK)));
         let mut hot = source.clone();
         with_frame(
             source,
@@ -393,7 +402,7 @@ fn zero_supply_mints_once_and_corrupt_accounts_keep_exact_native_replay_failure(
 fn one_short_or_late_refusal_or_cancel_keeps_all_starter_writes_detached() {
     let exercise = |available: Option<usize>, cancel: bool| {
         let mut source = fixture(true);
-        source.submit_action(claim(ALICE, "player", Some("public")));
+        source.submit_action(claim(ALICE, "player", Some(ALICE_PK)));
         let cancelled = Cell::new(false);
         with_frame(
             source,
@@ -439,14 +448,14 @@ fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
             StarterOcClaimState {
                 agent_id: id.into(),
                 player_id: "old-player".into(),
-                public_key: Some("old-key".into()),
+                public_key: Some(OLD_PK.into()),
                 amount: AWARD,
                 claimed_at: 0,
                 source_treasury_bucket_id: None,
             },
         );
     }
-    source.submit_action(claim(BOB, "new-player", Some("new-key")));
+    source.submit_action(claim(BOB, "new-player", Some(NEW_PK)));
     with_frame(
         source,
         || false,
@@ -456,7 +465,7 @@ fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
                     assert_eq!(
                         frame.starter_claims.collect_data_binding(
                             "old-player",
-                            "old-key",
+                            OLD_PK,
                             ALICE,
                             ctx
                         )?,
@@ -465,7 +474,7 @@ fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
                     assert_eq!(
                         frame.starter_claims.collect_data_binding(
                             "new-player",
-                            "new-key",
+                            NEW_PK,
                             BOB,
                             ctx
                         )?,
@@ -488,7 +497,7 @@ fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
                     assert_eq!(
                         frame.starter_claims.collect_data_binding(
                             "new-player",
-                            "new-key",
+                            NEW_PK,
                             BOB,
                             ctx
                         )?,
@@ -497,7 +506,7 @@ fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
                     assert_eq!(
                         frame.starter_claims.collect_data_binding(
                             "new-player",
-                            "new-key",
+                            NEW_PK,
                             ALICE,
                             ctx
                         )?,
@@ -506,7 +515,7 @@ fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
                     assert_eq!(
                         frame.starter_claims.collect_data_binding(
                             "old-player",
-                            "new-key",
+                            NEW_PK,
                             ALICE,
                             ctx
                         )?,

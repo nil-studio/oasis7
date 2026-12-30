@@ -174,7 +174,7 @@ fn world_root_identity_conflict_blocks_delivery_then_freezes_expired_refund_unti
     world
         .install_capability_agent_identity("owner", "other-player", 2)
         .unwrap();
-    let liquid = world.state().main_token_balances["owner"].liquid_balance;
+    let liquid = world.state().main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance;
     assert!(!world.can_read_agent_industrial_order(order(world.state(), &id), Some("owner")));
     assert_eq!(
         world.world_rule_status(Some("owner")).unwrap()["manufacturing_quotes"],
@@ -219,7 +219,7 @@ fn world_root_identity_conflict_blocks_delivery_then_freezes_expired_refund_unti
     assert_eq!(order(world.state(), &id).phase, P::Disposed);
     assert!(order(world.state(), &id).refund_pending);
     assert_eq!(
-        world.state().main_token_balances["owner"].liquid_balance,
+        world.state().main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
         liquid
     );
     assert!(
@@ -240,13 +240,13 @@ fn world_root_identity_conflict_blocks_delivery_then_freezes_expired_refund_unti
     world.step().unwrap();
     assert!(!order(world.state(), &id).refund_pending);
     assert_eq!(
-        world.state().main_token_balances["owner"].liquid_balance,
+        world.state().main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
         liquid + into_u128(order(world.state(), &id).quote.upfront_liquid)
     );
-    let refunded = world.state().main_token_balances["owner"].liquid_balance;
+    let refunded = world.state().main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance;
     world.step().unwrap();
     assert_eq!(
-        world.state().main_token_balances["owner"].liquid_balance,
+        world.state().main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
         refunded
     );
 }

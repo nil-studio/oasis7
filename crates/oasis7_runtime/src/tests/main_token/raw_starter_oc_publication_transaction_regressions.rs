@@ -1,5 +1,8 @@
 use super::*;
 
+const STARTER_PK: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const STARTER_ACCT: &str = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+
 fn starter_fixture(mode: bool) -> (World, DomainEvent) {
     let mut world = World::new();
     world
@@ -29,7 +32,7 @@ fn starter_fixture(mode: bool) -> (World, DomainEvent) {
         DomainEvent::StarterOcClaimed {
             agent_id: "alice".into(),
             player_id: "player".into(),
-            public_key: Some("key".into()),
+            public_key: Some(STARTER_PK.into()),
             amount: 10,
             claimed_at: 0,
             source_treasury_bucket_id: source,
@@ -99,7 +102,7 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
         let (world, event) = starter_fixture(mode);
         let mut state = world.state().clone();
         state.main_token_balances.insert(
-            "alice".into(),
+            STARTER_ACCT.into(),
             MainTokenAccountBalance {
                 account_id: "wrong".into(),
                 ..Default::default()
@@ -114,9 +117,9 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
         let (world, event) = starter_fixture(mode);
         let mut state = world.state().clone();
         state.main_token_balances.insert(
-            "alice".into(),
+            STARTER_ACCT.into(),
             MainTokenAccountBalance {
-                account_id: "alice".into(),
+                account_id: STARTER_ACCT.into(),
                 liquid_balance: u128::MAX,
                 ..Default::default()
             },
@@ -248,11 +251,12 @@ fn priorities_success_routing_materials_and_action_raw_parity_are_exact() {
             world
                 .append_event_for_test(WorldEventBody::Domain(event), None)
                 .unwrap();
-            assert_eq!(world.main_token_liquid_balance("alice"), 10);
+            assert_eq!(world.main_token_liquid_balance(STARTER_ACCT), 10);
+            assert_eq!(world.main_token_liquid_balance("alice"), 0);
             let claim = &world.state().starter_oc_claims["alice"];
             assert_eq!(claim.agent_id, "alice");
             assert_eq!(claim.player_id, "player");
-            assert_eq!(claim.public_key.as_deref(), Some("key"));
+            assert_eq!(claim.public_key.as_deref(), Some(STARTER_PK));
             assert_eq!(claim.amount, 10);
             assert_eq!(claim.claimed_at, 0);
             assert_eq!(claim.source_treasury_bucket_id.is_some(), funding_mode);
@@ -288,7 +292,7 @@ fn priorities_success_routing_materials_and_action_raw_parity_are_exact() {
     action.submit_action(Action::ClaimStarterOc {
         agent_id: "alice".into(),
         player_id: " player ".into(),
-        public_key: Some("key".into()),
+        public_key: Some(STARTER_PK.into()),
     });
     action.step().unwrap();
     let event = action

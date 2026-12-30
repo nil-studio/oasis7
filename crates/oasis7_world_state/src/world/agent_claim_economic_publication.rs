@@ -32,7 +32,9 @@ pub struct PreparedAgentClaimEconomic {
     event: DomainEvent,
     manufactured: Option<(String, AgentCell)>,
     acquisition_sequence_update: Option<(String, u64)>,
+    nonce_update: Option<(String, u64)>,
     actor: String,
+    account_key: String,
     claim: AgentClaimState,
     account: MainTokenAccountBalance,
     supply: MainTokenSupplyState,
@@ -85,10 +87,12 @@ impl PreparedAgentClaimEconomic {
                 .ok_or_else(|| WorldError::AgentNotFound {
                     agent_id: actor.clone(),
                 })?;
-        let mut account = state.main_token_balances.get(actor).cloned();
+        let mut account;
+        let account_key: String;
         let supply;
         let mut treasury = BTreeMap::new();
         let mut acquisition_sequence_update = None;
+        let mut nonce_update = None;
         let mut activate_owner = true;
         let (claim, last_epoch) = match event {
             DomainEvent::AgentClaimed {
@@ -107,8 +111,50 @@ impl PreparedAgentClaimEconomic {
                 idle_warning_epochs,
                 forced_idle_reclaim_epochs,
                 forced_reclaim_penalty_bps,
+                owner_account_id,
+                owner_auth_nonce,
                 ..
             } => {
+                if let Some(acct) = owner_account_id.as_deref() {
+                    oasis7_world_state_records::parse_canonical_main_token_user_account_pubkey(
+                        acct,
+                    )
+                    .map_err(invalid)?;
+                    if let Some(bound_acct) = state
+                        .resolve_bound_starter_owner_account_id(actor)
+                        .map_err(invalid)?
+                        && bound_acct != acct
+                    {
+                        return Err(invalid(format!(
+                            "agent claim owner_account_id mismatch for claimer {actor}: expected {bound_acct}, got {acct}"
+                        )));
+                    }
+                } else if owner_auth_nonce.is_some() {
+                    return Err(invalid(
+                        "agent claim owner_auth_nonce requires canonical owner_account_id",
+                    ));
+                }
+                if let (Some(acct), Some(nonce)) = (owner_account_id.as_deref(), *owner_auth_nonce)
+                {
+                    let key = oasis7_world_state_records::main_token_controller_nonce_key(acct)
+                        .map_err(invalid)?;
+                    let accepted =
+                        oasis7_world_state_records::validate_next_main_token_controller_nonce(
+                            state.main_token_transfer_nonces.get(&key).copied(),
+                            nonce,
+                            acct,
+                        )
+                        .map_err(invalid)?;
+                    nonce_update = Some((key, accepted));
+                }
+                account_key = match owner_account_id.as_deref() {
+                    Some(acct) => acct.to_string(),
+                    None => state
+                        .resolve_bound_starter_owner_account_id(actor)
+                        .map_err(invalid)?
+                        .unwrap_or_else(|| actor.clone()),
+                };
+                account = state.main_token_balances.get(&account_key).cloned();
                 if !state.agents.contains_key(target_agent_id)
                     && manufactured
                         .as_ref()
@@ -220,7 +266,7 @@ impl PreparedAgentClaimEconomic {
                 let tokens = prepare_agent_claim_monetary_replay(
                     event,
                     ClaimMonetaryRead {
-                        account: state.main_token_balances.get(actor),
+                        account: state.main_token_balances.get(&account_key),
                         supply: &state.main_token_supply,
                         liveops: value(
                             state,
@@ -234,7 +280,7 @@ impl PreparedAgentClaimEconomic {
                         ),
                         active_restricted_grant: state
                             .restricted_starter_claim_grants
-                            .get(actor)
+                            .get(&account_key)
                             .is_some_and(|grant| {
                                 grant.status == RestrictedStarterClaimGrantStatus::Issued
                             }),
@@ -242,7 +288,7 @@ impl PreparedAgentClaimEconomic {
                 )
                 .map_err(|reason| invalid(reason.to_string()))?;
                 let mut next_account = account.unwrap_or_else(|| MainTokenAccountBalance {
-                    account_id: tokens.account_id.into(),
+                    account_id: account_key.clone(),
                     ..Default::default()
                 });
                 next_account.liquid_balance = tokens.liquid;
@@ -291,11 +337,15 @@ impl PreparedAgentClaimEconomic {
                 target_agent_id, ..
             } => {
                 let raw = state.agent_claims.get(target_agent_id);
+                account_key = raw
+                    .and_then(|c| c.owner_account_id.as_deref())
+                    .unwrap_or(actor.as_str())
+                    .to_string();
                 let plan = prepare_claim_upkeep_replay(
                     event,
                     ClaimUpkeepRead {
                         claim: raw,
-                        account: state.main_token_balances.get(actor),
+                        account: state.main_token_balances.get(&account_key),
                         supply: &state.main_token_supply,
                     },
                     || {
@@ -340,7 +390,9 @@ impl PreparedAgentClaimEconomic {
             event: event.clone(),
             manufactured,
             acquisition_sequence_update,
+            nonce_update,
             actor: actor.clone(),
+            account_key,
             claim,
             account: account.expect("validated claim funding owns account"),
             supply,
@@ -367,8 +419,13 @@ impl PreparedAgentClaimEconomic {
                 .agent_claim_acquisition_sequences
                 .insert(target, sequence);
         }
+        if let Some((key, nonce)) = self.nonce_update {
+            state.main_token_transfer_nonces.insert(key, nonce);
+        }
         state.agents.insert(self.actor.clone(), self.agent);
-        state.main_token_balances.insert(self.actor, self.account);
+        state
+            .main_token_balances
+            .insert(self.account_key, self.account);
         state.main_token_supply = self.supply;
         state.main_token_treasury_balances.extend(self.treasury);
         state
@@ -447,8 +504,29 @@ impl PreparedAgentClaimEconomic {
         out: &mut S,
     ) -> Result<(), S::Error> {
         out.serialize_field("main_token_supply", &self.supply)?;
-        let u = BTreeMap::from([(self.actor.clone(), self.account.clone())]);
+        let u = BTreeMap::from([(self.account_key.clone(), self.account.clone())]);
         serialize_sparse_map(out, "main_token_balances", &state.main_token_balances, &u)
+    }
+    pub fn serialize_nonces<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        out.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
+        if let Some((key, nonce)) = &self.nonce_update {
+            let updates = BTreeMap::from([(key.clone(), *nonce)]);
+            serialize_sparse_map(
+                out,
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+                &updates,
+            )
+        } else {
+            out.serialize_field(
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+            )
+        }
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
@@ -514,6 +592,7 @@ pub fn materialize_acquired_agent_claim(
         forced_reclaim_penalty_bps,
         claimed_at_epoch,
         upkeep_paid_through_epoch,
+        owner_account_id,
         ..
     } = event
     else {
@@ -523,7 +602,7 @@ pub fn materialize_acquired_agent_claim(
         control_source,
         target_agent_id: target_agent_id.clone(),
         claim_owner_id: claimer_agent_id.clone(),
-        owner_account_id: None,
+        owner_account_id: owner_account_id.clone(),
         reputation_tier: *reputation_tier,
         slot_index: *slot_index,
         activation_fee_amount: into_u128(*activation_fee_amount),

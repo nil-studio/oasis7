@@ -228,9 +228,9 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
     });
     w.step().unwrap();
     w.state.reputation_scores.insert("prov-a".into(), 0);
-    w.state.starter_oc_claims.insert("prov-a".into(), serde_json::from_str(r#"{"agent_id":"prov-a","player_id":"player-a","public_key":"pk-a","amount":1,"claimed_at":0,"source_treasury_bucket_id":null}"#).unwrap());
+    w.state.starter_oc_claims.insert("prov-a".into(), serde_json::from_str(r#"{"agent_id":"prov-a","player_id":"player-a","public_key":"1111111111111111111111111111111111111111111111111111111111111111","amount":1,"claimed_at":0,"source_treasury_bucket_id":null}"#).unwrap());
     let s1: AgentClaimState =
-        serde_json::from_str(r#"{"target_agent_id":"prov-a","claim_owner_id":"prov-a"}"#).unwrap();
+        serde_json::from_str(r#"{"target_agent_id":"prov-a","claim_owner_id":"prov-a","owner_account_id":"oc:pk:1111111111111111111111111111111111111111111111111111111111111111"}"#).unwrap();
     w.state.agent_claims.insert("prov-a".into(), s1);
     let sup = 5_000_000_000_000u128;
     w.state.main_token_supply = MainTokenSupplyState {
@@ -239,9 +239,10 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
         ..Default::default()
     };
     w.state.main_token_balances.insert(
-        "prov-a".into(),
+        "oc:pk:1111111111111111111111111111111111111111111111111111111111111111".into(),
         MainTokenAccountBalance {
-            account_id: "prov-a".into(),
+            account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+                .into(),
             liquid_balance: sup,
             ..Default::default()
         },

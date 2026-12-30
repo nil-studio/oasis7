@@ -299,7 +299,7 @@ pub(super) fn submit_after_recovery(
         || claim.amount != 100_000_000
         || publication
             .world()
-            .main_token_liquid_balance(&receipt.agent_id)
+            .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
             != claim.amount
     {
         return Err("starter effect differs from registered owner or exact balance".into());
@@ -336,7 +336,10 @@ pub(super) fn submit_after_recovery(
         .current_agent_identity(&receipt.agent_id)
         .as_ref()
         != Some(&identity)
-        || final_cut.world.main_token_liquid_balance(&receipt.agent_id) != claim.amount
+        || final_cut
+            .world
+            .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
+            != claim.amount
         || lookup_original_commit(&client, &starter)? != committed
         || lookup_original_commit(&client, &register)? != registered_ref
         || lookup_original_commit(&original_client, original)? != *original_ref

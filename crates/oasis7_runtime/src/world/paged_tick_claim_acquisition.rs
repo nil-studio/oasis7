@@ -5,11 +5,11 @@ use super::{
     claims::{ClaimRows, PreparedAcquiredClaim},
     materials::{MaterialRows, PreparedBuildMaterials},
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
-    starter_claims::{ClaimTokenWrite, PreparedTokens, StarterRows},
+    starter_claims::{ClaimTokenWrite, PreparedTokens, PreparedTransferNonce, StarterRows},
 };
 use crate::world::{
     claim_acquisition_admission::{
-        AcquisitionRead, ClaimAcquisition, ClaimFunding, Denial, LIVEOPS, decide_acquisition,
+        AcquisitionRead, CanonicalOwnerAccountBuf, ClaimFunding, LIVEOPS,
     },
     paged_actions::PagedActionError,
     paid_diagnostic,
@@ -121,6 +121,20 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
     fn bound(&mut self, id: &str) -> Result<bool> {
         self.read(|view, meter| Ok(view.starter(id, meter)?.is_some()))
     }
+    fn bound_owner_account(
+        &mut self,
+        id: &str,
+    ) -> Result<std::result::Result<Option<CanonicalOwnerAccountBuf>, &'static str>> {
+        self.read(|view, meter| {
+            let Some(starter) = view.starter(id, meter)? else {
+                return Ok(Ok(None));
+            };
+            let Some(pk) = starter.public_key.as_deref() else {
+                return Ok(Ok(None));
+            };
+            Ok(CanonicalOwnerAccountBuf::from_public_key(pk).map(Some))
+        })
+    }
     fn owned(&mut self, id: &str) -> Result<usize> {
         self.read(|view, meter| view.owned_claim_count(id, meter))
     }
@@ -209,112 +223,9 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
     }
 }
 
-fn rejection<C: FnMut() -> bool>(
-    action_id: u64,
-    denial: Denial<'_>,
-    maximum: usize,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<OwnedTickDomainEvent> {
-    let (note, _fee) = match denial {
-        Denial::MissingAgent(agent_id) => {
-            return Ok(ctx.construct_tick_domain_event_body(
-                DomainEventParts::ActionRejected {
-                    action_id,
-                    reason: RejectReasonParts::AgentNotFound { agent_id },
-                },
-                maximum,
-            )?);
-        }
-        Denial::Fixed(reason) => {
-            paid_diagnostic::prepare(format_args!("{reason}"), 0, maximum, CAPACITY, ctx)?
-        }
-        Denial::AlreadyClaimed(target) => paid_diagnostic::prepare(
-            format_args!("agent already claimed: target_agent_id={target}"),
-            0,
-            maximum,
-            CAPACITY,
-            ctx,
-        )?,
-        Denial::Industrial(reason) => paid_diagnostic::prepare(
-            format_args!("ResourceBalanceInvalid {{ reason: {reason:?} }}"),
-            0,
-            maximum,
-            CAPACITY,
-            ctx,
-        )?,
-        Denial::Quote { agent, reason } => {
-            let (text, _text_fee) = paid_diagnostic::prepare(
-                format_args!("agent claim quote unavailable: claimer={agent} reason={reason}"),
-                0,
-                maximum,
-                CAPACITY,
-                ctx,
-            )?;
-            paid_diagnostic::prepare(
-                format_args!("claim agent rejected: ResourceBalanceInvalid {{ reason: {text:?} }}"),
-                0,
-                maximum,
-                CAPACITY,
-                ctx,
-            )?
-        }
-        Denial::Funding(reason) => paid_diagnostic::prepare(
-            format_args!("claim agent rejected: restricted/liquid funding unavailable: {reason}"),
-            0,
-            maximum,
-            CAPACITY,
-            ctx,
-        )?,
-    };
-    Ok(ctx.construct_tick_domain_event_body(
-        DomainEventParts::ActionRejected {
-            action_id,
-            reason: RejectReasonParts::RuleDenied {
-                notes: TickTextList::Texts(&[&note]),
-            },
-        },
-        maximum,
-    )?)
-}
-
-fn acquire_body<C: FnMut() -> bool>(
-    decision: &ClaimAcquisition<'_>,
-    epoch: u64,
-    maximum: usize,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<OwnedTickDomainEvent> {
-    let quote = &decision.quote;
-    Ok(ctx.construct_tick_domain_event_body(
-        DomainEventParts::AgentClaimed {
-            acquisition_contract_version: 1,
-            claimer_agent_id: decision.claimer,
-            target_agent_id: decision.target,
-            reputation_tier: quote.reputation_tier,
-            slot_index: quote.slot_index,
-            activation_fee_amount: quote.activation_fee_amount,
-            activation_fee_burn_amount: quote.activation_fee_burn_amount,
-            activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
-            claim_bond_amount: quote.claim_bond_amount,
-            upfront_restricted_spent_amount: decision.funding.upfront.restricted_amount,
-            upfront_liquid_spent_amount: decision.funding.upfront.liquid_amount,
-            auto_issued_restricted_amount: decision.auto_restricted,
-            auto_issued_restricted_source_treasury_bucket_id: decision.restricted_source(),
-            claim_bond_locked_restricted_amount: decision.funding.claim_bond.restricted_amount,
-            claim_bond_locked_liquid_amount: decision.funding.claim_bond.liquid_amount,
-            upkeep_per_epoch: quote.upkeep_per_epoch,
-            claimed_at_epoch: epoch,
-            upkeep_paid_through_epoch: epoch,
-            release_cooldown_epochs: quote.release_cooldown_epochs,
-            grace_epochs: quote.grace_epochs,
-            idle_warning_epochs: quote.idle_warning_epochs,
-            forced_idle_reclaim_epochs: quote.forced_idle_reclaim_epochs,
-            forced_reclaim_penalty_bps: quote.forced_reclaim_penalty_bps,
-            owner_account_id: None,
-            owner_auth_nonce: &None,
-        },
-        maximum,
-    )?)
-}
+#[path = "paged_tick_claim_acquisition_quote.rs"]
+mod quote;
+use quote::prepare_quote;
 
 pub(super) struct ClaimAcquisitionRejection<'a> {
     front: &'a FrontData,
@@ -502,6 +413,8 @@ where
             };
             let Some(event) = prepare_quote(
                 selected,
+                world.bound_main_token_chain_id(),
+                world.bft_governance_parent.is_some(),
                 world.governance_epoch_for_time(now),
                 maximum,
                 &mut read,
@@ -527,6 +440,9 @@ where
     fn install_acquisition(&mut self, writes: PreparedClaimWrites) {
         writes.claim.apply(&mut self.claims);
         writes.tokens.apply(&mut self.starter_claims);
+        if let Some(nonce) = writes.nonce {
+            nonce.apply(&mut self.starter_claims);
+        }
         writes.actor.apply(&mut self.agents);
         writes.materials.apply(&mut self.materials);
     }
@@ -554,40 +470,14 @@ where
             }
             prepare_quote(
                 &front.original,
+                world.bound_main_token_chain_id(),
+                world.bft_governance_parent.is_some(),
                 world.governance_epoch_for_time(self.clock.time()),
                 maximum,
                 &mut read,
             )
         })
     }
-}
-
-fn prepare_quote<C: FnMut() -> bool>(
-    selected: &crate::ActionEnvelope,
-    epoch: u64,
-    maximum: usize,
-    read: &mut PaidAcquisition<'_, '_, '_, '_, C>,
-) -> Result<Option<OwnedTickDomainEvent>> {
-    read.ctx.qualify_owned_control_allocations()?;
-    let Action::ClaimAgent {
-        claimer_agent_id,
-        target_agent_id,
-        ..
-    } = &selected.action
-    else {
-        return Ok(None);
-    };
-    // Quote/funding helpers have diagnostics made of fixed text and bounded
-    // integers. Dynamic event wording is metered separately.
-    let _diagnostic = read
-        .ctx
-        .memory_budget()
-        .reserve(1024, MemoryClass::Ordinary)?;
-    let event = match decide_acquisition(claimer_agent_id, target_agent_id, read)? {
-        Ok(decision) => acquire_body(&decision, epoch, maximum, read.ctx)?,
-        Err(denial) => rejection(selected.id, denial, maximum, read.ctx)?,
-    };
-    Ok(Some(event))
 }
 
 fn latest_token_account<'a, C: FnMut() -> bool>(
@@ -691,6 +581,7 @@ impl<'row> PriorClaimStages<'row> {
 struct PreparedClaimWrites {
     claim: PreparedAcquiredClaim,
     tokens: PreparedTokens,
+    nonce: Option<PreparedTransferNonce>,
     actor: PreparedBuildActor,
     materials: PreparedBuildMaterials,
 }
@@ -734,11 +625,14 @@ fn prepare_writes<C: FnMut() -> bool>(
         claimer_agent_id: actor,
         target_agent_id: target,
         auto_issued_restricted_source_treasury_bucket_id: bond_source,
+        owner_account_id,
+        owner_auth_nonce,
         ..
     } = event
     else {
         return Ok(Ok(None));
     };
+    let funding_key = owner_account_id.as_deref().unwrap_or(actor.as_str());
     // The just-prepared native body already matched all existence, target,
     // supplier, owner and exact quote gates against this same immutable view.
     // Raw recorded replay separately requires delivered provenance.
@@ -770,7 +664,8 @@ fn prepare_writes<C: FnMut() -> bool>(
             read.ctx,
         )?));
     };
-    let account = latest_token_account(read.tokens, read.state, read.staged, actor, read.ctx)?;
+    let account =
+        latest_token_account(read.tokens, read.state, read.staged, funding_key, read.ctx)?;
     let liveops = latest_treasury(read.tokens, LIVEOPS, read.staged.liveops_balance, read.ctx)?;
     let ecosystem = latest_treasury(
         read.tokens,
@@ -778,12 +673,12 @@ fn prepare_writes<C: FnMut() -> bool>(
         read.staged.ecosystem_balance,
         read.ctx,
     )?;
-    let active_restricted_grant = match read.tokens.accepted_grant(actor, read.ctx)? {
+    let active_restricted_grant = match read.tokens.accepted_grant(funding_key, read.ctx)? {
         Some(grant) => Some(grant),
         None => latest(
             &read.state.restricted_starter_claim_grants,
             read.staged.grants,
-            actor,
+            funding_key,
             read.ctx,
         )?,
     }
@@ -832,6 +727,7 @@ fn prepare_writes<C: FnMut() -> bool>(
     for bytes in [
         Some(actor.len()),
         Some(target.len()),
+        owner_account_id.as_ref().map(String::len),
         bond_source.as_ref().map(String::len),
         root.map(|_| actor.len()),
         root.map(|root| root.player_id.len()),
@@ -883,8 +779,8 @@ fn prepare_writes<C: FnMut() -> bool>(
     )?;
     let tokens = read.tokens.prepare_token_write(
         ClaimTokenWrite {
-            key: actor,
-            account_id: token.account_id,
+            key: funding_key,
+            account_id: funding_key,
             liquid: token.liquid,
             vested: token.vested,
             restricted: token.restricted,
@@ -895,6 +791,23 @@ fn prepare_writes<C: FnMut() -> bool>(
         token_limit,
         read.ctx,
     )?;
+    let nonce =
+        if let (Some(acct), Some(auth_nonce)) = (owner_account_id.as_deref(), *owner_auth_nonce) {
+            let Ok(nonce_key) = crate::main_token::main_token_controller_nonce_key(acct) else {
+                return Ok(Err(replay_rejection(
+                    id,
+                    "invalid_agent_claim_owner_nonce_key",
+                    maximum,
+                    read.ctx,
+                )?));
+            };
+            Some(
+                read.tokens
+                    .prepare_transfer_nonce(&nonce_key, auth_nonce, maximum, read.ctx)?,
+            )
+        } else {
+            None
+        };
     let actor = read
         .actors
         .prepare_build_actor(actor, None, now, read.ctx)?;
@@ -908,6 +821,7 @@ fn prepare_writes<C: FnMut() -> bool>(
     Ok(Ok(Some(PreparedClaimWrites {
         claim,
         tokens,
+        nonce,
         actor,
         materials,
     })))

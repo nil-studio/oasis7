@@ -101,6 +101,7 @@ pub struct PreparedAgentClaimLightLifecycle {
     event: DomainEvent,
     claimer_agent_id: String,
     claim: AgentClaimState,
+    nonce_update: Option<(String, u64)>,
     activity: Option<AgentCell>,
     world_materials: BTreeMap<String, i64>,
 }
@@ -144,12 +145,51 @@ impl PreparedAgentClaimLightLifecycle {
             .cloned()
             .ok_or_else(|| invalid(format!("agent claim not found: target={target_agent_id}")))?;
 
+        let mut nonce_update = None;
         match event {
             DomainEvent::AgentClaimReleaseRequested {
                 requested_at_epoch,
                 ready_at_epoch,
+                owner_account_id,
+                owner_auth_nonce,
                 ..
             } => {
+                if let Some(acct) = owner_account_id.as_deref() {
+                    oasis7_world_state_records::parse_canonical_main_token_user_account_pubkey(
+                        acct,
+                    )
+                    .map_err(invalid)?;
+                    let expected_acct = match claim.owner_account_id.as_deref() {
+                        Some(claim_acct) => Some(claim_acct.to_string()),
+                        None => state
+                            .resolve_bound_starter_owner_account_id(claimer_agent_id)
+                            .map_err(invalid)?,
+                    };
+                    if let Some(expected_acct) = expected_acct
+                        && expected_acct != acct
+                    {
+                        return Err(invalid(format!(
+                            "agent claim release owner_account_id mismatch for target {target_agent_id}: expected {expected_acct}, got {acct}"
+                        )));
+                    }
+                } else if owner_auth_nonce.is_some() {
+                    return Err(invalid(
+                        "agent claim release owner_auth_nonce requires canonical owner_account_id",
+                    ));
+                }
+                if let (Some(acct), Some(nonce)) = (owner_account_id.as_deref(), *owner_auth_nonce)
+                {
+                    let key = oasis7_world_state_records::main_token_controller_nonce_key(acct)
+                        .map_err(invalid)?;
+                    let accepted =
+                        oasis7_world_state_records::validate_next_main_token_controller_nonce(
+                            state.main_token_transfer_nonces.get(&key).copied(),
+                            nonce,
+                            acct,
+                        )
+                        .map_err(invalid)?;
+                    nonce_update = Some((key, accepted));
+                }
                 prepare_claim_release(
                     &claim,
                     claimer_agent_id,
@@ -176,6 +216,7 @@ impl PreparedAgentClaimLightLifecycle {
             event: event.clone(),
             claimer_agent_id: claimer_agent_id.clone(),
             claim,
+            nonce_update,
             activity: matches!(event, DomainEvent::AgentClaimReleaseRequested { .. })
                 .then_some(activity),
             world_materials: state
@@ -192,6 +233,9 @@ impl PreparedAgentClaimLightLifecycle {
     }
 
     pub fn install_infallible(self, state: &mut WorldState) {
+        if let Some((key, nonce)) = self.nonce_update {
+            state.main_token_transfer_nonces.insert(key, nonce);
+        }
         if let Some(activity) = self.activity {
             state.agents.insert(self.claimer_agent_id, activity);
         }
@@ -235,6 +279,28 @@ impl PreparedAgentClaimLightLifecycle {
     ) -> Result<(), S::Error> {
         let updates = BTreeMap::from([(self.claim.target_agent_id.clone(), self.claim.clone())]);
         serialize_sparse_map(out, "agent_claims", &state.agent_claims, &updates)
+    }
+
+    pub fn serialize_nonces<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        out.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
+        if let Some((key, nonce)) = &self.nonce_update {
+            let updates = BTreeMap::from([(key.clone(), *nonce)]);
+            serialize_sparse_map(
+                out,
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+                &updates,
+            )
+        } else {
+            out.serialize_field(
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+            )
+        }
     }
 }
 

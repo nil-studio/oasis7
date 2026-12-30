@@ -25,7 +25,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::institutions::storm_receipt_verifier::{
     ConsumedStormClaimReceiptsLedgerV1, MAX_CONSUMED_STORM_CLAIM_RECEIPTS,
-    SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY,
+    SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY, claimer_owns_source_ledger,
+    resolve_facility_destination_ledger,
 };
 use crate::{DomainEvent, World, WorldError, WorldEventBody};
 
@@ -142,63 +143,6 @@ fn is_sys_acct(id: &str) -> bool {
     )
 }
 
-fn claimer_owns_source_ledger(
-    state: &crate::WorldState,
-    from_ledger: &MaterialLedgerId,
-    claimer: &str,
-) -> bool {
-    match from_ledger {
-        MaterialLedgerId::Agent(id) => id == claimer,
-        MaterialLedgerId::Site(site) => state.factory_site_authorities.get(site).is_some_and(|a| {
-            a.site_id == *site && a.authority_revision > 0 && a.owner_agent_id == claimer
-        }),
-        MaterialLedgerId::Factory(fid) => {
-            state
-                .factories
-                .get(fid)
-                .is_some_and(|f| f.factory_id == *fid && f.builder_agent_id == claimer)
-                || state
-                    .factory_recycle_receipts
-                    .get(fid)
-                    .is_some_and(|r| r.factory_id == *fid && r.operator_agent_id == claimer)
-        }
-        MaterialLedgerId::World => false,
-    }
-}
-
-fn resolve_facility_destination_ledger(
-    state: &crate::WorldState,
-    facility_id: &str,
-) -> Option<MaterialLedgerId> {
-    if facility_id.is_empty() || facility_id.trim() != facility_id {
-        return None;
-    }
-    if let Some(id) = facility_id.strip_prefix("factory:") {
-        return (!id.is_empty() && id.trim() == id)
-            .then(|| MaterialLedgerId::Factory(id.to_string()));
-    }
-    if let Some(id) = facility_id.strip_prefix("site:") {
-        return (!id.is_empty() && id.trim() == id).then(|| MaterialLedgerId::Site(id.to_string()));
-    }
-    if facility_id.starts_with("agent:") || facility_id == "world" {
-        return None;
-    }
-    let fac_led = MaterialLedgerId::Factory(facility_id.to_string());
-    let site_led = MaterialLedgerId::Site(facility_id.to_string());
-    let has_fac = state.factories.contains_key(facility_id)
-        || state.retired_factory_ids.contains(facility_id)
-        || state.factory_recycle_receipts.contains_key(facility_id)
-        || state.material_ledgers.contains_key(&fac_led);
-    let has_site = state.location_anchors.contains_key(facility_id)
-        || state.factory_site_authorities.contains_key(facility_id)
-        || state.material_ledgers.contains_key(&site_led);
-    match (has_fac, has_site) {
-        (true, false) => Some(fac_led),
-        (false, true) => Some(site_led),
-        _ => None,
-    }
-}
-
 impl World {
     fn with_w3_tx<T>(
         &mut self,
@@ -237,6 +181,13 @@ impl World {
         self.save_raw_w3(k, tid, state)
     }
 
+    fn resolve_peacetime_account_key(&self, id: &str) -> Result<String, WorldError> {
+        if is_sys_acct(id) {
+            return Ok(id.to_string());
+        }
+        self.state.resolve_industrial_funding_account_key(id)
+    }
+
     fn funding_for(
         &self,
         principal: &str,
@@ -246,10 +197,11 @@ impl World {
         if is_sys_acct(principal) {
             return Err(w3_err("system_escrow_cannot_be_principal"));
         }
+        let account_key = self.resolve_peacetime_account_key(principal)?;
         let b = self
             .state
             .main_token_balances
-            .get(principal)
+            .get(&account_key)
             .cloned()
             .unwrap_or_default();
         Ok(EscrowFundingCheckInputV1 {
@@ -271,17 +223,19 @@ impl World {
         if amount == 0 {
             return Ok(());
         }
+        let from_key = self.resolve_peacetime_account_key(from)?;
+        let to_key = self.resolve_peacetime_account_key(to)?;
         let nonce = self
             .state
             .main_token_transfer_nonces
-            .get(from)
+            .get(&from_key)
             .copied()
             .unwrap_or(0)
             .checked_add(1)
             .ok_or_else(|| w3_err("nonce_overflow"))?;
         let ev = DomainEvent::MainTokenTransferred {
-            from_account_id: from.into(),
-            to_account_id: to.into(),
+            from_account_id: from_key,
+            to_account_id: to_key,
             amount,
             nonce,
             asset_id: None,

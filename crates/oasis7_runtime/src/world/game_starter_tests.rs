@@ -33,8 +33,10 @@ fn game_starter_independent_actual_gift_once_owner_checks_and_replay() {
     let receipt = world
         .apply_participant_registration(&r, &a, "main", 0)
         .unwrap();
+    let owner_account = format!("oc:pk:{}", r.subject_public_key);
     assert!(world.state().starter_oc_claims.is_empty());
     assert_eq!(world.main_token_liquid_balance(&receipt.agent_id), 0);
+    assert_eq!(world.main_token_liquid_balance(&owner_account), 0);
     assert_eq!(
         starter::eligibility(&world, &receipt.agent_id, &r.subject_public_key).unwrap()["status"],
         "eligible"
@@ -46,7 +48,8 @@ fn game_starter_independent_actual_gift_once_owner_checks_and_replay() {
     assert!(action.is_some());
     let amount: u128 = result["claim"]["amount"].as_str().unwrap().parse().unwrap();
     assert!(amount > 0);
-    assert_eq!(world.main_token_liquid_balance(&receipt.agent_id), amount);
+    assert_eq!(world.main_token_liquid_balance(&owner_account), amount);
+    assert_eq!(world.main_token_liquid_balance(&receipt.agent_id), 0);
     assert_eq!(
         starter::eligibility(&world, &receipt.agent_id, &r.subject_public_key).unwrap()["status"],
         "claimed"
@@ -82,10 +85,7 @@ fn game_starter_independent_actual_gift_once_owner_checks_and_replay() {
         replayed.state().starter_oc_claims,
         world.state().starter_oc_claims
     );
-    assert_eq!(
-        replayed.main_token_liquid_balance(&receipt.agent_id),
-        amount
-    );
+    assert_eq!(replayed.main_token_liquid_balance(&owner_account), amount);
     assert_eq!(replayed.main_token_supply(), &supply);
 }
 #[test]
@@ -98,8 +98,9 @@ fn game_starter_eligibility_and_submission_preserve_existing_positive_balance_bl
     let receipt = world
         .apply_participant_registration(&r, &a, "main", 0)
         .unwrap();
+    let owner_account = format!("oc:pk:{}", r.subject_public_key);
     world
-        .set_main_token_account_balance(&receipt.agent_id, 1, 0)
+        .set_main_token_account_balance(&owner_account, 1, 0)
         .unwrap();
     assert_eq!(
         starter::eligibility(&world, &receipt.agent_id, &r.subject_public_key).unwrap()["status"],

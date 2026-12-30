@@ -101,15 +101,22 @@ fn preflight_transfer_rejects_restricted_only_balance() {
         ..MainTokenSupplyState::default()
     });
     world
-        .set_main_token_account_balance_with_restricted("player:starter", 0, 0, 125)
+        .set_main_token_account_balance_with_restricted(
+            "oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
+            0,
+            0,
+            125,
+        )
         .expect("seed restricted-only account");
     world
         .save_to_dir(temp_dir.as_path())
         .expect("save execution world");
 
     let request = ChainTransferSubmitRequest {
-        from_account_id: "player:starter".to_string(),
-        to_account_id: "player:receiver".to_string(),
+        from_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
+            .to_string(),
+        to_account_id: "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
+            .to_string(),
         amount: 1,
         nonce: 1,
         asset_id: None,

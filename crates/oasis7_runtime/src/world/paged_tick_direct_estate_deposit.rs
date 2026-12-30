@@ -209,7 +209,7 @@ where
             };
             Some(self.starter_claims.prepare_token_write(
                 super::super::starter_claims::ClaimTokenWrite {
-                    key: &o.row.owner_id,
+                    key: &a.account_id,
                     account_id: &a.account_id,
                     liquid: a.liquid_balance,
                     vested: a.vested_balance,

@@ -16,6 +16,7 @@ use super::economy_data_publication::{serialize_sparse_map, serialize_sparse_map
 pub struct PreparedAgentClaimTerminal {
     event: DomainEvent,
     actor: String,
+    account_key: String,
     target: String,
     account: Option<MainTokenAccountBalance>,
     supply: MainTokenSupplyState,
@@ -42,13 +43,18 @@ impl PreparedAgentClaimTerminal {
                 .ok_or_else(|| WorldError::AgentNotFound {
                     agent_id: actor.to_owned(),
                 })?;
+        let raw_claim = state.agent_claims.get(target);
+        let account_key = raw_claim
+            .and_then(|c| c.owner_account_id.as_deref())
+            .unwrap_or(actor)
+            .to_owned();
         let plan = terminal
             .prepare(
                 ClaimTerminalRead {
-                    claim: state.agent_claims.get(target),
-                    account: state.main_token_balances.get(actor),
+                    claim: raw_claim,
+                    account: state.main_token_balances.get(&account_key),
                     supply: &state.main_token_supply,
-                    grant: state.restricted_starter_claim_grants.get(actor),
+                    grant: state.restricted_starter_claim_grants.get(&account_key),
                 },
                 |bucket| {
                     Ok::<_, std::convert::Infallible>(
@@ -68,6 +74,7 @@ impl PreparedAgentClaimTerminal {
         Ok(Self {
             event: event.clone(),
             actor: actor.to_owned(),
+            account_key,
             target: target.to_owned(),
             account: plan.account.map(|row| MainTokenAccountBalance {
                 account_id: row.account_id.to_owned(),
@@ -101,7 +108,7 @@ impl PreparedAgentClaimTerminal {
         state.agent_claims.remove(&self.target);
         state.agents.insert(self.actor.clone(), self.agent);
         if let Some(account) = self.account {
-            state.main_token_balances.insert(self.actor, account);
+            state.main_token_balances.insert(self.account_key, account);
         }
         state.main_token_supply = self.supply;
         state.main_token_treasury_balances.extend(self.treasury);
@@ -161,7 +168,7 @@ impl PreparedAgentClaimTerminal {
         let updates = self
             .account
             .clone()
-            .map(|account| BTreeMap::from([(self.actor.clone(), account)]))
+            .map(|account| BTreeMap::from([(self.account_key.clone(), account)]))
             .unwrap_or_default();
         serialize_sparse_map(
             out,

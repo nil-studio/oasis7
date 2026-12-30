@@ -221,11 +221,23 @@ impl PreparedStarterOcClaimed {
         if player_id.trim().is_empty() {
             return Err(invalid("starter OC player_id cannot be empty"));
         }
+        let raw_pk = public_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|pk| !pk.is_empty())
+            .ok_or_else(|| invalid("starter OC public_key is required"))?;
+        let normalized_pk = oasis7_world_state_records::normalize_ed25519_public_key_hex(raw_pk)
+            .map_err(invalid)?;
+        let account_key =
+            oasis7_world_state_records::canonical_main_token_user_account_id_from_public_key(
+                &normalized_pk,
+            )
+            .map_err(invalid)?;
         let amount = into_u128(*amount);
         if amount == 0 {
             return Err(invalid("starter OC amount must be > 0"));
         }
-        let prior = state.main_token_balances.get(agent_id);
+        let prior = state.main_token_balances.get(&account_key);
         let treasury = source_treasury_bucket_id.as_deref().map(|bucket| {
             (
                 bucket,
@@ -236,11 +248,16 @@ impl PreparedStarterOcClaimed {
                     .unwrap_or(0),
             )
         });
-        let tokens =
-            prepare_starter_oc_tokens(agent_id, amount, treasury, &state.main_token_supply, prior)
-                .map_err(|reason| invalid(reason.to_string()))?;
+        let tokens = prepare_starter_oc_tokens(
+            &account_key,
+            amount,
+            treasury,
+            &state.main_token_supply,
+            prior,
+        )
+        .map_err(|reason| invalid(reason.to_string()))?;
         let mut account = prior.cloned().unwrap_or_else(|| MainTokenAccountBalance {
-            account_id: agent_id.clone(),
+            account_id: account_key.clone(),
             ..Default::default()
         });
         account.liquid_balance = tokens.liquid;
@@ -259,7 +276,7 @@ impl PreparedStarterOcClaimed {
             claim: StarterOcClaimState {
                 agent_id: agent_id.clone(),
                 player_id: player_id.clone(),
-                public_key: public_key.clone(),
+                public_key: Some(normalized_pk),
                 amount,
                 claimed_at: *claimed_at,
                 source_treasury_bucket_id: source_treasury_bucket_id.clone(),
@@ -279,10 +296,9 @@ impl PreparedStarterOcClaimed {
 
     pub fn install_infallible(self, state: &mut WorldState) {
         let agent_id = self.claim.agent_id.clone();
+        let account_key = self.account.account_id.clone();
         state.agents.insert(agent_id.clone(), self.agent);
-        state
-            .main_token_balances
-            .insert(agent_id.clone(), self.account);
+        state.main_token_balances.insert(account_key, self.account);
         state.main_token_supply = self.supply;
         state.main_token_treasury_balances.extend(self.treasury);
         state.starter_oc_claims.insert(agent_id, self.claim);
@@ -318,7 +334,7 @@ impl PreparedStarterOcClaimed {
         out: &mut S,
     ) -> Result<(), S::Error> {
         out.serialize_field("main_token_supply", &self.supply)?;
-        let updates = BTreeMap::from([(self.claim.agent_id.clone(), self.account.clone())]);
+        let updates = BTreeMap::from([(self.account.account_id.clone(), self.account.clone())]);
         serialize_sparse_map(
             out,
             "main_token_balances",
@@ -351,5 +367,45 @@ impl PreparedStarterOcClaimed {
 fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {
         reason: reason.into(),
+    }
+}
+
+impl WorldState {
+    // dark: #11199
+    pub fn resolve_agent_owner_account_id(&self, agent_id: &str) -> Result<Option<String>, String> {
+        if let Some(account_id) = self.resolve_bound_starter_owner_account_id(agent_id)? {
+            return Ok(Some(account_id));
+        }
+        for claim in self.agent_claims.values() {
+            if claim.claim_owner_id == agent_id
+                && let Some(account_id) = claim.canonical_owner_account_id()?
+            {
+                return Ok(Some(account_id.to_string()));
+            }
+        }
+        Ok(None)
+    }
+
+    // dark: #11199
+    pub fn resolve_industrial_funding_account_key(
+        &self,
+        owner_agent_id: &str,
+    ) -> Result<String, WorldError> {
+        if let Some(account_id) = self
+            .resolve_agent_owner_account_id(owner_agent_id)
+            .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?
+        {
+            return Ok(account_id);
+        }
+        if self
+            .main_token_genesis_buckets
+            .contains_key("dev_local_w3_starter_vesting")
+        {
+            let devlocal_key = format!("protocol:devlocal.{}", owner_agent_id.trim());
+            if self.main_token_balances.contains_key(&devlocal_key) {
+                return Ok(devlocal_key);
+            }
+        }
+        Ok(owner_agent_id.to_string())
     }
 }

@@ -164,6 +164,7 @@ pub(super) fn seed_expired_requirement(world: &mut crate::World) -> String {
     );
     grant.grant_id
 }
+mod canonical_account_and_claim_auth_tests;
 mod capability_backpressure_runtime_tests;
 mod capability_grant_v2_catalog;
 mod capability_grant_v2_fixture;
