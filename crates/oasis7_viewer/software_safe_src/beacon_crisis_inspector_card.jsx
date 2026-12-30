@@ -272,7 +272,9 @@ export function BeaconCrisisInspectorCard(props) {
                   <span>{tr("灾害阶段", "Crisis Phase")}</span>
                   <strong>
                     {meta().isForecast
-                      ? tr(`前锋逼近 · 倒计时 ${Number.isFinite(lead()) && lead() > 0 ? lead() : "-"} Tick`, `Forecast · T-${lead()} ticks`)
+                      ? (Number.isFinite(lead()) && lead() > 0
+                        ? tr(`前锋逼近 · 倒计时 ${lead()} Tick`, `Forecast · T-${lead()} ticks`)
+                        : tr("前锋逼近 · 倒计时 - Tick", "Forecast · timing pending"))
                       : tr("生效期 · 当前造成途损/耗电", "Active · Inflicting sector loss")}
                   </strong>
                 </div>
@@ -312,14 +314,20 @@ export function BeaconCrisisInspectorCard(props) {
                     </span>
                   </Show>
                   <Show when={crisis().post_storm_outcrop}>
-                    {(outcrop) => (
-                      <span class="badge badge--accent">
-                        {tr(
-                          `暴后矿脉 ${outcrop().bonus_material} ×${outcrop().bonus_qty} (截止 T${outcrop().expires_at_tick})`,
-                          `Outcrop ${outcrop().bonus_material} ×${outcrop().bonus_qty} (exp T${outcrop().expires_at_tick})`,
-                        )}
-                      </span>
-                    )}
+                    {(outcrop) => {
+                      const matLabel = () => formatBeaconMaterialLabel(outcrop().bonus_material, isZh());
+                      const expTick = () => Number(outcrop().expires_at_tick);
+                      const expSuffixZh = () => (Number.isFinite(expTick()) && expTick() > 0 ? ` (截止 T${expTick()})` : "");
+                      const expSuffixEn = () => (Number.isFinite(expTick()) && expTick() > 0 ? ` (exp T${expTick()})` : "");
+                      return (
+                        <span class="badge badge--accent">
+                          {tr(
+                            `暴后矿脉 ${matLabel()} ×${outcrop().bonus_qty}${expSuffixZh()}`,
+                            `Outcrop ${matLabel()} ×${outcrop().bonus_qty}${expSuffixEn()}`,
+                          )}
+                        </span>
+                      );
+                    }}
                   </Show>
                 </div>
               </Show>
