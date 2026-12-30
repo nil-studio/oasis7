@@ -134,6 +134,11 @@ impl World {
                 );
             }
             let executor = slot.as_mut().ok_or(UNAVAILABLE)?;
+            // Warm verified code separately from the per-call wall clock.
+            #[cfg(feature = "wasmtime")]
+            executor
+                .prepare_module(&manifest.wasm_hash, bytes)
+                .map_err(|_| UNAVAILABLE)?;
             let before = probe.call(executor, state.clone(), deadline, None)?;
             let current = decision(before, proposal_key, option, totals[0])?;
             let projected = probe.call(executor, state.clone(), event.time, Some(&event))?;
