@@ -7152,6 +7152,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_test_support"
+version = "0.1.0"
+
+[[package]]
 name = "oasis7_transport_storage"
 version = "0.1.0"
 dependencies = [
