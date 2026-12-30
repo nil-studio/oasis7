@@ -343,3 +343,39 @@ test("propagates unknown external star exports through named and imported-local 
   assert.equal(defViolations.length, 2, defViolations.join("\n"));
   assert.ok(defViolations.every((v) => v.includes("[missing-named-export]") && v.includes('"default"')));
 });
+test("unifies direct external named forwarding with single- and multi-package external star barrels while flagging disjoint conflicts", async (t) => {
+  const tempRoot = await mkdtemp(join(tmpdir(), "oasis7-viewer-ext-unify-"));
+  t.after(async () => {
+    await rm(tempRoot, { recursive: true, force: true });
+  });
+  const src = join(tempRoot, "software_safe_src");
+  await mkdir(src, { recursive: true });
+
+  await writeFile(join(src, "single_barrel.js"), 'export * from "node:path";\n', "utf8");
+  await writeFile(join(src, "multi_barrel.js"), 'export * from "node:path";\nexport * from "node:fs";\n', "utf8");
+  await writeFile(join(src, "direct_path.js"), 'export { join as joinPath, sep } from "node:path";\n', "utf8");
+  await writeFile(join(src, "via_single.js"), 'export { join as joinPath } from "./single_barrel.js";\n', "utf8");
+  await writeFile(join(src, "via_multi.js"), 'export { sep } from "./multi_barrel.js";\n', "utf8");
+  await writeFile(
+    join(src, "combined.js"),
+    'export * from "./direct_path.js";\nexport * from "./via_single.js";\nexport * from "./via_multi.js";\n',
+    "utf8",
+  );
+  await writeFile(
+    join(src, "ok_consumer.js"),
+    'import { joinPath, sep } from "./combined.js";\nexport const check = [joinPath, sep];\n',
+    "utf8",
+  );
+
+  const okViolations = await auditViewerModuleGraphAndBindings(src, tempRoot);
+  assert.deepEqual(okViolations, []);
+
+  // Disjoint external packages vs local binding must still report [ambiguous-star-export]
+  await writeFile(join(src, "local_sep.js"), 'export const sep = "/";\n', "utf8");
+  await writeFile(join(src, "bad_comb.js"), 'export * from "./via_multi.js";\nexport * from "./local_sep.js";\n', "utf8");
+  await writeFile(join(src, "bad_use.js"), 'import { sep } from "./bad_comb.js";\nexport const x = sep;\n', "utf8");
+
+  const badViolations = await auditViewerModuleGraphAndBindings(src, tempRoot);
+  assert.equal(badViolations.length, 1, badViolations.join("\n"));
+  assert.match(badViolations[0], /\[ambiguous-star-export\].*"sep"/);
+});

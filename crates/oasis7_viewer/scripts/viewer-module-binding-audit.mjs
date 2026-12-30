@@ -447,11 +447,44 @@ export async function auditViewerModuleGraphAndBindings(sourceDir, repoRoot) {
     );
   }
 
+  const EXT_PREFIX = "external:";
+  function encodeExternalCandidates(pairs) {
+    return `${EXT_PREFIX}${[...pairs].sort().join("\0")}`;
+  }
+
+  function decodeExternalCandidates(origin) {
+    if (typeof origin !== "string" || !origin.startsWith(EXT_PREFIX)) {
+      return null;
+    }
+    return new Set(origin.slice(EXT_PREFIX.length).split("\0").filter(Boolean));
+  }
+
+  function mergeStarExportOrigins(existingOrigin, incomingOrigin) {
+    if (existingOrigin === AMBIGUOUS_EXPORT || incomingOrigin === AMBIGUOUS_EXPORT) {
+      return AMBIGUOUS_EXPORT;
+    }
+    if (existingOrigin === incomingOrigin) {
+      return existingOrigin;
+    }
+    const existingExt = decodeExternalCandidates(existingOrigin);
+    const incomingExt = decodeExternalCandidates(incomingOrigin);
+    if (existingExt && incomingExt) {
+      const intersection = [];
+      for (const cand of existingExt) {
+        if (incomingExt.has(cand)) {
+          intersection.push(cand);
+        }
+      }
+      return intersection.length > 0 ? encodeExternalCandidates(intersection) : AMBIGUOUS_EXPORT;
+    }
+    return AMBIGUOUS_EXPORT;
+  }
+
   function externalStarOriginFor(target, importedName) {
     if (!target || importedName === "default") return null;
     const pkgs = externalStarPackages.get(target);
     if (!pkgs || pkgs.size === 0) return null;
-    return `external_star:${[...pkgs].sort().join("|")}:${importedName}`;
+    return encodeExternalCandidates([...pkgs].map((pkg) => `${pkg}:${importedName}`));
   }
 
   function propagateExportsFixedPoint(allowExternalStarFallback) {
@@ -539,8 +572,9 @@ export async function auditViewerModuleGraphAndBindings(sourceDir, repoRoot) {
               changed = true;
             } else {
               const existingOrigin = dst.get(expName);
-              if (existingOrigin !== incomingOrigin && existingOrigin !== AMBIGUOUS_EXPORT) {
-                dst.set(expName, AMBIGUOUS_EXPORT);
+              const mergedOrigin = mergeStarExportOrigins(existingOrigin, incomingOrigin);
+              if (mergedOrigin !== existingOrigin) {
+                dst.set(expName, mergedOrigin);
                 changed = true;
               }
             }
