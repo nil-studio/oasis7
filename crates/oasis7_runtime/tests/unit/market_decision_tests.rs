@@ -171,7 +171,8 @@ fn paged_market_selects_under_the_original_read_budget() {
                         call: |_: &mut ControlPageContext<'_, _>, probe: &Probe| vm.call(probe),
                         invalid,
                     };
-                    let result = frame.matching_market_sale("hash", &stocks, MAX, ctx, &mut rule)?;
+                    let result =
+                        frame.matching_market_sale("hash", &stocks, MAX, ctx, &mut rule)?;
                     // Compare only the original control-page reads and event.
                     // These sandbox calls have their own separate fuel limit.
                     let end = remaining(ctx);

@@ -12,7 +12,8 @@ pub struct BidRow<'a> {
 pub trait BidRule<C, E> {
     fn needs_balance(&mut self, ctx: &mut C, row: BidRow<'_>) -> Result<bool, E>;
 
-    fn replaces(&mut self, ctx: &mut C, row: BidRow<'_>, available: Option<i64>) -> Result<bool, E>;
+    fn replaces(&mut self, ctx: &mut C, row: BidRow<'_>, available: Option<i64>)
+    -> Result<bool, E>;
 }
 
 pub struct NativeBidRule;
