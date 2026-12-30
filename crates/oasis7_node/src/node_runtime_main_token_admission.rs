@@ -240,7 +240,7 @@ pub use paid_original::signed_agent::{SignedAgentRefusal, verify_signed_agent_fi
 #[path = "node_runtime_cleanup_qualification.rs"]
 mod cleanup_qualification;
 
-// Dark #8337: keep the existing candidate separate from proof qualification.
+// Keep the existing candidate separate from proof qualification.
 #[path = "node_runtime_paid_pending_owner.rs"]
 mod paid_pending_owner;
 #[cfg(test)]

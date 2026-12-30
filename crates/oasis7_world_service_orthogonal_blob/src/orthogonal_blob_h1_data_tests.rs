@@ -1,9 +1,7 @@
 use super::super::super::super::data_http::{presign, request, service, upload, verify};
 use super::*;
-use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
 use oasis7_cas::BlobStore;
 use oasis7_client_api::orthogonal_blob_upload::StorageResult;
-use std::io::Read;
 
 #[test]
 fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
@@ -14,17 +12,9 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
     let exchange = |wire: &[u8], suffix: &str| {
         let slot = http.admit_native().unwrap();
         let (profile, mut client) = verified_ring_pair_for(b"http/1.1");
-        let (mut socket, mut peer) = tcp_pair();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
+        let (mut socket, mut peer) = timed_tcp_pair(3);
         let mut input = timed(&mut peer);
-        write_flight_fixture_client_hello(&mut client, &mut socket);
-        let pending = SlotHandshake::start(&mut input, &slot, &profile).unwrap();
-        while client.is_handshaking() {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            client.process_new_packets().unwrap();
-        }
+        let pending = start_slot_handshake(&mut client, &mut socket, &mut input, &slot, &profile);
         client.writer().write_all(wire).unwrap();
         let mut flight = Vec::new();
         while client.wants_write() {
@@ -45,17 +35,7 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
         }
         http.serve_h1_data(pending.finish().unwrap(), "localhost")
             .unwrap();
-        let mut reply = Vec::new();
-        loop {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            let state = client.process_new_packets().unwrap();
-            let start = reply.len();
-            reply.resize(start + state.plaintext_bytes_to_read(), 0);
-            client.reader().read_exact(&mut reply[start..]).unwrap();
-            if state.peer_has_closed() {
-                break;
-            }
-        }
+        let reply = read_tls_until_closed(&mut client, &mut socket);
         if wire.starts_with(b"POST /v1/blobs/upload ")
             || (wire.starts_with(b"GET ") && reply.starts_with(b"HTTP/1.1 200 "))
         {

@@ -92,27 +92,24 @@ use consensus_support::{
 pub use consensus_support::{compute_consensus_action_root, matches_bft_action_encoding};
 pub use error::NodeError;
 pub use execution_hook::NodeBftPrivateCandidatePackageV3;
+pub use gossip_udp::GossipTrafficMetricsSnapshot;
 use gossip_udp::{
     GossipAttestationMessage, GossipCommitMessage, GossipEndpoint, GossipMessage,
     GossipProposalMessage,
-};
-pub use gossip_udp::{
-    GossipTrafficDirectionMetricsSnapshot, GossipTrafficLaneMetricsSnapshot,
-    GossipTrafficMetricsSnapshot,
 };
 #[cfg(feature = "libp2p")]
 pub use libp2p_network_exports::*;
 pub use network_bridge::NodeReplicationNetworkHandle;
 pub use node_bft_exports::*;
 pub use node_bft_v3_observation_validation::{
-    BftNodeObservedCutV1, BftNodeObservedIdentityPinsV1, validate_bft_node_observation_v1,
+    BftNodeObservedIdentityPinsV1, validate_bft_node_observation_v1,
 };
 use node_runtime_batch_retention::{action_payload_bytes, push_committed_action_batch};
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use oasis7_net::{
-    Libp2pControlPlaneMetricsSnapshot, Libp2pReachabilitySnapshot, Libp2pTrafficMetricsSnapshot,
-    LiveAutoNatStatus, LiveHolePunchState, LivePublicPortReachability, LiveTransportKind,
-    LiveTransportTransition, LiveTransportTransitionCounters,
+    Libp2pReachabilitySnapshot, Libp2pTrafficMetricsSnapshot, LiveAutoNatStatus,
+    LiveHolePunchState, LivePublicPortReachability, LiveTransportKind, LiveTransportTransition,
+    LiveTransportTransitionCounters,
 };
 #[cfg(feature = "libp2p")]
 pub(crate) use oasis7_node_network::libp2p_network_exports;
@@ -120,20 +117,23 @@ pub(crate) use oasis7_node_replication::types;
 pub(crate) use oasis7_node_replication::types_consensus;
 pub use replication::NodeReplicationConfig;
 pub use types::{
-    NodeAutoNatStatus, NodeCommittedActionBatch, NodeConfig, NodeConsensusMode,
-    NodeConsensusSnapshot, NodeFeedbackP2pConfig, NodeFinalityLatencySnapshot, NodeGossipConfig,
-    NodeHolePunchViability, NodeMainTokenControllerBindingConfig,
-    NodeMainTokenControllerSignerPolicy, NodeNetworkPolicy, NodePeerCommittedHead,
-    NodePendingConsensusActionsSnapshot, NodePendingProposalSnapshot, NodePosConfig,
-    NodePublicPortReachability, NodeReachabilityAutoDetection, NodeReplicaMaintenanceConfig,
+    NodeAutoNatStatus, NodeCommittedActionBatch, NodeConfig, NodeConsensusSnapshot,
+    NodeFeedbackP2pConfig, NodeFinalityLatencySnapshot, NodeHolePunchViability,
+    NodeMainTokenControllerBindingConfig, NodeMainTokenControllerSignerPolicy, NodeNetworkPolicy,
+    NodePeerCommittedHead, NodePendingConsensusActionsSnapshot, NodePendingProposalSnapshot,
+    NodePosConfig, NodePublicPortReachability, NodeReachabilityAutoDetection,
     NodeReplicationGapSyncRouteSnapshot, NodeRole, NodeSnapshot, NodeUserMode,
     NodeUserModeRecommendation, PosConsensusStatus, PosValidator,
 };
 pub use types_consensus::{
     NodeConsensusMisbehaviorEvidenceSnapshot, NodeConsensusSlashingIntentSnapshot,
     NodeConsensusSlashingReceiptSnapshot, NodeValidatorStakeProofSnapshot,
-    NodeValidatorStakeProofStepSnapshot,
 };
+
+pub(crate) use types::NodeConsensusMode;
+#[cfg(test)]
+pub(crate) use types::{NodeGossipConfig, NodeReplicaMaintenanceConfig};
+pub(crate) use types_consensus::NodeValidatorStakeProofStepSnapshot;
 
 use consensus_progress_observer::{
     ConsensusProgressObserverDispatcher, publish_runtime_progress_snapshot,
@@ -230,7 +230,7 @@ pub struct NodeRuntime {
     fail_next_observer_worker_spawn: bool,
 }
 
-pub use oasis7_node_types::NodeCommittedActionBatchesHandle;
+pub(crate) use oasis7_node_types::NodeCommittedActionBatchesHandle;
 
 impl NodeRuntime {
     fn start_pos(&mut self) -> Result<(), NodeError> {

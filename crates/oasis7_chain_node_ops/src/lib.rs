@@ -135,3 +135,17 @@ pub mod traffic_status;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "host/world_writer_lock.rs"]
 pub mod world_writer_lock;
+
+#[cfg(test)]
+pub(crate) fn assert_nonempty_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    let Err(err) = result else {
+        panic!("expected {context} to fail, got Ok");
+    };
+    assert!(
+        !format!("{err:?}").trim().is_empty(),
+        "{context} returned empty error"
+    );
+}
