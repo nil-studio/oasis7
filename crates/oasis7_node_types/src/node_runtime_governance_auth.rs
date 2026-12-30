@@ -243,14 +243,36 @@ fn authenticate_envelope(
     if !local_main_token_action_auth_required(action) {
         return Ok(());
     }
-    let Some(LocalConsensusActionAuthEnvelope::MainTokenAction(proof)) = envelope.auth.as_ref()
-    else {
-        return Err(NodeError::Consensus {
-            reason: format!(
-                "missing_main_token_auth for runtime action {}",
-                local_runtime_action_kind(action).unwrap_or("unknown")
-            ),
-        });
+    let inline_proof;
+    let proof = match envelope.auth.as_ref() {
+        Some(LocalConsensusActionAuthEnvelope::MainTokenAction(proof)) => proof,
+        Some(LocalConsensusActionAuthEnvelope::GovernanceAction(_)) => {
+            return Err(NodeError::Consensus {
+                reason: format!(
+                    "missing_main_token_auth for runtime action {}",
+                    local_runtime_action_kind(action).unwrap_or("unknown")
+                ),
+            });
+        }
+        None => match super::extract_local_inline_agent_claim_auth_proof(action) {
+            Ok(Some(extracted)) => {
+                inline_proof = extracted;
+                &inline_proof
+            }
+            Ok(None) => {
+                return Err(NodeError::Consensus {
+                    reason: format!(
+                        "missing_main_token_auth for runtime action {}",
+                        local_runtime_action_kind(action).unwrap_or("unknown")
+                    ),
+                });
+            }
+            Err(err) => {
+                return Err(NodeError::Consensus {
+                    reason: format!("main token action auth rejected: {err}"),
+                });
+            }
+        },
     };
     verify_local_main_token_action_auth(
         action,

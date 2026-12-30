@@ -12,6 +12,76 @@ use oasis7_client_api::{
     runtime_action_auth::PaidVerifiedMainTokenActionAuthV1,
 };
 
+fn is_allowed_scoped_account_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-' | b'_' | b'.')
+}
+
+fn validate_canonical_user_pk_account_id(account_id: &str) -> Result<(), String> {
+    if account_id.trim() != account_id {
+        return Err(format!(
+            "main token user account_id must not contain surrounding whitespace: {account_id}"
+        ));
+    }
+    let Some(pubkey_hex) = account_id.strip_prefix("oc:pk:") else {
+        return Err(format!(
+            "main token user account_id must use canonical `oc:pk:<64-lowercase-hex>` format: {account_id}"
+        ));
+    };
+    if pubkey_hex.len() != 64
+        || !pubkey_hex
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(format!(
+            "main token user account_id must contain 64 lowercase ASCII hex digits: {account_id}"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_canonical_consensus_account_id(account_id: &str) -> Result<(), String> {
+    if account_id.is_empty() || account_id.trim() != account_id {
+        return Err(format!(
+            "main token account_id must be non-empty without surrounding whitespace: {account_id}"
+        ));
+    }
+    if account_id
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("mtctrl:"))
+    {
+        return Err(format!(
+            "main token account_id cannot use reserved controller nonce prefix `mtctrl:`: {account_id}"
+        ));
+    }
+    if account_id
+        .get(..9)
+        .is_some_and(|p| p.eq_ignore_ascii_case("treasury:"))
+    {
+        return Err(format!(
+            "main token account_id cannot target treasury bucket namespace `treasury:`: {account_id}"
+        ));
+    }
+    if account_id.starts_with("oc:pk:") {
+        return validate_canonical_user_pk_account_id(account_id);
+    }
+    for prefix in ["protocol:", "msig."] {
+        if let Some(suffix) = account_id.strip_prefix(prefix) {
+            if suffix.is_empty()
+                || suffix.len() > 128
+                || !suffix.bytes().all(is_allowed_scoped_account_byte)
+            {
+                return Err(format!(
+                    "main token scoped account_id has invalid suffix: {account_id}"
+                ));
+            }
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "main token account_id must be canonical `oc:pk:<64-lowercase-hex>`, `protocol:<id>`, or `msig.<id>`, got `{account_id}`"
+    ))
+}
+
 pub fn validate_local_main_token_action_account_binding(
     action: &JsonValue,
     account_id: &str,
@@ -22,11 +92,17 @@ pub fn validate_local_main_token_action_account_binding(
     let data = local_runtime_action_data(action)?;
     match action_kind {
         "TransferMainToken" => {
-            let from_account_id = data
+            let raw_from = data
                 .get("from_account_id")
                 .and_then(JsonValue::as_str)
-                .ok_or_else(|| "transfer action missing from_account_id".to_string())?
-                .trim();
+                .ok_or_else(|| "transfer action missing from_account_id".to_string())?;
+            let raw_to = data
+                .get("to_account_id")
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| "transfer action missing to_account_id".to_string())?;
+            validate_canonical_user_pk_account_id(raw_from)?;
+            validate_canonical_consensus_account_id(raw_to)?;
+            let from_account_id = raw_from.trim();
             if account_id != from_account_id {
                 return Err(format!(
                     "main token auth account_id does not match transfer from_account_id: expected={from_account_id} actual={account_id}"
@@ -101,6 +177,49 @@ pub fn validate_local_main_token_action_account_binding(
                 account_id,
                 controller_binding,
             )?;
+        }
+        "ClaimAgent" | "ReleaseAgentClaim" => {
+            let claimer = data
+                .get("claimer_agent_id")
+                .and_then(JsonValue::as_str)
+                .unwrap_or_default();
+            let target = data
+                .get("target_agent_id")
+                .and_then(JsonValue::as_str)
+                .unwrap_or_default();
+            if claimer.trim().is_empty() || target.trim().is_empty() {
+                return Err(
+                    "agent claim action requires non-empty claimer_agent_id and target_agent_id"
+                        .to_string(),
+                );
+            }
+            let owner = data
+                .get("owner_account_id")
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| "agent claim owner_account_id is required".to_string())?;
+            validate_canonical_user_pk_account_id(owner)?;
+            if account_id != owner {
+                return Err(format!(
+                    "main token auth account_id does not match agent claim owner_account_id: expected={owner} actual={account_id}"
+                ));
+            }
+            let public_key = public_key.ok_or_else(|| {
+                "main token auth public key is required for agent claim owner binding".to_string()
+            })?;
+            let expected = main_token_account_id_from_public_key(public_key);
+            if account_id != expected {
+                return Err(format!(
+                    "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
+                ));
+            }
+            if let Some(inline_pk) = data.get("public_key").and_then(JsonValue::as_str) {
+                let normalized_inline = inline_pk.trim().to_ascii_lowercase();
+                if normalized_inline != public_key {
+                    return Err(format!(
+                        "agent claim inline public_key mismatch: action={normalized_inline} proof={public_key}"
+                    ));
+                }
+            }
         }
         other => {
             return Err(format!(
@@ -297,7 +416,9 @@ fn controller_signer_policy_for_kind<'a>(
         }
         Some("TransferMainToken")
         | Some("ClaimMainTokenVesting")
-        | Some("FundMainTokenTreasury") => Ok(None),
+        | Some("FundMainTokenTreasury")
+        | Some("ClaimAgent")
+        | Some("ReleaseAgentClaim") => Ok(None),
         Some(other) => Err(format!("main token auth is not supported for action {other}")),
         None => Err("runtime action missing type".to_string()),
     }
@@ -312,7 +433,18 @@ fn validate_typed_controller_policy(
     // Transfer and vesting account/key binding were already verified by the
     // typed proof kernel. Only the additional Node controller slots apply.
     let (kind, bucket, controller) = match action {
-        Action::TransferMainToken { .. } | Action::ClaimMainTokenVesting { .. } => return Ok(()),
+        Action::TransferMainToken {
+            from_account_id,
+            to_account_id,
+            ..
+        } => {
+            validate_canonical_user_pk_account_id(from_account_id)?;
+            validate_canonical_consensus_account_id(to_account_id)?;
+            return Ok(());
+        }
+        Action::ClaimMainTokenVesting { .. }
+        | Action::ClaimAgent { .. }
+        | Action::ReleaseAgentClaim { .. } => return Ok(()),
         Action::FundMainTokenTreasury {
             funder_account_id, ..
         } => {

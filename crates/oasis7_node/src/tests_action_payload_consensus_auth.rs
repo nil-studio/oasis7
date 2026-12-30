@@ -729,3 +729,132 @@ fn submit_consensus_action_payload_enforces_bound_chain_id_and_rejects_replay() 
         .expect_err("cross-chain claim replay rejected");
     assert!(claim_err.to_string().contains("chain_id does not match"));
 }
+
+#[test]
+fn submit_consensus_action_payload_enforces_agent_claim_and_release_owner_signatures() {
+    use oasis7_client_api::runtime_action_auth::{
+        sign_claim_agent_action, sign_release_agent_claim_action,
+    };
+
+    let runtime = NodeRuntime::new(
+        NodeConfig::new("node-agent-claim", "world-agent-claim", NodeRole::Observer)
+            .expect("config"),
+    )
+    .with_bound_chain_id("oasis7-mainnet-1");
+    let (pk_hex, sk_hex) = token_auth_test_signer(0x51);
+    let owner_acct = main_token_account_id_from_public_key(pk_hex.as_str());
+
+    for kind in ["ClaimAgent", "ReleaseAgentClaim"] {
+        let unsigned = encode_unsigned_runtime_payload(json!({
+            "type": kind,
+            "data": { "claimer_agent_id": "agent-a", "target_agent_id": "agent-b" }
+        }));
+        let err = runtime
+            .submit_consensus_action_payload(1, unsigned)
+            .expect_err("unsigned claim/release must be rejected at consensus ingress");
+        assert!(err.to_string().contains("missing_main_token_auth"));
+    }
+
+    let (signed_claim, _) = sign_claim_agent_action(
+        "agent-a",
+        "agent-b",
+        &owner_acct,
+        "oasis7-mainnet-1",
+        1,
+        &pk_hex,
+        &sk_hex,
+    )
+    .expect("sign claim");
+    let claim_cbor = encode_unsigned_runtime_payload(
+        serde_json::to_value(&signed_claim).expect("serialize signed claim"),
+    );
+    runtime
+        .submit_consensus_action_payload(2, claim_cbor)
+        .expect("inline signed ClaimAgent accepted at consensus ingress");
+
+    let (signed_release, _) = sign_release_agent_claim_action(
+        "agent-a",
+        "agent-b",
+        &owner_acct,
+        "oasis7-mainnet-1",
+        2,
+        &pk_hex,
+        &sk_hex,
+    )
+    .expect("sign release");
+    let release_cbor = encode_unsigned_runtime_payload(
+        serde_json::to_value(&signed_release).expect("serialize signed release"),
+    );
+    runtime
+        .submit_consensus_action_payload(3, release_cbor)
+        .expect("inline signed ReleaseAgentClaim accepted at consensus ingress");
+
+    let (wrong_chain_claim, _) = sign_claim_agent_action(
+        "agent-a",
+        "agent-b",
+        &owner_acct,
+        "oasis7-testnet-9",
+        3,
+        &pk_hex,
+        &sk_hex,
+    )
+    .expect("sign wrong-chain claim");
+    let wrong_chain_err = runtime
+        .submit_consensus_action_payload(
+            4,
+            encode_unsigned_runtime_payload(serde_json::to_value(&wrong_chain_claim).unwrap()),
+        )
+        .expect_err("wrong chain_id must fail");
+    assert!(
+        wrong_chain_err
+            .to_string()
+            .contains("chain_id does not match")
+    );
+
+    let mut tampered = serde_json::to_value(&signed_claim).unwrap();
+    tampered["data"]["target_agent_id"] = json!("agent-forged");
+    let forged_err = runtime
+        .submit_consensus_action_payload(5, encode_unsigned_runtime_payload(tampered))
+        .expect_err("forged target_agent_id must fail Ed25519 verification");
+    assert!(forged_err.to_string().contains("signature"));
+}
+
+#[test]
+fn submit_consensus_action_payload_rejects_non_canonical_transfer_recipient_keys() {
+    let runtime = NodeRuntime::new(
+        NodeConfig::new("node-acct-guard", "world-acct-guard", NodeRole::Observer).expect("cfg"),
+    );
+    let (pk_hex, _) = token_auth_test_signer(0x52);
+    let from_acct = main_token_account_id_from_public_key(pk_hex.as_str());
+    let upper_pk = format!("oc:pk:{}", "A".repeat(64));
+
+    for bad_to in [
+        "agent-1",
+        "player:bob",
+        "treasury:ecosystem_pool",
+        "mtctrl:oc:pk:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        upper_pk.as_str(),
+    ] {
+        let payload = encode_signed_main_token_runtime_payload(
+            json!({
+                "type": "TransferMainToken",
+                "data": {
+                    "from_account_id": from_acct,
+                    "to_account_id": bad_to,
+                    "amount": 10,
+                    "nonce": 1
+                }
+            }),
+            from_acct.as_str(),
+            "world-acct-guard",
+            0x52,
+        );
+        let err = runtime
+            .submit_consensus_action_payload(1, payload)
+            .expect_err("non-canonical transfer recipient must fail consensus admission");
+        assert!(
+            err.to_string().contains("account_id"),
+            "unexpected error for {bad_to}: {err}"
+        );
+    }
+}

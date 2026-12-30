@@ -505,7 +505,8 @@ where
         let verified_auth = match verify_inline_claim_or_release_auth(
             &selected.action,
             world.bound_main_token_chain_id(),
-            world.bft_governance_parent.is_some(),
+            world.bft_governance_parent.is_some()
+                || world.release_security_policy().is_production_hardened(),
             |nonce_key| match self.starter_claims.transfer_nonce(nonce_key, ctx) {
                 Ok(last) => Ok(last),
                 Err(err) => {
