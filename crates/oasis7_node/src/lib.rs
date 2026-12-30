@@ -92,11 +92,11 @@ use consensus_support::{
 pub use consensus_support::{compute_consensus_action_root, matches_bft_action_encoding};
 pub use error::NodeError;
 pub use execution_hook::NodeBftPrivateCandidatePackageV3;
+pub use gossip_udp::GossipTrafficMetricsSnapshot;
 use gossip_udp::{
     GossipAttestationMessage, GossipCommitMessage, GossipEndpoint, GossipMessage,
     GossipProposalMessage,
 };
-pub use gossip_udp::GossipTrafficMetricsSnapshot;
 #[cfg(feature = "libp2p")]
 pub use libp2p_network_exports::*;
 pub use network_bridge::NodeReplicationNetworkHandle;
@@ -107,8 +107,8 @@ pub use node_bft_v3_observation_validation::{
 use node_runtime_batch_retention::{action_payload_bytes, push_committed_action_batch};
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use oasis7_net::{
-    Libp2pReachabilitySnapshot, Libp2pTrafficMetricsSnapshot, LiveAutoNatStatus, LiveHolePunchState,
-    LivePublicPortReachability, LiveTransportKind, LiveTransportTransition,
+    Libp2pReachabilitySnapshot, Libp2pTrafficMetricsSnapshot, LiveAutoNatStatus,
+    LiveHolePunchState, LivePublicPortReachability, LiveTransportKind, LiveTransportTransition,
     LiveTransportTransitionCounters,
 };
 #[cfg(feature = "libp2p")]
