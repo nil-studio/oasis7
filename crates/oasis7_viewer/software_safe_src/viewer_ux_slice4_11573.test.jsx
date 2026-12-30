@@ -140,7 +140,7 @@ describe("Issue #11573 Slice UX-4 (V7-V12): stage focus closure, live-region thr
     const componentsCss = readFileSync(resolve(viewerRoot, "viewer_base_components.css"), "utf8");
 
     expect(panelsCss.split("\n").length).toBeLessThan(1188);
-    expect(panelsCss).not.toContain('{ bottom: 66px; }');
+    expect(panelsCss).toContain('bottom: calc(66px + var(--safe-bottom, 0px))');
     expect(panelsCss).toMatch(/@media\s*\(max-width:\s*640px\)\s*and\s*\(max-height:\s*500px\)[\s\S]*?top:\s*clamp\(72px,\s*18vh,\s*132px\)/);
 
     expect(componentsCss.split("\n").length).toBeLessThan(1173);
