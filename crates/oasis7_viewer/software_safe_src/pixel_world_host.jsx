@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
 import { notifyPixelWorldSpatialInspectionChanged, registerPixelWorldSpatialInspection } from "./pixel_world_spatial_inspection.jsx";
 import { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
@@ -131,7 +132,8 @@ export function resolvePixelWorldDirectNextMoveAction(gameplay, executeKind, tar
   )) || null;
 }
 function PixelWorldCommercialHud(props) {
-  const [decisionCollapsed, setDecisionCollapsed] = createSignal(false);
+  const DECISION_COLLAPSED_STORAGE_KEY = "oasis7.viewer.hud.decision_collapsed";
+  const [decisionCollapsed, setDecisionCollapsed] = createSignal(readSafeStorageItem(globalThis, DECISION_COLLAPSED_STORAGE_KEY) === "1");
   const surface = () => props.renderState().commercial_surface; const readoutStatus = () => worldReadoutStatus(props.locale(), props.renderState);
   const readoutFeedStatus = () => String(core.state.worldFeed?.status || "loading").trim().toLowerCase() || "loading";
   const worldConnection = () => pixelWorldConnectionPresentation(core.state.connectionStatus, props.locale());
@@ -259,7 +261,7 @@ function PixelWorldCommercialHud(props) {
             <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{core.isLocaleZh(props.locale()) ? `世界 Tick ${surface().world_read.tick}` : `tick=${surface().world_read.tick}`}</span>
           </Show>
           <span class={surface().world_read.agents !== (props.renderState().agents?.length ?? -1) ? "badge badge--accent" : "sr-only"}>{core.isLocaleZh(props.locale()) ? `总行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
-          <button type="button" class="pixel-world-decision-collapse-btn" data-testid="pixel-world-decision-collapse-toggle" aria-expanded={decisionCollapsed() ? "false" : "true"} onClick={() => setDecisionCollapsed((prev) => !prev)}>
+          <button type="button" class="pixel-world-decision-collapse-btn" data-testid="pixel-world-decision-collapse-toggle" aria-expanded={decisionCollapsed() ? "false" : "true"} onClick={() => setDecisionCollapsed((prev) => { const next = !prev; writeSafeStorageItem(globalThis, DECISION_COLLAPSED_STORAGE_KEY, next ? "1" : "0"); return next; })}>
             {decisionCollapsed() ? tr(props.locale(), "展开简报 ▴", "Expand ▴") : tr(props.locale(), "收起简报 ▾", "Compact ▾")}
           </button>
         </div>
@@ -635,7 +637,7 @@ export function PixelWorldHost(props) {
         <PixelWorldFocusHud locale={locale} renderState={renderState} legendFilter={legendFilter} onClearLegendFilter={() => setLegendFilter(null)} commandOpen={commandDrawerOpen} diagnosticsOpen={diagnosticsDrawerOpen} onExit={focusController.exitFocusMode} onOpenCommand={focusController.toggleCommandDrawer} onOpenDiagnostics={focusController.toggleDiagnosticsDrawer} onToggleMaximized={toggleMaximized} maximized={maximized} />
         <Show when={!maximized()}>
           <PixelWorldFocusRail locale={locale} renderState={renderState} />
-          <PixelWorldFocusMinimapCard locale={locale} renderState={renderState} cameraState={cameraState} onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }} onSelect={(selection) => adapter().simulateSelect(selection)} variant="immersive" />
+          <PixelWorldFocusMinimapCard locale={locale} renderState={renderState} cameraState={cameraState} onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }} onSetZoom={(z) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().setZoom(z); }} onSelect={(selection) => adapter().simulateSelect(selection)} variant="immersive" />
         </Show>
       </Show>
       <Show when={renderState()}>
@@ -648,6 +650,7 @@ export function PixelWorldHost(props) {
           cameraState={cameraState} cameraModified={cameraModified}
           densityMode={densityMode} onChangeDensityMode={setDensityMode}
           focusMode={focusMode} maximized={() => focusMode() && maximized()}
+          focusMinimapActive={() => Boolean(focusMode() && !maximized() && renderState()?.commercial_surface)}
           onTogglePureTheater={toggleMaximized}
           onDirectorShot={(kind) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().frameCinematicShot?.(kind); }}
           onZoomIn={handleZoomIn}
@@ -715,6 +718,7 @@ export function PixelWorldHost(props) {
           open={commandDrawerOpen()}
           onToggle={(event) => {
             const open = event.currentTarget.open;
+            if (open === Boolean(commandDrawerOpen())) return;
             if (open) {
               setPersistentCommandDrawerOpen(true);
             } else {
@@ -724,20 +728,18 @@ export function PixelWorldHost(props) {
         >
           <summary class="pixel-world-focus-drawer__summary">
             <span>{tr(locale(), "命令与目标", "Command and Target")}</span>
+          </summary>
+          <div class="pixel-world-focus-drawer__close-rail">
             <button
               type="button"
               class="pixel-world-focus-drawer__close"
               data-testid="focus-command-drawer-close"
               aria-label={tr(locale(), "收起命令与目标抽屉", "Close command drawer")}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                focusController.closeCommandDrawer({ returnFocus: true });
-              }}
+              onClick={() => focusController.closeCommandDrawer({ returnFocus: true })}
             >
               {tr(locale(), "收起", "Close")}
             </button>
-          </summary>
+          </div>
           <div class="pixel-world-focus-drawer__body">
             <PixelWorldFocusCommandSurface locale={locale} selection={selectedEntity} renderState={renderState} worldView={() => worldViewState()?.view || null} worldViewStale={() => Boolean(worldViewState()?.stale)} onLocate={(ref) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); spatial.locate?.(ref); adapter().centerOnSelection(ref); }} onDrilldown={(agg) => spatial.drilldown?.(agg)} onEventFeed={(ev) => spatial.eventFeed?.(ev)} onSelect={(sel) => adapter().simulateSelect(sel)} onCloseDrawer={() => focusController.closeCommandDrawer({ returnFocus: true })} />
           </div>

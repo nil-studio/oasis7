@@ -25,34 +25,24 @@
   --shadow-inset-stage: inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --space-panel-gap: 18px;
   --space-stack-gap: 16px;
-  --space-section-tight: 10px;
-  --space-section-nudge: 8px;
-  --viewer-side-max-height: calc(100vh - 48px);
-  --motion-feedback-fast: 140ms;
+  --space-section-tight: 10px; --space-section-nudge: 8px;
+  --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px);
+  --viewer-side-max-height: calc(100vh - 48px); --motion-feedback-fast: 140ms;
 }
 * { box-sizing: border-box; }
 .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 html, body {
-  margin: 0;
-  min-height: 100%;
+  margin: 0; min-height: 100%; color: var(--text); font-family: var(--font-body);
   background:
     linear-gradient(180deg, rgba(208, 168, 91, 0.09) 0, transparent 180px),
     linear-gradient(135deg, #151a17 0%, var(--bg) 34%, var(--bg-deep) 100%);
-  color: var(--text);
-  font-family: var(--font-body);
 }
 body {
-  padding: 24px;
+  padding: calc(24px + var(--safe-top)) calc(24px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(24px + var(--safe-left));
   position: relative;
 }
 body::before {

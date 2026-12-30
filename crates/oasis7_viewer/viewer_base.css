@@ -901,12 +901,8 @@
   }
   .pixel-world-focus-hud {
     grid-template-columns: minmax(0, 1fr) auto;
-    right: 10px;
-    left: 10px;
-    top: 10px;
-    gap: 6px;
-    max-height: none;
-    overflow: visible;
+    right: calc(10px + var(--safe-right, 0px)); left: calc(10px + var(--safe-left, 0px)); top: calc(10px + var(--safe-top, 0px));
+    gap: 6px; max-height: none; overflow: visible;
   }
   .pixel-world-focus-hud__identity {
     grid-column: 1;
@@ -958,25 +954,22 @@
     line-height: 1.2;
   }
   .pixel-world-focus-hud .pixel-world-focus-controls { grid-column: 1 / -1; grid-row: 6; display: grid; grid-template-columns: minmax(0, 1fr); align-self: stretch; gap: 6px; padding: 6px; width: auto; }
-  .pixel-world-focus-controls > button, .pixel-world-focus-more-controls summary, .pixel-world-focus-more-controls > button { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 10px; font-size: 12px; }
+  .pixel-world-focus-controls > button, .pixel-world-focus-more-controls summary, .pixel-world-focus-more-controls > button, .pixel-world-focus-more-controls__menu > button { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 10px; font-size: 12px; }
   .pixel-world-focus-more-controls { display: block; width: 100%; }
   .pixel-world-focus-more-controls summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 6px; background: rgba(148, 163, 184, 0.08); color: var(--muted); font-weight: 700; }
   .pixel-world-focus-more-controls summary::after { content: "+"; color: var(--text); font-size: 16px; line-height: 1; }
   .pixel-world-focus-more-controls[open] summary::after { content: "−"; }
   .pixel-world-focus-more-controls summary::-webkit-details-marker { display: none; }
-  .pixel-world-focus-more-controls > button { display: none; margin-top: 6px; justify-content: center; align-items: center; }
-  .pixel-world-focus-more-controls[open] > button { display: inline-flex; }
+  .pixel-world-focus-more-controls > .pixel-world-focus-more-controls__menu { display: none; margin-top: 6px; gap: 6px; }
+  .pixel-world-focus-more-controls[open] > .pixel-world-focus-more-controls__menu { display: grid; }
+  .pixel-world-focus-more-controls__menu > button { display: inline-flex; justify-content: center; align-items: center; }
   .pixel-world-focus-rail {
-    top: auto;
-    bottom: 96px;
-    left: 10px;
-    width: min(210px, calc(100vw - 20px));
-    max-height: 90px;
-    overflow: hidden;
+    top: auto; bottom: calc(96px + var(--safe-bottom, 0px)); left: calc(10px + var(--safe-left, 0px));
+    width: min(210px, calc(100vw - 20px)); max-height: 90px; overflow: hidden;
   }
   .pixel-world-focus-minimap {
-    inset: 366px 10px 98px 10px;
-    border-radius: 6px;
+    top: auto; right: calc(10px + var(--safe-right, 0px)); bottom: calc(104px + var(--safe-bottom, 0px)); left: calc(10px + var(--safe-left, 0px));
+    height: min(176px, 28dvh); min-height: 118px; border-radius: 6px;
   }
   .pixel-world-focus-minimap__label {
     top: 12px;
@@ -1015,10 +1008,7 @@
     max-width: min(190px, 68vw);
   }
   .pixel-world-focus-receipt {
-    left: 10px;
-    right: 10px;
-    bottom: 8px;
-    justify-content: stretch;
+    left: calc(10px + var(--safe-left, 0px)); right: calc(10px + var(--safe-right, 0px)); bottom: calc(8px + var(--safe-bottom, 0px)); justify-content: stretch;
   }
   .pixel-world-focus-receipt .pixel-world-action-receipt {
     width: 100%;
@@ -1044,18 +1034,12 @@
     overflow: hidden;
   }
   .pixel-world-focus-drawer {
-    top: auto;
-    right: 10px;
-    left: 10px;
-    bottom: 10px;
+    top: auto; right: calc(10px + var(--safe-right, 0px)); left: calc(10px + var(--safe-left, 0px)); bottom: calc(10px + var(--safe-bottom, 0px));
     width: auto;
     max-height: min(42vh, 340px);
     border-color: rgba(141, 199, 170, 0.28);
   }
-  .pixel-world-focus-drawer summary {
-    padding: 8px 10px;
-    font-size: 12px;
-  }
+  .pixel-world-focus-drawer summary { padding: 8px 72px 8px 10px; font-size: 12px; }
   .pixel-world-focus-drawer__body {
     padding: 0 10px 10px;
   }
@@ -1150,25 +1134,19 @@
     z-index: 5;
     display: flex;
     gap: 8px;
-    margin-bottom: 12px;
-    padding: 8px;
-    border-radius: 999px;
-    background: rgba(9, 13, 11, 0.88);
-    border: 1px solid rgba(152, 177, 150, 0.18);
-    backdrop-filter: blur(10px);
-    flex-wrap: wrap; overflow: visible;
+    margin-bottom: calc(12px + var(--safe-bottom, 0px)); padding: 8px; border-radius: 999px;
+    background: rgba(9, 13, 11, 0.88); border: 1px solid rgba(152, 177, 150, 0.18);
+    backdrop-filter: blur(10px); flex-wrap: wrap; overflow: visible;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .entity-list-pending__spinner,
-  button.is-loading::before,
-  .entity-list-pending__skeleton span { animation: none; }
-  button,
-  .pixel-world-command-cell--next,
-  .inline-help-tip__panel { transition: none; }
-  .pixel-world-entity[data-selected="true"] { transition: none; }
-  button:not(:disabled):hover,
-  .pixel-world-command-cell--next:active { transform: none; }
+  .entity-list-pending__spinner, button.is-loading::before, .entity-list-pending__skeleton span,
+  .pixel-world-tactical-radar, .pixel-world-radar-svg__node { animation: none !important; }
+  button, .pixel-world-command-cell--next, .inline-help-tip__panel, .pixel-world-entity[data-selected="true"],
+  .pixel-world-tactical-radar, .pixel-world-canvas__camera-controls, .pixel-world-focus-drawer,
+  .pixel-world-focus-minimap, .pixel-world-canvas__selection, .pixel-world-canvas__hover-readout,
+  [data-hotspot-tooltip] { transition: none !important; scroll-behavior: auto; }
+  button:not(:disabled):hover, .pixel-world-command-cell--next:active { transform: none; }
 }
 /* Round 36: World Feed & Command Advanced/Diagnostics convergence */
 .world-feed__event-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }

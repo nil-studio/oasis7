@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
@@ -88,13 +89,21 @@ export function PixelWorldRadarSvg(props) {
     const cur = clamp(Number(props.cameraState?.()?.zoom) || 1, 0.5, cap);
     props.onSetZoom(Number(clamp(cur * (event.deltaY < 0 ? 1.15 : 0.87), 0.5, cap).toFixed(3)));
   };
+  const handleNodeKeyDown = (event, onActivate, pos) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+      onActivate?.();
+      if (event.shiftKey && pos) panToWorldPos(pos);
+    }
+  };
 
   return (
     <svg
       class={`pixel-world-radar-svg${props.onPanToRatio ? " pixel-world-radar-svg--interactive" : ""}`}
       data-testid={props.testId || "focus-minimap-radar"}
       viewBox="0 0 200 106"
-      role="img"
+      role="group"
       aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
       onClick={handleBackdropClick}
       onPointerDown={(e) => { if (!e.target?.closest?.('.pixel-world-radar-svg__node')) { radarDragging = true; suppressBackdropClick = true; try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {} panFromSvgPointer(e, e.currentTarget); } }}
@@ -189,16 +198,21 @@ export function PixelWorldRadarSvg(props) {
           const facRole = classifyFacilityVisualRole(mod);
           const fill = () => (isSel() ? "#fde68a" : facRole === "beacon_relay" ? "#34d399" : facRole === "power_array" ? "#38bdf8" : "#d97706");
           const hoverMeta = () => describeFacilityRoleChip(mod, isZh());
+          const modLabel = () => pixelWorldReadableModuleLabel(mod, mod.id, isZh());
+          const emitHover = () => props.onHoverNode?.({ badge: hoverMeta().chip, label: modLabel(), tone: hoverMeta().tone });
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`module_visual:${mod.id}`}
               data-radar-facility-role={facRole}
-              onMouseOver={() => props.onHoverNode?.({
-                badge: hoverMeta().chip,
-                label: pixelWorldReadableModuleLabel(mod, mod.id, isZh()),
-                tone: hoverMeta().tone,
-              })}
+              role="button"
+              tabIndex={0}
+              aria-label={`${hoverMeta().chip}: ${modLabel()}`}
+              aria-pressed={isSel() ? "true" : "false"}
+              onMouseOver={emitHover}
+              onFocus={emitHover}
+              onBlur={() => props.onHoverNode?.(null)}
+              onKeyDown={(e) => handleNodeKeyDown(e, () => props.onSelect?.({ kind: "module_visual", id: mod.id }), pos)}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onSelect?.({ kind: "module_visual", id: mod.id });
@@ -225,19 +239,25 @@ export function PixelWorldRadarSvg(props) {
           const isDeg = () => Boolean(depotMeta()?.degraded);
           const subState = () => resolveLocationSubsurfaceState(loc, rs());
           const subBadge = () => describeSubsurfaceHoverBadge(subState(), isZh());
+          const locBadge = () => (depotMeta()?.chip
+            ? (subBadge() ? `${depotMeta().chip} · ${subBadge().chip}` : depotMeta().chip)
+            : (subBadge()?.chip || tr(props.locale(), "地点", "Hub")));
+          const locLabel = () => pixelWorldReadableLocationLabel(loc, loc.id, isZh());
+          const emitHover = () => props.onHoverNode?.({ badge: locBadge(), label: locLabel(), tone: isDeg() ? "warn" : (subBadge()?.tone || "good") });
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`location:${loc.id}`}
               data-radar-degraded={isDeg() ? "true" : undefined}
               data-radar-subsurface={subState().mode !== "none" ? subState().mode : undefined}
-              onMouseOver={() => props.onHoverNode?.({
-                badge: depotMeta()?.chip
-                  ? (subBadge() ? `${depotMeta().chip} · ${subBadge().chip}` : depotMeta().chip)
-                  : (subBadge()?.chip || tr(props.locale(), "地点", "Hub")),
-                label: pixelWorldReadableLocationLabel(loc, loc.id, isZh()),
-                tone: isDeg() ? "warn" : (subBadge()?.tone || "good"),
-              })}
+              role="button"
+              tabIndex={0}
+              aria-label={`${locBadge()}: ${locLabel()}`}
+              aria-pressed={isSel() ? "true" : "false"}
+              onMouseOver={emitHover}
+              onFocus={emitHover}
+              onBlur={() => props.onHoverNode?.(null)}
+              onKeyDown={(e) => handleNodeKeyDown(e, () => props.onSelect?.({ kind: "location", id: loc.id }), loc.pos)}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onSelect?.({ kind: "location", id: loc.id });
@@ -293,15 +313,20 @@ export function PixelWorldRadarSvg(props) {
         {(hs) => {
           const pt = radarCoord(hs.pos, bounds());
           const isBlocker = hs.kind === "blocker";
+          const hsBadge = () => pixelWorldHotspotKindLabel(props.locale(), hs.kind);
+          const hsLabel = () => hs.label || hs.id;
+          const emitHover = () => props.onHoverNode?.({ badge: hsBadge(), label: hsLabel(), tone: isBlocker ? "danger" : "warn" });
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-hotspot={hs.id}
-              onMouseOver={() => props.onHoverNode?.({
-                badge: pixelWorldHotspotKindLabel(props.locale(), hs.kind),
-                label: hs.label || hs.id,
-                tone: isBlocker ? "danger" : "warn",
-              })}
+              role="button"
+              tabIndex={0}
+              aria-label={`${hsBadge()}: ${hsLabel()}`}
+              onMouseOver={emitHover}
+              onFocus={emitHover}
+              onBlur={() => props.onHoverNode?.(null)}
+              onKeyDown={(e) => handleNodeKeyDown(e, () => panToWorldPos(hs.pos), null)}
               onClick={(e) => {
                 e.stopPropagation();
                 panToWorldPos(hs.pos);
@@ -325,11 +350,20 @@ export function PixelWorldRadarSvg(props) {
         {(crisis) => {
           const pt = radarCoord(crisis.pos, bounds());
           const meta = () => describeSpatialCrisisSummary(crisis, isZh());
+          const isSel = () => pixelWorldSelectionMatches(selection(), "spatial_crisis", crisis.id);
+          const emitHover = () => props.onHoverNode?.({ badge: meta().chip, label: meta().name, tone: meta().tone });
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`spatial_crisis:${crisis.id}`}
-              onMouseOver={() => props.onHoverNode?.({ badge: meta().chip, label: meta().name, tone: meta().tone })}
+              role="button"
+              tabIndex={0}
+              aria-label={`${meta().chip}: ${meta().name}`}
+              aria-pressed={isSel() ? "true" : "false"}
+              onMouseOver={emitHover}
+              onFocus={emitHover}
+              onBlur={() => props.onHoverNode?.(null)}
+              onKeyDown={(e) => handleNodeKeyDown(e, () => props.onSelect?.({ kind: "spatial_crisis", id: crisis.id }), crisis.pos)}
               onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "spatial_crisis", id: crisis.id }); }}
               onDblClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "spatial_crisis", id: crisis.id }); panToWorldPos(crisis.pos); }}
             >
@@ -343,11 +377,21 @@ export function PixelWorldRadarSvg(props) {
         {(bcn) => {
           const pt = radarCoord(bcn.pos, bounds());
           const sum = () => describeSiteBeaconSummary(bcn, isZh());
+          const isSel = () => pixelWorldSelectionMatches(selection(), "site_beacon", bcn.id);
+          const bcnLabel = () => ((bcn.label && bcn.label !== bcn.material_kind) ? bcn.label : bcn.id);
+          const emitHover = () => props.onHoverNode?.({ badge: sum().chip, label: bcnLabel(), tone: sum().tone });
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`site_beacon:${bcn.id}`}
-              onMouseOver={() => props.onHoverNode?.({ badge: sum().chip, label: (bcn.label && bcn.label !== bcn.material_kind) ? bcn.label : bcn.id, tone: sum().tone })}
+              role="button"
+              tabIndex={0}
+              aria-label={`${sum().chip}: ${bcnLabel()}`}
+              aria-pressed={isSel() ? "true" : "false"}
+              onMouseOver={emitHover}
+              onFocus={emitHover}
+              onBlur={() => props.onHoverNode?.(null)}
+              onKeyDown={(e) => handleNodeKeyDown(e, () => props.onSelect?.({ kind: "site_beacon", id: bcn.id }), bcn.pos)}
               onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "site_beacon", id: bcn.id }); }}
               onDblClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "site_beacon", id: bcn.id }); panToWorldPos(bcn.pos); }}
             >
@@ -374,18 +418,24 @@ export function PixelWorldRadarSvg(props) {
           const isSel = () => selection()?.kind === "agent" && selection()?.id === agent.id;
           const isWingman = () => Boolean(sq()?.isWingman) && !isSel();
           const wingCount = () => Number(sq()?.wingmanCount) || 0;
+          const agBadge = () => (wingCount() > 0
+            ? tr(props.locale(), `编队 ×${1 + wingCount()}`, `Fleet ×${1 + wingCount()}`)
+            : tr(props.locale(), "行动体", "Agent"));
+          const agLabel = () => pixelWorldReadableAgentLabel(agent, agent.id, isZh());
+          const emitHover = () => props.onHoverNode?.({ badge: agBadge(), label: agLabel(), tone: "accent" });
           return pt() ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`agent:${agent.id}`}
               data-radar-squadron-size={wingCount() > 0 ? String(1 + wingCount()) : undefined}
-              onMouseOver={() => props.onHoverNode?.({
-                badge: wingCount() > 0
-                  ? tr(props.locale(), `编队 ×${1 + wingCount()}`, `Fleet ×${1 + wingCount()}`)
-                  : tr(props.locale(), "行动体", "Agent"),
-                label: pixelWorldReadableAgentLabel(agent, agent.id, isZh()),
-                tone: "accent",
-              })}
+              role="button"
+              tabIndex={0}
+              aria-label={`${agBadge()}: ${agLabel()}`}
+              aria-pressed={isSel() ? "true" : "false"}
+              onMouseOver={emitHover}
+              onFocus={emitHover}
+              onBlur={() => props.onHoverNode?.(null)}
+              onKeyDown={(e) => handleNodeKeyDown(e, () => props.onSelect?.({ kind: "agent", id: agent.id }), agent.pos)}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onSelect?.({ kind: "agent", id: agent.id });
@@ -469,8 +519,17 @@ export function PixelWorldRadarSvg(props) {
   );
 }
 
+const RADAR_COLLAPSED_STORAGE_KEY = "oasis7.viewer.hud.radar_collapsed";
+
 export function PixelWorldTacticalRadar(props) {
-  const [collapsed, setCollapsed] = createSignal(false);
+  const initialStored = readSafeStorageItem(globalThis, RADAR_COLLAPSED_STORAGE_KEY);
+  const [userCollapsed, setUserCollapsed] = createSignal(initialStored === "1" ? true : initialStored === "0" ? false : null);
+  const collapsed = () => (userCollapsed() !== null ? userCollapsed() : Boolean(props.autoCollapseInFocus?.()));
+  const toggleCollapsed = () => {
+    const next = !collapsed();
+    setUserCollapsed(next);
+    writeSafeStorageItem(globalThis, RADAR_COLLAPSED_STORAGE_KEY, next ? "1" : "0");
+  };
   const [radarHover, setRadarHover] = createSignal(null);
   const rs = () => props.renderState?.();
   createEffect(() => {
@@ -507,7 +566,7 @@ export function PixelWorldTacticalRadar(props) {
             class="pixel-world-tactical-radar__toggle"
             data-testid="pixel-world-tactical-radar-toggle"
             aria-expanded={collapsed() ? "false" : "true"}
-            onClick={() => setCollapsed(!collapsed())}
+            onClick={toggleCollapsed}
           >
             {collapsed() ? tr(props.locale(), "展开", "Show") : tr(props.locale(), "收起", "Hide")}
           </button>
@@ -603,6 +662,7 @@ export function PixelWorldFocusRail(props) {
 }
 
 export function PixelWorldFocusMinimapCard(props) {
+  const [focusRadarHover, setFocusRadarHover] = createSignal(null);
   const surface = () => props.renderState().commercial_surface;
   const selected = () => props.renderState().selection;
   const isZh = () => core.isLocaleZh(props.locale());
@@ -615,6 +675,14 @@ export function PixelWorldFocusMinimapCard(props) {
     <Show when={surface()}>
       <div class="pixel-world-focus-minimap" data-focus-minimap="true">
         <div class="pixel-world-focus-minimap__label">{tr(props.locale(), "任务地图", "Mission Map")}</div>
+        <Show when={focusRadarHover()}>
+          {(info) => (
+            <div class="pixel-world-focus-minimap__hover" data-testid="focus-minimap-hover-readout">
+              <span>{info().badge}</span>
+              <strong>{info().label}</strong>
+            </div>
+          )}
+        </Show>
         <Show when={primaryLocation()}>
           <span class="sr-only">{`${tr(props.locale(), "参照", "Reference")}: ${primaryLocation().label || primaryLocation().id}`}</span>
         </Show>
@@ -626,7 +694,9 @@ export function PixelWorldFocusMinimapCard(props) {
             selection={selected}
             cameraState={props.cameraState}
             onPanToRatio={props.onPanToRatio}
+            onSetZoom={props.onSetZoom}
             onSelect={props.onSelect}
+            onHoverNode={(info) => { setFocusRadarHover(info); props.onHoverNode?.(info); }}
             testId="focus-minimap-radar"
           />
         </div>
