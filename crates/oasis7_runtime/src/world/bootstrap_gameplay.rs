@@ -191,6 +191,18 @@ fn m5_gameplay_manifest(
     }
 }
 
+// Quotes may only run the same published, capability-free reducer used at close.
+pub(super) fn is_builtin_council(manifest: &ModuleManifest) -> bool {
+    let id = M5_GAMEPLAY_GOVERNANCE_MODULE_ID;
+    let Some(module) = M5_BOOTSTRAP.iter().find(|m| m.module_id == id) else {
+        return false;
+    };
+    let Ok(identity) = crate::m5_builtin_module_artifact_identity(id, &manifest.wasm_hash) else {
+        return false;
+    };
+    *manifest == m5_gameplay_manifest(module, manifest.wasm_hash.clone(), identity)
+}
+
 #[cfg(test)]
 #[path = "../../tests/unit/builtin_gameplay_registry_tests.rs"]
 mod tests;
@@ -198,3 +210,8 @@ mod tests;
 #[cfg(test)]
 #[path = "../../tests/unit/governance_tally_wasm_tests.rs"]
 mod governance_tally_wasm_tests;
+
+// tier_full(wasm_fixture): Run a live read against a materialized M5 council.
+#[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
+#[path = "../../tests/unit/council_vote_preview_tests.rs"]
+mod council_vote_preview_tests;
