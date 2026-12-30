@@ -624,7 +624,7 @@ mod tests {
     fn schedule_constructors_reject_zero_authority_epoch() {
         let (_, active, _) = fixture(8);
         let policy = BftSchedulePolicyV2::new(8, "controlled-bft").expect("schedule policy");
-        assert!(
+        assert_eq!(
             BftHeightProposerScheduleV2::genesis(
                 active.clone(),
                 policy.clone(),
@@ -632,9 +632,11 @@ mod tests {
                 hash("a"),
                 hash("b"),
             )
-            .is_err()
+            .err()
+            .as_deref(),
+            Some("BFT V2 authority epoch must be positive")
         );
-        assert!(
+        assert_eq!(
             BftHeightProposerScheduleV2::from_formal_handoff_v1(
                 active,
                 policy,
@@ -647,7 +649,9 @@ mod tests {
                     parent_manifest_hash: hash("b"),
                 },
             )
-            .is_err()
+            .err()
+            .as_deref(),
+            Some("formal BFT handoff schedule cursor binding")
         );
     }
 }

@@ -196,8 +196,10 @@ pub(super) fn unique_temp_cache_dir(suffix: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("clock drift")
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("oasis7-wasm-cache-{suffix}-{nonce}"));
-    fs::create_dir_all(&dir).expect("create temp cache dir");
+    let pid = std::process::id();
+    // keep(raw_temp_dir): each cache test owns and removes its exclusive on-disk fixture.
+    let dir = std::env::temp_dir().join(format!("oasis7-wasm-cache-{suffix}-{pid}-{nonce}"));
+    fs::create_dir(&dir).expect("create temp cache dir");
     dir
 }
 

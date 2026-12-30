@@ -123,6 +123,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/paged_tick_contract_expiry.rs",
     ),
     (
+        "data.collection",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_runtime/src/world/event_processing/collect_data_command.rs",
+    ),
+    (
+        "data.permission",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/data_permission_admission.rs",
+    ),
+    (
+        "agent.interface_expansion",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime/src/world/body/body_expansion.rs",
+    ),
+    (
         "agent.claim_due",
         "0.1.0",
         "starter_claims",
@@ -175,6 +193,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "organizations",
         "crates/oasis7_world_state/src/world_rules/organization/organization_lifecycle_census.rs",
+    ),
+    (
+        "industrial.factory_service",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/factory_service_admission.rs",
+    ),
+    (
+        "industrial.material_quote",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/economy_emit.rs",
+    ),
+    (
+        "industrial.recipe_inputs",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs",
     ),
 ];
 
