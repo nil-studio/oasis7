@@ -39,15 +39,20 @@ const SAMPLE_WAYPOINTS_JSON = '[{"x_cm":120000,"y_cm":180000,"z_cm":0},{"x_cm":3
 
 export function SafeAlternativePanel(props) {
   ensureSafeAlternativeStyles();
-  const waypointsInputId = `safe-alt-waypoints-${createUniqueId()}`;
+  const uid = createUniqueId();
+  const waypointsInputId = `safe-alt-waypoints-${uid}`;
+  const statusId = `safe-alt-status-${uid}`;
+  const compareHintId = `safe-alt-compare-hint-${uid}`;
+  const executeHintId = `safe-alt-execute-hint-${uid}`;
+  const [confirmCancel, setConfirmCancel] = createSignal(false);
   const initialDraft = selectSafeAlternativeDraft(props.core);
   const [goal, setGoalSignal] = createSignal(String(initialDraft.goal || ""));
   const [waypoints, setWaypointsSignal] = createSignal(String(initialDraft.waypoints || ""));
   const [arrival, setArrivalSignal] = createSignal(String(initialDraft.arrival || ""));
-  const setGoal = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ goal: s }, props.core); setGoalSignal(s); };
-  const setWaypoints = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ waypoints: s }, props.core); setWaypointsSignal(s); };
-  const setArrival = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ arrival: s }, props.core); setArrivalSignal(s); };
   const actionStore = createKeyedActionStore();
+  const setGoal = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ goal: s }, props.core); setGoalSignal(s); };
+  const setWaypoints = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ waypoints: s }, props.core); setWaypointsSignal(s); if (actionStore.lastError()) actionStore.clearLastError(); };
+  const setArrival = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ arrival: s }, props.core); setArrivalSignal(s); };
   const error = () => actionStore.lastError();
   const locale = () => {
     const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
@@ -152,6 +157,8 @@ export function SafeAlternativePanel(props) {
             rows="2"
             placeholder={'[{"x_cm":0,"y_cm":0,"z_cm":0},{"x_cm":1,"y_cm":0,"z_cm":0}]'}
             value={waypoints()}
+            aria-invalid={error() ? "true" : undefined}
+            aria-describedby={error() ? statusId : undefined}
             onInput={(e) => setWaypoints(e.currentTarget.value)}
           />
         </div>
@@ -164,6 +171,8 @@ export function SafeAlternativePanel(props) {
             type="button"
             class="safe-alternative-panel__btn--primary"
             onClick={() => run(propose)}
+            aria-busy={isBusy() ? "true" : undefined}
+            aria-describedby={ui()?.status === "unknown" ? compareHintId : undefined}
             disabled={ui()?.status === "unknown" || isBusy()}
           >
             {tr(locale(), "比较替代方案", "Compare alternatives")}
@@ -177,7 +186,12 @@ export function SafeAlternativePanel(props) {
             </button>
           </div>
         </div>
-        <p class="safe-alternative-panel__status" role="status">
+        <Show when={ui()?.status === "unknown"}>
+          <p id={compareHintId} class="safe-alternative-panel__status" data-testid="safe-alt-unknown-lock-hint">
+            {tr(locale(), "前序命令结果尚未确认，请先使用恢复按钮核对原单，避免重复发起提案。", "Prior command outcome is unconfirmed; recover or verify the original command first.")}
+          </p>
+        </Show>
+        <p id={statusId} class="safe-alternative-panel__status" role="status">
           {ui()?.outcome && !error()
             ? `${alternativeOutcomeLabel(ui().outcome, locale())}${ui()?.error ? ` (${ui().error})` : ""}`
             : `${alternativeStatusLabel(ui()?.status, locale())} ${error() || ui()?.error || ""}`.trim()}
@@ -238,10 +252,17 @@ export function SafeAlternativePanel(props) {
                   </article>
                 )}
               </For>
+              <Show when={record().authorization?.state !== "available" && ui()?.status !== "unknown"}>
+                <p id={executeHintId} class="safe-alternative-panel__status" data-testid="safe-alt-execute-hint">
+                  {tr(locale(), "请先在上方确认一个具体候选方案，获得执行授权后再执行。", "Confirm a candidate option above first to unlock execution.")}
+                </p>
+              </Show>
               <div class="safe-alternative-panel__actions">
                 <button
                   type="button"
                   class="safe-alternative-panel__btn--primary"
+                  aria-busy={isBusy() ? "true" : undefined}
+                  aria-describedby={ui()?.status === "unknown" ? compareHintId : (record().authorization?.state !== "available" ? executeHintId : undefined)}
                   disabled={record().authorization?.state !== "available" || ui()?.status === "unknown" || isBusy()}
                   onClick={() =>
                     run(() =>
@@ -269,13 +290,39 @@ export function SafeAlternativePanel(props) {
                 >
                   {tr(locale(), "刷新当前状态", "Read current state")}
                 </button>
-                <button
-                  type="button"
-                  disabled={ui()?.status === "unknown" || isBusy()}
-                  onClick={() => run(() => op("cancel", { request_id: record().request_id }))}
+                <Show
+                  when={confirmCancel()}
+                  fallback={
+                    <button
+                      type="button"
+                      data-testid="safe-alt-decline-cancel"
+                      disabled={ui()?.status === "unknown" || isBusy()}
+                      onClick={() => setConfirmCancel(true)}
+                    >
+                      {tr(locale(), "拒绝或取消", "Decline or cancel")}
+                    </button>
+                  }
                 >
-                  {tr(locale(), "拒绝或取消", "Decline or cancel")}
-                </button>
+                  <button
+                    type="button"
+                    data-testid="safe-alt-confirm-cancel"
+                    disabled={ui()?.status === "unknown" || isBusy()}
+                    onClick={() => {
+                      setConfirmCancel(false);
+                      run(() => op("cancel", { request_id: record().request_id }));
+                    }}
+                  >
+                    {tr(locale(), "确认取消提案", "Confirm cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="safe-alt-abort-cancel"
+                    disabled={isBusy()}
+                    onClick={() => setConfirmCancel(false)}
+                  >
+                    {tr(locale(), "保留提案", "Keep proposal")}
+                  </button>
+                </Show>
               </div>
               <Show when={record().outcome}>
                 <p>{`${tr(locale(), "实际结果：", "Actual outcome: ")}${alternativeOutcomeLabel(record().outcome, locale())}`}</p>

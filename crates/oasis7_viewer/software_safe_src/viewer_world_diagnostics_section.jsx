@@ -1,6 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { localizeAuthReconnectCopy } from "./viewer_auth_notice_i18n.js";
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import { localizeAssetPolicyToken } from "./viewer_interaction_advanced_panels.jsx";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { EventCard, JsonBlock, MetricCard, PanelSection } from "./viewer_ui_cards.jsx";
@@ -133,6 +134,8 @@ function readableAgentLabel(state, agentId, isZh, emptyFallback = null) {
 }
 
 export function WorldDiagnosticsSection(props) {
+  const [confirmLogout, setConfirmLogout] = createSignal(false);
+  const [logoutBusy, setLogoutBusy] = createSignal(false);
   const state = core.state;
   const locale = () => props.locale();
   const isZh = () => core.isLocaleZh(locale());
@@ -207,14 +210,44 @@ export function WorldDiagnosticsSection(props) {
       </details>
       <div class="toolbar">
         <Show when={state.auth.available && state.auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE}>
-          <button
-            data-auth-action="logout"
-            onClick={() => {
-              void core.logoutHostedPlayerSession();
-            }}
+          <Show
+            when={confirmLogout()}
+            fallback={
+              <button
+                type="button"
+                data-auth-action="logout"
+                disabled={logoutBusy()}
+                onClick={() => setConfirmLogout(true)}
+              >
+                {tr(locale(), "释放玩家会话", "Release Player Session")}
+              </button>
+            }
           >
-            {tr(locale(), "释放玩家会话", "Release Player Session")}
-          </button>
+            <button
+              type="button"
+              data-testid="diagnostics-confirm-logout"
+              disabled={logoutBusy()}
+              aria-busy={logoutBusy() ? "true" : undefined}
+              onClick={() => {
+                if (logoutBusy()) return;
+                setLogoutBusy(true);
+                void Promise.resolve(core.logoutHostedPlayerSession()).finally(() => {
+                  setLogoutBusy(false);
+                  setConfirmLogout(false);
+                });
+              }}
+            >
+              {logoutBusy() ? tr(locale(), "正在释放…", "Releasing…") : tr(locale(), "确认释放会话", "Confirm Release")}
+            </button>
+            <button
+              type="button"
+              data-testid="diagnostics-cancel-logout"
+              disabled={logoutBusy()}
+              onClick={() => setConfirmLogout(false)}
+            >
+              {tr(locale(), "取消", "Cancel")}
+            </button>
+          </Show>
         </Show>
       </div>
       <Show when={hostedRecoveryHint()}>
@@ -391,9 +424,9 @@ export function WorldDiagnosticsSection(props) {
                 {(item) => (
                   <EventCard
                     title={item.actionId}
-                    badge={item.enabled ? tr(locale(), "已启用", "enabled") : item.code || tr(locale(), "受阻", "blocked")}
+                    badge={item.enabled ? tr(locale(), "已启用", "enabled") : (isZh() ? (CAPABILITY_CODE_ZH[item.code] || localizeAssetPolicyToken(item.code, locale()) || "受阻") : (item.code || "blocked"))}
                     badgeClass={item.enabled ? "badge badge--good" : "badge badge--warn"}
-                    meta={isZh() ? `所需权限：${item.requiredAuth} · 可用性：${item.availability}` : `required_auth=${item.requiredAuth} · availability=${item.availability}`}
+                    meta={isZh() ? `所需权限：${localizeAssetPolicyToken(item.requiredAuth, locale())} · 可用性：${localizeAssetPolicyToken(item.availability, locale())}` : `required_auth=${item.requiredAuth} · availability=${item.availability}`}
                   >
                     <EmptyState>{item.reason || "-"}</EmptyState>
                     <Show when={item.capabilityReason && item.capabilityReason !== item.reason}>
