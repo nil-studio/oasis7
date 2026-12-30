@@ -205,15 +205,19 @@ export function createPixelWorldHostRuntimeController({
     };
     let start = null;
     const stopFollow = spatial.pauseFollow;
-    const down = (event) => { start = { id: event.pointerId, x: event.clientX, y: event.clientY }; };
+    const down = (event) => {
+      if ((event.pointerType === "mouse" || event.pointerType == null) && typeof event.button === "number" && event.button !== 0) return;
+      start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
     const move = (event) => {
       if (start && start.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) {
         start = null;
         stopFollow();
       }
     };
+    const wheel = (event) => { if (Number.isFinite(event.deltaY) && event.deltaY !== 0) stopFollow(); };
     const up = () => { start = null; };
-    const events = [["webglcontextlost", lost], ["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["lostpointercapture", up], ["wheel", stopFollow]];
+    const events = [["webglcontextlost", lost], ["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["lostpointercapture", up], ["wheel", wheel]];
     for (const [type, listener] of events) canvas.addEventListener(type, listener);
     if (typeof window !== "undefined") window.addEventListener("blur", up);
     removeContextListener = () => {

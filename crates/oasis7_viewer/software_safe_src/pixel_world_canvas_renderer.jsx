@@ -1,3 +1,4 @@
+import { resolveKeyboardPanDelta } from "./pixel_world_camera_gesture.js";
 import { tr } from "./viewer_i18n.js";
 import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
 import { notifyPixelWorldSpatialInspectionChanged, registerPixelWorldSpatialInspection } from "./pixel_world_spatial_inspection.jsx";
@@ -193,6 +194,12 @@ export function PixelWorldCanvasRenderer(props) {
     ) {
       return;
     }
+    const panDelta = typeof props.onPanBy === "function" ? resolveKeyboardPanDelta(event) : null;
+    if (panDelta) {
+      event.preventDefault();
+      props.onPanBy(panDelta.dx, panDelta.dy);
+      return;
+    }
     if ((event.key === "+" || event.key === "=") && props.onZoomIn && zoomPercent() < maxZoomPercent()) {
       event.preventDefault();
       props.onZoomIn();
@@ -266,7 +273,7 @@ export function PixelWorldCanvasRenderer(props) {
         class="pixel-world-canvas__surface"
         tabIndex="0"
         role="img"
-        aria-keyshortcuts="+ = - _ 0 f F [ ] Escape"
+        aria-keyshortcuts={typeof props.onPanBy === "function" ? "ArrowUp ArrowDown ArrowLeft ArrowRight w a s d + = - _ 0 f F [ ] Escape" : "+ = - _ 0 f F [ ] Escape"}
         aria-label={tr(props.locale(), "世界 Canvas 概览", "World canvas overview")}
         aria-describedby="pixel-world-canvas-accessible-summary"
         width="960"

@@ -247,6 +247,17 @@ export function createPixelWorldHostAdapter({
       for (let i = 0; i < 7; i += 1) { if (target > 1) bridge?.zoomIn?.(); else bridge?.zoomOut?.(); }
     },
     resetCamera() { bridge?.resetCamera?.(); },
+    panBy(dx, dy, currentCam = null) {
+      if (typeof bridge?.panBy === "function") { bridge.panBy(dx, dy); return; }
+      if (typeof bridge?.panToRatio === "function") {
+        const w = 960, h = 540, z = Math.max(0.5, Number(currentCam?.zoom) || 1);
+        const nextPanX = (Number(currentCam?.pan_x_px) || 0) + (Number(dx) || 0);
+        const nextPanY = (Number(currentCam?.pan_y_px) || 0) + (Number(dy) || 0);
+        const rx = Math.min(1, Math.max(0, ((-nextPanX) / z + w / 2 - 20) / (w - 40)));
+        const ry = Math.min(1, Math.max(0, ((-nextPanY) / z + h / 2 - 20) / (h - 40)));
+        bridge.panToRatio(rx, ry);
+      }
+    },
     panToRatio(rx, ry) { bridge?.panToRatio?.(rx, ry); },
     centerOnSelection(selection) { return bridge?.centerOnSelection?.(selection) ?? false; },
     zoomInspectSelection(selection) { return bridge?.zoomInspectSelection?.(selection) ?? false; },

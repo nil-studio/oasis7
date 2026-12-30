@@ -420,6 +420,7 @@ export function PixelWorldHost(props) {
     },
     onFatal(fatal, nextCameraState) {
       if (nextCameraState) {
+        if (nextCameraState.manual_interaction) { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); }
         if (!baselineCamera() || !userAdjustedCamera) setBaselineCamera(nextCameraState);
         setCameraState(nextCameraState);
         spatial.cameraChanged(nextCameraState);
@@ -494,10 +495,11 @@ export function PixelWorldHost(props) {
     if (canvas) {
       let dragOrigin = null;
       const clearOrigin = () => { dragOrigin = null; };
-      const onDown = (e) => { dragOrigin = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
+      const onDown = (e) => { if ((e.pointerType === "mouse" || e.pointerType == null) && typeof e.button === "number" && e.button !== 0) return; dragOrigin = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
       const onMove = (e) => { if (dragOrigin && dragOrigin.id === e.pointerId && Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y) > 4) { dragOrigin = null; lockBaselineBeforeManualCamera(); } };
+      const onWheel = (e) => { if (Number.isFinite(e.deltaY) && e.deltaY !== 0) lockBaselineBeforeManualCamera(); };
       const onDbl = () => { if (hoverSelection() && hoverSelection().kind !== "hotspot") { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); } };
-      const pairs = [["wheel", lockBaselineBeforeManualCamera], ["pointerdown", onDown], ["pointermove", onMove], ["pointerup", clearOrigin], ["pointercancel", clearOrigin], ["lostpointercapture", clearOrigin], ["dblclick", onDbl]];
+      const pairs = [["wheel", onWheel], ["pointerdown", onDown], ["pointermove", onMove], ["pointerup", clearOrigin], ["pointercancel", clearOrigin], ["lostpointercapture", clearOrigin], ["dblclick", onDbl]];
       for (const [ev, fn] of pairs) canvas.addEventListener(ev, fn, { passive: true });
       detachManualCameraCanvas = () => { for (const [ev, fn] of pairs) canvas.removeEventListener(ev, fn, { passive: true }); };
     }
@@ -666,6 +668,7 @@ export function PixelWorldHost(props) {
           onSetZoom={(z) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().setZoom(z); }}
           onFitWorld={() => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().fitWorldBounds(); }}
           onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
+          onPanBy={(dx, dy) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panBy(dx, dy, cameraState()); }}
           onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
           onZoomInspectSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().zoomInspectSelection(selection); }}
           renderInput={renderInput}
