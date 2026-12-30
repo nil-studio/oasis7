@@ -338,6 +338,79 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "latest_activity": null
             },
             "expected": "open_dormancy"
+        },
+        "industrial.factory_service": {
+            "action": {
+                "kind": "maintain",
+                "requested": 7,
+                "durability": 990000,
+                "balances": [
+                    2,
+                    7
+                ]
+            },
+            "expected": {
+                "kind": "repair",
+                "ledger": "world",
+                "parts": 1,
+                "durability": 1000000
+            }
+        },
+        "industrial.material_quote": {
+            "action": {
+                "kind": "quote",
+                "requested_amount": 3,
+                "local_available_amount": 2,
+                "transit_loss_bps": 10,
+                "governance_tax_bps": 20
+            },
+            "expected": {
+                "kind": "quote",
+                "local_deficit_amount": 1,
+                "effective_cost_index_ppm": 1336300
+            }
+        },
+        "industrial.recipe_inputs": {
+            "action": {
+                "order": "canonical",
+                "consume": [
+                    {
+                        "kind": "z",
+                        "amount": 5
+                    }
+                ],
+                "produce": [
+                    {
+                        "kind": "x",
+                        "amount": 2
+                    }
+                ],
+                "profiles": [
+                    [
+                        {
+                            "kind": "a",
+                            "amount": 2
+                        },
+                        {
+                            "kind": "z",
+                            "amount": 1
+                        }
+                    ]
+                ]
+            },
+            "expected": {
+                "kind": "inputs",
+                "stacks": [
+                    {
+                        "kind": "a",
+                        "amount": 4
+                    },
+                    {
+                        "kind": "z",
+                        "amount": 7
+                    }
+                ]
+            }
         }
     });
     serde_json::from_value(cases).unwrap()
