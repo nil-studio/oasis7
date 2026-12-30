@@ -145,6 +145,10 @@ fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
                     attempted += 1;
                     if attempted == 2 {
                         req.limits.max_gas = 100;
+                        let candidate = Candidate::new(row, now);
+                        let fault = invoke(&mut executor, &mut req, &candidate).unwrap_err();
+                        assert_eq!(fault.code, oasis7_wasm_abi::ModuleCallErrorCode::OutOfFuel);
+                        return Err(invalid());
                     }
                     decide(&mut executor, &mut req, row, now)
                 })

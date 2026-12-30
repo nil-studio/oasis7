@@ -131,7 +131,8 @@ pub(crate) mod sandbox {
         std::fs::create_dir(&target).unwrap();
         // Test artifacts run outside Cargo. Pin the job's installed toolchain
         // for every rustc child so parallel build scripts never run rustup sync.
-        let mut cargo = Command::new(env!("CARGO"));
+        // The test binary can move to a different runner than its build toolchain.
+        let mut cargo = Command::new("cargo");
         if let Some(toolchain) = std::env::var_os("RUST_TOOLCHAIN") {
             cargo.env("RUSTUP_TOOLCHAIN", toolchain);
         }
@@ -147,7 +148,7 @@ pub(crate) mod sandbox {
             .join("release/oasis7_builtin_wasm_economic_contract_expiry.wasm");
         let bytes = std::fs::read(file);
         std::fs::remove_dir_all(target).unwrap();
-        assert!(status.unwrap().success());
+        assert!(status.expect("launch cargo from test PATH").success());
         bytes.unwrap()
     }
 
