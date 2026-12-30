@@ -42,6 +42,7 @@ export function DetailsPanel(props) {
   observeViewerStateRevision();
   const locale = () => uiLocale();
   const isZh = () => core.isLocaleZh(locale());
+  const [canonicalAgentId, setCanonicalAgentId] = createSignal(null);
   const gameplaySummary = () => core.buildGameplaySummary(locale());
   const worldScaleSurface = () => core.buildWorldScaleSurface(locale());
   const visibleAgents = () => {
@@ -225,7 +226,7 @@ export function DetailsPanel(props) {
               }}
             </For>
             <Show when={visibleAgents().length > 4}>
-              <button type="button" class="pixel-world-focus-agent-pill" data-testid="details-agent-switcher-expand" onClick={() => setShowAllAgentPills((v) => !v)}>
+              <button type="button" class="pixel-world-focus-agent-pill" data-testid="details-agent-switcher-expand" aria-expanded={showAllAgentPills() ? "true" : "false"} onClick={() => setShowAllAgentPills((v) => !v)}>
                 {showAllAgentPills() ? tr(locale(), "收起", "Less") : `+${visibleAgents().length - displayedAgentPills().length}`}
               </button>
             </Show>
@@ -241,7 +242,7 @@ export function DetailsPanel(props) {
       </Show>
       <Show when={viewerRuntimeConfig().browserGameClient && (!props.requireMapAdmission || props.mapPlayer)}>
         <BrowserCanonicalEntry mapPlayer={props.mapPlayer} locale={locale} config={() => viewerRuntimeConfig().browserGameClient}
-          delegationPins={viewerRuntimeConfig().orthogonalContinue} />
+          delegationPins={viewerRuntimeConfig().orthogonalContinue} onCanonicalAgent={setCanonicalAgentId} />
       </Show>
       <Show when={(() => {
         const fb = gameplaySummary()?.recentFeedback;
@@ -277,7 +278,13 @@ export function DetailsPanel(props) {
         fallback={
           <Show when={!isOverlayInspectKind()}>
             <EmptyState>
-              {gameplaySummary()?.participantEntry?.active
+              {canonicalAgentId()
+                ? tr(
+                  locale(),
+                  `已通过正式参与者入口绑定行动体 ${canonicalAgentId()}；请直接在上方首局与执行会话面板操作。`,
+                  `Bound to canonical Agent ${canonicalAgentId()}; operate it through the first-session panel above.`,
+                )
+                : gameplaySummary()?.participantEntry?.active
                 ? `${tr(locale(), "当前账号还没有可控 Agent。", "The current account has no controllable Agent yet. ")}${gameplaySummary().participantEntry.summary}`
                 : tr(
                   locale(),

@@ -94,6 +94,9 @@ pub fn verify_file_digest_signature(
     let payload = signing_payload_from_digest(context, digest, size)?;
     let key = ed25519_dalek::VerifyingKey::from_bytes(public_key)
         .map_err(|_| SignerError::CryptoOrBindingInvalid)?;
+    if key.is_weak() {
+        return Err(SignerError::CryptoOrBindingInvalid);
+    }
     key.verify_strict(&payload, &ed25519_dalek::Signature::from_bytes(signature))
         .map_err(|_| SignerError::CryptoOrBindingInvalid)
 }
@@ -175,5 +178,17 @@ mod tests {
         spaced.push(b' ');
         assert!(validate_signing_payload(&spaced, &context).is_err());
         assert!(signing_payload_from_digest(&context, &"AA".repeat(32), 1).is_err());
+    }
+
+    #[test]
+    fn verify_file_digest_signature_rejects_weak_public_key() {
+        let mut weak_pk = [0u8; 32];
+        weak_pk[0] = 1;
+        let parsed = ed25519_dalek::VerifyingKey::from_bytes(&weak_pk).expect("identity point");
+        assert!(parsed.is_weak());
+        assert!(matches!(
+            verify_file_signature(&context(), b"file", &weak_pk, &[0u8; 64]),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
     }
 }

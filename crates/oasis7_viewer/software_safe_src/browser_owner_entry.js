@@ -122,9 +122,27 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   const material = lookupMaterial(originalRaw, slot);
   // The formal verifier reconstructs only the original no-deadline envelope.
   if (field(originalRaw, ["contract_version"]) !== "1" || field(originalRaw, ["deadline_unix_ms"]) !== "null") fail("owner_original_conflict");
+  const terminal = `${slot}TerminalReply`, proof = `${slot}FormalLookup`;
+  const cached = await load();
+  active();
+  if (cached[slot] === originalRaw && cached[terminal]) {
+   const accessView = await access(material.request, false, false);
+   active();
+   const formal = Boolean(accessView.formal);
+   if (!formal && (cached[proof] || (slot === "taskRaw" ? cached.formalTask : cached.formalGoal))) fail("participant_discovery_mismatch");
+   if (!formal) {
+    const raw = checkedLookup(material, cached[terminal], cached[proof]);
+    const state = decoded(field(raw, ["outcome", "status"]));
+    if (!terminalDisposition(state)) fail("owner_storage_corrupt");
+    if (state !== "committed") {
+     if (["rejected", "expired"].includes(state)) fail(state === "expired" ? "owner_operation_expired" : "owner_operation_rejected");
+     fail("owner_storage_corrupt");
+    }
+    return raw;
+   }
+  }
   const { reply, formal } = await ownerCall("lookup", material.request);
   const candidate = checkedLookup(material, reply, formal);
-  const terminal = `${slot}TerminalReply`, proof = `${slot}FormalLookup`;
   const winner = await update((current) => {
    active();
    if (current[slot] !== originalRaw) fail("owner_original_conflict");

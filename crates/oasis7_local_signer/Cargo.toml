@@ -32,6 +32,7 @@ sha2 = "0.11"
 zeroize = "1"
 
 [dev-dependencies]
+oasis7_test_support = { path = "../oasis7_test_support" }
 tempfile = "3"
 
 [lints.rust]

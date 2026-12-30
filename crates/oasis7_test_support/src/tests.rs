@@ -60,6 +60,8 @@ fn temp_dir_cleans_up_readonly_trees_and_panic_unwinds_while_honoring_keep() {
     let mut unwound_path = None;
     let unwind_res = panic::catch_unwind(AssertUnwindSafe(|| {
         let dir = TestTempDir::new("unwind_cleanup_probe").with_keep_on_drop(false);
+        let deref_path: &std::path::Path = &dir;
+        assert_eq!(deref_path, dir.path());
         let nested = dir.join("a/b/c");
         fs::create_dir_all(&nested).expect("create nested dirs");
         let locked_file = nested.join("state.bin");

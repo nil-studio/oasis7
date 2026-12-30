@@ -99,12 +99,14 @@ async function dispatchDilemmaOption(core, agentId, card, opt, gp, candidateGuar
 
 export function StandingPolicyDilemmaSurface(props) {
   const [openStage, setOpenStage] = createSignal(null);
+  const [confirmRevokeId, setConfirmRevokeId] = createSignal(null);
   const actionStore = createKeyedActionStore();
   let lastAgentId;
   createEffect(() => {
     const nextAgentId = props.agentId;
     if (lastAgentId !== undefined && nextAgentId !== lastAgentId) {
       actionStore.resetScope();
+      setConfirmRevokeId(null);
     }
     lastAgentId = nextAgentId;
   });
@@ -122,10 +124,11 @@ export function StandingPolicyDilemmaSurface(props) {
   const STAGE_EN = { queued: "Queued", executing: "Executing", output_ready: "Output Ready", blocked: "Blocked", settled: "Settled" };
   const PRIORITY_EN = { prior_outcome_unknown: "Prior Outcome Unknown", grant_or_budget_exhausted: "Grant / Budget Exhausted", output_container_or_durability_blocked: "Output / Durability Blocked", guardrail_breached: "Guardrail Breached", immediate_halt: "Immediate Halt" };
   const BLOCKER_EN = { low_power: "Low power", material_shortage: "Material shortage", output_full: "Output full", durability_low: "Low durability" };
-  const priorityText = (code) => (zh() ? PRIORITY_ZH[code] || String(code || "").replace(/_/g, " ") : (PRIORITY_EN[code] || String(code || "").replace(/_/g, " ")));
-  const stageText = (stage) => (zh() ? STAGE_ZH[stage] || stage : (STAGE_EN[stage] || stage));
-  const resourceText = (kind) => (zh() ? RESOURCE_ZH[kind] || kind : formatEnglishMaterialLabel(kind));
-  const blockerText = (code) => (zh() ? BLOCKER_ZH[code] || code : (BLOCKER_EN[code] || String(code || "").replace(/_/g, " ")));
+  const humanizeFallbackCode = (raw) => String(raw || "").replace(/_/g, " ").trim();
+  const priorityText = (code) => (zh() ? PRIORITY_ZH[code] || humanizeFallbackCode(code) : (PRIORITY_EN[code] || humanizeFallbackCode(code)));
+  const stageText = (stage) => (zh() ? STAGE_ZH[stage] || humanizeFallbackCode(stage) : (STAGE_EN[stage] || humanizeFallbackCode(stage)));
+  const resourceText = (kind) => (zh() ? RESOURCE_ZH[kind] || humanizeFallbackCode(kind) : formatEnglishMaterialLabel(kind));
+  const blockerText = (code) => (zh() ? BLOCKER_ZH[code] || humanizeFallbackCode(code) : (BLOCKER_EN[code] || humanizeFallbackCode(code)));
   const isBusyKey = (key) => actionStore.isBusy(key);
   const runSafe = (key, fn) =>
     actionStore.run(key, () => {
@@ -212,37 +215,74 @@ export function StandingPolicyDilemmaSurface(props) {
         </footer>
       </Show>
       <For each={pausedPolicies()}>
-        {(pol) => (
-          <div class="dilemma-paused-bar" data-paused-standing-policy={pol.policy_id}>
-            <div class="dilemma-paused-bar__info">
-              <span class="badge badge--warn">{zh() ? "策略已暂停" : "Policy paused"}</span>
-              <strong class="dilemma-paused-bar__id">{pol.policy_id}</strong>
+        {(pol) => {
+          const isInFlightLocked = () => ["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state);
+          return (
+            <div class="dilemma-paused-bar" data-paused-standing-policy={pol.policy_id}>
+              <div class="dilemma-paused-bar__info">
+                <span class="badge badge--warn">{zh() ? "策略已暂停" : "Policy paused"}</span>
+                <strong class="dilemma-paused-bar__id">{pol.policy_id}</strong>
+              </div>
+              <Show when={isInFlightLocked()}>
+                <p class="feedback-detail" data-testid={`policy-locked-reason-${pol.policy_id}`} role="status">
+                  {zh()
+                    ? "前序策略请求仍待确认或需对账，请先完成原单对账后再恢复或撤销。"
+                    : "A prior policy request is still pending or unconfirmed; reconcile the original request before resuming or revoking."}
+                </p>
+              </Show>
+              <div class="dilemma-paused-bar__actions">
+                <button
+                  type="button"
+                  class="button button--primary"
+                  data-resume-standing-policy={pol.policy_id}
+                  disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
+                  onClick={() => void runSafe(`policy:${pol.policy_id}`, () => resumePaused(pol))}
+                >
+                  {zh() ? "恢复策略" : "Resume policy"}
+                </button>
+                <Show
+                  when={confirmRevokeId() === pol.policy_id}
+                  fallback={
+                    <button
+                      type="button"
+                      class="button button--secondary"
+                      data-revoke-standing-policy={pol.policy_id}
+                      disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
+                      onClick={() => setConfirmRevokeId(pol.policy_id)}
+                    >
+                      {zh() ? "撤销" : "Revoke"}
+                    </button>
+                  }
+                >
+                  <button
+                    type="button"
+                    class="button button--secondary"
+                    data-confirm-revoke-standing-policy={pol.policy_id}
+                    disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
+                    onClick={() => {
+                      setConfirmRevokeId(null);
+                      void runSafe(`policy:${pol.policy_id}`, async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })));
+                    }}
+                  >
+                    {zh() ? "确认撤销" : "Confirm revoke"}
+                  </button>
+                  <button
+                    type="button"
+                    class="button button--secondary"
+                    data-cancel-revoke-standing-policy={pol.policy_id}
+                    disabled={isBusyKey(`policy:${pol.policy_id}`)}
+                    onClick={() => setConfirmRevokeId(null)}
+                  >
+                    {zh() ? "取消" : "Cancel"}
+                  </button>
+                </Show>
+              </div>
             </div>
-            <div class="dilemma-paused-bar__actions">
-              <button
-                type="button"
-                class="button button--primary"
-                data-resume-standing-policy={pol.policy_id}
-                disabled={isBusyKey(`policy:${pol.policy_id}`) || ["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)}
-                onClick={() => void runSafe(`policy:${pol.policy_id}`, () => resumePaused(pol))}
-              >
-                {zh() ? "恢复策略" : "Resume policy"}
-              </button>
-              <button
-                type="button"
-                class="button button--secondary"
-                data-revoke-standing-policy={pol.policy_id}
-                disabled={isBusyKey(`policy:${pol.policy_id}`) || ["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)}
-                onClick={() => void runSafe(`policy:${pol.policy_id}`, async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })))}
-              >
-                {zh() ? "撤销" : "Revoke"}
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        }}
       </For>
       <Show when={actionStore.lastError() || serverErr()}>
-        <p class="dilemma-console__error" role="status" data-dilemma-error>{actionStore.lastError() || serverErr()}</p>
+        <p class="dilemma-console__error" role="alert" data-dilemma-error>{actionStore.lastError() || serverErr()}</p>
       </Show>
       <Show when={folding()}>
         {(f) => (

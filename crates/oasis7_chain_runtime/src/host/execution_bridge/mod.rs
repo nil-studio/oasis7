@@ -468,7 +468,7 @@ pub(super) struct ExecutionCheckpointManifest {
 /// the retained boundary with the live runtime head without exposing the full
 /// manifest or CAS references.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ExecutionCheckpointStatusEvidence {
+pub struct ExecutionCheckpointStatusEvidence {
     pub schema_version: u32,
     pub checkpoint_id: String,
     pub world_id: String,

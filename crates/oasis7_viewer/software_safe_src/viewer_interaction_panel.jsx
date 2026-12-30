@@ -9,7 +9,7 @@ import { AgentTacticalLoadoutCard, StationTopologyLinks, dispatchStagePanToTarge
 import { formatBilingualResourceToken } from "./pixel_world_bilingual_labels.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
-import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
+import { InteractionAdvancedPanels, localizeAssetPolicyToken } from "./viewer_interaction_advanced_panels.jsx";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
@@ -303,14 +303,14 @@ export function InteractionPanel(props) {
   };
   const assetLaneStatusText = () =>
     mainTokenTransferCapability().enabled
-      ? tr(locale(), "仅预览", "preview_only")
-      : mainTokenTransferCapability().code || "blocked";
+      ? tr(locale(), "仅预览", "Preview only")
+      : localizeAssetPolicyToken(mainTokenTransferCapability().code || "blocked", locale());
   const assetLaneDetail = () =>
     mainTokenTransferCapability().enabled
       ? tr(
           locale(),
-          "契约表明这个通道具备 strong_auth 级 main_token_transfer 能力，但观察器这里仍然不会直接暴露转账表单。",
-          "Contract marks main_token_transfer as strong_auth-capable on this lane, but viewer still exposes no transfer form here.",
+          "契约表明该通道支持强认证主代币转账能力，但观察器不会在此直接开放转账表单。",
+          "Contract marks main-token transfer as strong-auth capable on this lane, while the Viewer exposes no transfer form here.",
         )
       : mainTokenTransferCapability().reason;
   const promptSettingsSummary = () =>
@@ -512,7 +512,7 @@ export function InteractionPanel(props) {
                     <div class="feedback-detail" data-testid="interaction-gameplay-receipt-feedback" data-receipt-code={fb().code || ""}>
                       {[
                         fb().action ? `${tr(locale(), "动作", "action")}: ${fb().action}` : null,
-                        fb().code ? `code=${fb().code}` : null,
+                        fb().code ? tr(locale(), `状态码：${fb().code}`, `Code: ${fb().code}`) : null,
                         fb().reason || fb().effect || null,
                       ].filter(Boolean).join(" · ")}
                     </div>

@@ -573,3 +573,22 @@ it.each(["changeOwnerEpoch", "changeTaskFence"])("checks the signed player and r
  await expect(entry.verifyFirstDelegation(ready)).rejects.toMatchObject({ code: "owner_original_scope_changed" });
  expect(f.calls.some(call => call.body?.operation?.kind === "submit")).toBe(false);
 });
+
+it("reuses verified participant, task and goal terminal replies on inspect() even when historical lookup returns HTTP 202 after redeploy", async () => {
+ const f = fixture();
+ expect(await f.create().prepare({ goal: "Build a smelter", consent: true })).toMatchObject({ state: "ready", agentId: "canonical-agent", taskId: "canonical-task" });
+ const lookupCallsBefore = f.calls.filter((call) => call.path === "/participant/lookup" || (call.path === "/entry-owner/control" && call.body?.operation?.kind === "lookup")).length;
+ const fetchImpl = vi.fn(async (url, options) => {
+  if (String(url).endsWith("/participant/lookup")) {
+   return new Response(JSON.stringify({ api_version: 2, ok: false, error_code: "operation_pending" }), { status: 202 });
+  }
+  if (String(url).endsWith("/entry-owner/control") && JSON.parse(options?.body || "{}")?.operation?.kind === "lookup") {
+   return new Response(JSON.stringify({ api_version: 2, ok: false, error_code: "operation_pending" }), { status: 202 });
+  }
+  return f.fetchImpl(url, options);
+ });
+ expect(await f.create({ fetchImpl }).inspect()).toMatchObject({ state: "ready", agentId: "canonical-agent", taskId: "canonical-task" });
+ const lookupCallsAfter = f.calls.filter((call) => call.path === "/participant/lookup" || (call.path === "/entry-owner/control" && call.body?.operation?.kind === "lookup")).length;
+ expect(lookupCallsAfter).toBe(lookupCallsBefore);
+ expect(fetchImpl.mock.calls.some(([url]) => String(url).endsWith("/participant/lookup"))).toBe(false);
+});

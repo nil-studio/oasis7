@@ -5,15 +5,10 @@ import { Badge } from "./viewer_ui_primitives.jsx";
 import { AgentClaimChoiceCard } from "./agent_claim_choice_card.jsx";
 import { createViewerAgentClaimDisplayModel } from "./viewer_agent_claim_display_model.js";
 import {
-  gameplayActionBlockedReasonId,
   gameplayActionButtonBusyAttrs,
   gameplayActionButtonClass,
-  gameplayActionButtonDisabled,
-  gameplayActionDetail,
-  gameplayActionDisabledReason,
   gameplayActionDisplayLabel,
   gameplayActionPendingFor,
-  gameplayActionTestId,
 } from "./viewer_gameplay_action_helpers.js";
 
 function uiLocale() {
@@ -24,8 +19,6 @@ function uiLocale() {
 const {
   buildAgentClaimAction,
   buildAgentClaimTargets,
-  hasAgentClaimSessionBoundary,
-  hasExecutableAgentClaim,
   publishedClaimChoiceCandidates,
   slot1ClaimChoiceQuote,
 } = createViewerAgentClaimDisplayModel({ state: core.state, tr });
@@ -129,10 +122,18 @@ export function AgentClaimPanel(props) {
           </select>
         </div>
       </div>
+      <Show when={disabledReason()}>
+        {(reasonText) => (
+          <div id="agent-claim-disabled-reason" class="feedback-detail" data-testid="agent-claim-disabled-reason" role="status">
+            {reasonText()}
+          </div>
+        )}
+      </Show>
       <div class="toolbar">
         <button
           class={gameplayActionButtonClass(claimAction())}
           aria-busy={gameplayActionButtonBusyAttrs(claimAction())}
+          aria-describedby={disabledReason() ? "agent-claim-disabled-reason" : undefined}
           disabled={Boolean(disabledReason()) || gameplayActionPendingFor(claimAction())}
           onClick={() => {
             const action = claimAction();

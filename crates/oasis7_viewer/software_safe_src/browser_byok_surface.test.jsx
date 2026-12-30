@@ -356,3 +356,28 @@ it("reports a resolved paused device model run with bounded actionable guidance"
   expect(session.start).toHaveBeenCalledOnce();
   expect(view.queryByLabelText("Inference API key")).toBeNull();
 });
+
+it("clears stale alerts on clean state transitions and disables recover while stopped or unprepared", async () => {
+  let listener, snapshot = { phase: "unprepared", ready: false, code: null };
+  const session = {
+    snapshot: () => snapshot,
+    subscribe: (cb) => { listener = cb; return () => {}; },
+    stop: vi.fn(() => { snapshot = { phase: "stopped", ready: false, code: "stopped" }; listener(); }),
+    dispose: vi.fn(),
+    prepare: vi.fn(async () => { snapshot = { phase: "inspected", ready: false, code: null, fence: { world_id: "w", owner_binding: "o", agent_id: "agent", task_id: "t" } }; listener(); return snapshot; }),
+    recover: vi.fn(async () => true),
+  };
+  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key" }} accountId="account"
+    agentId="agent" ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createSession={() => session} />);
+  const recoverButton = await view.findByRole("button", { name: "Look up original operations" });
+  expect(recoverButton).toBeDisabled();
+  snapshot = { phase: "blocked", ready: false, code: "recovery_required" };
+  listener();
+  await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("code=recovery_required"));
+  expect(recoverButton).toBeEnabled();
+  fireEvent.click(view.getByRole("button", { name: "Inspect current task" }));
+  await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
+  expect(recoverButton).toBeEnabled();
+  fireEvent.click(view.getByRole("button", { name: "Stop new decisions" }));
+  await waitFor(() => expect(recoverButton).toBeDisabled());
+});

@@ -5,7 +5,7 @@ pub(super) use participant_authority::{
     validate as validate_local_participant_options,
 };
 #[path = "cli_contract.rs"]
-pub(super) mod cli_contract;
+pub mod cli_contract;
 use cli_contract::parse_required_value;
 #[path = "cli_provider_validation.rs"]
 mod provider_validation;
@@ -34,16 +34,16 @@ use super::distfs_probe_runtime::{DistfsProbeRuntimeConfig, parse_distfs_probe_r
 use super::runtime_file_io::{sha256_dir_tree_hex, sha256_file_hex};
 
 #[path = "cli_help.rs"]
-pub(super) mod cli_help;
+pub mod cli_help;
 pub(super) use cli_help::print_help;
 #[path = "cli_default.rs"]
 mod cli_default;
 
-pub(super) const DEFAULT_NODE_ID: &str = "viewer-live-node";
-pub(super) const DEFAULT_WORLD_ID: &str = "oasis7-unified-world-v1";
-pub(super) const DEFAULT_STATUS_BIND: &str = "127.0.0.1:5121";
+pub const DEFAULT_NODE_ID: &str = "viewer-live-node";
+pub const DEFAULT_WORLD_ID: &str = "oasis7-unified-world-v1";
+pub const DEFAULT_STATUS_BIND: &str = "127.0.0.1:5121";
 pub(super) const DEFAULT_CONFIG_FILE: &str = "config.toml";
-pub(super) const DEFAULT_REPLICATION_NETWORK_LISTEN: &str = "/ip4/127.0.0.1/tcp/0";
+pub const DEFAULT_REPLICATION_NETWORK_LISTEN: &str = "/ip4/127.0.0.1/tcp/0";
 pub(super) const DEFAULT_NODE_TICK_MS: u64 = 200;
 pub(super) const DEFAULT_REWARD_RUNTIME_STATE_FILE: &str = "reward-runtime-state.json";
 pub(super) const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_STATE_FILE: &str =
@@ -57,13 +57,13 @@ pub(super) const DEFAULT_LOCAL_TEST_PROVIDER_OWNER_BINDING: &str = "local-test-o
 pub(super) const DEFAULT_LOCAL_TEST_PROVIDER_SESSION_MODE: &str = "hosted_public_join";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TrafficProfile {
+pub enum TrafficProfile {
     Default,
     TriadLowTraffic,
 }
 
 impl TrafficProfile {
-    pub(super) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::TriadLowTraffic => "triad_low_traffic",
@@ -90,7 +90,7 @@ impl FromStr for TrafficProfile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct CliOptions {
+pub struct CliOptions {
     pub node_id: String,
     pub world_id: String,
     pub status_bind: String,
@@ -183,7 +183,7 @@ pub(super) struct CliOptions {
     pub p2p_node_role_explicit: bool,
 }
 
-pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
+pub fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
     let mut options = CliOptions::default();
     let mut iter = args.peekable();
     let mut seen = std::collections::BTreeSet::new();
@@ -680,7 +680,7 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
     Ok(options)
 }
 
-pub(super) fn validate_effective_options(options: &CliOptions) -> Result<(), String> {
+pub fn validate_effective_options(options: &CliOptions) -> Result<(), String> {
     parse_host_port(options.status_bind.as_str(), "--status-bind")?;
     if options.node_id.trim().is_empty() {
         return Err("--node-id requires a non-empty value".to_string());
@@ -1054,7 +1054,7 @@ pub(super) fn normalize_p2p_metadata_label(raw: &str, flag: &str) -> Result<Stri
     Ok(normalized)
 }
 
-pub(super) fn parse_validator_spec(raw: &str) -> Result<PosValidator, String> {
+pub fn parse_validator_spec(raw: &str) -> Result<PosValidator, String> {
     let (validator_id, stake_text) = raw
         .rsplit_once(':')
         .ok_or_else(|| "--node-validator requires <validator_id:stake>".to_string())?;
@@ -1073,9 +1073,7 @@ pub(super) fn parse_validator_spec(raw: &str) -> Result<PosValidator, String> {
     })
 }
 
-pub(super) fn parse_validator_signer_public_key_spec(
-    raw: &str,
-) -> Result<(String, String), String> {
+pub fn parse_validator_signer_public_key_spec(raw: &str) -> Result<(String, String), String> {
     let (validator_id, public_key_hex) = raw.rsplit_once(':').ok_or_else(|| {
         "--node-validator-signer-public-key requires <validator_id:public_key_hex>".to_string()
     })?;

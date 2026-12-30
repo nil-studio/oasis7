@@ -337,6 +337,9 @@ class AntiRegressionHygieneTests(unittest.TestCase):
                 ],
             )
             # Also confirm check-rust-hygiene.py CLI fails with exit code 1 on these violations.
+            joined_errs = "\n".join(errs)
+            self.assertIn("oasis7_test_support::TestTempDir::new", joined_errs)
+            self.assertIn("oasis7_test_support::{TestLatch, StepGate, poll_until}", joined_errs)
             rc = rust_hygiene.main(["--repo-root", str(root), "--base", base_sha, "--head", head_sha])
             self.assertEqual(rc, 1)
 

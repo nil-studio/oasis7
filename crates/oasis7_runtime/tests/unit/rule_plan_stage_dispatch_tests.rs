@@ -292,3 +292,6 @@ fn unactivated_world_resolves_all_native_and_carrier_without_binding_fails_close
     };
     assert!(resolve_binding_stage_authority(&carrier_manifest, None).is_err());
 }
+
+#[path = "ordered_rule_candidate_tests.rs"]
+mod ordered_candidates;
