@@ -111,16 +111,7 @@ impl ProtoDistributedDht<WorldError> for CachedDht {
     ) -> Result<(), WorldError> {
         self.inner
             .publish_provider(world_id, content_hash, provider_id)?;
-        let record = ProviderRecord {
-            provider_id: provider_id.to_string(),
-            last_seen_ms: now_ms(),
-            storage_total_bytes: None,
-            storage_available_bytes: None,
-            uptime_ratio_per_mille: None,
-            challenge_pass_ratio_per_mille: None,
-            load_ratio_per_mille: None,
-            p50_read_latency_ms: None,
-        };
+        let record = bare_provider_record(provider_id, now_ms());
         self.store.put_provider(world_id, content_hash, record)
     }
 
@@ -194,6 +185,19 @@ fn is_within_ttl(record_ts_ms: i64, now_ms: i64, ttl_ms: i64) -> bool {
 
 fn now_ms() -> i64 {
     super::util::unix_now_ms_i64()
+}
+
+fn bare_provider_record(provider_id: &str, last_seen_ms: i64) -> ProviderRecord {
+    ProviderRecord {
+        provider_id: provider_id.to_string(),
+        last_seen_ms,
+        storage_total_bytes: None,
+        storage_available_bytes: None,
+        uptime_ratio_per_mille: None,
+        challenge_pass_ratio_per_mille: None,
+        load_ratio_per_mille: None,
+        p50_read_latency_ms: None,
+    }
 }
 
 #[cfg(test)]
@@ -281,6 +285,25 @@ mod tests {
         }
     }
 
+    fn test_cache_config(provider_ttl_ms: i64, head_ttl_ms: i64) -> DhtCacheConfig {
+        DhtCacheConfig {
+            provider_ttl_ms,
+            head_ttl_ms,
+            max_providers_per_content: 8,
+        }
+    }
+
+    fn sample_head(height: u64) -> WorldHeadAnnounce {
+        WorldHeadAnnounce {
+            world_id: "w1".to_string(),
+            height,
+            block_hash: format!("b{height}"),
+            state_root: format!("s{height}"),
+            timestamp_ms: height as i64,
+            signature: "sig".to_string(),
+        }
+    }
+
     #[test]
     fn cached_dht_prefers_cached_providers() {
         let inner = Arc::new(InMemoryDht::new());
@@ -289,30 +312,9 @@ mod tests {
             .expect("publish provider");
 
         let store = Arc::new(TestIndexStore::default());
-        store.insert_provider(
-            "w1",
-            "hash",
-            ProviderRecord {
-                provider_id: "peer-1".to_string(),
-                last_seen_ms: now_ms(),
-                storage_total_bytes: None,
-                storage_available_bytes: None,
-                uptime_ratio_per_mille: None,
-                challenge_pass_ratio_per_mille: None,
-                load_ratio_per_mille: None,
-                p50_read_latency_ms: None,
-            },
-        );
+        store.insert_provider("w1", "hash", bare_provider_record("peer-1", now_ms()));
 
-        let cache = CachedDht::new(
-            inner,
-            store,
-            DhtCacheConfig {
-                provider_ttl_ms: 60_000,
-                head_ttl_ms: 60_000,
-                max_providers_per_content: 8,
-            },
-        );
+        let cache = CachedDht::new(inner, store, test_cache_config(60_000, 60_000));
 
         let providers = cache.get_providers("w1", "hash").expect("providers");
         assert_eq!(providers.len(), 1);
@@ -327,30 +329,9 @@ mod tests {
             .expect("publish provider");
 
         let store = Arc::new(TestIndexStore::default());
-        store.insert_provider(
-            "w1",
-            "hash",
-            ProviderRecord {
-                provider_id: "peer-1".to_string(),
-                last_seen_ms: 0,
-                storage_total_bytes: None,
-                storage_available_bytes: None,
-                uptime_ratio_per_mille: None,
-                challenge_pass_ratio_per_mille: None,
-                load_ratio_per_mille: None,
-                p50_read_latency_ms: None,
-            },
-        );
+        store.insert_provider("w1", "hash", bare_provider_record("peer-1", 0));
 
-        let cache = CachedDht::new(
-            inner,
-            store.clone(),
-            DhtCacheConfig {
-                provider_ttl_ms: 1,
-                head_ttl_ms: 60_000,
-                max_providers_per_content: 8,
-            },
-        );
+        let cache = CachedDht::new(inner, store.clone(), test_cache_config(1, 60_000));
 
         let providers = cache.get_providers("w1", "hash").expect("providers");
         assert!(!providers.is_empty());
@@ -365,35 +346,13 @@ mod tests {
         let inner = Arc::new(InMemoryDht::new());
         let store = Arc::new(TestIndexStore::default());
 
-        let cached_head = WorldHeadAnnounce {
-            world_id: "w1".to_string(),
-            height: 1,
-            block_hash: "b1".to_string(),
-            state_root: "s1".to_string(),
-            timestamp_ms: 1,
-            signature: "sig".to_string(),
-        };
+        let cached_head = sample_head(1);
         store.insert_head(cached_head.clone(), now_ms());
 
-        let fresh_head = WorldHeadAnnounce {
-            world_id: "w1".to_string(),
-            height: 2,
-            block_hash: "b2".to_string(),
-            state_root: "s2".to_string(),
-            timestamp_ms: 2,
-            signature: "sig".to_string(),
-        };
+        let fresh_head = sample_head(2);
         inner.put_world_head("w1", &fresh_head).expect("put head");
 
-        let cache = CachedDht::new(
-            inner,
-            store,
-            DhtCacheConfig {
-                provider_ttl_ms: 60_000,
-                head_ttl_ms: 60_000,
-                max_providers_per_content: 8,
-            },
-        );
+        let cache = CachedDht::new(inner, store, test_cache_config(60_000, 60_000));
 
         let head = cache.get_world_head("w1").expect("head");
         assert_eq!(head, Some(cached_head));
@@ -404,35 +363,13 @@ mod tests {
         let inner = Arc::new(InMemoryDht::new());
         let store = Arc::new(TestIndexStore::default());
 
-        let cached_head = WorldHeadAnnounce {
-            world_id: "w1".to_string(),
-            height: 1,
-            block_hash: "b1".to_string(),
-            state_root: "s1".to_string(),
-            timestamp_ms: 1,
-            signature: "sig".to_string(),
-        };
+        let cached_head = sample_head(1);
         store.insert_head(cached_head, 0);
 
-        let fresh_head = WorldHeadAnnounce {
-            world_id: "w1".to_string(),
-            height: 3,
-            block_hash: "b3".to_string(),
-            state_root: "s3".to_string(),
-            timestamp_ms: 3,
-            signature: "sig".to_string(),
-        };
+        let fresh_head = sample_head(3);
         inner.put_world_head("w1", &fresh_head).expect("put head");
 
-        let cache = CachedDht::new(
-            inner,
-            store.clone(),
-            DhtCacheConfig {
-                provider_ttl_ms: 60_000,
-                head_ttl_ms: 1,
-                max_providers_per_content: 8,
-            },
-        );
+        let cache = CachedDht::new(inner, store.clone(), test_cache_config(60_000, 1));
 
         let head = cache.get_world_head("w1").expect("head");
         assert_eq!(head, Some(fresh_head.clone()));
@@ -448,14 +385,7 @@ mod tests {
         inner
             .publish_provider("w1", "hash", "fresh-peer")
             .expect("publish provider");
-        let fresh_head = WorldHeadAnnounce {
-            world_id: "w1".to_string(),
-            height: 7,
-            block_hash: "b7".to_string(),
-            state_root: "s7".to_string(),
-            timestamp_ms: 7,
-            signature: "sig".to_string(),
-        };
+        let fresh_head = sample_head(7);
         inner.put_world_head("w1", &fresh_head).expect("put head");
 
         let future_ts = now_ms().saturating_add(10 * 60 * 1000);
@@ -463,52 +393,16 @@ mod tests {
         store.insert_provider(
             "w1",
             "hash",
-            ProviderRecord {
-                provider_id: "future-skewed-peer".to_string(),
-                last_seen_ms: future_ts,
-                storage_total_bytes: None,
-                storage_available_bytes: None,
-                uptime_ratio_per_mille: None,
-                challenge_pass_ratio_per_mille: None,
-                load_ratio_per_mille: None,
-                p50_read_latency_ms: None,
-            },
+            bare_provider_record("future-skewed-peer", future_ts),
         );
         store.insert_provider(
             "w1",
             "hash",
-            ProviderRecord {
-                provider_id: "extreme-min-peer".to_string(),
-                last_seen_ms: i64::MIN,
-                storage_total_bytes: None,
-                storage_available_bytes: None,
-                uptime_ratio_per_mille: None,
-                challenge_pass_ratio_per_mille: None,
-                load_ratio_per_mille: None,
-                p50_read_latency_ms: None,
-            },
+            bare_provider_record("extreme-min-peer", i64::MIN),
         );
-        store.insert_head(
-            WorldHeadAnnounce {
-                world_id: "w1".to_string(),
-                height: 1,
-                block_hash: "b1".to_string(),
-                state_root: "s1".to_string(),
-                timestamp_ms: 1,
-                signature: "sig".to_string(),
-            },
-            future_ts,
-        );
+        store.insert_head(sample_head(1), future_ts);
 
-        let cache = CachedDht::new(
-            inner,
-            store,
-            DhtCacheConfig {
-                provider_ttl_ms: 60_000,
-                head_ttl_ms: 60_000,
-                max_providers_per_content: 8,
-            },
-        );
+        let cache = CachedDht::new(inner, store, test_cache_config(60_000, 60_000));
 
         let providers = cache.get_providers("w1", "hash").expect("providers");
         assert_eq!(providers.len(), 1);
