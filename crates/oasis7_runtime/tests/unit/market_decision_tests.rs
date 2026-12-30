@@ -136,6 +136,11 @@ fn prepared_market_cancels_a_winner_and_commits_only_the_new_quote() {
     }
 }
 
+fn remaining<C: FnMut() -> bool>(ctx: &ControlPageContext<'_, C>) -> (u64, u64) {
+    let work = ctx.work.as_ref().unwrap();
+    (work.visits_remaining, work.bytes_remaining)
+}
+
 #[test]
 fn paged_market_selects_under_the_original_read_budget() {
     let Some(mut vm) = Sandbox::load() else {
@@ -155,11 +160,25 @@ fn paged_market_selects_under_the_original_read_budget() {
             let stocks = Stocks::new();
             let chosen = frame
                 .contribute(|ctx| {
+                    let start = remaining(ctx);
+                    let native = frame
+                        .matching_market_sale("hash", &stocks, MAX, ctx, &mut NativeBidRule)?
+                        .unwrap();
+                    let mid = remaining(ctx);
+                    assert_eq!(native.value(), &sale_event("b", 1));
+                    drop(native);
                     let mut rule = GuestRule {
                         call: |_: &mut ControlPageContext<'_, _>, probe: &Probe| vm.call(probe),
                         invalid,
                     };
-                    frame.matching_market_sale("hash", &stocks, MAX, ctx, &mut rule)
+                    let result = frame.matching_market_sale("hash", &stocks, MAX, ctx, &mut rule)?;
+                    // Compare only the original control-page reads and event.
+                    // These sandbox calls have their own separate fuel limit.
+                    let end = remaining(ctx);
+                    assert!(mid.0 < start.0 && mid.1 < start.1);
+                    assert_eq!(start.0 - mid.0, mid.0 - end.0);
+                    assert_eq!(start.1 - mid.1, mid.1 - end.1);
+                    Ok::<_, PagedActionError>(result)
                 })
                 .unwrap()
                 .unwrap();
@@ -238,5 +257,53 @@ fn interrupted_or_invalid_market_replies_cannot_expose_a_prefix() {
         );
         assert!(result.is_err());
         assert_eq!(calls, 5);
+    }
+}
+
+#[test]
+fn missing_payer_and_unadmitted_legacy_orders_fail_closed() {
+    let Some(mut vm) = Sandbox::load() else {
+        return;
+    };
+    let mut forged = GuestRule {
+        call: |_: &mut (), probe: &Probe| {
+            let mut out = vm.call(probe)?;
+            if out.emits[0].payload == "keep" {
+                out.emits[0].payload = serde_json::json!({"replace": {"price": 5}});
+            }
+            Ok(out)
+        },
+        invalid,
+    };
+    let rows = [bid("absent", 1)];
+    let result = listing().matching_bid_with(
+        &rows,
+        &mut (),
+        |_, _| Ok(()),
+        |_, _, _| Ok(None),
+        &mut forged,
+    );
+    assert!(result.is_err());
+
+    // #11608: a historical row can fail at a different point than today's
+    // native admission. Never reinterpret an invalid guest reply as a skip.
+    let mut rule = GuestRule {
+        call: |vm: &mut Sandbox, probe: &Probe| vm.call(probe),
+        invalid,
+    };
+    for (ask, offer, order) in [(0, 5, 1), (5, 0, 1), (5, 5, 0)] {
+        let mut item = listing();
+        item.price_amount = ask;
+        let mut row = bid("a", order);
+        row.price_amount = offer;
+        let rows = [row];
+        let result = item.matching_bid_with(
+            &rows,
+            &mut vm,
+            |_, _| Ok(()),
+            |_, _, _| unreachable!("invalid input must not request a balance"),
+            &mut rule,
+        );
+        assert!(result.is_err());
     }
 }

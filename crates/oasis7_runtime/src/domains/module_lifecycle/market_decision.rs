@@ -73,6 +73,10 @@ impl Probe {
         if matches!(self.balance, Balance::Unread) {
             return (emit.payload == "need_balance").then_some(true);
         }
+        // A missing payer cannot be bound to either leg of a sale.
+        if matches!(self.balance, Balance::Missing) {
+            return None;
+        }
         let envelope = emit.payload.as_object()?;
         let replacement = envelope.get("replace")?.as_object()?;
         (envelope.len() == 1
