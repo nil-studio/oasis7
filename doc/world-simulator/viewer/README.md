@@ -1,6 +1,6 @@
 # `world-simulator/viewer` 热点子域入口
 
-更新时间: 2026-11-06
+更新时间: 2026-12-29
 
 ## 从这里开始
 - 想直接操作 UI/UE 设计目标：有权限时打开[私有评审预览](https://oasis7-uiue-review-5527.chirpy-perch-3196.chatgpt.site)，或按[仓库原型与走查方法](viewer-page-module-design-2026-06-18.design.md#uiux-interactive-prototype)在本机打开。进入与指导、Prompt 恢复、首局生产共用一套界面，可切换中英文、长文和指定缺译情境。预览地址可以更新，用其 [source.json](https://oasis7-uiue-review-5527.chirpy-perch-3196.chatgpt.site/source.json) 核对源提交和资源哈希；实际浏览器记录归 [#5527](https://github.com/nil-studio/oasis7/issues/5527) 及对应 PR。原生 IME、辅助技术和生产功能另验。
@@ -16,7 +16,7 @@
 - 想执行 Viewer、走 Web 闭环、看命令或手工步骤：先读 `viewer-manual.manual.md`
 - 想确认正式浏览器主入口、`viewer` / `software_safe` 兼容边界或弱机/CI 默认路径：先读 `viewer-web-entry-compatibility.prd.md`
 - 想确认 Viewer 前端 `js/html/jsx` 文件何时拆分、怎么抽组件/模块、generated artifact 与 compat alias 怎么评审：先读 `viewer-frontend-structure-standard.prd.md`
-- 想确认 `legacy_core.js` 拆分边界、`viewer.js` / `software_safe.js` canonical/compat 关系，或 `pixel-world-bridge` generated runtime 真值：先读 `viewer-web-build-truth.prd.md`
+- 想确认 `legacy_core.js` 拆分边界、已退役 `software_safe.js` compat 边界（源码真值位于 `crates/oasis7_viewer/software_safe_src/`，受 `crates/oasis7_viewer/scripts/frontend-structure-audit.mjs` 与 `crates/oasis7_viewer/scripts/viewer-module-binding-audit.mjs` 950 行软棘轮门禁保护），或 `pixel-world-bridge` generated runtime 真值：先读 `viewer-web-build-truth.prd.md`
 - 想确认 pixel-world 稀疏快照下的 agent 派生坐标、关系线与 rendered DOM 定位：先读 `viewer-pixel-world-semantic-positioning.prd.md`
 - 想确认 pixel-world Fragment terrain、Location 逻辑锚点与缩放 LOD 分层：先读 `viewer-pixel-world-fragment-lod.prd.md`
 - 想确认 pixel-world 面向商业化游戏首屏如何呈现目标、下一步、玩家杠杆与诊断降噪：先读 `viewer-pixel-world-player-readable-rendering.prd.md`
@@ -39,9 +39,9 @@
 - 治理前快照（`scripts/doc-inventory-report.sh`，2026-04-17）:
   - `doc/world-simulator/viewer/`: 296 份 Markdown
   - `doc/world-simulator/`: 549 份 Markdown
-- 当前复算（`scripts/doc-inventory-report.sh`，2026-07-03）:
-  - `doc/world-simulator/viewer/`: 199 份 Markdown
-  - `doc/world-simulator/`: 457 份 Markdown
+- 当前复算（`scripts/doc-inventory-report.sh`，2026-12-29）:
+  - `doc/world-simulator/viewer/`: 48 份 Markdown
+  - `doc/world-simulator/`: 113 份 Markdown
 - 当前子域属于仓库最高密度热点路径；治理目标是持续压缩首读路径，并在证据链完整时删除不再承载当前入口语义的旧专题。
 
 ## 首读主题簇
