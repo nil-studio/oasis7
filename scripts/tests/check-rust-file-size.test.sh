@@ -206,4 +206,96 @@ if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/non
 fi
 grep -q $'include_target\tcrates/demo/src/lib.rs\t../../_templates/m4_factory_module_template.rs' "$tmp_dir/non-wasm-caller.out"
 
+git reset -q --hard HEAD
+
+# 9. Incremental 950-line soft ratchet blocks crossing 950 lines while allowing <= 950 lines.
+base_sha=$(git rev-parse HEAD)
+python3 - <<'PY'
+from pathlib import Path
+
+Path("crates/demo/src/lib.rs").write_text(
+    "".join(f"// line {i}\n" for i in range(950)),
+    encoding="utf-8",
+)
+PY
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" --base "$base_sha" --head HEAD >"$tmp_dir/soft-950-ok.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/soft-950-ok.out"
+
+python3 - <<'PY'
+from pathlib import Path
+
+Path("crates/demo/src/lib.rs").write_text(
+    "".join(f"// line {i}\n" for i in range(951)),
+    encoding="utf-8",
+)
+PY
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" OASIS7_PRODUCT_DOC_BASE="$base_sha" OASIS7_PRODUCT_DOC_HEAD="HEAD" "$script_path" >"$tmp_dir/soft-951-fail.out" 2>&1; then
+  echo "expected crossing 950-line soft ceiling to fail" >&2
+  exit 1
+fi
+grep -q $'soft_limit_crossed\tcrates/demo/src/lib.rs\t1->951' "$tmp_dir/soft-951-fail.out"
+git reset -q --hard HEAD
+
+# 10. Pre-existing legacy >950-line file may shrink or be pure-renamed, but may not grow.
+python3 - <<'PY'
+from pathlib import Path
+
+Path("crates/demo/src/legacy_big.rs").write_text(
+    "pub fn legacy_packed() -> i32 { let a = 1; let b = 2; let c = 3; let d = 4; let e = 5; a + b + c + d + e }\n"
+    + "".join(f"// legacy {i}\n" for i in range(1049)),
+    encoding="utf-8",
+)
+PY
+git add crates/demo/src/legacy_big.rs
+git commit -q -m "seed legacy 1050-line file"
+legacy_base=$(git rev-parse HEAD)
+
+python3 - <<'PY'
+from pathlib import Path
+
+Path("crates/demo/src/legacy_big.rs").write_text(
+    "".join(f"// legacy {i}\n" for i in range(1040)),
+    encoding="utf-8",
+)
+PY
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" --base "$legacy_base" --head HEAD >"$tmp_dir/legacy-shrink-ok.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/legacy-shrink-ok.out"
+git reset -q --hard "$legacy_base"
+
+git mv crates/demo/src/legacy_big.rs crates/demo/src/legacy_renamed.rs
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" --base "$legacy_base" --head HEAD >"$tmp_dir/legacy-rename-ok.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/legacy-rename-ok.out"
+git reset -q --hard "$legacy_base"
+
+python3 - <<'PY'
+from pathlib import Path
+
+Path("crates/demo/src/legacy_big.rs").write_text(
+    "".join(f"// legacy {i}\n" for i in range(1051)),
+    encoding="utf-8",
+)
+PY
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" --base "$legacy_base" --head HEAD >"$tmp_dir/legacy-grow-fail.out" 2>&1; then
+  echo "expected growing legacy >950-line file to fail" >&2
+  exit 1
+fi
+grep -q $'soft_ratchet_growth\tcrates/demo/src/legacy_big.rs\t1050->1051' "$tmp_dir/legacy-grow-fail.out"
+git reset -q --hard "$legacy_base"
+
+# 11. Single-line multi-statement cramming (>= 5 top/brace-level semicolons) fails, while [T; N] arrays pass.
+cat >crates/demo/src/lib.rs <<'RS'
+pub fn arrays(a: [u8; 4], b: [u8; 4], c: [u8; 4], d: [u8; 4], e: [u8; 4]) -> usize { a.len() + b.len() + c.len() + d.len() + e.len() }
+RS
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" --base "$legacy_base" --head HEAD >"$tmp_dir/arrays-ok.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/arrays-ok.out"
+
+cat >crates/demo/src/lib.rs <<'RS'
+pub fn packed() -> i32 { let a = 1; let b = 2; let c = 3; let d = 4; let e = 5; a + b + c + d + e }
+RS
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" --base "$legacy_base" --head HEAD >"$tmp_dir/packed-fail.out" 2>&1; then
+  echo "expected single-line multi-statement cramming to fail" >&2
+  exit 1
+fi
+grep -q $'dense_line_packing\tcrates/demo/src/lib.rs:1\tsemicolons=5' "$tmp_dir/packed-fail.out"
+
 echo "check-rust-file-size.test: OK"
