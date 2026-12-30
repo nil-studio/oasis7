@@ -112,22 +112,6 @@ pub(crate) fn execute(
     execute_with_options(store, immutable, password, false, false)
 }
 
-#[allow(dead_code)] // keep(dead_code): retained internal helper signature for existing cold-entry callers
-pub(crate) fn execute_with_starter_override(
-    store: &OwnerControlStore,
-    immutable: &ImmutablePlan,
-    password: &[u8],
-    allow_skip_blocked_starter: bool,
-) -> Result<Value, String> {
-    execute_with_options(
-        store,
-        immutable,
-        password,
-        allow_skip_blocked_starter,
-        false,
-    )
-}
-
 pub(crate) fn execute_with_options(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,
@@ -215,9 +199,15 @@ pub(crate) fn execute_with_options(
     if !confirmed(store, &ops[2])? {
         start(store, &ops[2])?;
         // Initial tick runs `register_detailed`; subsequent in-process pending
-        // polls run strictly read-only `query_original_detailed`.
+        // polls run read-only `query_original_detailed`, escalating only if an
+        // expired volatile slot retired to `state == "unknown"`.
         let participant_step = if readonly_participant_poll {
-            client.query_original_detailed(&ops[2], &ops[1])
+            match client.query_original_detailed(&ops[2], &ops[1]) {
+                Ok(progress) if progress.state == "unknown" => {
+                    client.register_detailed(&ops[2], &ops[1])
+                }
+                other => other,
+            }
         } else {
             client.register_detailed(&ops[2], &ops[1])
         };
