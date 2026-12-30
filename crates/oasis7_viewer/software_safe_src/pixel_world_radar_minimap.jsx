@@ -1,3 +1,4 @@
+import { computeWheelZoomFactor, isNonPrimaryMousePointer, mapLetterboxedSvgPoint } from "./pixel_world_camera_gesture.js";
 import { tr, trPlural } from "./viewer_i18n.js";
 import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
@@ -70,24 +71,34 @@ export function PixelWorldRadarSvg(props) {
     props.onPanToRatio(clamp(Number(pos.x_cm) / bw, 0, 1), clamp(Number(pos.y_cm) / bd, 0, 1));
   };
 
-  let radarDragging = false, suppressBackdropClick = false;
-  const endRadarDrag = (e) => { radarDragging = false; if (e?.pointerId != null) { try { e.currentTarget?.releasePointerCapture?.(e.pointerId); } catch {} } };
+  let activeRadarPointerId = null, suppressBackdropClick = false;
+  const endRadarDrag = (e) => {
+    if (activeRadarPointerId === null || (e?.pointerId != null && e.pointerId !== activeRadarPointerId)) return;
+    const pid = activeRadarPointerId;
+    activeRadarPointerId = null;
+    if (e?.type !== "pointerup") suppressBackdropClick = false;
+    if (pid != null && e?.type !== "lostpointercapture") {
+      try { e?.currentTarget?.releasePointerCapture?.(pid); } catch {}
+    }
+  };
   const panFromSvgPointer = (event, svg) => {
     if (typeof props.onPanToRatio !== "function" || !svg) return;
-    const rect = svg.getBoundingClientRect?.();
-    const width = rect?.width > 0 ? rect.width : 200;
-    const height = rect?.height > 0 ? rect.height : 106;
-    const svgX = ((event.clientX - (rect?.left || 0)) / width) * 200;
-    const svgY = ((event.clientY - (rect?.top || 0)) / height) * 106;
+    const { svgX, svgY } = mapLetterboxedSvgPoint(event.clientX, event.clientY, svg.getBoundingClientRect?.(), 200, 106);
     props.onPanToRatio(clamp((svgX - 12) / (200 - 24), 0, 1), clamp((svgY - 12) / (106 - 24), 0, 1));
   };
-  const handleBackdropClick = (event) => { if (suppressBackdropClick) { suppressBackdropClick = false; return; } if (!event.target?.closest?.('.pixel-world-radar-svg__node')) panFromSvgPointer(event, event.currentTarget); };
+  const handleBackdropClick = (event) => {
+    if (isNonPrimaryMousePointer(event)) return;
+    if (suppressBackdropClick) { suppressBackdropClick = false; return; }
+    if (!event.target?.closest?.('.pixel-world-radar-svg__node')) panFromSvgPointer(event, event.currentTarget);
+  };
   const handleRadarWheel = (event) => {
     if (typeof props.onSetZoom !== "function") return;
+    const factor = computeWheelZoomFactor(event, 1.15, 0.87);
+    if (factor === null) return;
     event.preventDefault();
     const cap = maxRadarZoom();
     const cur = clamp(Number(props.cameraState?.()?.zoom) || 1, 0.5, cap);
-    props.onSetZoom(Number(clamp(cur * (event.deltaY < 0 ? 1.15 : 0.87), 0.5, cap).toFixed(3)));
+    props.onSetZoom(Number(clamp(cur * factor, 0.5, cap).toFixed(3)));
   };
   const handleNodeKeyDown = (event, onActivate, pos) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -106,13 +117,21 @@ export function PixelWorldRadarSvg(props) {
       role="group"
       aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
       onClick={handleBackdropClick}
-      onPointerDown={(e) => { if (!e.target?.closest?.('.pixel-world-radar-svg__node')) { radarDragging = true; suppressBackdropClick = true; try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {} panFromSvgPointer(e, e.currentTarget); } }}
-      onPointerMove={(e) => { if (radarDragging) panFromSvgPointer(e, e.currentTarget); }}
+      onPointerDown={(e) => {
+        if (isNonPrimaryMousePointer(e) || activeRadarPointerId !== null) return;
+        if (!e.target?.closest?.('.pixel-world-radar-svg__node')) {
+          activeRadarPointerId = e.pointerId ?? 1;
+          suppressBackdropClick = true;
+          try { e.currentTarget.setPointerCapture?.(activeRadarPointerId); } catch {}
+          panFromSvgPointer(e, e.currentTarget);
+        }
+      }}
+      onPointerMove={(e) => { if (activeRadarPointerId !== null && (e.pointerId ?? 1) === activeRadarPointerId) panFromSvgPointer(e, e.currentTarget); }}
       onPointerUp={endRadarDrag}
       onPointerCancel={endRadarDrag}
-      onLostPointerCapture={() => { radarDragging = false; }}
+      onLostPointerCapture={(e) => { if (activeRadarPointerId !== null && (e.pointerId == null || e.pointerId === activeRadarPointerId)) { activeRadarPointerId = null; suppressBackdropClick = false; } }}
       onWheel={handleRadarWheel}
-      onMouseLeave={() => { radarDragging = false; props.onHoverNode?.(null); }}
+      onMouseLeave={() => { props.onHoverNode?.(null); }}
     >
       <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(5, 13, 20, 0.94)" stroke="rgba(110, 231, 183, 0.32)" stroke-width="1" />
       <path d="M 6 13 L 6 6 L 13 6 M 187 6 L 194 6 L 194 13 M 6 93 L 6 100 L 13 100 M 187 100 L 194 100 L 194 93" fill="none" stroke="rgba(94, 234, 212, 0.36)" stroke-width="1" />
