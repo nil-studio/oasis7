@@ -1,4 +1,4 @@
-//! Dark #8337. Direct agent and signed task originals. No Runtime JSON conversion,
+//! Direct agent and signed task originals. No Runtime JSON conversion,
 //! queue permit, service authorization or execution decision.
 use super::super::{DecodeError, MemoryReservation};
 use super::{
@@ -31,7 +31,7 @@ fn copy_identity(value: &str) -> Result<String, WorkError> {
     Ok(out)
 }
 
-/// #8337 Verify borrowed, already decoded agent fields against trusted local
+/// Verify borrowed, already decoded agent fields against trusted local
 /// identity. This checks neither the transport nor execution authorization.
 /// The caller retains and pays for the input throughout verification.
 pub fn verify_signed_agent_fields_v1(
