@@ -99,127 +99,24 @@ fn host_owns_identity_but_does_not_recompute_deltas() {
 #[cfg(feature = "wasmtime")]
 pub(crate) mod sandbox {
     use super::*;
-    use oasis7_wasm_abi::{
-        ModuleCallCaller, ModuleCallErrorCode, ModuleCallInput, ModuleCallOrigin,
-        ModuleCallRequest, ModuleContext, ModuleLimits, ModuleSandbox, encode_canonical_cbor,
-    };
-    use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
+    use crate::domains::decision_guest;
+    use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallRequest, ModuleSandbox};
+    use oasis7_wasm_executor::WasmExecutor;
     use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
-    use sha2::{Digest, Sha256};
-    use std::path::Path;
-    use std::process::Command;
 
-    const TARGET: &str = "wasm32-unknown-unknown";
-
-    fn build_guest() -> Vec<u8> {
-        let cwd = std::env::current_dir().unwrap();
-        let local = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let guest = "crates/oasis7_builtin_wasm_modules/economic_contract_expiry";
-        let dir = cwd
-            .ancestors()
-            .chain(local.ancestors())
-            .map(|root| root.join(guest))
-            .find(|dir| dir.join("Cargo.toml").is_file())
-            .expect("checked out economic contract guest");
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let name = format!("expiry-{}-{nonce}", std::process::id());
-        // keep(raw_temp_dir): exclusive target directory removed before any build assertions.
-        let target = std::env::temp_dir().join(name);
-        std::fs::create_dir(&target).unwrap();
-        // Test artifacts run outside Cargo. Pin the job's installed toolchain
-        // for every rustc child so parallel build scripts never run rustup sync.
-        // The test binary can move to a different runner than its build toolchain.
-        let mut cargo = Command::new("cargo");
-        if let Some(toolchain) = std::env::var_os("RUST_TOOLCHAIN") {
-            cargo.env("RUSTUP_TOOLCHAIN", toolchain);
-        }
-        let status = cargo
-            .args(["build", "--locked", "--release", "--target", TARGET])
-            .arg("--manifest-path")
-            .arg(dir.join("Cargo.toml"))
-            .env("RUSTUP_AUTO_INSTALL", "0")
-            .env("CARGO_TARGET_DIR", &target)
-            .status();
-        let file = target
-            .join(TARGET)
-            .join("release/oasis7_builtin_wasm_economic_contract_expiry.wasm");
-        let bytes = std::fs::read(file);
-        std::fs::remove_dir_all(target).unwrap();
-        assert!(status.expect("launch cargo from test PATH").success());
-        bytes.unwrap()
-    }
-
-    fn request(bytes: Vec<u8>) -> ModuleCallRequest {
-        ModuleCallRequest {
-            module_id: MODULE_ID.into(),
-            wasm_hash: hex::encode(Sha256::digest(&bytes)),
-            wasm_bytes: bytes.into(),
-            trace_id: "expiry-test".into(),
-            entrypoint: "call".into(),
-            limits: ModuleLimits {
-                max_mem_bytes: 64 << 20,
-                max_gas: 2_000_000,
-                max_output_bytes: 4096,
-                max_emits: 1,
-                max_effects: 0,
-                max_call_rate: 0,
-            },
-            input: vec![],
-        }
+    pub(crate) fn guest() -> Option<(WasmExecutor, ModuleCallRequest)> {
+        static REQUEST: std::sync::OnceLock<ModuleCallRequest> = std::sync::OnceLock::new();
+        decision_guest::guest(MODULE_ID, &REQUEST)
     }
 
     fn encode(request: &ModuleCallRequest, candidate: &Candidate<'_>, version: &str) -> Vec<u8> {
-        let ctx = ModuleContext {
-            v: "wasm-1".into(),
-            module_id: request.module_id.clone(),
-            trace_id: request.trace_id.clone(),
-            time: candidate.now,
-            origin: ModuleCallOrigin {
-                kind: "system".into(),
-                id: "contract-expiry".into(),
-            },
-            caller: ModuleCallCaller::System {
-                system_id: "contract-expiry".into(),
-            },
-            limits: request.limits.clone(),
-            stage: Some("decision_v1".into()),
-            module_version: Some(version.into()),
-            module_kind: Some("pure".into()),
-            module_role: Some("domain".into()),
-            journal_height: None,
-            world_config_hash: None,
-            manifest_hash: None,
-        };
-        let input = ModuleCallInput {
-            ctx,
-            action: Some(encode_canonical_cbor(&candidate.input()).unwrap()),
-            event: None,
-            state: None,
-        };
-        encode_canonical_cbor(&input).unwrap()
-    }
-
-    pub(crate) fn guest() -> Option<(WasmExecutor, ModuleCallRequest)> {
-        if std::env::var_os("CI").is_none() {
-            let installed = Command::new("rustup")
-                .args(["target", "list", "--installed"])
-                .output();
-            if let Ok(output) = installed {
-                let list = String::from_utf8_lossy(&output.stdout);
-                if output.status.success() && !list.lines().any(|line| line.trim() == TARGET) {
-                    eprintln!("skipping expiry sandbox test without {TARGET}");
-                    return None;
-                }
-            }
-        }
-        static REQUEST: std::sync::OnceLock<ModuleCallRequest> = std::sync::OnceLock::new();
-        let req = REQUEST.get_or_init(|| request(build_guest())).clone();
-        let config = WasmExecutorConfig::default();
-        let executor = WasmExecutor::new_for_deterministic_replay(config).unwrap();
-        Some((executor, req))
+        decision_guest::encode(
+            request,
+            version,
+            "contract-expiry",
+            candidate.now,
+            &candidate.input(),
+        )
     }
 
     pub(crate) fn invoke(
