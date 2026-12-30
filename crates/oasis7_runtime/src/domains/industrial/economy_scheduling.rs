@@ -443,24 +443,24 @@ impl World {
         &self,
         job: &RecipeJobState,
     ) -> ProductionQueuePriority {
-        let role = job
-            .produce
-            .iter()
-            .chain(&job.byproducts)
-            .filter_map(|stack| self.product_profile(&stack.kind))
-            .filter_map(|profile| production_priority_from_role_tag(&profile.role_tag))
-            .min();
-        let pressure = job
-            .bottleneck_tags
-            .iter()
-            .any(|tag| self.total_material_balance(tag) <= bottleneck_low_stock_threshold(tag));
         recipe_priority(
             job,
-            role,
-            self.resource_balance(ResourceKind::Electricity),
-            self.material_balance("hardware_part"),
-            pressure,
+            &mut (),
+            |_, kind| {
+                Ok::<_, std::convert::Infallible>(
+                    self.product_profile(kind)
+                        .map(|profile| profile.role_tag.as_str()),
+                )
+            },
+            |_, tag| Ok(self.total_material_balance(tag)),
+            || {
+                (
+                    self.resource_balance(ResourceKind::Electricity),
+                    self.material_balance("hardware_part"),
+                )
+            },
         )
+        .unwrap_or_else(|never| match never {})
     }
 
     fn total_material_balance(&self, material_kind: &str) -> i64 {
@@ -548,13 +548,31 @@ fn recipe_priority_tokens(job: &crate::RecipeJobState) -> impl Iterator<Item = &
     )
 }
 
-pub(crate) fn recipe_priority(
-    job: &crate::RecipeJobState,
-    role: Option<ProductionQueuePriority>,
-    electricity: i64,
-    hardware: i64,
-    pressure: bool,
-) -> ProductionQueuePriority {
+/// Evaluate one job at the host's frozen read point. Inspect every output
+/// (even after a Survival match) but stop at the first bottleneck under
+/// pressure. This order determines paid reads and the first failure.
+pub(crate) fn recipe_priority<'a, C, E>(
+    job: &RecipeJobState,
+    ctx: &mut C,
+    mut read_role: impl FnMut(&mut C, &str) -> Result<Option<&'a str>, E>,
+    mut read_stock: impl FnMut(&mut C, &str) -> Result<i64, E>,
+    balances: impl FnOnce() -> (i64, i64),
+) -> Result<ProductionQueuePriority, E> {
+    let mut role = None;
+    for stack in job.produce.iter().chain(&job.byproducts) {
+        if let Some(rank) = read_role(ctx, &stack.kind)?.and_then(production_priority_from_role_tag)
+        {
+            role = Some(role.map_or(rank, |prior: ProductionQueuePriority| prior.min(rank)));
+        }
+    }
+    let mut pressure = false;
+    for tag in &job.bottleneck_tags {
+        if read_stock(ctx, tag)? <= bottleneck_low_stock_threshold(tag) {
+            pressure = true;
+            break;
+        }
+    }
+    let (electricity, hardware) = balances();
     let baseline = role.unwrap_or_else(|| {
         production_priority_from_keywords(
             |keyword| priority_match(recipe_priority_tokens(job), keyword),
@@ -563,11 +581,11 @@ pub(crate) fn recipe_priority(
             ProductionQueuePriority::Scale,
         )
     });
-    if pressure {
+    Ok(if pressure {
         bump_recipe_priority_under_bottleneck(baseline)
     } else {
         baseline
-    }
+    })
 }
 
 fn priority_match<'a>(mut tokens: impl Iterator<Item = &'a str>, keyword: &str) -> bool {
@@ -617,14 +635,14 @@ fn bump_recipe_priority_under_bottleneck(
     }
 }
 
-pub(crate) fn bottleneck_low_stock_threshold(tag: &str) -> i64 {
+fn bottleneck_low_stock_threshold(tag: &str) -> i64 {
     BOTTLENECK_LOW_STOCK_THRESHOLDS
         .iter()
         .find_map(|(kind, threshold)| (*kind == tag).then_some(*threshold))
         .unwrap_or(4)
 }
 
-pub(crate) fn production_priority_from_role_tag(role_tag: &str) -> Option<ProductionQueuePriority> {
+fn production_priority_from_role_tag(role_tag: &str) -> Option<ProductionQueuePriority> {
     use ProductionQueuePriority::*;
     [
         ("survival", Survival),
@@ -636,3 +654,7 @@ pub(crate) fn production_priority_from_role_tag(role_tag: &str) -> Option<Produc
     .into_iter()
     .find_map(|(tag, p)| role_tag.trim().eq_ignore_ascii_case(tag).then_some(p))
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/industrial_recipe_priority_tests.rs"]
+mod industrial_recipe_priority_tests;

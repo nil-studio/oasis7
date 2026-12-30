@@ -139,7 +139,7 @@ class LibraryInputs(unittest.TestCase):
         self.assertEqual(self.excluded(), [])
 
     def test_nested_tests_follow_ownership_and_shared_references(self):
-        package = "crates/oasis7_game_client"
+        package = "crates/oasis7_game_client_dev_test"
         src = self.root / package / "src"
         src.mkdir(parents=True)
         owner = src / "account_service_identity.rs"
@@ -332,7 +332,7 @@ class ProductionGraph(unittest.TestCase):
         # feature selection, keeping the exceptions local to each test owner.
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         native = 'cfg(not(target_arch = "wasm32"))'
-        clients = {"oasis7_client_gateway", "oasis7_game_client", "oasis7_game_client_identity", "oasis7_game_client_sdk"}
+        clients = {"oasis7_client_gateway", "oasis7_game_client", "oasis7_game_client_dev_test", "oasis7_game_client_identity", "oasis7_game_client_sdk"}
         reviewed = {
             "oasis7_chain_runtime": ("#11322", {(native, "oasis7_client_gateway"), (native, "oasis7_game_client_sdk")}),
             "oasis7_runtime_host": ("#11321", set()),

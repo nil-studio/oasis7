@@ -148,7 +148,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     });
 
     // Retry re-adopts the exact bound WebGL2 HtmlCanvasElement with its backing dimensions and alt intact.
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
     await waitFor(() => {
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
     });
@@ -306,7 +306,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
         fatal: null,
       },
     ];
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
 
     await waitFor(() => {
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
@@ -347,7 +347,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
     expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_renderer_canvas_detached");
 
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
     await waitFor(() => {
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
       expect(document.getElementById("pixel-world-embedded-runtime-canvas")).not.toBeNull();
@@ -419,7 +419,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     });
 
     // Manual click on Retry resets retry budget and completes scope recovery cleanly.
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
     await waitFor(() => {
       expect(scopeSnapshotSpy).toHaveBeenCalledTimes(4);
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
@@ -564,7 +564,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
 
     // Re-authorize scope and re-enter Cinematic View, then verify degraded fatal auto-exits focusMode.
     vi.spyOn(core, "requestScopeSnapshot").mockResolvedValueOnce(sampleSnapshot());
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
     await waitFor(() => {
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
     });
@@ -628,7 +628,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     });
     expect(scopeSnapshotSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
     await waitFor(() => {
       expect(scopeSnapshotSpy).toHaveBeenCalledTimes(1);
       expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_scope_snapshot_failed");
@@ -764,7 +764,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       expect(String(core.state.lastError || "")).toContain("pixel_world_host:");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
     await waitFor(() => {
       expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
     });
@@ -1033,7 +1033,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       await waitFor(() => {
         expect(document.querySelector("[data-pixel-world-legend='true']")).toBeNull();
       });
-      fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+      fireEvent.click(screen.getByRole("button", { name: "重试画面渲染" }));
       await waitFor(() => {
         expect(document.querySelector("[data-pixel-world-legend='true']")).toHaveAttribute("data-active-legend-filter", "facility");
         expect(screen.getByTestId("pixel-world-density-cycle")).toHaveAttribute("data-density-mode", "clean");

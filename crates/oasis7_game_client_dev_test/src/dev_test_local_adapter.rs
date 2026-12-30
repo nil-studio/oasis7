@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-pub(crate) fn run_cli(args: &[String]) -> Result<(), String> {
+pub fn run_cli(args: &[String]) -> Result<(), String> {
     if args.first().map(String::as_str) == Some("dev-test-local-serve") {
         #[cfg(target_os = "linux")]
         {

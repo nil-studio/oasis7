@@ -255,34 +255,16 @@
     background: rgba(244, 193, 93, 0.16);
     color: #fff8e7;
   }
-  .pixel-world-focus-more-controls[open] > button {
-    display: flex;
-    width: 100%;
-    justify-content: flex-start;
-    white-space: nowrap;
-  }
-  .pixel-world-focus-more-controls[open] {
-    z-index: 140;
-  }
-  .pixel-world-focus-more-controls[open] > button:first-of-type {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 6px);
-    min-width: 136px;
-    z-index: 141;
-    background: rgba(9, 16, 20, 0.96);
-    border-color: rgba(148, 163, 184, 0.34);
+  .pixel-world-focus-more-controls > .pixel-world-focus-more-controls__menu { display: none; }
+  .pixel-world-focus-more-controls[open] { z-index: 140; }
+  .pixel-world-focus-more-controls[open] > .pixel-world-focus-more-controls__menu {
+    position: absolute; right: 0; top: calc(100% + 6px); min-width: 156px; z-index: 141;
+    display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 8px;
+    background: rgba(9, 16, 20, 0.97); border: 1px solid rgba(148, 163, 184, 0.34);
     box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
   }
-  .pixel-world-focus-more-controls[open] > button:nth-of-type(2) {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 46px);
-    min-width: 136px;
-    z-index: 141;
-    background: rgba(9, 16, 20, 0.96);
-    border-color: rgba(148, 163, 184, 0.34);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  .pixel-world-focus-more-controls[open] .pixel-world-focus-more-controls__menu > button {
+    display: flex; width: 100%; justify-content: flex-start; white-space: nowrap;
   }
   body.pixel-world-focus-active .secondary-viewer-nav {
     opacity: 0;

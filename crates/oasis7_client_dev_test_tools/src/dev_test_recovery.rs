@@ -42,7 +42,7 @@ fn hash(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 fn private_dir(path: &Path) -> Result<(), String> {
-    oasis7_game_client::runtime_broker::trusted_ancestors(&path.join("check"))?;
+    oasis7_game_client_dev_test::runtime_broker::trusted_ancestors(&path.join("check"))?;
     let m = std::fs::symlink_metadata(path).map_err(|_| "private_directory_unavailable")?;
     if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
         return Err("private_directory_required".into());
@@ -200,7 +200,7 @@ pub fn backup(policy: &Path, snapshot: &Path) -> Result<(), String> {
     let mut guards = Vec::new();
     let mut names = Vec::new();
     for credential in &config.service.credentials {
-        let key = oasis7_game_client::dev_test_operations::usage_key(
+        let key = oasis7_game_client_dev_test::dev_test_operations::usage_key(
             &config.service.grant_id,
             &credential.caller_id,
         );
@@ -433,9 +433,9 @@ pub fn reauthorize(policy: &Path, candidate: &Path, review: &Path) -> Result<(),
 /// mandatory in the common service; missing/unverifiable associations stay unknown.
 pub fn historical_original(
     config: &ServiceConfig,
-    scope: &oasis7_game_client::dev_test_operations::Scope,
+    scope: &oasis7_game_client_dev_test::dev_test_operations::Scope,
     request_id: &str,
-) -> Result<Option<oasis7_game_client::dev_test_operations::Original>, String> {
+) -> Result<Option<oasis7_game_client_dev_test::dev_test_operations::Original>, String> {
     validate_policy(config)?;
     let Some(state) = state(config)? else {
         return Ok(None);
@@ -466,14 +466,14 @@ pub fn historical_original(
             continue;
         };
         let Ok(original) = serde_json::from_value::<
-            oasis7_game_client::dev_test_operations::Original,
+            oasis7_game_client_dev_test::dev_test_operations::Original,
         >(original.clone()) else {
             continue;
         };
         if original.scope != *scope
             || matches!(
                 original.arguments,
-                oasis7_game_client::dev_test_operations::Arguments::Lookup { .. }
+                oasis7_game_client_dev_test::dev_test_operations::Arguments::Lookup { .. }
             )
         {
             continue;
@@ -510,7 +510,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_game_client::dev_test_operations::{Arguments, Original, Scope};
+    use oasis7_game_client_dev_test::dev_test_operations::{Arguments, Original, Scope};
     use serde_json::json;
     struct Fixture(PathBuf);
     use std::path::PathBuf;
@@ -550,7 +550,8 @@ mod tests {
     #[test]
     fn restored_old_active_policy_is_retired_and_usage_is_only_history() {
         let (root, policy, source) = fixture();
-        let key = oasis7_game_client::dev_test_operations::usage_key("old-grant", "caller");
+        let key =
+            oasis7_game_client_dev_test::dev_test_operations::usage_key("old-grant", "caller");
         let original = Original {
             body_digest: hash(&serde_json::to_vec(&Arguments::Context).unwrap()),
             scope: scope(),

@@ -1,4 +1,4 @@
-import { tr } from "./viewer_i18n.js";
+import { localeCode, tr } from "./viewer_i18n.js";
 import { createEffect, createSignal, Show } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
@@ -255,13 +255,34 @@ export function InteractionAdvancedPanels(props) {
               </div>
             </Show>
             <Show when={core.state.strongAuth.lastGrantActionId}>
-              <EmptyState>
-                {tr(
-                  locale(),
-                  `最近授权动作：${core.state.strongAuth.lastGrantActionId} · 过期时间戳：${core.state.strongAuth.lastGrantExpiresAtUnixMs || "-"}`,
-                  `Last grant: ${core.state.strongAuth.lastGrantActionId} · Expires at: ${core.state.strongAuth.lastGrantExpiresAtUnixMs || "-"}`,
-                )}
-              </EmptyState>
+              {(() => {
+                const formatGrantExpiry = (rawMs, activeLocale) => {
+                  const ms = Number(rawMs);
+                  if (!Number.isFinite(ms) || ms <= 0) return "-";
+                  try {
+                    return new Intl.DateTimeFormat(localeCode(activeLocale) === "zh" ? "zh-CN" : "en-US", {
+                      year: "numeric",
+                      month: "short",
+                      day: "2-digit",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "UTC",
+                      timeZoneName: "short",
+                    }).format(new Date(ms));
+                  } catch {
+                    return new Date(ms).toISOString();
+                  }
+                };
+                return (
+                  <EmptyState>
+                    {tr(
+                      locale(),
+                      `最近授权动作：${core.state.strongAuth.lastGrantActionId} · 有效期至：${formatGrantExpiry(core.state.strongAuth.lastGrantExpiresAtUnixMs, locale())}`,
+                      `Last grant: ${core.state.strongAuth.lastGrantActionId} · Expires at: ${formatGrantExpiry(core.state.strongAuth.lastGrantExpiresAtUnixMs, locale())}`,
+                    )}
+                  </EmptyState>
+                );
+              })()}
             </Show>
             <Show when={core.state.strongAuth.lastGrantError}>
               <EmptyState class="empty--danger">{core.state.strongAuth.lastGrantError}</EmptyState>

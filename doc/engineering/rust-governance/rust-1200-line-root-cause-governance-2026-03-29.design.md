@@ -32,7 +32,7 @@
 
 | 维度 | 当前状态（基线 `e13e60f0`） | 目标状态 | 差距与持续维护点 |
 | --- | --- | --- | --- |
-| 单文件 1200 行扫描 | `scripts/check-rust-file-size.sh` 已在 `rust_baseline` 全量执行，生产与测试超限文件均为 `0` | 持续保持 `0` 超限、零历史豁免表 | 近限文件（1050–1199 行）在后续触达扩展前按语义职责前瞻拆分（如 `#10247`、`#10680` 批次），不在门禁中设硬性的二次低阈值 |
+| 单文件 1200 行扫描 | `scripts/check-rust-file-size.sh` 已在 `rust_baseline` 全量执行，生产与测试超限文件均为 `0`；`#11494` 已新增 `--base`/`--head` 触发的 950 行增量软棘轮（`RUST_FILE_SOFT_LINE_LIMIT=950`）与单行多分号挤压拦截（`RUST_DENSE_SEMICOLON_LIMIT=5`） | 持续保持 `0` 超限、零历史豁免表 | 存量 `951–1200` 行文件在增量触达时只许缩减不得增长，新文件与 `<= 950` 行文件不得跨过 950 行软上限；配套 Phase 1 卫生/成本反回归基线见 `scripts/check-rust-hygiene-antiregression.py` |
 | 反机械序号切片与 `include!` | 全仓首方 Workspace 源码与测试 `include!` 已随 `#10598` 清退归零；扫描器通过词法扫描拦截序号切片文件名与一切非白名单 `include!` 宏调用（当前 `slice_file` 与 `include_target` 计数均为 `0`） | 新增拆分一律采用标准 `mod` 与表达业务或技术限界上下文的模块名，保持非豁免首方 `include!` 零增量 | 仅保留两类受控豁免（无 `..` 越界的 `concat!(env!("OUT_DIR"), ...)` 编译期产物与 `crates/oasis7_builtin_wasm_modules/*/src/lib.rs` 复用 `../../_templates/m4_{factory,product,recipe}_module_template.rs`）；`include_str!` / `include_bytes!` 按静态资源嵌入用途保留 |
 | 跨平台与增量耗时 | Git tracked 列表 + Python 纯标准库词法扫描与 `awk` 汇总，Linux 与 macOS 秒级完成（远低于 15 秒目标） | 本地单命令与 CI `rust_baseline` 口径完全一致 | `check-local.py --profile quick` 仅跑通用文档/脚本 `baseline`，触碰 Rust 文件时由 `--profile affected` 或直接调用脚本核验 |
 

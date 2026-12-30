@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use super::gameplay_tally::TallyChoice;
 use crate::GovernanceProposalStatus;
 use crate::world::World;
 
@@ -58,9 +59,8 @@ impl World {
         }
 
         let vote_state = self.state.governance_votes.get(proposal_key);
-        let current_tallies = vote_state
-            .map(|state| state.tallies.clone())
-            .unwrap_or_default();
+        let empty = BTreeMap::new();
+        let current_tallies = vote_state.map_or(&empty, |state| &state.tallies);
         let current_total = vote_state.map(|state| state.total_weight).unwrap_or(0);
         let previous_ballot = vote_state.and_then(|state| state.votes_by_agent.get(actor_id));
         let (projected_tallies, projected_total) = project_vote(
@@ -70,25 +70,21 @@ impl World {
             option,
             weight,
         );
-        let (current_winning_option, _) = winning_option_and_weight(&current_tallies);
-        let (projected_winning_option, _) = winning_option_and_weight(&projected_tallies);
         let current_option_weight = current_tallies.get(option).copied().unwrap_or(0);
         let projected_option_weight = projected_tallies.get(option).copied().unwrap_or(0);
         let current_pass_bps = pass_bps(current_option_weight, current_total);
         let projected_pass_bps = pass_bps(projected_option_weight, projected_total);
         let likely_outcome_before_action = likely_outcome(
+            current_tallies,
             current_total,
-            current_winning_option,
             option,
-            current_option_weight,
             proposal.quorum_weight,
             proposal.pass_threshold_bps,
         );
         let likely_outcome_after_action = likely_outcome(
+            &projected_tallies,
             projected_total,
-            projected_winning_option,
             option,
-            projected_option_weight,
             proposal.quorum_weight,
             proposal.pass_threshold_bps,
         );
@@ -172,42 +168,30 @@ fn project_vote(
     (tallies, projected_total)
 }
 
-fn winning_option_and_weight(tallies: &BTreeMap<String, u64>) -> (Option<&str>, u64) {
-    tallies
-        .iter()
-        .max_by(|(left_option, left_weight), (right_option, right_weight)| {
-            left_weight
-                .cmp(right_weight)
-                .then_with(|| right_option.cmp(left_option))
-        })
-        .map(|(option, weight)| (Some(option.as_str()), *weight))
-        .unwrap_or((None, 0))
-}
-
-fn pass_bps(winning_weight: u64, total_weight: u64) -> u16 {
+fn pass_bps(option_weight: u64, total_weight: u64) -> u16 {
     if total_weight == 0 {
         return 0;
     }
-    let bps = u128::from(winning_weight)
+    let bps = u128::from(option_weight)
         .saturating_mul(10_000)
         .saturating_div(u128::from(total_weight));
     u16::try_from(bps).unwrap_or(u16::MAX)
 }
 
 fn likely_outcome(
+    tallies: &BTreeMap<String, u64>,
     total_weight: u64,
-    winning_option: Option<&str>,
     quoted_option: &str,
-    quoted_option_weight: u64,
     quorum_weight: u64,
     pass_threshold_bps: u16,
 ) -> &'static str {
-    if total_weight >= quorum_weight
-        && total_weight > 0
-        && winning_option == Some(quoted_option)
-        && (u128::from(quoted_option_weight) * 10_000)
-            >= (u128::from(total_weight) * u128::from(pass_threshold_bps))
-    {
+    let mut choice = TallyChoice::default();
+    for (option, &weight) in tallies {
+        choice.observe(option, weight);
+    }
+    let (winner, _, passed) = choice.finish(quorum_weight, pass_threshold_bps, total_weight);
+    // A quote describes the requested option even if a different option passes.
+    if passed && winner == Some(quoted_option) {
         "passed"
     } else {
         "rejected"
@@ -221,31 +205,32 @@ mod tests {
     #[test]
     fn recast_replaces_ballot_without_double_counting() {
         let tallies = BTreeMap::from([("yes".to_owned(), 5), ("no".to_owned(), 3)]);
+        assert_eq!(likely_outcome(&tallies, 8, "no", 8, 6000), "rejected");
         let (next, total) = project_vote(tallies, 8, Some(("yes", 2)), "no", 4);
         assert_eq!(next["yes"], 3);
         assert_eq!(next["no"], 7);
         assert_eq!(total, 10);
+        assert_eq!(likely_outcome(&next, total, "no", 8, 6000), "passed");
     }
 
     #[test]
     fn vote_quote_uses_exact_quorum_and_pass_threshold() {
         assert_eq!(pass_bps(0, 0), 0);
         assert_eq!(pass_bps(2, 3), 6666);
-        assert_eq!(
-            likely_outcome(10, Some("yes"), "yes", 6, 10, 6000),
-            "passed"
-        );
-        assert_eq!(
-            likely_outcome(9, Some("yes"), "yes", 6, 10, 6000),
-            "rejected"
-        );
-        assert_eq!(
-            likely_outcome(10, Some("no"), "yes", 4, 10, 4000),
-            "rejected"
-        );
-        assert_eq!(
-            likely_outcome(10, Some("yes"), "yes", 5, 10, 6000),
-            "rejected"
-        );
+        let tallies = BTreeMap::from([("yes".to_owned(), 6), ("no".to_owned(), 4)]);
+        assert_eq!(likely_outcome(&tallies, 10, "yes", 10, 6000), "passed");
+        assert_eq!(likely_outcome(&tallies, 10, "yes", 11, 6000), "rejected");
+        assert_eq!(likely_outcome(&tallies, 10, "yes", 10, 6001), "rejected");
+        assert_eq!(likely_outcome(&tallies, 10, "no", 10, 4000), "rejected");
+    }
+
+    #[test]
+    fn vote_quote_requires_votes_and_the_quoted_option_to_win_ties() {
+        assert_eq!(likely_outcome(&BTreeMap::new(), 0, "a", 0, 0), "rejected");
+        let zero = BTreeMap::from([("a".to_owned(), 0)]);
+        assert_eq!(likely_outcome(&zero, 0, "a", 0, 0), "rejected");
+        let tied = BTreeMap::from([("b".to_owned(), 5), ("a".to_owned(), 5)]);
+        assert_eq!(likely_outcome(&tied, 10, "a", 10, 5000), "passed");
+        assert_eq!(likely_outcome(&tied, 10, "b", 10, 5000), "rejected");
     }
 }

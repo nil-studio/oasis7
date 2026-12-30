@@ -10,6 +10,7 @@ oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_game_client_formal_verifier = { path = "../oasis7_game_client_formal_verifier" }
 oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
+oasis7_game_client_dev_test = { path = "../oasis7_game_client_dev_test", default-features = false }
 oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 oasis7_client_api = { package = "oasis7_client_gateway", path = "../oasis7_client_gateway" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
@@ -32,14 +33,13 @@ oasis7_proto = { path = "../oasis7_proto" }
 url = "2"
 
 [target.'cfg(unix)'.dependencies]
-oasis7_custody_core = { path = "../oasis7_custody_core", optional = true }
 cap-std = "4"
 cap-fs-ext = "4"
 libc = "0.2"
 
 [features]
 default = ["hosted-custody"]
-hosted-custody = ["dep:oasis7_custody_core"]
+hosted-custody = ["oasis7_game_client_dev_test/hosted-custody"]
 
 [lints]
 workspace = true

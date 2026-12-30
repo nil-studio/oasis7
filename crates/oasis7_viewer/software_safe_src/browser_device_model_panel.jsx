@@ -1,9 +1,10 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
-import { modelConnectionStyles } from "./model_connection_styles.js";
+import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 
 // A separate capability/readiness surface; it never accepts a provider key or writes world state.
 export function BrowserDeviceModelPanel(props) {
+  ensureModelConnectionStyles();
   const read = (value) => typeof value === "function" ? value() : value;
   const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
   const [snapshot, setSnapshot] = createSignal(null), [availability, setAvailability] = createSignal("unchecked");
@@ -41,9 +42,21 @@ export function BrowserDeviceModelPanel(props) {
     refresh();
   }
   const ready = () => read(props.executionReady) === true;
-  return <details class="model-connection-panel" open>
-    <style>{modelConnectionStyles}</style>
-    <summary>{tr("设备本地 AI", "On-device AI")}</summary>
+  const shouldOpen = () => (props.defaultOpen === false
+    ? (availability() !== "unchecked" || Boolean(error()) || Boolean(snapshot()?.checked))
+    : true);
+  const summaryBadge = () => (snapshot()?.checked
+    ? tr("已就绪", "Verified")
+    : availability() === "available"
+      ? tr("待验证连接", "Installed")
+      : availability() === "unavailable"
+        ? tr("不支持", "Unavailable")
+        : tr("按需检查", "Optional"));
+  return <details class="model-connection-panel" open={shouldOpen() ? true : undefined}>
+    <summary>
+      <span>{tr("设备本地 AI", "On-device AI")}</span>
+      <span class={`badge ${snapshot()?.checked ? "badge--good" : availability() === "unavailable" ? "badge--warn" : "badge--accent"}`} data-testid="device-model-summary-badge">{summaryBadge()}</span>
+    </summary>
     <p>{tr("仅使用浏览器已安装的本地模型；无需 Key，不发送给远端模型供应商。模型会消耗本机内存、电力和时间。当前适配器仅检查英文输入输出；中文界面不代表模型支持中文任务。", "Uses only an installed browser model. No key or remote model provider. It consumes device memory, energy and time. This adapter checks English input/output only; Chinese UI does not establish Chinese task support.")}</p>
     <p role="status">{({
       unchecked: tr("尚未检查设备能力", "Device capability not checked"),

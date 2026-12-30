@@ -22,7 +22,7 @@ const FORMAL_TASK_READ = "/v1/world/formal-task-read";
 const factoryReady = (p) => p.formalFactory === true && p.formalIndustry === true && p.formalSetup === true
  && p.formalNative === true && p.formalSnapshot === true && p.formalContextPrepare === true && p.formalContextLookup === true;
 const terminal = (status) => ["committed", "rejected", "expired"].includes(status);
-export function createBrowserGameClient({ config, codec, ownerSigner, executorSigner, participantProofs, agentId, taskId, recovery, formalOnly = false, fetchImpl = globalThis.fetch, gatewayCall, cryptoImpl = globalThis.crypto, signal, beforeEffect = async () => {} } = {}) {
+export function createBrowserGameClient({ config, codec, ownerSigner, executorSigner, participantProofs, agentId, taskId, recovery, formalOnly = false, fetchImpl = globalThis.fetch, gatewayCall, cryptoImpl = globalThis.crypto, signal, beforeEffect = async () => {}, pendingLookupAttempts = 16, pendingLookupDelayMs = 500 } = {}) {
  if (config?.endpoint !== "/api/public/hosted-account/v2" || !/^[a-f0-9]{64}$/.test(config?.servicePublicKey ?? "") || !config?.world?.world_id || !config?.world?.genesis_digest || !agentId || !codec || !ownerSigner || !executorSigner || !recovery) fail("game_configuration_invalid");
  const world = copy(config.world), serviceKey = config.servicePublicKey;
  let boundFence = null;
@@ -289,6 +289,36 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   const response = await call(WORLD_PATHS.lookup, request, request, "lookup", expected);
   return { state: response.outcome.status, receipt: response };
  }
+ function waitLookupDelay(ms) {
+  if (signal?.aborted) fail("stopped");
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+   const onAbort = () => { clearTimeout(timer); reject(new BrowserGameError("stopped")); };
+   const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+   signal?.addEventListener("abort", onAbort, { once: true });
+  });
+ }
+ async function lookupSettled(original) {
+  // Submission admission is never substituted for an original lookup result.
+  // Retry only the authenticated read-only lookup while non-terminal; never resubmit the mutation.
+  const maxPending = formalOnly || !Number.isFinite(pendingLookupAttempts) ? 0 : Math.min(60, Math.max(0, Math.trunc(pendingLookupAttempts)));
+  const pollDelay = Number.isFinite(pendingLookupDelayMs) ? Math.max(0, Math.trunc(pendingLookupDelayMs)) : 0;
+  let checked;
+  for (let attempt = 0, pending = 0; ; attempt++) {
+   try {
+    checked = await lookup(original);
+    if (terminal(checked.state) || pending >= maxPending || !["pending", "accepted", "submitted"].includes(checked.state)) break;
+    pending += 1;
+    await waitLookupDelay(pollDelay);
+    if (signal?.aborted) fail("stopped");
+   } catch (error) {
+    if (!formalOnly || attempt >= 2 || signal?.aborted || error.code !== "participant_request_failed") throw error;
+    await waitLookupDelay(500 * (attempt + 1));
+    if (signal?.aborted) fail("stopped");
+   }
+  }
+  return checked;
+ }
  async function submitOriginal(original) {
   const permit = () => beforeEffect({ operationId: original.operationId, kind: original.kind, runBudget: original.runBudget });
   await permit();
@@ -296,18 +326,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   let result;
   try { result = await call(WORLD_PATHS.submit, request, request, "intent", request.correlation, permit); }
   catch (error) { const detail = browserGameDiagnostic(error, "game_session"); fail("operation_unknown", { ...detail, causeCode: detail.code }); }
-  // Submission admission is never substituted for an original lookup result.
-  let checked;
-  // The formal queue acknowledges admission before the block is published.
-  // Retry only the authenticated lookup, never the original mutation.
-  for (let attempt = 0; ; attempt++) {
-   try { checked = await lookup(original); break; }
-   catch (error) {
-    if (!formalOnly || attempt >= 2 || signal?.aborted || error.code !== "participant_request_failed") throw error;
-    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
-    if (signal?.aborted) fail("stopped");
-   }
-  }
+  const checked = await lookupSettled(original);
   await recovery.settle(original.operationId, { state: checked.state, receipt: { rawJson: json(checked.receipt) } });
   return checked.receipt;
  }
@@ -317,7 +336,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
     || !(await freshFence()).formalFactory) fail("game_protocol_unavailable");
   }
   const prior = await find(operationId, lane);
-  if (prior) { const result = await lookup(prior); await recovery.settle(prior.operationId, { state: result.state, receipt: { rawJson: json(result.receipt) } }); return result.receipt; }
+  if (prior) { const result = await lookupSettled(prior); await recovery.settle(prior.operationId, { state: result.state, receipt: { rawJson: json(result.receipt) } }); return result.receipt; }
   const request = { contract_version: 1, correlation: build("correlation", { world, payload_json: json(payload) }), deadline_unix_ms: null, signed_payload: payload };
   const original = await record(`${operationId}:${lane}`, lane, request, context, runBudget);
   return submitOriginal(original);

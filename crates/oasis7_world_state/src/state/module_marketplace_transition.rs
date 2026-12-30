@@ -2,6 +2,47 @@
 use super::*;
 use serde::ser::SerializeMap;
 
+impl ModuleArtifactListingState {
+    /// Select in book order, charging every row before filtering. The host
+    /// supplies balances at its own read point, including any earlier fee.
+    pub fn matching_bid<'a, C, E>(
+        &self,
+        bids: &'a [ModuleArtifactBidState],
+        ctx: &mut C,
+        mut visit: impl FnMut(&mut C, &ModuleArtifactBidState) -> Result<(), E>,
+        mut balance: impl FnMut(&mut C, &str, ResourceKind) -> Result<Option<i64>, E>,
+    ) -> Result<Option<&'a ModuleArtifactBidState>, E> {
+        let mut best: Option<&ModuleArtifactBidState> = None;
+        for bid in bids {
+            visit(ctx, bid)?;
+            if bid.bidder_agent_id == self.seller_agent_id
+                || bid.price_kind != self.price_kind
+                || bid.price_amount < self.price_amount
+            {
+                continue;
+            }
+            let Some(available) = balance(ctx, &bid.bidder_agent_id, self.price_kind)? else {
+                continue;
+            };
+            // A higher bid improves priority but the buyer pays the listing price.
+            if available < self.price_amount {
+                continue;
+            }
+            if best.is_none_or(|current| {
+                bid.price_amount > current.price_amount
+                    || (bid.price_amount == current.price_amount && bid.order_id < current.order_id)
+            }) {
+                best = Some(bid);
+            }
+        }
+        Ok(best)
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/module_market_matching_tests.rs"]
+mod module_market_matching_tests;
+
 #[derive(Debug)]
 pub struct PreparedModuleMarketplace {
     events: Vec<DomainEvent>,
@@ -584,31 +625,22 @@ impl PreparedModuleMarketplace {
 
     pub fn matching_sale(&self, state: &WorldState) -> Option<DomainEvent> {
         let listing = self.module_artifact_listings.get(&self.hash)?;
-        let mut best: Option<&ModuleArtifactBidState> = None;
-        for bid in self.module_artifact_bids.get(&self.hash)? {
-            if bid.bidder_agent_id == listing.seller_agent_id
-                || bid.price_kind != listing.price_kind
-                || bid.price_amount < listing.price_amount
-            {
-                continue;
-            }
-            let available = self
-                .agents
-                .get(&bid.bidder_agent_id)
-                .or_else(|| state.agents.get(&bid.bidder_agent_id))
-                .map(|cell| cell.state.resources.get(listing.price_kind))
-                .unwrap_or(0);
-            if available < listing.price_amount {
-                continue;
-            }
-            if best.is_none_or(|current| {
-                bid.price_amount > current.price_amount
-                    || (bid.price_amount == current.price_amount && bid.order_id < current.order_id)
-            }) {
-                best = Some(bid);
-            }
-        }
-        let bid = best?;
+        let bid = listing
+            .matching_bid(
+                self.module_artifact_bids.get(&self.hash)?,
+                &mut (),
+                |_, _| Ok::<_, std::convert::Infallible>(()),
+                |_, bidder, kind| {
+                    let available = self
+                        .agents
+                        .get(bidder)
+                        .or_else(|| state.agents.get(bidder))
+                        .map(|cell| cell.state.resources.get(kind))
+                        .unwrap_or(0);
+                    Ok(Some(available))
+                },
+            )
+            .unwrap_or_else(|never| match never {})?;
         Some(DomainEvent::ModuleArtifactSaleCompleted {
             buyer_agent_id: bid.bidder_agent_id.clone(),
             seller_agent_id: listing.seller_agent_id.clone(),

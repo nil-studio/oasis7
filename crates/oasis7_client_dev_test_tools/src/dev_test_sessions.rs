@@ -37,7 +37,7 @@ pub struct ServiceConfig {
     pub recovery_required: bool,
     #[serde(default)]
     pub grant_generation_high_water: BTreeMap<String, u64>,
-    pub service: oasis7_game_client::dev_test_service::Config,
+    pub service: oasis7_game_client_dev_test::dev_test_service::Config,
     pub catalog_directory: std::path::PathBuf,
     pub grants: Vec<Grant>,
     pub resources: BTreeMap<String, Resource>,
@@ -55,7 +55,7 @@ fn current_client(
     unlocks: &PrivateUnlocks,
     deadline: std::time::Instant,
 ) -> Result<oasis7_game_client_sdk::device_client::Client, String> {
-    let account = oasis7_game_client::dev_test_catalog::lookup(
+    let account = oasis7_game_client_dev_test::dev_test_catalog::lookup(
         &config.catalog_directory,
         &grant.binding.account_ref,
     )?;
@@ -81,7 +81,7 @@ fn current_client(
     if resource.account_ref != account.account_ref {
         return Err("resource_account_mismatch".into());
     }
-    let executor_bytes = oasis7_game_client::dev_test_private_config::read_private_config(
+    let executor_bytes = oasis7_game_client_dev_test::dev_test_private_config::read_private_config(
         &resource.executor_config,
     )?;
     verify_resource_bytes(&grant.binding, &executor_bytes)?;
@@ -132,7 +132,7 @@ pub fn handle(
     now: u64,
     deadline: std::time::Instant,
 ) -> Result<serde_json::Value, String> {
-    use oasis7_game_client::dev_test_service::{
+    use oasis7_game_client_dev_test::dev_test_service::{
         AUDIENCE, PROFILE, authenticate_token, dispatch_authenticated,
     };
     let caller = authenticate_token(&config.service, &request.credential, now)?;
@@ -158,7 +158,7 @@ pub fn handle(
             .iter()
             .filter(|g| g.caller_id == caller.caller_id && g.enabled && now < g.expires_at_unix)
         {
-            let account = oasis7_game_client::dev_test_catalog::lookup(
+            let account = oasis7_game_client_dev_test::dev_test_catalog::lookup(
                 &config.catalog_directory,
                 &grant.binding.account_ref,
             )?;
@@ -303,7 +303,9 @@ pub fn handle(
         );
     }
     if let Some(call) = request.operation {
-        use oasis7_game_client::dev_test_operations::{self as operations, Arguments, Scope};
+        use oasis7_game_client_dev_test::dev_test_operations::{
+            self as operations, Arguments, Scope,
+        };
         authenticate_token(&config.service, &request.credential, now)?;
         if let Arguments::Move { to, .. } = &call.arguments
             && !grant.move_targets.contains(to)

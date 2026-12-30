@@ -136,6 +136,9 @@ pub fn attach_checkpoint_for_fetch_commit_if_boundary(
     else {
         return Ok(Some(message));
     };
+    if message_height != request_height {
+        return Ok(Some(message));
+    }
     let should_export = if let Some(latest_height) =
         load_latest_commit_head_index_height_from_root(root_dir, world_id)?
     {
