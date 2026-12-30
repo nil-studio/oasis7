@@ -818,5 +818,51 @@ fn feedback_root_path_and_token_validation_reject_short_overlap_and_traversal() 
     }
 }
 
+#[test]
+fn validate_signed_request_timestamps_rejects_i64_min_drift_and_negative_skew_budget() {
+    let extreme_err =
+        validation::validate_signed_request_timestamps(i64::MAX, i64::MAX, -1, 60_000)
+            .expect_err("extreme timestamp drift must not wrap or panic");
+    assert!(matches!(
+        extreme_err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason.contains("signed request clock skew too large")
+    ));
+
+    let neg_budget_err = validation::validate_signed_request_timestamps(1_000, 2_000, 1_000, -1)
+        .expect_err("negative max_clock_skew_ms must fail closed");
+    assert!(matches!(
+        neg_budget_err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason == "invalid max_clock_skew_ms: -1"
+    ));
+}
+
+#[test]
+fn verify_signed_request_rejects_weak_ed25519_public_key() {
+    let mut weak_key_bytes = [0_u8; 32];
+    weak_key_bytes[0] = 1;
+    let weak_key_hex = hex::encode(weak_key_bytes);
+    let sig_hex = "00".repeat(64);
+    let content_hash = "00".repeat(32);
+    let payload = FeedbackSignedPayload {
+        version: 1,
+        action: "create",
+        feedback_id: "fb-weak",
+        actor_public_key_hex: weak_key_hex.as_str(),
+        content_hash: content_hash.as_str(),
+        nonce: "nonce-weak-1",
+        timestamp_ms: 1_000,
+        expires_at_ms: 61_000,
+    };
+    let err = validation::verify_signed_request(payload, sig_hex.as_str())
+        .expect_err("weak feedback public key must fail closed");
+    assert!(matches!(
+        err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason == "weak feedback Ed25519 public key"
+    ));
+}
+
 #[path = "nonce_identity_tests.rs"]
 mod nonce_identity;
