@@ -1,0 +1,362 @@
+(() => {
+  const escapeHtml = (value) =>
+    String(value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+
+  const renderInlineMarkdown = (value) => {
+    let html = escapeHtml(value);
+    const codeTokens = [];
+    html = html.replace(/`([^`]+)`/g, (_match, code) => {
+      const token = `@@CODE${codeTokens.length}@@`;
+      codeTokens.push(`<code>${code}</code>`);
+      return token;
+    });
+    html = html.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_match, label, href) => {
+      const url = String(href || "").trim();
+      if (!url || /^(?:javascript|data):/i.test(url)) {
+        return label;
+      }
+      return `<a href="${url}">${label}</a>`;
+    });
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    codeTokens.forEach((tokenHtml, index) => {
+      html = html.replaceAll(`@@CODE${index}@@`, tokenHtml);
+    });
+    return html;
+  };
+
+  const renderMarkdown = (markdown) => {
+    const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
+    const html = [];
+    let paragraph = [];
+    let listType = "";
+    let inBlockquote = false;
+    let inFence = false;
+    let fenceLines = [];
+
+    const closeParagraph = () => {
+      if (!paragraph.length) return;
+      html.push(`<p>${renderInlineMarkdown(paragraph.join(" "))}</p>`);
+      paragraph = [];
+    };
+
+    const closeList = () => {
+      if (!listType) return;
+      html.push(`</${listType}>`);
+      listType = "";
+    };
+
+    const closeBlockquote = () => {
+      if (!inBlockquote) return;
+      closeParagraph();
+      closeList();
+      html.push("</blockquote>");
+      inBlockquote = false;
+    };
+
+    const openList = (nextType) => {
+      if (listType === nextType) return;
+      closeList();
+      html.push(`<${nextType}>`);
+      listType = nextType;
+    };
+
+    lines.forEach((line) => {
+      if (line.trim().startsWith("```")) {
+        closeParagraph();
+        closeList();
+        closeBlockquote();
+        if (inFence) {
+          html.push(`<pre><code>${escapeHtml(fenceLines.join("\n"))}</code></pre>`);
+          fenceLines = [];
+          inFence = false;
+        } else {
+          inFence = true;
+        }
+        return;
+      }
+
+      if (inFence) {
+        fenceLines.push(line);
+        return;
+      }
+
+      const trimmed = line.trim();
+      if (!trimmed) {
+        closeParagraph();
+        closeList();
+        closeBlockquote();
+        return;
+      }
+
+      const blockquoteMatch = trimmed.match(/^>\s?(.*)$/);
+      if (blockquoteMatch) {
+        closeParagraph();
+        closeList();
+        if (!inBlockquote) {
+          html.push("<blockquote>");
+          inBlockquote = true;
+        }
+        paragraph.push(blockquoteMatch[1]);
+        return;
+      }
+
+      closeBlockquote();
+
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (headingMatch) {
+        closeParagraph();
+        closeList();
+        const level = headingMatch[1].length;
+        html.push(`<h${level}>${renderInlineMarkdown(headingMatch[2])}</h${level}>`);
+        return;
+      }
+
+      const unorderedMatch = trimmed.match(/^[-*]\s+(.+)$/);
+      if (unorderedMatch) {
+        closeParagraph();
+        openList("ul");
+        html.push(`<li>${renderInlineMarkdown(unorderedMatch[1])}</li>`);
+        return;
+      }
+
+      const orderedMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (orderedMatch) {
+        closeParagraph();
+        openList("ol");
+        html.push(`<li>${renderInlineMarkdown(orderedMatch[1])}</li>`);
+        return;
+      }
+
+      closeList();
+      paragraph.push(trimmed);
+    });
+
+    if (inFence) {
+      html.push(`<pre><code>${escapeHtml(fenceLines.join("\n"))}</code></pre>`);
+    }
+    closeParagraph();
+    closeList();
+    closeBlockquote();
+    return html.join("\n");
+  };
+
+  const chapterSlug = (src) =>
+    String(src || "")
+      .trim()
+      .replace(/^.*\//, "")
+      .replace(/\.md$/i, "");
+
+  const bindStoryReader = () => {
+    const reader = document.querySelector("[data-story-reader]");
+    if (!reader || typeof window.fetch !== "function") {
+      return;
+    }
+
+    const buttons = Array.from(reader.querySelectorAll("[data-story-src]"));
+    const status = reader.querySelector("[data-story-status]");
+    const content = reader.querySelector("[data-story-content]");
+    const panel = reader.querySelector(".reader-panel");
+    const navDetails = reader.querySelector(".reader-nav-details");
+    const pager = reader.querySelector("[data-story-pager]");
+    const prevButton = reader.querySelector("[data-story-prev]");
+    const nextButton = reader.querySelector("[data-story-next]");
+    if (!buttons.length || !status || !content || !panel) {
+      return;
+    }
+
+    const cache = new Map();
+    let requestId = 0;
+
+    const setPagerVisibility = (visible, activeButton) => {
+      if (!pager || !prevButton || !nextButton) return;
+      if (!visible || !activeButton) {
+        pager.hidden = true;
+        prevButton.hidden = true;
+        nextButton.hidden = true;
+        return;
+      }
+      const index = buttons.indexOf(activeButton);
+      const prevTarget = index > 0 ? buttons[index - 1] : null;
+      const nextTarget = index >= 0 && index < buttons.length - 1 ? buttons[index + 1] : null;
+      if (prevTarget) {
+        prevButton.hidden = false;
+        prevButton.textContent = `← 上一章：${prevTarget.textContent.trim()}`;
+      } else {
+        prevButton.hidden = true;
+      }
+      if (nextTarget) {
+        nextButton.hidden = false;
+        nextButton.textContent = `下一章：${nextTarget.textContent.trim()} →`;
+      } else {
+        nextButton.hidden = true;
+      }
+      pager.hidden = prevButton.hidden && nextButton.hidden;
+    };
+
+    const setStatus = (message, state, activeButton) => {
+      status.textContent = message;
+      reader.setAttribute("data-reader-state", state);
+      panel.setAttribute("aria-busy", state === "loading" ? "true" : "false");
+      setPagerVisibility(state === "ready", activeButton);
+    };
+
+    const setActiveButton = (activeButton) => {
+      buttons.forEach((button) => {
+        const isActive = button === activeButton;
+        button.classList.toggle("is-active", isActive);
+        button.setAttribute("aria-pressed", isActive ? "true" : "false");
+      });
+    };
+
+    const syncChapterQuery = (src) => {
+      const slug = chapterSlug(src);
+      if (!slug || !window.history || typeof window.history.replaceState !== "function") return;
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("chapter") === slug) return;
+        url.searchParams.set("chapter", slug);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // Ignore non-standard location environments.
+      }
+    };
+
+    const resolveButtonFromQuery = (defaultSrc) => {
+      try {
+        const params = new URLSearchParams(window.location.search || "");
+        const requested = String(params.get("chapter") || "").trim();
+        if (requested) {
+          const matched = buttons.find((button) => {
+            const src = String(button.getAttribute("data-story-src") || "").trim();
+            return src === requested || chapterSlug(src) === requested || chapterSlug(src) === chapterSlug(requested);
+          });
+          if (matched) return { button: matched, fromQuery: true };
+        }
+      } catch {
+        // Ignore malformed URL query.
+      }
+      const fallback = buttons.find((button) => button.getAttribute("data-story-src") === defaultSrc) || buttons[0];
+      return { button: fallback, fromQuery: false };
+    };
+
+    const loadChapter = async (button, options = {}) => {
+      const { userInitiated = false, syncQuery = false } = options;
+      const src = String(button.getAttribute("data-story-src") || "").trim();
+      if (!src) {
+        return;
+      }
+
+      if (userInitiated && navDetails && navDetails.open) {
+        navDetails.open = false;
+      }
+      if (userInitiated || syncQuery) {
+        syncChapterQuery(src);
+      }
+      if (userInitiated && typeof panel.scrollIntoView === "function") {
+        const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        panel.scrollIntoView({ block: "start", behavior: reduced ? "instant" : "smooth" });
+      }
+
+      const currentRequest = requestId + 1;
+      requestId = currentRequest;
+      setActiveButton(button);
+      content.innerHTML = "";
+      const original = reader.querySelector("[data-story-original]");
+      if (original) original.setAttribute("href", src);
+      setStatus(`正在加载：${button.textContent.trim()}`, "loading", button);
+
+      try {
+        const markdown = cache.has(src)
+          ? cache.get(src)
+          : await window.fetch(src).then((response) => {
+              if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+              }
+              return response.text();
+            });
+
+        if (currentRequest !== requestId) {
+          return;
+        }
+        cache.set(src, markdown);
+
+        if (!String(markdown).trim()) {
+          setStatus(`当前章节暂无内容：${button.textContent.trim()}。可查看原文或重试。`, "empty", button);
+          return;
+        }
+        content.innerHTML = renderMarkdown(markdown);
+        setStatus(`已加载：${button.textContent.trim()}`, "ready", button);
+      } catch {
+        if (currentRequest !== requestId) {
+          return;
+        }
+        const localHint = window.location.protocol === "file:"
+          ? "请通过 GitHub Pages 或本地静态服务器打开页面；浏览器通常会拦截 file:// 下的章节加载。"
+          : "请确认当前静态站点服务仍在运行，或打开正文索引查看原始 markdown。";
+        content.innerHTML = "";
+        setStatus(`加载失败：${button.textContent.trim()}。${localHint}`, "error", button);
+      }
+    };
+
+    buttons.forEach((button) => {
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => loadChapter(button, { userInitiated: true }));
+    });
+
+    if (prevButton) {
+      prevButton.addEventListener("click", () => {
+        const currentIndex = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true");
+        if (currentIndex > 0) {
+          loadChapter(buttons[currentIndex - 1], { userInitiated: true });
+        }
+      });
+    }
+    if (nextButton) {
+      nextButton.addEventListener("click", () => {
+        const currentIndex = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true");
+        if (currentIndex >= 0 && currentIndex < buttons.length - 1) {
+          loadChapter(buttons[currentIndex + 1], { userInitiated: true });
+        }
+      });
+    }
+
+    const retry = reader.querySelector("[data-story-retry]");
+    if (retry) {
+      retry.addEventListener("click", () => {
+        const selected = buttons.find((button) => button.getAttribute("aria-pressed") === "true");
+        if (!selected) return;
+        cache.delete(selected.getAttribute("data-story-src"));
+        loadChapter(selected);
+      });
+    }
+
+    const defaultSrc = String(reader.getAttribute("data-story-default") || "").trim();
+    const defaultButton = buttons.find((button) => button.getAttribute("data-story-src") === defaultSrc) || buttons[0];
+    document.querySelectorAll("[data-story-start]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        loadChapter(defaultButton, { userInitiated: true });
+      });
+    });
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("popstate", () => {
+        const resolved = resolveButtonFromQuery(defaultSrc);
+        if (resolved.button && resolved.button.getAttribute("aria-pressed") !== "true") {
+          loadChapter(resolved.button);
+        }
+      });
+    }
+
+    const initial = resolveButtonFromQuery(defaultSrc);
+    loadChapter(initial.button, { syncQuery: initial.fromQuery });
+  };
+
+  bindStoryReader();
+})();

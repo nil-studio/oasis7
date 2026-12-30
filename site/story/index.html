@@ -23,6 +23,7 @@
     <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg" />
     <link rel="stylesheet" href="../assets/styles.css?v=20261230-ux-convergence" />
     <script defer src="../assets/app.js?v=20261230-ux-convergence"></script>
+    <script defer src="../assets/story-reader.js?v=20261230-ux-convergence"></script>
   </head>
   <body class="story-page">
     <a class="skip-link" href="#top">跳到正文</a>
@@ -31,7 +32,7 @@
         <span class="brand-mark"></span>
         <span>oasis7 story</span>
       </a>
-      <nav class="nav" data-menu data-section-nav>
+      <nav class="nav" aria-label="主导航" data-menu data-section-nav>
         <a href="#reader">阅读器</a>
         <a href="../">返回首页</a>
         <a href="background/world-background.md">世界观</a>
@@ -127,6 +128,7 @@
             <div class="reader-status" data-story-status>正在准备第一卷第一章。</div>
 <div class="reader-recovery"><a data-story-original href="releases/v50/volume-01-chapter-01.md">打开当前章节原文</a> <button type="button" data-story-retry>重试当前章节</button></div>
             <noscript><p>阅读器需要脚本；无脚本时请使用<a href="releases/v50/README.md">正文索引与原文</a>。</p></noscript><div class="reader-content" data-story-content></div>
+            <nav class="reader-pager" aria-label="章节翻页" data-story-pager hidden><button type="button" class="reader-pager-button" data-story-prev hidden></button><button type="button" class="reader-pager-button is-primary" data-story-next hidden></button></nav>
           </article>
         </div>
       </section>
