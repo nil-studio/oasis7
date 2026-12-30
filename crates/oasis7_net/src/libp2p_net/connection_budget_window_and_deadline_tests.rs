@@ -282,7 +282,7 @@ fn real_tracked_handshake_deadline_does_not_dial_the_alternate_path() {
                     }
                 };
                 let attempt = select(Box::pin(alternate.accept()), Box::pin(pump));
-                assert_connection_budget_err(
+                crate::assert_nonempty_err(
                     &tokio::time::timeout(Duration::from_millis(150), attempt).await,
                     "tokio::time::timeout(Duration::from_millis(150), attempt) .await",
                 );
@@ -417,7 +417,7 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         Instant::now() < expiry,
         "caller deadline did not precede byte recovery"
     );
-    assert_connection_budget_err(
+    crate::assert_nonempty_err(
         &received.try_recv(),
         "request arrived while caller was expired",
     );
@@ -448,7 +448,7 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         received.recv_timeout(Duration::from_secs(5)).unwrap(),
         b"fresh"
     );
-    assert_connection_budget_err(&received.try_recv(), "received.try_recv()");
+    crate::assert_nonempty_err(&received.try_recv(), "received.try_recv()");
     assert_eq!(
         client
             .traffic_metrics_snapshot()
@@ -496,5 +496,5 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         received.recv_timeout(Duration::from_secs(5)).unwrap(),
         b"legacy live"
     );
-    assert_connection_budget_err(&received.try_recv(), "received.try_recv()");
+    crate::assert_nonempty_err(&received.try_recv(), "received.try_recv()");
 }

@@ -117,7 +117,7 @@ fn reopened_subset_import_keeps_only_captured_recipe_member_without_extra_alias(
     fs::remove_file(source.0.join(SELECTORS).join(&omitted.0)).unwrap();
     fs::remove_file(source.0.join(&omitted.0)).unwrap();
     publication::fail_at(2);
-    assert_generation_import_err(
+    crate::assert_nonempty_err(
         &advance_with_session(&source.0, &mut GenerationSession::default()),
         "advance_with_session(&source.0, &mut GenerationSession::default())",
     );
@@ -129,7 +129,7 @@ fn reopened_subset_import_keeps_only_captured_recipe_member_without_extra_alias(
     // A valid logical payload in a different inode is still the wrong alias
     // representation and must not be silently accepted as a recovery repair.
     create(&target.join(&kept.0), &kept.1).unwrap();
-    assert_generation_import_err(
+    crate::assert_nonempty_err(
         &super::super::super::initialize_generation(&target),
         "super::super::super::initialize_generation(&target)",
     );
@@ -155,7 +155,7 @@ fn retained_frame_corruption_before_activation_blocks_import_recovery() {
     assert!(persist(&source.0, std::slice::from_ref(&object)).unwrap());
     roots::retain(&source.0, std::slice::from_ref(&object.0)).unwrap();
     publication::fail_at(3);
-    assert_generation_import_err(
+    crate::assert_nonempty_err(
         &advance_with_session(&source.0, &mut GenerationSession::default()),
         "advance_with_session(&source.0, &mut GenerationSession::default())",
     );
@@ -164,7 +164,7 @@ fn retained_frame_corruption_before_activation_blocks_import_recovery() {
     let damaged = target.join(FRAMES).join(frame);
     fs::remove_file(&damaged).unwrap();
     create(&damaged, b"corrupt retained frame").unwrap();
-    assert_generation_import_err(
+    crate::assert_nonempty_err(
         &advance_with_session(&source.0, &mut GenerationSession::default()),
         "advance_with_session(&source.0, &mut GenerationSession::default())",
     );
@@ -271,21 +271,5 @@ fn selector_only_generation_reopens_and_rebuilds_from_top_level_retention() {
             .unwrap(),
             Some(bytes)
         );
-    }
-}
-
-fn assert_generation_import_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
     }
 }

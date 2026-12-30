@@ -102,7 +102,7 @@ fn shadow_source_lease_is_released_while_fork_child_keeps_descriptor_alive() {
     let child = Child::holding_inherited_file(&lease);
     drop(lease);
     let probe = open(&path);
-    assert_storage_shadow_lease_err(&probe.try_lock(), "probe.try_lock()");
+    crate::assert_nonempty_err(&probe.try_lock(), "probe.try_lock()");
     child.assert_alive();
     drop(child);
     probe.try_lock().unwrap();
@@ -164,14 +164,14 @@ fn both_shadow_entrypoints_reject_independent_holder_and_release_error_paths() {
     File::unlock(&holder).unwrap();
     // These errors occur after acquiring the source, exercising RAII on ?/return.
     let nested = source.join("forbidden-shadow");
-    assert_storage_shadow_lease_err(
+    crate::assert_nonempty_err(
         &build_formal_storage_shadow(&source, &nested),
         "build_formal_storage_shadow(&source, &nested)",
     );
     let probe = open(&lock);
     probe.try_lock().unwrap();
     File::unlock(&probe).unwrap();
-    assert_storage_shadow_lease_err(
+    crate::assert_nonempty_err(
         &advance_formal_storage_shadow(&source, &nested, &options),
         "advance_formal_storage_shadow(&source, &nested, &options)",
     );
@@ -192,20 +192,4 @@ fn both_shadow_entrypoints_reject_independent_holder_and_release_error_paths() {
     probe.try_lock().unwrap();
     File::unlock(&probe).unwrap();
     fs::remove_dir_all(root).unwrap();
-}
-
-fn assert_storage_shadow_lease_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

@@ -142,14 +142,14 @@ fn independently_signed_grant_binds_original_authority_and_certificate() {
             _ => changed.body.request.minimum_anchor.revision = 2,
         }
         resign(&mut changed);
-        assert_formal_issuer_err(
+        crate::assert_nonempty_err(
             &verify_issuance_witness(&changed, &cert, &policy()),
             "verify_issuance_witness(&changed, &cert, &policy())",
         );
     }
     let mut changed = cert.clone();
     changed.body.operation_id = h(99);
-    assert_formal_issuer_err(
+    crate::assert_nonempty_err(
         &verify_issuance_witness(&witness, &changed, &policy()),
         "verify_issuance_witness(&witness, &changed, &policy())",
     );
@@ -176,7 +176,7 @@ fn controlled_receipts_and_rollback_floor_never_qualify() {
     ));
     let mut witness = receipt(&cert);
     witness.signature_hex = h(1).repeat(2);
-    assert_formal_issuer_err(
+    crate::assert_nonempty_err(
         &verify_issuance_witness(&witness, &cert, &policy()),
         "verify_issuance_witness(&witness, &cert, &policy())",
     );
@@ -197,10 +197,10 @@ fn issuer_request_has_distinct_domain_and_exact_nonce_binding() {
     };
     request.verify().unwrap();
     request.body.observation_nonce = h(99);
-    assert_formal_issuer_err(&request.verify(), "request.verify()");
+    crate::assert_nonempty_err(&request.verify(), "request.verify()");
     request.body.observation_nonce = h(13);
     request.signature_hex = cert.signature_hex;
-    assert_formal_issuer_err(&request.verify(), "request.verify()");
+    crate::assert_nonempty_err(&request.verify(), "request.verify()");
 }
 
 // Models a separately retained monotonic witness. Its old grants survive local
@@ -370,7 +370,7 @@ fn original_intent_survives_lost_witness_reply_and_local_store_reopen() {
             ))
             .exists()
     );
-    assert_formal_issuer_err(
+    crate::assert_nonempty_err(
         &RecoveryIssuer::open(
             &path,
             policy.clone(),
@@ -434,7 +434,7 @@ fn witness_rollback_and_stale_challenge_are_refused_after_issuance() {
             Ok(self.0.clone())
         }
     }
-    assert_formal_issuer_err(
+    crate::assert_nonempty_err(
         &store.issue(&intent, &mut Stale(original, witness)),
         "store.issue(&intent, &mut Stale(original, witness))",
     );
@@ -526,20 +526,4 @@ fn restored_old_store_wrong_intent_cannot_block_original_external_grant() {
     assert_eq!(witness.grants.len(), 1);
     drop(restored);
     fs::remove_dir_all(path).unwrap();
-}
-
-fn assert_formal_issuer_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

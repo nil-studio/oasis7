@@ -51,3 +51,21 @@ pub use libp2p_net::{
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(feature = "libp2p", not(target_arch = "wasm32"), test))]
+#[track_caller]
+pub(crate) fn assert_nonempty_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

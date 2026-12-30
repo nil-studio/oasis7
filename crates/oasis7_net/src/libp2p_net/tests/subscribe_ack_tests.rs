@@ -1,3 +1,4 @@
+use super::test_peer_health;
 use crate::libp2p_net::durable_peer_record_publisher::LocalPeerRecordPublisher;
 use crate::libp2p_net::peer_record_cache::PeerRecordCache;
 use std::collections::{HashMap, HashSet};
@@ -13,7 +14,7 @@ use super::super::runtime_loop::{
 };
 use super::super::{
     DEFAULT_SUBSCRIPTION_INBOX_MAX_MESSAGES, Libp2pReachabilitySnapshot, PeerManagerHealthIssue,
-    PeerManagerHealthStatus, PeerManagerPeerHealth,
+    PeerManagerHealthStatus,
 };
 
 #[test]
@@ -291,21 +292,18 @@ fn handle_command_request_and_request_to_peer_accept_active_transport_peer() {
         let discovered_peer_records = PeerRecordCache::default();
         let peer_healths_by_id = HashMap::from([(
             active_peer,
-            PeerManagerPeerHealth {
-                peer_id: active_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![
+            test_peer_health(
+                active_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![
                     PeerManagerHealthIssue::MissingPeerRecord,
                     PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                         observed_sources: 1,
                         required_sources: 2,
                     },
                 ],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("direct"),
+            ),
         )]);
         let mut pending_cached_discovery_peers = HashSet::new();
         let mut cached_discovery_peer_cooldowns = HashMap::new();
