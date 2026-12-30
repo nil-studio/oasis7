@@ -21,7 +21,9 @@ pub use participant::{
     validate_self_grant_params,
 };
 #[doc(hidden)]
-pub use participant::{EntryOwnerError, owner_error_stop, owner_result, participant_result};
+pub use participant::{
+    EntryOwnerError, owner_error_stop, owner_result, participant_error_stop, participant_result,
+};
 #[cfg(test)]
 #[path = "identity_client_tests.rs"]
 mod tests;

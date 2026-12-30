@@ -32,6 +32,9 @@ use std::{
 #[cfg(test)]
 #[path = "self_entry_guard_tests.rs"]
 mod guard_tests;
+#[path = "self_entry_isolation.rs"]
+mod isolation;
+use isolation::verify_zero_unsettled_write_originals;
 #[path = "self_entry_metadata.rs"]
 mod metadata;
 use metadata::{atomic_replace_private_json, read_private_json};
@@ -208,6 +211,8 @@ pub struct SelfEntryOutcome {
     pub next_action: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocker: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
     pub self_state: Option<SelfOwnedState>,
     pub raw_progress: Value,
 }
@@ -367,6 +372,7 @@ fn self_entry_inner(
     if let Some(proxy) = &request.connect_proxy {
         crate::identity_client::validate_connect_proxy(&request.endpoint, proxy)?;
     }
+    isolation::validate_pre_seal_state_directory(&request.state_dir)?;
     let seal = machine_seal::load_or_create(&request.state_dir)?;
     let orchestration_dir = request.state_dir.join("orchestration");
     // Once the encrypted plan exists, all retries retain its original route.
@@ -462,12 +468,16 @@ fn self_entry_inner(
     verify_plan_matches_pin(&immutable.plan, &pin)?;
 
     let allow_skip_blocked_starter = !request.claim_starter;
+    let mut poll_tick = 0usize;
     let progress = poll::poll_pending_stages(poll::SelfPollBudget::self_entry_default(), || {
-        cold_entry::execution::execute_with_starter_override(
+        let readonly_participant_poll = poll_tick > 0;
+        poll_tick = poll_tick.saturating_add(1);
+        cold_entry::execution::execute_with_options(
             &store,
             &immutable,
             seal.as_bytes(),
             allow_skip_blocked_starter,
+            readonly_participant_poll,
         )
     })?;
     let stage = progress["stage"].as_str().unwrap_or("unknown").to_owned();
@@ -482,6 +492,7 @@ fn self_entry_inner(
             .as_str()
             .map(str::to_owned)
     });
+    let retry_after_secs = progress["retry_after_secs"].as_u64();
 
     if stage != "complete" || state_str != "confirmed" {
         return Ok(SelfEntryOutcome {
@@ -489,6 +500,7 @@ fn self_entry_inner(
             state: state_str,
             next_action,
             blocker,
+            retry_after_secs,
             self_state: None,
             raw_progress: progress,
         });
@@ -543,6 +555,7 @@ fn self_entry_inner(
         state: state_str,
         next_action: "ready_for_self_dir_gameplay".into(),
         blocker: None,
+        retry_after_secs: None,
         self_state: Some(self_state),
         raw_progress: progress,
     })
@@ -728,11 +741,13 @@ fn open_locked_self_state(
     let lock = orchestration.lock_workflow()?;
     let mut state = load_and_verify_state(state_dir, test_loopback)?;
     verify_plan_matches_pin(&immutable.plan, &state.pin)?;
-    if state.orchestration_directory != orchestration_dir
-        || state.identity_directory != immutable.plan.entry.identity.state_directory
-    {
-        return Err("action_required: self-owned orchestration directory drift".into());
-    }
+    isolation::verify_locked_self_role_isolation(
+        &orchestration_dir,
+        &orchestration,
+        &immutable,
+        &state,
+        seal,
+    )?;
     state.connect_proxy = immutable.plan.entry.identity.connect_proxy;
     if verify_live_discovery {
         verify_live_discovery_matches_pin(
@@ -860,95 +875,4 @@ fn is_relogin_eligible(error: &str) -> bool {
     error.starts_with("action_required: explicit fresh identity login")
         || error.starts_with("authentication_failed;")
         || error.starts_with("ceremony_expired;")
-}
-
-fn verify_zero_unsettled_write_originals(
-    state: &SelfOwnedState,
-    seal: &machine_seal::MachineSeal,
-    test_loopback: bool,
-) -> Result<(), String> {
-    let op_dir = private_storage::open_root(&state.executor_state_directory)?;
-    if op_dir
-        .entries()
-        .map_err(|_| "executor operation directory unreadable")?
-        .next()
-        .is_none()
-    {
-        return Ok(());
-    }
-    let client = Client::from_authenticated_config(
-        state.executor_device_config(test_loopback),
-        seal.as_bytes(),
-    )?;
-    let originals = client.state.list_write_originals()?;
-    let mut open_active_prefixes: BTreeSet<(String, String, String)> = BTreeSet::new();
-    let mut settled_active_turns: BTreeSet<(String, String, String)> = BTreeSet::new();
-
-    for original in &originals {
-        let response = client.lookup_typed(original).map_err(|_| {
-            "blocked: unable to confirm OperationStore write original settlement before self-goal"
-                .to_owned()
-        })?;
-        match &response.outcome {
-            IntentOutcome::Received { .. }
-            | IntentOutcome::Pending
-            | IntentOutcome::Unknown
-            | IntentOutcome::HistoryUnavailable => {
-                return Err(
-                    "blocked: unsettled OperationStore write original exists; recover before self-goal"
-                        .into(),
-                );
-            }
-            IntentOutcome::Committed { .. }
-            | IntentOutcome::Rejected { .. }
-            | IntentOutcome::Expired => (),
-        }
-        let is_committed = matches!(response.outcome, IntentOutcome::Committed { .. });
-        match &original.signed_payload {
-            WorldServicePayloadV1::Scheduler(signed) => match &signed.request.operation {
-                SchedulerOperationV1::TaskProviderPrefix { context }
-                    if is_committed && context.fence == state.active_fence =>
-                {
-                    open_active_prefixes.insert((
-                        context.agent_session_id.clone(),
-                        context.agent_turn_id.clone(),
-                        context.decision_request_id.clone(),
-                    ));
-                }
-                SchedulerOperationV1::TaskProviderFailure { context, .. }
-                    if context.fence == state.active_fence =>
-                {
-                    settled_active_turns.insert((
-                        context.agent_session_id.clone(),
-                        context.agent_turn_id.clone(),
-                        context.decision_request_id.clone(),
-                    ));
-                }
-                _ => (),
-            },
-            WorldServicePayloadV1::Cognition(signed)
-                if signed.request.task_fence.as_ref() == Some(&state.active_fence) =>
-            {
-                // Any verified terminal Cognition outcome (Committed, Rejected, or
-                // Expired) closes this context; `outcome` itself refuses to close
-                // a context once an original action exists.
-                settled_active_turns.insert((
-                    signed.request.request.agent_session_id.clone(),
-                    signed.request.request.agent_turn_id.clone(),
-                    signed.request.request.decision_request_id.clone(),
-                ));
-            }
-            _ => (),
-        }
-    }
-    if open_active_prefixes
-        .iter()
-        .any(|key| !settled_active_turns.contains(key))
-    {
-        return Err(
-            "blocked: open committed TaskProviderPrefix (ContextReady) has no settled Action/Outcome; settle or retire before self-goal"
-                .into(),
-        );
-    }
-    Ok(())
 }
