@@ -1,5 +1,19 @@
 const GAP = 8;
+const SAME_CLUSTER_RADIUS_PX = 24;
 const PANELS = '[data-viewer-overlay="feed"], [data-viewer-overlay="next-move"], [data-viewer-overlay="receipt"], [data-viewer-overlay="navigation"], [data-viewer-overlay="cinematic-entry"], [data-focus-hud="true"], .pixel-world-canvas__selection, .pixel-world-canvas__sparse-guidance, .pixel-world-canvas__legend, .pixel-world-canvas__camera-controls';
+
+function parseClusterAnchor(marker, rect) {
+  const raw = marker.dataset?.clusterAnchor;
+  if (typeof raw === 'string' && raw.includes(',')) {
+    const [xStr, yStr] = raw.split(',');
+    const x = Number(xStr);
+    const y = Number(yStr);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      return { x, y };
+    }
+  }
+  return { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+}
 
 // Find the nearest free presentation position; entity/world coordinates stay intact.
 export function pixelWorldMarkerClearance(marker, panels, bounds, fallback = { x: 0, y: 0 }) {
@@ -57,18 +71,31 @@ export function applyPixelWorldMarkerClearance(canvasRoot) {
     const rect = visibleRect(marker);
     if (!rect) continue;
     const isHotspot = marker.classList.contains('pixel-world-hotspot');
-    const obstacles = isHotspot ? [...hudPanels, ...placedMarkers] : hudPanels;
+    const anchor = isHotspot ? null : parseClusterAnchor(marker, rect);
     const key = marker.dataset.agentId ? `agent:${marker.dataset.agentId}` : marker;
-    const offset = positions.get(key) || pixelWorldMarkerClearance(rect, obstacles, bounds, fallbacks.get(marker));
+    const hadKey = positions.has(key);
+    let offset = positions.get(key);
+    if (!offset) {
+      const extraObstacles = isHotspot
+        ? placedMarkers
+        : placedMarkers.filter(
+          (placed) => placed.isHotspot || !placed.anchor || Math.hypot(placed.anchor.x - anchor.x, placed.anchor.y - anchor.y) > SAME_CLUSTER_RADIUS_PX,
+        );
+      offset = pixelWorldMarkerClearance(rect, [...hudPanels, ...extraObstacles], bounds, fallbacks.get(marker));
+      positions.set(key, offset);
+    }
     marker.style.translate = `${offset.x}px ${offset.y}px`;
     marker.dataset.clearanceOffset = `${Math.round(offset.x)},${Math.round(offset.y)}`;
-    positions.set(key, offset);
-    placedMarkers.push({
-      left: rect.left + offset.x,
-      right: rect.right + offset.x,
-      top: rect.top + offset.y,
-      bottom: rect.bottom + offset.y,
-    });
+    if (!hadKey) {
+      placedMarkers.push({
+        left: rect.left + offset.x,
+        right: rect.right + offset.x,
+        top: rect.top + offset.y,
+        bottom: rect.bottom + offset.y,
+        isHotspot,
+        anchor,
+      });
+    }
   }
 }
 
