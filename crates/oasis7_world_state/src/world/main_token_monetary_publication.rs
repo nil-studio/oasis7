@@ -20,6 +20,8 @@ pub struct PreparedMainTokenMonetaryEvent {
     event: DomainEvent,
     supply: Option<MainTokenSupplyState>,
     balances: BTreeMap<String, MainTokenAccountBalance>,
+    // dark: #11200
+    pruned_account: Option<String>,
     replace_balances: bool,
     genesis_buckets: BTreeMap<String, MainTokenGenesisAllocationBucketState>,
     replace_genesis_buckets: bool,
@@ -182,6 +184,7 @@ impl PreparedMainTokenMonetaryEvent {
             event: event.clone(),
             supply: None,
             balances: BTreeMap::new(),
+            pruned_account: None,
             replace_balances: false,
             genesis_buckets: BTreeMap::new(),
             replace_genesis_buckets: false,
@@ -804,53 +807,16 @@ impl PreparedMainTokenMonetaryEvent {
         burn: u128,
         treasury: u128,
     ) -> Result<(), WorldError> {
-        if amount == 0 {
-            return Err(invalid("main token fee amount must be > 0"));
-        }
-        let sum = burn.checked_add(treasury).ok_or_else(|| {
-            invalid(format!(
-                "main token fee settled overflow: amount={amount} burn={burn} treasury={treasury}"
-            ))
-        })?;
-        if sum != amount {
-            return Err(invalid(format!(
-                "main token fee settled mismatch: amount={amount} burn={burn} treasury={treasury}"
-            )));
-        }
-        let mut supply = read.supply.clone();
-        if supply.circulating_supply < amount {
-            return Err(invalid(format!(
-                "main token circulating supply insufficient for fee settlement: circulating={} amount={amount}",
-                supply.circulating_supply
-            )));
-        }
-        if supply.total_supply < burn {
-            return Err(invalid(format!(
-                "main token total_supply insufficient for burn: total={} burn={burn}",
-                supply.total_supply
-            )));
-        }
-        supply.circulating_supply -= amount;
-        supply.total_supply -= burn;
-        supply.total_burned = supply.total_burned.checked_add(burn).ok_or_else(|| {
-            invalid(format!(
-                "main token total_burned overflow: current={} burn={burn}",
-                supply.total_burned
-            ))
-        })?;
-
-        let bucket = super::super::state::apply_domain_event_main_token::helpers::main_token_fee_treasury_bucket(kind);
-        if let Some(prior) = (read.treasury)(bucket) {
-            self.treasury_balances.insert(bucket.into(), prior);
-        }
-        super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(&mut self.treasury_balances, bucket, treasury)?;
-        if supply.circulating_supply > supply.total_supply {
-            return Err(invalid(format!(
-                "main token circulating exceeds total supply after fee settlement: circulating={} total={}",
-                supply.circulating_supply, supply.total_supply
-            )));
-        }
-        self.supply = Some(supply);
+        self.supply =
+            super::main_token_monetary_fee_settlement::settle_main_token_fee_supply_and_treasury(
+                read,
+                &mut self.treasury_balances,
+                kind,
+                amount,
+                burn,
+                treasury,
+                true,
+            )?;
         Ok(())
     }
 
@@ -884,6 +850,9 @@ impl PreparedMainTokenMonetaryEvent {
         if self.replace_balances {
             state.main_token_balances = self.balances;
         } else {
+            if let Some(pruned) = &self.pruned_account {
+                state.main_token_balances.remove(pruned);
+            }
             state.main_token_balances.extend(self.balances);
         }
         if self.replace_genesis_buckets {
@@ -956,7 +925,7 @@ impl PreparedMainTokenMonetaryEvent {
                 &SparseMapProjection {
                     base: &state.main_token_balances,
                     updates: &self.balances,
-                    deletion: None,
+                    deletion: self.pruned_account.as_ref(),
                 },
             )
         }

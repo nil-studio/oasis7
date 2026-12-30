@@ -1,10 +1,14 @@
 const HOTSPOT_POINTER_PROBE_GLOBAL = "__OASIS7_PIXEL_WORLD_HOTSPOT_POINTER_PROBE__";
 
-function canvasClientPoint(canvas, hotspot) {
+export function canvasClientPoint(canvas, hotspot) {
   const rect = canvas.getBoundingClientRect();
+  const logicalW = Number(canvas?.dataset?.logicalWidth) || Number(canvas?.width) || 0;
+  const logicalH = Number(canvas?.dataset?.logicalHeight) || Number(canvas?.height) || 0;
+  const scaleX = logicalW > 0 && rect.width > 0 ? rect.width / logicalW : 1;
+  const scaleY = logicalH > 0 && rect.height > 0 ? rect.height / logicalH : 1;
   return {
-    clientX: rect.left + Number(hotspot.canvas_x),
-    clientY: rect.top + Number(hotspot.canvas_y),
+    clientX: rect.left + Number(hotspot.canvas_x) * scaleX,
+    clientY: rect.top + Number(hotspot.canvas_y) * scaleY,
   };
 }
 

@@ -50,6 +50,8 @@ pub mod main_token;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod main_token_account;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod main_token_fee;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod manifest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod modules;
