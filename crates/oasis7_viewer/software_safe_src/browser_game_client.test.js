@@ -59,7 +59,7 @@ function fixture(recoveryOverride, proofs, formalOnly = false) {
   else payload = {};
   return { world_response: { payload } };
  });
- const client = createBrowserGameClient({ formalOnly, config: { endpoint: "/api/public/hosted-account/v2", world: { world_id: "world", genesis_digest: "genesis" }, servicePublicKey: key }, codec, ownerSigner: signer(key), executorSigner: signer(executor), participantProofs: async () => proofs ?? ({ owner: { request: "owner" }, admission: { request: "admission" } }), agentId: "agent", taskId: "task", recovery: recoveryOverride ?? recovery, gatewayCall, beforeEffect: () => effectGate() });
+ const client = createBrowserGameClient({ formalOnly, config: { endpoint: "/api/public/hosted-account/v2", world: { world_id: "world", genesis_digest: "genesis" }, servicePublicKey: key }, codec, ownerSigner: signer(key), executorSigner: signer(executor), participantProofs: async () => proofs ?? ({ owner: { request: "owner" }, admission: { request: "admission" } }), agentId: "agent", taskId: "task", recovery: recoveryOverride ?? recovery, gatewayCall, beforeEffect: () => effectGate(), pendingLookupDelayMs: 0 });
  return { client, codec, gatewayCall, recovery: recoveryOverride ?? recovery, entries, calls, order, signed, prepared, setOwner: (value) => { ownerExtras = value; }, setGate: (gate) => { effectGate = gate; }, setFence: (value) => { stateFence = value; }, setOutcomeLookup: (value) => { outcomeLookupStatus = value; }, setTick: (value) => { logicalTick = value; }, setLookup: (value) => { lookupStatus = value; }, rejectWrite: () => { rejectWrite = true; } };
 }
 describe("browser WorldService client", () => {
@@ -757,4 +757,43 @@ it.each(["read rejection", "fence change"])("does not submit a new outcome after
  });
  expect(f.entries.some((entry) => entry.original.kind === "outcome")).toBe(false);
  expect(f.calls.slice(before).some((call) => call.body.operation?.kind === "submit")).toBe(false);
+});
+
+it("polls read-only lookup until delegation and executor_bind commit without resubmitting", async () => {
+ const f = fixture();
+ const unbound = { ...fence, executor_binding: null, executor_epoch: "0", task_status: "suspended" };
+ f.setFence(unbound);
+ const gateway = f.gatewayCall.getMockImplementation();
+ let delegationLookups = 0, bindLookups = 0;
+ f.gatewayCall.mockImplementation(async (...args) => {
+  const op = args[1]?.operation;
+  if (op?.kind === "lookup") {
+   const kind = op.request?.original?.kind;
+   if (kind === "delegation") {
+    delegationLookups += 1;
+    f.setLookup(delegationLookups < 3 ? "pending" : "committed");
+   } else if (kind === "game_executor_control") {
+    bindLookups += 1;
+    f.setLookup(bindLookups < 2 ? "accepted" : "committed");
+    if (bindLookups >= 2) f.setFence(fence);
+   }
+  }
+  return gateway(...args);
+ });
+ const confirmed = await f.client.registerExecutor({ operationId: "reg-poll", executorId: "browser-executor", generation: 1, nonce: 11, confirmedFence: unbound });
+ expect(confirmed.fence.executor_binding.executor_public_key).toBe(executor);
+ expect(delegationLookups).toBe(3);
+ expect(bindLookups).toBe(2);
+ // Only one submit per lane — never resubmit while polling read-only lookup.
+ expect(f.calls.filter((call) => call.body.operation?.kind === "submit")).toHaveLength(2);
+});
+
+it("fails closed with delegation_not_committed when lookup stays pending past the bounded poll limit", async () => {
+ const f = fixture();
+ const unbound = { ...fence, executor_binding: null, executor_epoch: "0", task_status: "suspended" };
+ f.setFence(unbound);
+ f.setLookup("pending");
+ await expect(f.client.registerExecutor({ operationId: "reg-timeout", executorId: "browser-executor", generation: 1, nonce: 12, confirmedFence: unbound }))
+  .rejects.toMatchObject({ code: "delegation_not_committed" });
+ expect(f.calls.filter((call) => call.body.operation?.kind === "submit")).toHaveLength(1);
 });
