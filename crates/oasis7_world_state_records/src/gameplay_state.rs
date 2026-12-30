@@ -449,7 +449,6 @@ impl Default for GameplayPolicyState {
 mod starter_oc_wire_contract_tests;
 
 impl StarterOcClaimState {
-    // dark: #11199
     pub fn canonical_owner_account_id(&self) -> Result<Option<String>, String> {
         let Some(raw_pk) = self.public_key.as_deref() else {
             return Ok(None);
@@ -460,7 +459,6 @@ impl StarterOcClaimState {
 }
 
 impl AgentClaimState {
-    // dark: #11199
     pub fn canonical_owner_account_id(&self) -> Result<Option<&str>, String> {
         let Some(raw_account_id) = self.owner_account_id.as_deref() else {
             return Ok(None);
