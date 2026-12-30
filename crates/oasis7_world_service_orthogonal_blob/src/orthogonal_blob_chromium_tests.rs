@@ -152,16 +152,7 @@ fn signed_two_chunk_get() {
         while client.wants_write() {
             assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
         }
-        loop {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            let state = client.process_new_packets().unwrap();
-            let start = reply.len();
-            reply.resize(start + state.plaintext_bytes_to_read(), 0);
-            client.reader().read_exact(&mut reply[start..]).unwrap();
-            if state.peer_has_closed() {
-                break;
-            }
-        }
+        reply = read_tls_until_closed(&mut client, &mut socket);
         task.join().unwrap().unwrap();
     });
     let mut frames = &reply[24..];

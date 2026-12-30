@@ -282,7 +282,7 @@ fn real_wire_two_exchanges_use_one_durable_original_budget_and_cold_totals() {
             );
             assert_eq!(state.lock().unwrap().attempt.deadline(), deadline);
         }
-        assert_operation_wire_err(
+        crate::assert_nonempty_err(
             &client.request_to_peer_with_encoded_budget(
                 protocol,
                 &body,
@@ -460,7 +460,7 @@ fn real_predispatch_cancel_spends_exchange_limit_and_cold_ledger_preserves_known
     drop(state);
     let mut reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(reopened.snapshot(), &before);
-    assert_operation_wire_err(&reopened.begin_attempt(), "reopened.begin_attempt()");
+    crate::assert_nonempty_err(&reopened.begin_attempt(), "reopened.begin_attempt()");
     assert_eq!(reopened.snapshot(), &before);
 }
 
@@ -519,7 +519,7 @@ fn wire_cancel_case(independent_cancel: bool) {
                 .is_some()
         });
         let active = state.lock().unwrap().ledger.snapshot().clone();
-        assert_operation_wire_err(
+        crate::assert_nonempty_err(
             &client.request_to_peer_with_encoded_budget(
                 protocol,
                 &[255, 24],
@@ -545,7 +545,7 @@ fn wire_cancel_case(independent_cancel: bool) {
             // already has durable response credit and time remains.
             release.send(()).unwrap();
         }
-        assert_operation_wire_err(&request.join().unwrap(), "request.join().unwrap()");
+        crate::assert_nonempty_err(&request.join().unwrap(), "request.join().unwrap()");
     });
     wait_until(|| Arc::strong_count(&state) == 1);
     let before = state.lock().unwrap().ledger.snapshot().clone();
@@ -565,22 +565,6 @@ fn wire_cancel_case(independent_cancel: bool) {
     drop(state);
     let mut reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(reopened.snapshot(), &before);
-    assert_operation_wire_err(&reopened.begin_attempt(), "reopened.begin_attempt()");
+    crate::assert_nonempty_err(&reopened.begin_attempt(), "reopened.begin_attempt()");
     assert_eq!(reopened.snapshot(), &before);
-}
-
-fn assert_operation_wire_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

@@ -91,3 +91,17 @@ pub mod stage_s1_intent_classification;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use {oasis7_node, oasis7_runtime, oasis7_world_service};
+
+#[cfg(test)]
+pub(crate) fn assert_nonempty_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    let Err(err) = result else {
+        panic!("expected {context} to fail, got Ok");
+    };
+    assert!(
+        !format!("{err:?}").trim().is_empty(),
+        "{context} returned empty error"
+    );
+}

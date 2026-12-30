@@ -30,6 +30,21 @@ fn temp_dir(label: &str) -> PathBuf {
     dir
 }
 
+fn test_runtime_paths(root: &Path, replication_root: PathBuf) -> RuntimePaths {
+    RuntimePaths {
+        runtime_root: root.to_path_buf(),
+        execution_bridge_state_path: root.join("bridge-state.json"),
+        execution_world_dir: root.join("reward-runtime-execution-world"),
+        execution_records_dir: root.join("reward-runtime-execution-records"),
+        storage_root: root.join("store"),
+        replication_root,
+        reward_runtime_state_path: root.join("reward-runtime-state.json"),
+        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
+        reward_runtime_report_dir: root.join("reward-runtime-report"),
+        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
+    }
+}
+
 fn write_blob(root: &Path, hash: &str) {
     let blobs_dir = root.join("blobs");
     fs::create_dir_all(blobs_dir.as_path()).expect("create blobs dir");
@@ -41,20 +56,7 @@ fn storage_bytes_by_dir_matches_independent_measurements_for_nested_and_override
     let sandbox = temp_dir("storage-bytes-parity");
     let runtime_root = sandbox.join("runtime");
     let replication_root = sandbox.join("replication-override");
-    let paths = RuntimePaths {
-        runtime_root: runtime_root.clone(),
-        execution_bridge_state_path: runtime_root.join("bridge-state.json"),
-        execution_world_dir: runtime_root.join("reward-runtime-execution-world"),
-        execution_records_dir: runtime_root.join("reward-runtime-execution-records"),
-        storage_root: runtime_root.join("store"),
-        replication_root: replication_root.clone(),
-        reward_runtime_state_path: runtime_root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: runtime_root
-            .join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: runtime_root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: runtime_root
-            .join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&runtime_root, replication_root.clone());
     for (path, bytes) in [
         (runtime_root.join("runtime.bin"), 3),
         (paths.execution_world_dir.join("world.bin"), 5),
@@ -102,18 +104,7 @@ fn storage_bytes_by_dir_matches_independent_measurements_for_nested_and_override
 #[test]
 fn collect_storage_metrics_reports_storage_snapshot() {
     let root = temp_dir("collect");
-    let paths = RuntimePaths {
-        runtime_root: root.clone(),
-        execution_bridge_state_path: root.join("bridge-state.json"),
-        execution_world_dir: root.join("reward-runtime-execution-world"),
-        execution_records_dir: root.join("reward-runtime-execution-records"),
-        storage_root: root.join("store"),
-        replication_root: root.join("replication"),
-        reward_runtime_state_path: root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&root, root.join("replication"));
     fs::create_dir_all(
         paths
             .execution_world_dir
@@ -248,18 +239,7 @@ fn collect_storage_metrics_reports_storage_snapshot() {
 #[test]
 fn collect_storage_metrics_sidecar_orphan_recovers_after_successful_save() {
     let root = temp_dir("sidecar-orphan-recovery");
-    let paths = RuntimePaths {
-        runtime_root: root.clone(),
-        execution_bridge_state_path: root.join("bridge-state.json"),
-        execution_world_dir: root.join("reward-runtime-execution-world"),
-        execution_records_dir: root.join("reward-runtime-execution-records"),
-        storage_root: root.join("store"),
-        replication_root: root.join("replication"),
-        reward_runtime_state_path: root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&root, root.join("replication"));
     fs::create_dir_all(paths.execution_world_dir.as_path()).expect("create execution world dir");
 
     let world = oasis7_runtime_world_host::world::new();
@@ -294,18 +274,7 @@ fn collect_storage_metrics_sidecar_orphan_recovers_after_successful_save() {
 #[test]
 fn refresh_shared_storage_metrics_writes_state_file() {
     let root = temp_dir("persist");
-    let paths = RuntimePaths {
-        runtime_root: root.clone(),
-        execution_bridge_state_path: root.join("bridge-state.json"),
-        execution_world_dir: root.join("reward-runtime-execution-world"),
-        execution_records_dir: root.join("reward-runtime-execution-records"),
-        storage_root: root.join("store"),
-        replication_root: root.join("replication"),
-        reward_runtime_state_path: root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&root, root.join("replication"));
     let shared = init_shared_storage_metrics(StorageProfile::DevLocal);
     let snapshot = refresh_shared_storage_metrics(
         &shared,
@@ -356,18 +325,7 @@ fn update_shared_storage_metrics_degraded_reason_updates_cached_snapshot() {
 #[test]
 fn retention_degraded_marker_is_reported_by_storage_metrics() {
     let root = temp_dir("retention-degraded-marker");
-    let paths = RuntimePaths {
-        runtime_root: root.clone(),
-        execution_bridge_state_path: root.join("bridge-state.json"),
-        execution_world_dir: root.join("reward-runtime-execution-world"),
-        execution_records_dir: root.join("reward-runtime-execution-records"),
-        storage_root: root.join("store"),
-        replication_root: root.join("replication"),
-        reward_runtime_state_path: root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&root, root.join("replication"));
     fs::create_dir_all(paths.execution_records_dir.as_path()).expect("create records dir");
     fs::write(
         paths
@@ -411,18 +369,7 @@ fn retention_degraded_marker_is_reported_by_storage_metrics() {
 #[test]
 fn collect_storage_metrics_reuses_ref_count_cache_for_unchanged_records() {
     let root = temp_dir("ref-cache");
-    let paths = RuntimePaths {
-        runtime_root: root.clone(),
-        execution_bridge_state_path: root.join("bridge-state.json"),
-        execution_world_dir: root.join("reward-runtime-execution-world"),
-        execution_records_dir: root.join("reward-runtime-execution-records"),
-        storage_root: root.join("store"),
-        replication_root: root.join("replication"),
-        reward_runtime_state_path: root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&root, root.join("replication"));
     fs::create_dir_all(paths.execution_records_dir.as_path()).expect("create records dir");
 
     fs::write(
@@ -479,18 +426,7 @@ fn collect_storage_metrics_reuses_ref_count_cache_for_unchanged_records() {
 #[test]
 fn collect_storage_metrics_refreshes_cached_ref_count_after_in_place_record_update() {
     let root = temp_dir("ref-cache-in-place-update");
-    let paths = RuntimePaths {
-        runtime_root: root.clone(),
-        execution_bridge_state_path: root.join("bridge-state.json"),
-        execution_world_dir: root.join("reward-runtime-execution-world"),
-        execution_records_dir: root.join("reward-runtime-execution-records"),
-        storage_root: root.join("store"),
-        replication_root: root.join("replication"),
-        reward_runtime_state_path: root.join("reward-runtime-state.json"),
-        reward_runtime_distfs_probe_state_path: root.join("reward-runtime-distfs-probe-state.json"),
-        reward_runtime_report_dir: root.join("reward-runtime-report"),
-        reward_runtime_storage_metrics_path: root.join("reward-runtime-storage-metrics.json"),
-    };
+    let paths = test_runtime_paths(&root, root.join("replication"));
     fs::create_dir_all(paths.execution_records_dir.as_path()).expect("create records dir");
 
     let record_path = paths
