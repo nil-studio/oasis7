@@ -25,6 +25,7 @@ pub struct ExecutorGatewayContext {
     identity: IdentityClient,
     identity_origin: String,
     login_operation: String,
+    executor_directory: PathBuf,
     store: ExecutorControlStore,
     key: SigningKey,
     fence: GameTaskFenceV1,
@@ -129,6 +130,7 @@ impl ExecutorGatewayContext {
             identity: client,
             identity_origin: identity.endpoint,
             login_operation,
+            executor_directory,
             store,
             key,
             fence,
@@ -174,14 +176,62 @@ impl ExecutorGatewayContext {
         &self,
         directory: &Path,
     ) -> Result<crate::operation_store::OperationStore, Error> {
+        let has_entry = |dir: &Path, name: &str| dir.join(name).symlink_metadata().is_ok();
+        let has_self_root_marker = |dir: &Path| {
+            [
+                "machine-seal.v1",
+                "self-state.v1.json",
+                "trust-pin.v1.json",
+                "self-state.json",
+                "trust-pin.json",
+            ]
+            .iter()
+            .any(|name| has_entry(dir, name))
+        };
         if !directory.is_absolute()
-            || directory.join("executor-control.encrypted-v1").exists()
-            || directory.join("owner-control.encrypted-v1").exists()
-            || directory.join("login-identity.encrypted-v1").exists()
+            || directory.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::CurDir | std::path::Component::ParentDir
+                )
+            })
+            || [
+                "executor-control.encrypted-v1",
+                "owner-control.encrypted-v1",
+                "login-identity.encrypted-v1",
+                "executor.json",
+            ]
+            .iter()
+            .any(|name| has_entry(directory, name))
+            || has_self_root_marker(directory)
         {
             return Err(configuration(
                 "executor operation state requires a separate absolute private directory",
             ));
+        }
+        let check_self_parent = |candidate: &Path| -> Result<(), Error> {
+            if let Some(parent) = candidate.parent()
+                && has_self_root_marker(parent)
+            {
+                let owns_self_dir = candidate.file_name()
+                    == Some(std::ffi::OsStr::new("operations"))
+                    && self
+                        .executor_directory
+                        .canonicalize()
+                        .ok()
+                        .zip(parent.join("executor").canonicalize().ok())
+                        .is_some_and(|(actual_exec, expected_exec)| actual_exec == expected_exec);
+                if !owns_self_dir {
+                    return Err(configuration(
+                        "executor operation state overlaps another self-owned agent directory",
+                    ));
+                }
+            }
+            Ok(())
+        };
+        check_self_parent(directory)?;
+        if let Ok(canonical_dir) = directory.canonicalize() {
+            check_self_parent(&canonical_dir)?;
         }
         let mut material = zeroize::Zeroizing::new(self.key.to_bytes().to_vec());
         material.extend_from_slice(self.resource_scope.as_bytes());

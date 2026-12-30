@@ -213,6 +213,8 @@ pub struct SelfEntryOutcome {
     pub next_action: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocker: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
     pub self_state: Option<SelfOwnedState>,
     pub raw_progress: Value,
 }
@@ -372,6 +374,58 @@ fn self_entry_inner(
     if let Some(proxy) = &request.connect_proxy {
         crate::identity_client::validate_connect_proxy(&request.endpoint, proxy)?;
     }
+    if !request.state_dir.is_absolute()
+        || request.state_dir.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::CurDir | std::path::Component::ParentDir
+            )
+        })
+    {
+        return Err(
+            "action_required: self-entry --state-dir must be an exact absolute path".into(),
+        );
+    }
+    for delegated_marker in [
+        "executor-control.encrypted-v1",
+        "owner-control.encrypted-v1",
+        "login-identity.encrypted-v1",
+        "executor.json",
+        ".key-verifier-v1",
+    ] {
+        if request
+            .state_dir
+            .join(delegated_marker)
+            .symlink_metadata()
+            .is_ok()
+        {
+            return Err(
+                "action_required: self-entry state directory overlaps a standalone or delegated vault/config directory"
+                    .into(),
+            );
+        }
+    }
+    if request.state_dir.symlink_metadata().is_ok()
+        && request
+            .state_dir
+            .join(machine_seal::SEAL_FILE_NAME)
+            .symlink_metadata()
+            .is_err()
+    {
+        let existing_root = private_storage::open_root(&request.state_dir)?;
+        for entry in existing_root
+            .entries()
+            .map_err(|_| "self-entry state directory unreadable")?
+        {
+            let entry = entry.map_err(|_| "self-entry state directory unreadable")?;
+            if entry.file_name().to_str() != Some(TRUST_PIN_FILE) {
+                return Err(
+                    "action_required: self-entry state directory overlaps a non-empty or unsealed directory"
+                        .into(),
+                );
+            }
+        }
+    }
     let seal = machine_seal::load_or_create(&request.state_dir)?;
     let orchestration_dir = request.state_dir.join("orchestration");
     // Once the encrypted plan exists, all retries retain its original route.
@@ -467,12 +521,16 @@ fn self_entry_inner(
     verify_plan_matches_pin(&immutable.plan, &pin)?;
 
     let allow_skip_blocked_starter = !request.claim_starter;
+    let mut poll_tick = 0usize;
     let progress = poll::poll_pending_stages(poll::SelfPollBudget::self_entry_default(), || {
-        cold_entry::execution::execute_with_starter_override(
+        let readonly_participant_poll = poll_tick > 0;
+        poll_tick = poll_tick.saturating_add(1);
+        cold_entry::execution::execute_with_options(
             &store,
             &immutable,
             seal.as_bytes(),
             allow_skip_blocked_starter,
+            readonly_participant_poll,
         )
     })?;
     let stage = progress["stage"].as_str().unwrap_or("unknown").to_owned();
@@ -487,6 +545,7 @@ fn self_entry_inner(
             .as_str()
             .map(str::to_owned)
     });
+    let retry_after_secs = progress["retry_after_secs"].as_u64();
 
     if stage != "complete" || state_str != "confirmed" {
         return Ok(SelfEntryOutcome {
@@ -494,6 +553,7 @@ fn self_entry_inner(
             state: state_str,
             next_action,
             blocker,
+            retry_after_secs,
             self_state: None,
             raw_progress: progress,
         });
@@ -548,6 +608,7 @@ fn self_entry_inner(
         state: state_str,
         next_action: "ready_for_self_dir_gameplay".into(),
         blocker: None,
+        retry_after_secs: None,
         self_state: Some(self_state),
         raw_progress: progress,
     })
@@ -735,8 +796,28 @@ fn open_locked_self_state(
     verify_plan_matches_pin(&immutable.plan, &state.pin)?;
     if state.orchestration_directory != orchestration_dir
         || state.identity_directory != immutable.plan.entry.identity.state_directory
+        || state.owner_directory != immutable.plan.entry.owner_state_directory
+        || state.executor_vault_directory != immutable.plan.executor_vault_directory
+        || state.executor_state_directory != immutable.plan.executor_state_directory
+        || state.executor_config_directory != immutable.plan.executor_config_directory
+        || immutable
+            .operations
+            .get(2)
+            .is_none_or(|op| op != &state.participant_operation_id)
     {
         return Err("action_required: self-owned orchestration directory drift".into());
+    }
+    let keys =
+        cold_entry::execution::verify_keys(&orchestration, &immutable.plan, seal.as_bytes())?;
+    let Some(executor_binding) = state.active_fence.executor_binding.as_ref() else {
+        return Err("action_required: self-owned active fence missing executor binding".into());
+    };
+    if state.active_fence.owner_public_key != keys.owner
+        || executor_binding.executor_public_key != keys.executor
+    {
+        return Err(
+            "action_required: self-owned active fence differs from sealed role vaults".into(),
+        );
     }
     state.connect_proxy = immutable.plan.entry.identity.connect_proxy;
     if verify_live_discovery {

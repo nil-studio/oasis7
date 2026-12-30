@@ -99,6 +99,64 @@ impl EntryOwnerError {
             }
         }
     }
+    pub fn participant_recovery_state(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::MissingResponse | Self::Http(IdentityHttpError::Transport(_)) => {
+                ("unknown", "participant_outcome_unknown")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { status: 429, .. }) => {
+                ("unknown", "participant_rate_limited")
+            }
+            Self::AuthenticationRequired(_)
+            | Self::Http(IdentityHttpError::HttpStatus { status: 401, .. }) => {
+                ("action_required", "participant_authentication_required")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "authentication_failed" =>
+            {
+                ("action_required", "participant_authentication_required")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "csrf_failed" =>
+            {
+                ("blocked", "participant_csrf_failed")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "origin_rejected" =>
+            {
+                ("blocked", "participant_origin_rejected")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "upstream_forbidden" =>
+            {
+                ("blocked", "participant_upstream_forbidden")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { status, .. })
+                if *status == 202 || *status == 408 =>
+            {
+                ("unknown", "participant_outcome_unknown")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { status, .. }) if *status >= 500 => {
+                ("unknown", "participant_service_unavailable")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { .. }) => {
+                ("blocked", "participant_request_refused")
+            }
+            Self::Receipt(_) => ("blocked", "participant_receipt_validation_failed"),
+            Self::Local(_) | Self::Http(IdentityHttpError::Other(_)) => {
+                ("blocked", "participant_local_or_protocol_failure")
+            }
+        }
+    }
+    pub fn retry_after_header_secs(&self) -> Option<u64> {
+        match self {
+            Self::Http(IdentityHttpError::HttpStatus {
+                retry_after: Some(duration),
+                ..
+            }) => Some(duration.as_secs().max(1)),
+            _ => None,
+        }
+    }
 }
 
 pub use entry_owner_delegation::{
@@ -277,13 +335,26 @@ impl ParticipantClient {
         }
         Err("identity CSRF retry exhausted".into())
     }
-    /// Creates one immutable business original before any possible submission.
-    /// Every invocation queries its original key before an exact retry.
-    pub fn register(
+}
+
+const MAX_RECEIVED_ATTEMPTS: usize = 16;
+const VOLATILE_RECEIVED_READONLY_GRACE_MS: u64 = 60_000;
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct ParticipantStoredWireV1 {
+    identity_instance_epoch: DecimalU64,
+    valid_until_tick: DecimalU64,
+    received_at_unix_ms: u64,
+    correlation: RequestCorrelation,
+    lookup: AuthenticatedLookup,
+}
+
+impl ParticipantClient {
+    fn ensure_business_original(
         &self,
         operation: &str,
         login_operation: &str,
-    ) -> Result<ParticipantProgress, String> {
+    ) -> Result<SignedReadRequest<GameParticipantRegisterV1>, EntryOwnerError> {
         validate_operation(operation)?;
         let session = self
             .identity
@@ -293,7 +364,11 @@ impl ParticipantClient {
                 login_operation,
                 "login-session",
             )?
-            .ok_or("action_required: explicit fresh identity login")?;
+            .ok_or_else(|| {
+                EntryOwnerError::AuthenticationRequired(
+                    "action_required: explicit fresh identity login".into(),
+                )
+            })?;
         let request = GameParticipantRegisterV1 {
             api_rev: 1,
             client_operation_id: operation.into(),
@@ -309,13 +384,14 @@ impl ParticipantClient {
             owner_key_version: DecimalU64(1),
         };
         request.validate()?;
-        let owner = if let Some(old) = self
+        if let Some(old) = self
             .owner
             .read_original::<SignedReadRequest<GameParticipantRegisterV1>>(
                 &self.scope,
                 operation,
                 "participant-business-original",
-            )? {
+            )?
+        {
             let mut expected = request.clone();
             expected.identity_namespace.instance_epoch =
                 old.request.identity_namespace.instance_epoch;
@@ -332,7 +408,7 @@ impl ParticipantClient {
                 &old.subject_public_key,
                 &old.signature_hex,
             )?;
-            old
+            Ok(old)
         } else {
             let private = zeroize::Zeroizing::new(hex::encode(self.key.to_bytes()));
             let signed =
@@ -346,12 +422,130 @@ impl ParticipantClient {
             if winner != signed {
                 return Err("participant original content conflict".into());
             }
-            winner
+            Ok(winner)
+        }
+    }
+
+    fn verify_stored_wire(
+        &self,
+        owner: &SignedReadRequest<GameParticipantRegisterV1>,
+        stored: &ParticipantStoredWireV1,
+    ) -> Result<(), EntryOwnerError> {
+        let WorldServicePayloadV1::GameParticipantRegister {
+            owner: saved_owner,
+            admission: saved_admission,
+        } = &stored.lookup.original
+        else {
+            return Err("participant stored lookup payload mismatch".into());
         };
-        let reply = self.authorized_call(
+        let derived = oasis7_client_api::world_service_correlation::derive_correlation(
+            self.config.world.clone(),
+            &stored.lookup.original,
+        )?;
+        if saved_owner != owner
+            || stored.identity_instance_epoch != self.config.identity_instance_epoch
+            || saved_admission.request.valid_until_tick != stored.valid_until_tick
+            || derived != stored.correlation
+            || stored.lookup.request.key != stored.correlation.key
+        {
+            return Err("participant stored lookup binding mismatch".into());
+        }
+        Ok(())
+    }
+
+    fn settled_progress(
+        &self,
+        operation: &str,
+        r: &GameParticipantRegisterV1,
+    ) -> Result<Option<ParticipantProgress>, EntryOwnerError> {
+        let Some(settled) = self.owner.read_original::<GameParticipantReceiptV1>(
+            &self.scope,
+            operation,
+            "participant-settlement",
+        )?
+        else {
+            return Ok(None);
+        };
+        self.validate_participant_receipt(r, &self.config.world, &settled)?;
+        Ok(Some(ParticipantProgress {
+            stage: "participant_binding".into(),
+            state: "pending".into(),
+            operation_id: operation.into(),
+            account_id: r.account_id.clone(),
+            agent_id: Some(settled.agent_id),
+            next_action: "verify_canonical_owner_view".into(),
+        }))
+    }
+
+    fn active_received_attempt(
+        &self,
+        operation: &str,
+        owner: &SignedReadRequest<GameParticipantRegisterV1>,
+    ) -> Result<(Option<(usize, ParticipantStoredWireV1)>, usize), EntryOwnerError> {
+        for slot in 0..MAX_RECEIVED_ATTEMPTS {
+            let stage = format!("participant-received-attempt-{slot}");
+            let Some(received) = self.owner.read_original::<ParticipantStoredWireV1>(
+                &self.scope,
+                operation,
+                &stage,
+            )?
+            else {
+                return Ok((None, slot));
+            };
+            let expired_stage = format!("participant-expired-attempt-{slot}");
+            let is_expired =
+                self.owner
+                    .read_original::<bool>(&self.scope, operation, &expired_stage)?
+                    == Some(true);
+            if is_expired || received.identity_instance_epoch != self.config.identity_instance_epoch
+            {
+                continue;
+            }
+            self.verify_stored_wire(owner, &received)?;
+            return Ok((Some((slot, received)), slot + 1));
+        }
+        Err("participant volatile recovery attempts exhausted; inspect world finality".into())
+    }
+
+    fn record_received_attempt(
+        &self,
+        operation: &str,
+        slot: usize,
+        wire: &ParticipantStoredWireV1,
+    ) -> Result<(), EntryOwnerError> {
+        if slot >= MAX_RECEIVED_ATTEMPTS {
+            return Err(
+                "participant volatile recovery attempts exhausted; inspect world finality".into(),
+            );
+        }
+        let stage = format!("participant-received-attempt-{slot}");
+        let _ = self
+            .owner
+            .put_original(&self.scope, operation, &stage, wire)?;
+        Ok(())
+    }
+
+    fn mark_received_attempt_expired(
+        &self,
+        operation: &str,
+        slot: usize,
+    ) -> Result<(), EntryOwnerError> {
+        let stage = format!("participant-expired-attempt-{slot}");
+        let _ = self
+            .owner
+            .put_original(&self.scope, operation, &stage, &true)?;
+        Ok(())
+    }
+
+    fn fetch_verified_admission(
+        &self,
+        login_operation: &str,
+        owner: &SignedReadRequest<GameParticipantRegisterV1>,
+    ) -> Result<(bool, SignedReadRequest<GameParticipantAdmissionV1>), EntryOwnerError> {
+        let reply = self.authorized_call_detailed(
             login_operation,
             "/participant/authorize",
-            &serde_json::to_value(&owner).map_err(|_| "participant original encoding failed")?,
+            &serde_json::to_value(owner).map_err(|_| "participant original encoding failed")?,
         )?;
         if reply["phase"] != "participant_authorized" {
             return Err("participant authorization unavailable".into());
@@ -361,7 +555,7 @@ impl ParticipantClient {
             .ok_or("participant policy availability missing")?;
         let admission: SignedReadRequest<GameParticipantAdmissionV1> =
             serde_json::from_value(reply["admission"].clone())
-                .map_err(|_| "participant admission malformed")?;
+                .map_err(|_| EntryOwnerError::Receipt("participant admission malformed".into()))?;
         let a = &admission.request;
         let r = &owner.request;
         if a.identity_namespace.service_id != r.identity_namespace.service_id
@@ -374,14 +568,273 @@ impl ParticipantClient {
             || a.business_digest
                 != oasis7_client_api::world_service_correlation::participant_business_digest(r)?
         {
-            return Err("participant authorization binding mismatch".into());
+            return Err(EntryOwnerError::Receipt(
+                "participant authorization binding mismatch".into(),
+            ));
         }
         oasis7_client_api::world_service::private_goal::verify_owner_signature_strict(
             GAME_PARTICIPANT_ADMISSION_DOMAIN,
             a,
             &admission.subject_public_key,
             &admission.signature_hex,
+        )
+        .map_err(EntryOwnerError::Receipt)?;
+        Ok((registration_enabled, admission))
+    }
+
+    /// Read-only participant recovery for an already-authorized original.
+    /// Never calls `/participant/authorize` or `/participant/submit`.
+    pub fn query_original(
+        &self,
+        operation: &str,
+        login_operation: &str,
+    ) -> Result<ParticipantProgress, String> {
+        self.query_original_detailed(operation, login_operation)
+            .map_err(EntryOwnerError::into_message)
+    }
+
+    #[doc(hidden)]
+    pub fn query_original_detailed(
+        &self,
+        operation: &str,
+        login_operation: &str,
+    ) -> Result<ParticipantProgress, EntryOwnerError> {
+        let owner = self.ensure_business_original(operation, login_operation)?;
+        let r = &owner.request;
+        if let Some(settled) = self.settled_progress(operation, r)? {
+            return Ok(settled);
+        }
+        let (active_received, next_received_slot) =
+            self.active_received_attempt(operation, &owner)?;
+        if let Some((slot, received)) = active_received {
+            let observed = self.world_call_detailed(
+                login_operation,
+                "/participant/lookup",
+                LOOKUP_PATH,
+                &received.lookup,
+                &received.correlation,
+            )?;
+            if matches!(observed.outcome, IntentOutcome::Expired) {
+                self.mark_received_attempt_expired(operation, slot)?;
+                return Ok(ParticipantProgress {
+                    stage: "participant_binding".into(),
+                    state: "unknown".into(),
+                    operation_id: operation.into(),
+                    account_id: r.account_id.clone(),
+                    agent_id: None,
+                    next_action: "query_original".into(),
+                });
+            }
+            if matches!(observed.outcome, IntentOutcome::Unknown) {
+                return Ok(ParticipantProgress {
+                    stage: "participant_binding".into(),
+                    state: "pending".into(),
+                    operation_id: operation.into(),
+                    account_id: r.account_id.clone(),
+                    agent_id: None,
+                    next_action: "query_original".into(),
+                });
+            }
+            return self.progress_detailed(operation, r, &observed.outcome);
+        }
+        let first_stage = format!(
+            "participant-first-wire-epoch-{}-slot-{next_received_slot}",
+            self.config.identity_instance_epoch.0
+        );
+        let Some(first) = self.owner.read_original::<ParticipantStoredWireV1>(
+            &self.scope,
+            operation,
+            &first_stage,
+        )?
+        else {
+            return Ok(ParticipantProgress {
+                stage: "participant_binding".into(),
+                state: "unknown".into(),
+                operation_id: operation.into(),
+                account_id: r.account_id.clone(),
+                agent_id: None,
+                next_action: "query_original".into(),
+            });
+        };
+        self.verify_stored_wire(&owner, &first)?;
+        let observed = self.world_call_detailed(
+            login_operation,
+            "/participant/lookup",
+            LOOKUP_PATH,
+            &first.lookup,
+            &first.correlation,
         )?;
+        if matches!(observed.outcome, IntentOutcome::Expired) {
+            self.record_received_attempt(operation, next_received_slot, &first)?;
+            self.mark_received_attempt_expired(operation, next_received_slot)?;
+            return Ok(ParticipantProgress {
+                stage: "participant_binding".into(),
+                state: "unknown".into(),
+                operation_id: operation.into(),
+                account_id: r.account_id.clone(),
+                agent_id: None,
+                next_action: "query_original".into(),
+            });
+        }
+        if matches!(observed.outcome, IntentOutcome::Received { .. }) {
+            let mut recorded = first;
+            recorded.received_at_unix_ms = http::now_ms();
+            self.record_received_attempt(operation, next_received_slot, &recorded)?;
+        }
+        self.progress_detailed(operation, r, &observed.outcome)
+    }
+
+    /// Creates one immutable business original before any possible submission.
+    /// Every invocation queries its original key before an exact retry, and
+    /// once `Received` is acknowledged, subsequent polls stay strictly read-only
+    /// unless a signed service proof establishes the volatile admission window
+    /// expired without committing.
+    pub fn register(
+        &self,
+        operation: &str,
+        login_operation: &str,
+    ) -> Result<ParticipantProgress, String> {
+        self.register_detailed(operation, login_operation)
+            .map_err(EntryOwnerError::into_message)
+    }
+
+    #[doc(hidden)]
+    pub fn register_detailed(
+        &self,
+        operation: &str,
+        login_operation: &str,
+    ) -> Result<ParticipantProgress, EntryOwnerError> {
+        let owner = self.ensure_business_original(operation, login_operation)?;
+        let r = &owner.request;
+        if let Some(settled) = self.settled_progress(operation, r)? {
+            return Ok(settled);
+        }
+        let (active_received, mut next_received_slot) =
+            self.active_received_attempt(operation, &owner)?;
+        let mut preverified_admission: Option<(
+            bool,
+            SignedReadRequest<GameParticipantAdmissionV1>,
+        )> = None;
+        let mut skip_post_authorize_lookup = false;
+
+        if let Some((slot, received)) = active_received {
+            let observed = self.world_call_detailed(
+                login_operation,
+                "/participant/lookup",
+                LOOKUP_PATH,
+                &received.lookup,
+                &received.correlation,
+            )?;
+            match &observed.outcome {
+                IntentOutcome::Expired => {
+                    self.mark_received_attempt_expired(operation, slot)?;
+                    next_received_slot = slot + 1;
+                    skip_post_authorize_lookup = true;
+                }
+                IntentOutcome::Unknown => {
+                    if http::now_ms()
+                        < received
+                            .received_at_unix_ms
+                            .saturating_add(VOLATILE_RECEIVED_READONLY_GRACE_MS)
+                    {
+                        return Ok(ParticipantProgress {
+                            stage: "participant_binding".into(),
+                            state: "pending".into(),
+                            operation_id: operation.into(),
+                            account_id: r.account_id.clone(),
+                            agent_id: None,
+                            next_action: "query_original".into(),
+                        });
+                    }
+                    let (enabled, fresh_admission) =
+                        self.fetch_verified_admission(login_operation, &owner)?;
+                    if fresh_admission.request.valid_from_tick.0 <= received.valid_until_tick.0 {
+                        return Ok(ParticipantProgress {
+                            stage: "participant_binding".into(),
+                            state: "pending".into(),
+                            operation_id: operation.into(),
+                            account_id: r.account_id.clone(),
+                            agent_id: None,
+                            next_action: "query_original".into(),
+                        });
+                    }
+                    // Canonical world logical_tick has passed `received.valid_until_tick`.
+                    // Re-check `/participant/lookup` once so a commit at `<= valid_until_tick`
+                    // between our initial lookup and `/participant/authorize` is never missed.
+                    let rechecked = self.world_call_detailed(
+                        login_operation,
+                        "/participant/lookup",
+                        LOOKUP_PATH,
+                        &received.lookup,
+                        &received.correlation,
+                    )?;
+                    if !matches!(
+                        rechecked.outcome,
+                        IntentOutcome::Unknown | IntentOutcome::Expired
+                    ) {
+                        return self.progress_detailed(operation, r, &rechecked.outcome);
+                    }
+                    self.mark_received_attempt_expired(operation, slot)?;
+                    next_received_slot = slot + 1;
+                    preverified_admission = Some((enabled, fresh_admission));
+                    skip_post_authorize_lookup = true;
+                }
+                other => return self.progress_detailed(operation, r, other),
+            }
+        } else {
+            while next_received_slot < MAX_RECEIVED_ATTEMPTS {
+                let first_stage = format!(
+                    "participant-first-wire-epoch-{}-slot-{next_received_slot}",
+                    self.config.identity_instance_epoch.0
+                );
+                let Some(first) = self.owner.read_original::<ParticipantStoredWireV1>(
+                    &self.scope,
+                    operation,
+                    &first_stage,
+                )?
+                else {
+                    break;
+                };
+                self.verify_stored_wire(&owner, &first)?;
+                let observed = self.world_call_detailed(
+                    login_operation,
+                    "/participant/lookup",
+                    LOOKUP_PATH,
+                    &first.lookup,
+                    &first.correlation,
+                )?;
+                match &observed.outcome {
+                    IntentOutcome::Expired => {
+                        self.record_received_attempt(operation, next_received_slot, &first)?;
+                        self.mark_received_attempt_expired(operation, next_received_slot)?;
+                        next_received_slot += 1;
+                    }
+                    IntentOutcome::Unknown => {
+                        skip_post_authorize_lookup = true;
+                        break;
+                    }
+                    _ => {
+                        if matches!(observed.outcome, IntentOutcome::Received { .. }) {
+                            let mut recorded = first;
+                            recorded.received_at_unix_ms = http::now_ms();
+                            self.record_received_attempt(operation, next_received_slot, &recorded)?;
+                        }
+                        return self.progress_detailed(operation, r, &observed.outcome);
+                    }
+                }
+            }
+        }
+        if next_received_slot >= MAX_RECEIVED_ATTEMPTS {
+            return Err(
+                "participant volatile recovery attempts exhausted; inspect world finality".into(),
+            );
+        }
+
+        let (registration_enabled, admission) = match preverified_admission {
+            Some(pair) => pair,
+            None => self.fetch_verified_admission(login_operation, &owner)?,
+        };
+        let valid_until_tick = admission.request.valid_until_tick;
         let payload = WorldServicePayloadV1::GameParticipantRegister {
             owner: owner.clone(),
             admission,
@@ -422,15 +875,35 @@ impl ParticipantClient {
             &format!("wire-{}", stage),
             &(lookup, submit),
         )?;
-        let observed = self.world_call(
-            login_operation,
-            "/participant/lookup",
-            LOOKUP_PATH,
-            &originals.0,
-            &correlation,
-        )?;
-        if !matches!(observed.outcome, IntentOutcome::Unknown) {
-            return self.progress(operation, r, &observed.outcome);
+        let mut stored_wire = ParticipantStoredWireV1 {
+            identity_instance_epoch: self.config.identity_instance_epoch,
+            valid_until_tick,
+            received_at_unix_ms: 0,
+            correlation: correlation.clone(),
+            lookup: originals.0.clone(),
+        };
+        let first_stage = format!(
+            "participant-first-wire-epoch-{}-slot-{next_received_slot}",
+            self.config.identity_instance_epoch.0
+        );
+        let _ = self
+            .owner
+            .put_original(&self.scope, operation, &first_stage, &stored_wire)?;
+        if !skip_post_authorize_lookup {
+            let observed = self.world_call_detailed(
+                login_operation,
+                "/participant/lookup",
+                LOOKUP_PATH,
+                &originals.0,
+                &correlation,
+            )?;
+            if !matches!(observed.outcome, IntentOutcome::Unknown) {
+                if matches!(observed.outcome, IntentOutcome::Received { .. }) {
+                    stored_wire.received_at_unix_ms = http::now_ms();
+                    self.record_received_attempt(operation, next_received_slot, &stored_wire)?;
+                }
+                return self.progress_detailed(operation, r, &observed.outcome);
+            }
         }
         if !registration_enabled {
             return Ok(ParticipantProgress {
@@ -442,14 +915,18 @@ impl ParticipantClient {
                 next_action: "await_authorized_registration".into(),
             });
         }
-        let response = self.world_call(
+        let response = self.world_call_detailed(
             login_operation,
             "/participant/submit",
             SUBMIT_PATH,
             &originals.1,
             &correlation,
         )?;
-        self.progress(operation, r, &response.outcome)
+        if matches!(response.outcome, IntentOutcome::Received { .. }) {
+            stored_wire.received_at_unix_ms = http::now_ms();
+            self.record_received_attempt(operation, next_received_slot, &stored_wire)?;
+        }
+        self.progress_detailed(operation, r, &response.outcome)
     }
     /// Historical local evidence only; never current authorization or ownership.
     pub fn status(&self, operation: &str) -> Result<ParticipantProgress, String> {
@@ -729,25 +1206,41 @@ impl ParticipantClient {
         })
     }
     pub fn starter_eligibility(&self, operation: &str, login: &str) -> Result<Value, String> {
-        let (request, receipt) = self.access(operation, login)?;
-        let reply = self.authorized_call(
+        self.starter_eligibility_detailed(operation, login)
+            .map_err(EntryOwnerError::into_message)
+    }
+    #[doc(hidden)]
+    pub fn starter_eligibility_detailed(
+        &self,
+        operation: &str,
+        login: &str,
+    ) -> Result<Value, EntryOwnerError> {
+        let (request, receipt) = self.access_detailed(operation, login)?;
+        let reply = self.authorized_call_detailed(
             login,
             "/participant/starter-eligibility",
             &serde_json::to_value(&request).map_err(|_| "starter request encoding failed")?,
         )?;
+        if reply["world_response"].is_null() {
+            return Err(EntryOwnerError::MissingResponse);
+        }
         let response: SignedServiceResponse<Value> =
-            serde_json::from_value(reply["world_response"].clone())
-                .map_err(|_| "starter eligibility response malformed")?;
+            serde_json::from_value(reply["world_response"].clone()).map_err(|_| {
+                EntryOwnerError::Receipt("starter eligibility response malformed".into())
+            })?;
         let path = ws::participant_discovery::PARTICIPANT_STARTER_ELIGIBILITY_PATH;
         ws::verify_service_response(
             path,
             &ws::request_digest(path, &request)?,
             &response,
             &self.config.trusted_world_service_key,
-        )?;
+        )
+        .map_err(EntryOwnerError::Receipt)?;
         let commit: CommitRef = serde_json::from_value(response.payload["commit"].clone())
-            .map_err(|_| "starter eligibility commit malformed")?;
-        commit.validate().map_err(|e| e.to_string())?;
+            .map_err(|_| EntryOwnerError::Receipt("starter eligibility commit malformed".into()))?;
+        commit
+            .validate()
+            .map_err(|e| EntryOwnerError::Receipt(e.to_string()))?;
         if commit.world != self.config.world
             || response.payload["world"]
                 != serde_json::to_value(&self.config.world)
@@ -758,44 +1251,87 @@ impl ParticipantClient {
                 Some("claimed" | "eligible" | "blocked")
             )
         {
-            return Err("starter eligibility resource mismatch".into());
+            return Err(EntryOwnerError::Receipt(
+                "starter eligibility resource mismatch".into(),
+            ));
         }
         Ok(response.payload)
     }
-    fn world_call<Q: Serialize>(
+    fn world_call_detailed<Q: Serialize>(
         &self,
         login: &str,
         route: &str,
         path: &str,
         request: &Q,
         correlation: &RequestCorrelation,
-    ) -> Result<IntentResponse<Value>, String> {
-        let reply = self.authorized_call(
+    ) -> Result<IntentResponse<Value>, EntryOwnerError> {
+        let reply = self.authorized_call_detailed(
             login,
             route,
             &serde_json::to_value(request).map_err(|_| "participant encoding failed")?,
         )?;
+        if reply["world_response"].is_null() {
+            return Err(EntryOwnerError::MissingResponse);
+        }
         let signed: SignedServiceResponse<IntentResponse<Value>> =
-            serde_json::from_value(reply["world_response"].clone())
-                .map_err(|_| "world outcome unknown; retain original")?;
+            serde_json::from_value(reply["world_response"].clone()).map_err(|_| {
+                EntryOwnerError::Receipt("world outcome unknown; retain original".into())
+            })?;
         ws::verify_service_response(
             path,
             &ws::request_digest(path, request)?,
             &signed,
             &self.config.trusted_world_service_key,
-        )?;
+        )
+        .map_err(EntryOwnerError::Receipt)?;
         signed
             .payload
             .validate(correlation)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| EntryOwnerError::Receipt(e.to_string()))?;
         Ok(signed.payload)
     }
+    fn validate_participant_receipt(
+        &self,
+        r: &GameParticipantRegisterV1,
+        commit_world: &WorldIdentity,
+        receipt: &GameParticipantReceiptV1,
+    ) -> Result<(), EntryOwnerError> {
+        let mut original = r.clone();
+        original.client_operation_id = receipt.client_operation_id.clone();
+        let expected_digest =
+            oasis7_client_api::world_service_correlation::participant_business_digest(&original)?;
+        if *commit_world != self.config.world
+            || receipt.identity_namespace != r.identity_namespace
+            || receipt.account_id != r.account_id
+            || receipt.world_id != r.world_id
+            || receipt.genesis_digest != r.genesis_digest
+            || receipt.owner_public_key != r.owner_public_key
+            || receipt.business_digest != expected_digest
+            || receipt.agent_id.is_empty()
+            || receipt.owner_generation.0 == 0
+        {
+            return Err(EntryOwnerError::Receipt(
+                "participant receipt binding mismatch".into(),
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(test)]
     fn progress(
         &self,
         operation: &str,
         r: &GameParticipantRegisterV1,
         outcome: &IntentOutcome<Value>,
     ) -> Result<ParticipantProgress, String> {
+        self.progress_detailed(operation, r, outcome)
+            .map_err(EntryOwnerError::into_message)
+    }
+    fn progress_detailed(
+        &self,
+        operation: &str,
+        r: &GameParticipantRegisterV1,
+        outcome: &IntentOutcome<Value>,
+    ) -> Result<ParticipantProgress, EntryOwnerError> {
         let mut result = ParticipantProgress {
             stage: "participant_binding".into(),
             state: "unknown".into(),
@@ -807,13 +1343,10 @@ impl ParticipantClient {
         match outcome {
             IntentOutcome::Committed { commit, receipt } => {
                 let receipt: GameParticipantReceiptV1 = serde_json::from_value(receipt.clone())
-                    .map_err(|_| "participant receipt malformed")?;
-                let mut original = r.clone();
-                original.client_operation_id = receipt.client_operation_id.clone();
-                if commit.world!=self.config.world || receipt.identity_namespace!=r.identity_namespace || receipt.account_id!=r.account_id
-                    || receipt.world_id!=r.world_id || receipt.genesis_digest!=r.genesis_digest || receipt.owner_public_key!=r.owner_public_key
-                    || receipt.business_digest!=oasis7_client_api::world_service_correlation::participant_business_digest(&original)?
-                    || receipt.agent_id.is_empty() || receipt.owner_generation.0==0 {return Err("participant receipt binding mismatch".into());}
+                    .map_err(|_| {
+                        EntryOwnerError::Receipt("participant receipt malformed".into())
+                    })?;
+                self.validate_participant_receipt(r, &commit.world, &receipt)?;
                 // Signed service settlement is a prerequisite observation. It is
                 // not an independently proved world/owner view or task authority.
                 self.owner.put_original(
@@ -870,6 +1403,27 @@ pub fn participant_result(
 }
 
 #[doc(hidden)]
+pub fn participant_error_stop(
+    error: EntryOwnerError,
+    stage: &str,
+    operation: &str,
+    retry: &str,
+) -> Value {
+    let (state, reason) = error.participant_recovery_state();
+    let next = if state == "action_required" {
+        "explicit_fresh_login"
+    } else {
+        retry
+    };
+    let mut stop = stage_stopped(stage, operation, state, next);
+    stop["blocker"] = json!(reason);
+    if let Some(secs) = error.retry_after_header_secs() {
+        stop["retry_after_secs"] = json!(secs);
+    }
+    stop
+}
+
+#[doc(hidden)]
 pub fn owner_error_stop(
     error: EntryOwnerError,
     stage: &str,
@@ -884,6 +1438,9 @@ pub fn owner_error_stop(
     };
     let mut stop = stage_stopped(stage, operation, state, next);
     stop["blocker"] = json!(reason);
+    if let Some(secs) = error.retry_after_header_secs() {
+        stop["retry_after_secs"] = json!(secs);
+    }
     stop
 }
 

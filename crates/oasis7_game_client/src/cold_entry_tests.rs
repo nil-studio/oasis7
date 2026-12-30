@@ -875,3 +875,51 @@ fn classify_stage_blocker_maps_bounded_prefixes_without_leaking_server_text() {
         "participant_outcome_unknown"
     );
 }
+
+#[test]
+fn participant_recovery_error_origin_preserves_rate_limit_and_retry_after() {
+    use crate::identity_client::{EntryOwnerError, IdentityHttpError, participant_error_stop};
+    let rate_limited = EntryOwnerError::Http(IdentityHttpError::HttpStatus {
+        status: 429,
+        error_code: "rate_limited".into(),
+        retry_after: Some(std::time::Duration::from_secs(12)),
+        message: "rate_limited; retain original operation".into(),
+    });
+    assert_eq!(
+        participant_error_stop(
+            rate_limited,
+            "participant",
+            "op-part-1",
+            "query_original_participant"
+        ),
+        json!({
+            "stage": "participant",
+            "operation_id": "op-part-1",
+            "state": "unknown",
+            "blocker": "participant_rate_limited",
+            "next_action": "query_original_participant",
+            "retry_after_secs": 12
+        })
+    );
+    let auth_expired = EntryOwnerError::Http(IdentityHttpError::HttpStatus {
+        status: 401,
+        error_code: "authentication_failed".into(),
+        retry_after: None,
+        message: "authentication_failed; explicit fresh login".into(),
+    });
+    assert_eq!(
+        participant_error_stop(
+            auth_expired,
+            "participant",
+            "op-part-1",
+            "query_original_participant"
+        ),
+        json!({
+            "stage": "participant",
+            "operation_id": "op-part-1",
+            "state": "action_required",
+            "blocker": "participant_authentication_required",
+            "next_action": "explicit_fresh_login"
+        })
+    );
+}

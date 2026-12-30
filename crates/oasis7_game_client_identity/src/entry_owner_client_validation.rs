@@ -123,7 +123,16 @@ impl ParticipantClient {
         participant: &str,
         login: &str,
     ) -> Result<CurrentGoalResponse, String> {
-        let current = self.current_owner(participant, login)?;
+        self.read_current_goal_detailed(participant, login)
+            .map_err(EntryOwnerError::into_message)
+    }
+    #[doc(hidden)]
+    pub fn read_current_goal_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+    ) -> Result<CurrentGoalResponse, EntryOwnerError> {
+        let current = self.current_owner_detailed(participant, login)?;
         let task = current.task.ok_or("current task unavailable")?;
         let request = ws::sign_read_request(
             GOAL_CURRENT_PATH,
@@ -135,21 +144,22 @@ impl ParticipantClient {
             },
             &self.owner_private(),
         )?;
-        let reply = self.owner_control_call(
+        let reply = self.owner_control_call_detailed(
             participant,
             login,
             EntryOwnerOperationV1::ReadGoal(request.clone()),
         )?;
-        let response: SignedServiceResponse<CurrentGoalResponse> =
-            serde_json::from_value(reply).map_err(|_| "current private goal malformed")?;
-        verify_current_response(&request, &response, &self.config.trusted_world_service_key)?;
+        let response: SignedServiceResponse<CurrentGoalResponse> = serde_json::from_value(reply)
+            .map_err(|_| EntryOwnerError::Receipt("current private goal malformed".into()))?;
+        verify_current_response(&request, &response, &self.config.trusted_world_service_key)
+            .map_err(EntryOwnerError::Receipt)?;
         if response.payload.control != task
             || response.payload.read_commit.binding != current.version.commit.binding
             || response.payload.read_commit.position < current.version.commit.position
         {
-            return Err(
+            return Err(EntryOwnerError::Receipt(
                 "current private goal differs from fresh canonical task observation".into(),
-            );
+            ));
         }
         Ok(response.payload)
     }

@@ -1,10 +1,10 @@
 use super::*;
-use crate::identity_client::owner_error_stop;
+use crate::identity_client::{EntryOwnerError, owner_error_stop, participant_error_stop};
 pub(crate) use crate::identity_client::{owner_result, participant_result};
 use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, GameTaskStatusV1};
 use oasis7_client_storage::identity_store::IdentityStore;
 
-pub(super) fn verify_keys(
+pub(crate) fn verify_keys(
     store: &OwnerControlStore,
     plan: &ColdEntryPlan,
     password: &[u8],
@@ -109,14 +109,31 @@ pub(crate) fn execute(
     immutable: &ImmutablePlan,
     password: &[u8],
 ) -> Result<Value, String> {
-    execute_with_starter_override(store, immutable, password, false)
+    execute_with_options(store, immutable, password, false, false)
 }
 
+#[allow(dead_code)] // keep(dead_code): retained internal helper signature for existing cold-entry callers
 pub(crate) fn execute_with_starter_override(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,
     password: &[u8],
     allow_skip_blocked_starter: bool,
+) -> Result<Value, String> {
+    execute_with_options(
+        store,
+        immutable,
+        password,
+        allow_skip_blocked_starter,
+        false,
+    )
+}
+
+pub(crate) fn execute_with_options(
+    store: &OwnerControlStore,
+    immutable: &ImmutablePlan,
+    password: &[u8],
+    allow_skip_blocked_starter: bool,
+    readonly_participant_poll: bool,
 ) -> Result<Value, String> {
     let p = &immutable.plan;
     let mut selected_operations = immutable.operations.clone();
@@ -197,36 +214,87 @@ pub(crate) fn execute_with_starter_override(
     let client = ParticipantClient::new(p.entry.clone(), password)?;
     if !confirmed(store, &ops[2])? {
         start(store, &ops[2])?;
-        // Existing SDK looks up its exact signed original before resubmission.
-        let progress = match client.register(&ops[2], &ops[1]) {
+        // Initial tick runs `register_detailed`; subsequent in-process pending
+        // polls run strictly read-only `query_original_detailed`.
+        let participant_step = if readonly_participant_poll {
+            client.query_original_detailed(&ops[2], &ops[1])
+        } else {
+            client.register_detailed(&ops[2], &ops[1])
+        };
+        let progress = match participant_step {
             Ok(v) => v,
             Err(error) => {
-                let mut stop = stopped(STAGES[2], &ops[2], "unknown", "query_original_participant");
-                stop["blocker"] = json!(classify_stage_blocker(
-                    &error,
-                    "participant_outcome_unknown"
+                return Ok(participant_error_stop(
+                    error,
+                    STAGES[2],
+                    &ops[2],
+                    "query_original_participant",
                 ));
-                return Ok(stop);
             }
         };
+        let mut canonical_err: Option<EntryOwnerError> = None;
         if let Some(stop) = participant_result(&progress, &ops[2], || {
-            client.current_owner(&ops[2], &ops[1]).map(|_| ())
+            match client.current_owner_detailed(&ops[2], &ops[1]) {
+                Ok(_) => Ok(()),
+                Err(err) => {
+                    canonical_err = Some(err);
+                    Err("participant canonical owner observation pending".into())
+                }
+            }
+        })
+        .or_else(|err| {
+            if let Some(owner_err) = canonical_err.take() {
+                Ok(Some(participant_error_stop(
+                    owner_err,
+                    STAGES[2],
+                    &ops[2],
+                    "verify_canonical_owner_view",
+                )))
+            } else {
+                Err(err)
+            }
         })? {
             return Ok(stop);
         }
         finish(store, &ops[2])?;
     }
-    let current = client.current_owner(&ops[2], &ops[1])?;
-    if let Some(task) = &current.task {
-        ensure_current_task(p, task, &keys, &ops[4])?;
+    let stage3_done = confirmed(store, &ops[3])?;
+    let stage4_done = confirmed(store, &ops[4])?;
+    if !stage3_done || !stage4_done {
+        let pre_stage = if !stage3_done { STAGES[3] } else { STAGES[4] };
+        let pre_op = if !stage3_done { &ops[3] } else { &ops[4] };
+        let current = match client.current_owner_detailed(&ops[2], &ops[1]) {
+            Ok(obs) => obs,
+            Err(error) => {
+                return Ok(owner_error_stop(
+                    error,
+                    pre_stage,
+                    pre_op,
+                    "query_original_owner_operation",
+                ));
+            }
+        };
+        if let Some(task) = &current.task {
+            ensure_current_task(p, task, &keys, &ops[4])?;
+        }
     }
-    if !confirmed(store, &ops[3])? {
+    if !stage3_done {
         start(store, &ops[3])?;
         if matches!(p.starter, Starter::Claim) {
             let skip_unstarted = allow_skip_blocked_starter
                 && client.owner_operation_status(&ops[2], &ops[3])?.state == "not_started";
             if !skip_unstarted {
-                let eligibility = client.starter_eligibility(&ops[2], &ops[1])?;
+                let eligibility = match client.starter_eligibility_detailed(&ops[2], &ops[1]) {
+                    Ok(v) => v,
+                    Err(error) => {
+                        return Ok(owner_error_stop(
+                            error,
+                            STAGES[3],
+                            &ops[3],
+                            "read_canonical_starter_eligibility",
+                        ));
+                    }
+                };
                 match eligibility["eligibility"]["status"].as_str() {
                     Some("claimed") => {
                         // If a previous attempt signed a claim, reconcile that exact
@@ -246,9 +314,19 @@ pub(crate) fn execute_with_starter_override(
                         if let Some(stop) = owner_result(result, STAGES[3], &ops[3]) {
                             return Ok(stop);
                         }
-                        if client.starter_eligibility(&ops[2], &ops[1])?["eligibility"]["status"]
-                            != "claimed"
-                        {
+                        let confirmed_eligibility =
+                            match client.starter_eligibility_detailed(&ops[2], &ops[1]) {
+                                Ok(v) => v,
+                                Err(error) => {
+                                    return Ok(owner_error_stop(
+                                        error,
+                                        STAGES[3],
+                                        &ops[3],
+                                        "read_canonical_starter_eligibility",
+                                    ));
+                                }
+                            };
+                        if confirmed_eligibility["eligibility"]["status"] != "claimed" {
                             return Ok(stopped(
                                 STAGES[3],
                                 &ops[3],
@@ -265,13 +343,23 @@ pub(crate) fn execute_with_starter_override(
         }
         finish(store, &ops[3])?;
     }
-    if !confirmed(store, &ops[4])? {
+    if !stage4_done {
         start(store, &ops[4])?;
         let result = client.create_task_detailed(&ops[2], &ops[1], &ops[4]);
         if let Some(stop) = owner_result(result, STAGES[4], &ops[4]) {
             return Ok(stop);
         }
-        let current = client.current_owner(&ops[2], &ops[1])?;
+        let current = match client.current_owner_detailed(&ops[2], &ops[1]) {
+            Ok(obs) => obs,
+            Err(error) => {
+                return Ok(owner_error_stop(
+                    error,
+                    STAGES[4],
+                    &ops[4],
+                    "query_original_owner_operation",
+                ));
+            }
+        };
         let task = current
             .task
             .ok_or("canonical task not yet visible; retain original operation")?;
@@ -296,7 +384,20 @@ pub(crate) fn execute_with_starter_override(
     let baseline = store
         .read_original::<GameTaskControlV1>(SCOPE, PLAN, "task-baseline")?
         .ok_or("original task baseline missing")?;
-    let current = client.current_owner(&ops[2], &ops[1])?;
+    let active_post_task_idx = (5..9)
+        .find(|&idx| confirmed(store, &ops[idx]).ok() != Some(true))
+        .unwrap_or(9);
+    let current = match client.current_owner_detailed(&ops[2], &ops[1]) {
+        Ok(obs) => obs,
+        Err(error) => {
+            return Ok(owner_error_stop(
+                error,
+                STAGES[active_post_task_idx],
+                &ops[active_post_task_idx],
+                "query_original_owner_operation",
+            ));
+        }
+    };
     let task = current.task.ok_or("canonical task missing")?;
     ensure_current_task(p, &task, &keys, &ops[4])?;
     if task.task_id != baseline.task_id
@@ -357,16 +458,31 @@ pub(crate) fn execute_with_starter_override(
             return Ok(stop);
         }
         // Reads after writes must resolve canonical state before the next stage.
-        let current = client.current_owner(&ops[2], &ops[1])?;
+        let current = match client.current_owner_detailed(&ops[2], &ops[1]) {
+            Ok(obs) => obs,
+            Err(error) => {
+                return Ok(owner_error_stop(
+                    error,
+                    STAGES[i],
+                    &ops[i],
+                    "query_original_owner_operation",
+                ));
+            }
+        };
         let task = current.task.ok_or("canonical task unavailable")?;
         ensure_current_task(p, &task, &keys, &ops[4])?;
-        if i == 6 {
-            validate_goal(&client, p, ops, &keys, false)?;
+        if i == 6
+            && let Err(stop) = validate_goal_detailed(&client, p, ops, &keys, false, i)?
+        {
+            return Ok(stop);
         }
         finish(store, &ops[i])?;
     }
     start(store, &ops[9])?;
-    let task = validate_goal(&client, p, ops, &keys, true)?;
+    let task = match validate_goal_detailed(&client, p, ops, &keys, true, 9)? {
+        Ok(task) => task,
+        Err(stop) => return Ok(stop),
+    };
     let config = json!({"authority_mode":"native_executor_v1","identity":p.entry.identity,"login_operation":ops[1],"executor_vault_directory":p.executor_vault_directory,
         "service_public_key":p.entry.trusted_world_service_key,"fence":GameTaskFenceV1::from_control(&task),"state_directory":p.executor_state_directory});
     let export_name = if ops[1] == immutable.operations[1] {
@@ -418,17 +534,38 @@ pub(crate) fn classify_stage_blocker(error: &str, fallback: &'static str) -> &'s
     }
 }
 
-fn validate_goal(
+fn validate_goal_detailed(
     client: &ParticipantClient,
     p: &ColdEntryPlan,
     ops: &[String],
     keys: &Keys,
     require_binding: bool,
-) -> Result<GameTaskControlV1, String> {
-    let current = client.current_owner(&ops[2], &ops[1])?;
+    stage_idx: usize,
+) -> Result<Result<GameTaskControlV1, Value>, String> {
+    let current = match client.current_owner_detailed(&ops[2], &ops[1]) {
+        Ok(obs) => obs,
+        Err(error) => {
+            return Ok(Err(owner_error_stop(
+                error,
+                STAGES[stage_idx],
+                &ops[stage_idx],
+                "query_original_owner_operation",
+            )));
+        }
+    };
     let task = current.task.ok_or("canonical task unavailable")?;
     ensure_current_task(p, &task, keys, &ops[4])?;
-    let goal = client.read_current_goal(&ops[2], &ops[1])?;
+    let goal = match client.read_current_goal_detailed(&ops[2], &ops[1]) {
+        Ok(goal) => goal,
+        Err(error) => {
+            return Ok(Err(owner_error_stop(
+                error,
+                STAGES[stage_idx],
+                &ops[stage_idx],
+                "query_original_owner_operation",
+            )));
+        }
+    };
     let active = goal
         .active_goal
         .ok_or("canonical private goal unavailable")?;
@@ -454,5 +591,5 @@ fn validate_goal(
     {
         return Err("cold entry canonical executor differs from fixed independent delegate".into());
     }
-    Ok(task)
+    Ok(Ok(task))
 }

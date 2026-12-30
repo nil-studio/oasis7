@@ -100,7 +100,7 @@ impl SelfPollBudget {
                 max_stage_wait: Duration::from_secs(180),
                 max_total_wait: Duration::from_secs(480),
                 initial_backoff: Duration::from_secs(1),
-                max_backoff: Duration::from_secs(3),
+                max_backoff: Duration::from_secs(5),
             }
         }
     }
