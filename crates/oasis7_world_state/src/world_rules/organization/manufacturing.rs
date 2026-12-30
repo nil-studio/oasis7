@@ -162,11 +162,11 @@ impl Transition<'_> {
                 }
             }
         }
-        let funding_owner = rules
-            .agent_orders
-            .get(key)
-            .map(|o| o.owner_id.clone())
-            .unwrap_or_else(|| actor.to_string());
+        let (funding_owner, ledger) = if let Some(order) = rules.agent_orders.get(key) {
+            (order.owner_id.clone(), order.quote.input_ledger.clone())
+        } else {
+            (actor.to_string(), MaterialLedgerId::agent(actor))
+        };
         let funding_account_key = state.resolve_industrial_funding_account_key(&funding_owner)?;
         state
             .reputation_scores
@@ -227,11 +227,6 @@ impl Transition<'_> {
             }
             state.factories.insert(f.id.into(), factory);
         }
-        let ledger = if let Some(order) = rules.agent_orders.get(key) {
-            order.quote.input_ledger.clone()
-        } else {
-            MaterialLedgerId::agent(actor)
-        };
         if !base.module_states.is_empty() {
             use crate::merit_reputation_tracks::{
                 M4_PHASE4_MERIT_REPUTATION_STATE_KEY as K, MeritReputationLedgerV1 as L,
