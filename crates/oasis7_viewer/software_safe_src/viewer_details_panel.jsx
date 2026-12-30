@@ -259,10 +259,10 @@ export function DetailsPanel(props) {
             </div>
             <div class="event-card__meta">
               {[
-                fb().action ? tr(locale(), `动作：${fb().action}`, `action=${fb().action}`) : null,
-                fb().targetAgentId ? tr(locale(), `目标：${fb().targetAgentId}`, `target=${fb().targetAgentId}`) : null,
-                fb().requestId ? tr(locale(), `请求：${fb().requestId}`, `request=${fb().requestId}`) : null,
-                fb().code ? `code=${fb().code}` : null,
+                fb().action ? tr(locale(), `动作：${fb().action}`, `Action: ${fb().action}`) : null,
+                fb().targetAgentId ? tr(locale(), `目标：${fb().targetAgentId}`, `Target: ${fb().targetAgentId}`) : null,
+                fb().requestId ? tr(locale(), `请求：${fb().requestId}`, `Request: ${fb().requestId}`) : null,
+                fb().code ? tr(locale(), `代码：${fb().code}`, `Code: ${fb().code}`) : null,
               ].filter(Boolean).join(" · ")}
             </div>
             <div class="feedback-summary">{fb().reason || fb().effect}</div>

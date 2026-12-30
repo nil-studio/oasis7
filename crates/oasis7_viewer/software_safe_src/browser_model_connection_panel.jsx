@@ -1,8 +1,10 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { createBrowserModelSession } from "./browser_model_session.js";
-import { modelConnectionStyles } from "./model_connection_styles.js";
+import { ensureModelConnectionStyles } from "./model_connection_styles.js";
+import { BoundedProgress } from "./surfaces/bounded_progress.jsx";
 
 export function BrowserModelConnectionPanel(props) {
+  ensureModelConnectionStyles();
   const read = (value) => typeof value === "function" ? value() : value;
   const zh = () => String(read(props.locale) || "en").startsWith("zh");
   const tr = (cn, en) => zh() ? cn : en;
@@ -11,6 +13,7 @@ export function BrowserModelConnectionPanel(props) {
   const [busy, setBusy] = createSignal(false);
   const [consent, setConsent] = createSignal(false);
   const [probeConsent, setProbeConsent] = createSignal(false);
+  const [keyClearedOnFailure, setKeyClearedOnFailure] = createSignal(false);
   let session, previousAccount, unsubscribe, input, alive = true, context = 0;
   // Readiness must come from the compiled Game Client integration, never URL,
   // world metadata, model output or a page-global injected executor.
@@ -32,7 +35,7 @@ export function BrowserModelConnectionPanel(props) {
     const external = read(props.session);
     const expected = ++context;
     if (input) input.value = "";
-    setConsent(false); setProbeConsent(false); setError(""); setBusy(false);
+    setConsent(false); setProbeConsent(false); setError(""); setBusy(false); setKeyClearedOnFailure(false);
     unsubscribe?.();
     const old = session; session = null;
     if (old && !props.session) {
@@ -75,7 +78,6 @@ export function BrowserModelConnectionPanel(props) {
     if (input) input.value = "";
   });
   return <details class="model-connection-panel">
-    <style>{modelConnectionStyles}</style>
     <summary>{tr("自带模型连接", "Use your own model")}</summary>
     <p>{tr("浏览器直接调用 DeepSeek 官方；Key 保存在本站 localStorage，刷新或关页后仍保留。同源脚本可读，共享设备请谨慎使用。Key 不上传 Oasis7 后端。", "Your browser calls DeepSeek directly. The key stays in this site's localStorage after reload or close. Same-origin scripts can read it; use care on shared devices. The key is never uploaded to the Oasis7 backend.")}</p>
     <Show when={!read(props.accountId)}><p role="status">{tr("请先登录玩家账号。", "Sign in to your player account first.")}</p></Show>
@@ -87,15 +89,44 @@ export function BrowserModelConnectionPanel(props) {
         event.preventDefault();
         if (!consent() || busy()) return;
         let key = input.value; input.value = "";
-        void act(async (active) => { try { await active.save(key, snapshot().revision); setConsent(false); } finally { key = ""; } });
+        setKeyClearedOnFailure(false);
+        void act(async (active) => {
+          try {
+            await active.save(key, snapshot().revision);
+            setConsent(false);
+          } catch (failure) {
+            setKeyClearedOnFailure(true);
+            throw failure;
+          } finally {
+            key = "";
+          }
+        });
       }}>
-        <label>{tr("推理 API Key", "Inference API key")}<input ref={input} type="password" autocomplete="off" spellcheck={false} disabled={busy()} /></label>
+        <label>{tr("推理 API Key", "Inference API key")}<input ref={input} type="password" autocomplete="off" spellcheck={false} disabled={busy()} onInput={() => setKeyClearedOnFailure(false)} /></label>
+        <Show when={keyClearedOnFailure()}>
+          <p class="model-connection-panel__hint" data-testid="byok-key-cleared-note" role="status">
+            {tr("出于安全保护，提交失败后输入框中的密钥已自动清空，未写入本地存储；请核对后重新输入。", "For security, the typed API key was cleared from the input field after the failed attempt and was not stored; re-enter your API key to try again.")}
+          </p>
+        </Show>
         <label class="model-connection-panel__check"><input type="checkbox" checked={consent()} onChange={(event) => setConsent(event.currentTarget.checked)} disabled={busy()} />{tr("我同意保存到此浏览器的本站数据，并仅发送给 DeepSeek。", "I agree to save it in this browser's site data and send it only to DeepSeek.")}</label>
+        <Show when={!consent()}>
+          <p class="model-connection-panel__hint" data-testid="byok-save-consent-hint">
+            {tr("请先勾选上方本机存储同意项，再点击保存。", "Check the browser storage consent box above to enable Save key.")}
+          </p>
+        </Show>
         <button disabled={busy() || !consent()} type="submit">{tr("保存 Key", "Save key")}</button>
       </form>
       <p role="status">{snapshot()?.hasKey ? tr("Key 已保存；尚未开始 Agent。", "Key saved; Agent has not started.") : tr("尚未保存 Key。", "No key saved.")} {snapshot()?.checked ? tr("工具连接检查通过。", "Tool connectivity check passed.") : ""}</p>
       <p>{tr("已占用检查次数 / token 预留", "Check calls used / tokens reserved")}: {snapshot()?.probeCallsReserved ?? snapshot()?.callsReserved}/4 · {snapshot()?.probeTokensReserved ?? snapshot()?.tokensReserved}/2048</p>
+      <div class="model-connection-panel__meters">
+        <BoundedProgress class="model-connection-panel__meter" testId="byok-probe-calls-meter" value={snapshot()?.probeCallsReserved ?? snapshot()?.callsReserved ?? 0} max={4} ariaLabel={tr("检查调用预算进度", "Check calls allowance progress")} />
+        <BoundedProgress class="model-connection-panel__meter" testId="byok-probe-tokens-meter" value={snapshot()?.probeTokensReserved ?? snapshot()?.tokensReserved ?? 0} max={2048} ariaLabel={tr("检查令牌预留进度", "Check tokens reservation progress")} />
+      </div>
       <p>{tr("检查与运行共享总次数 / token 预留", "Shared check and execution calls / tokens reserved")}: {snapshot()?.callsReserved}/8 · {snapshot()?.tokensReserved}/131072</p>
+      <div class="model-connection-panel__meters">
+        <BoundedProgress class="model-connection-panel__meter" testId="byok-shared-calls-meter" value={snapshot()?.callsReserved ?? 0} max={8} ariaLabel={tr("共享总调用预算进度", "Shared calls budget progress")} />
+        <BoundedProgress class="model-connection-panel__meter" testId="byok-shared-tokens-meter" value={snapshot()?.tokensReserved ?? 0} max={131072} ariaLabel={tr("共享总令牌预留进度", "Shared tokens budget progress")} />
+      </div>
       <label class="model-connection-panel__check"><input type="checkbox" checked={probeConsent()} onChange={(event) => setProbeConsent(event.currentTarget.checked)} disabled={busy() || !snapshot()?.hasKey} />{tr("同意一次两请求的有限付费工具检查，不写游戏世界。", "Consent to one bounded, two-request, billable tool check; no world writes.")}</label>
       <div class="model-connection-panel__actions">
         <button type="button" disabled={busy() || !probeConsent() || !snapshot()?.hasKey} onClick={() => void act((active) => active.probe(snapshot().revision))}>{tr("测试连接", "Test connection")}</button>

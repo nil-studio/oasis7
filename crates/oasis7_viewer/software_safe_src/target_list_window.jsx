@@ -20,7 +20,13 @@ export function createTargetListProjection(core, observeRevision) {
 // upstream, and changing pages never changes the current world selection.
 export function TargetListWindow(props) {
   const zh = () => String(props.locale || "").startsWith("zh");
-  const noun = () => props.kind === "location" ? (zh() ? "地点" : "locations") : (zh() ? "行动体" : "agents");
+  const noun = () => {
+    if (props.kind === "location") return zh() ? "地点" : "locations";
+    if (props.kind === "facility") return zh() ? "设施" : "facilities";
+    if (props.kind === "crisis") return zh() ? "空间危机" : "spatial crises";
+    if (props.kind === "beacon") return zh() ? "供需信标" : "trade beacons";
+    return zh() ? "行动体" : "agents";
+  };
   const items = createMemo(() => props.items || []);
   const resetKey = createMemo(() => JSON.stringify([props.filterKey || "", props.scopeKey || ""]));
   const [requested, setRequested] = createSignal({ key: resetKey(), page: 0 });
