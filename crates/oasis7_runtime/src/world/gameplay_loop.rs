@@ -1,7 +1,5 @@
 use crate::domains::institutions::gameplay_tally::TallyChoice;
-use oasis7_wasm_abi::{
-    ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleSandbox, ModuleSubscriptionStage,
-};
+use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleSandbox};
 use serde::Deserialize;
 
 use super::super::{
@@ -100,6 +98,16 @@ enum GameplayLifecycleDirective {
     },
 }
 
+pub(super) fn gameplay_has_tick_subscription<E>(
+    manifest: &crate::ModuleManifest,
+    visit: impl FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    if manifest.role != ModuleRole::Gameplay {
+        return Ok(false);
+    }
+    super::module_tick_runtime::module_has_tick_subscription_with_visit(manifest, visit)
+}
+
 impl World {
     pub(super) fn process_gameplay_cycles_with_modules(
         &mut self,
@@ -134,14 +142,10 @@ impl World {
     fn has_active_gameplay_tick_modules(&self) -> Result<bool, WorldError> {
         let invocations = self.collect_active_module_invocations()?;
         Ok(invocations.into_iter().any(|invocation| {
-            invocation.manifest.role == ModuleRole::Gameplay
-                && invocation
-                    .manifest
-                    .subscriptions
-                    .iter()
-                    .any(|subscription| {
-                        subscription.resolved_stage() == ModuleSubscriptionStage::Tick
-                    })
+            gameplay_has_tick_subscription(&invocation.manifest, || {
+                Ok::<_, std::convert::Infallible>(())
+            })
+            .unwrap_or_else(|never| match never {})
         }))
     }
 
@@ -668,7 +672,7 @@ mod tests {
     };
     use serde_json::json;
 
-    fn manifest(module_id: &str, role: ModuleRole) -> ModuleManifest {
+    pub(super) fn manifest(module_id: &str, role: ModuleRole) -> ModuleManifest {
         ModuleManifest {
             module_id: module_id.to_string(),
             name: module_id.to_string(),
@@ -686,7 +690,7 @@ mod tests {
         }
     }
 
-    fn activate_module(world: &mut World, manifest: ModuleManifest) {
+    pub(super) fn activate_module(world: &mut World, manifest: ModuleManifest) {
         let key = ModuleRegistry::record_key(&manifest.module_id, &manifest.version);
         world
             .module_registry
@@ -851,3 +855,7 @@ mod tests {
         assert!(prepared_zero.is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/gameplay_tick_subscription_tests.rs"]
+mod subscription_tests;

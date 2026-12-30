@@ -474,7 +474,7 @@ where
         use super::super::module_selection::{
             ModuleSelectionSources, collect_paid_module_invocations,
         };
-        use oasis7_wasm_abi::ModuleSubscriptionStage;
+        use crate::world::gameplay_loop::gameplay_has_tick_subscription;
         self.ensure_tick_journal_stage()?;
         let start = self.contribute(|ctx| {
             self.commands
@@ -492,16 +492,10 @@ where
             .map_err(|_| PagedActionError::Invalid("gameplay module inventory"))?;
             for row in selected.invocations() {
                 ctx.charge_work(1, 0)?;
-                if row.manifest.role != crate::ModuleRole::Gameplay {
-                    continue;
-                }
-                for sub in &row.manifest.subscriptions {
-                    ctx.charge_work(1, 0)?;
-                    if sub.resolved_stage() == ModuleSubscriptionStage::Tick {
-                        return Err(PagedActionError::Invalid(
-                            "gameplay requires Tick module routing",
-                        ));
-                    }
+                if gameplay_has_tick_subscription(row.manifest, || ctx.charge_work(1, 0))? {
+                    return Err(PagedActionError::Invalid(
+                        "gameplay requires Tick module routing",
+                    ));
                 }
             }
             Ok(self
