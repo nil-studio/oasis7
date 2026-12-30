@@ -430,6 +430,10 @@ pub(super) fn render_for_table(
 }
 
 #[cfg(test)]
+#[path = "body_action_ownership_tests.rs"]
+mod body_action_ownership_tests;
+
+#[cfg(test)]
 #[path = "business_ownership_tests.rs"]
 mod business_ownership_tests;
 
