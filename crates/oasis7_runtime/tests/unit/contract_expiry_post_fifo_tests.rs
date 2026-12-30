@@ -164,19 +164,15 @@ fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
                         &candidate.input(),
                     );
                     let used = memory.used();
-                    let outcome = run_ordinary_raw_call(
-                        frame.control,
-                        &req,
-                        MAX,
-                        &mut |sink, poll, work| {
+                    let outcome =
+                        run_ordinary_raw_call(frame.control, &req, MAX, &mut |sink, poll, work| {
                             assert!(!poll());
                             assert!(work(1, req.input.len() as u64));
                             executor
                                 .call_to(&req, sink)
                                 .map_err(WorkerExecutionErrorV1::Vm)
-                        },
-                    )
-                    .unwrap();
+                        })
+                        .unwrap();
                     assert!(memory.used() > used);
                     match outcome {
                         PaidRawModuleOutcome::Output(output) => {
