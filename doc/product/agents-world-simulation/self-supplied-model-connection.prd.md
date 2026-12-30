@@ -143,8 +143,8 @@ Trace ID: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-004](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004)。
 - 实现状态：部分实现
-- 实现与验证依据：[PR #4812](https://github.com/nil-studio/oasis7/pull/4812) 已交付 Stop 运行代撤销、迟到结果隔离、原 operation 全槽核对、同 run 持久预算，以及严格过期 Context 以原身份 committed context_expired 收口后的新决策路径。上述能力与[运行说明披露的同 Context 必要历史恢复缺口][r4]分别成立：provider conversation 仍仅存于实例，runner/provider 重建不恢复此前必要工具/会话历史。
-- 剩余范围：同一未过期 Context 的必要工具/会话历史跨 runner/provider 生命周期仍有已知实现与验证缺口；同实例测试不能代签重建后恢复。网页未知原件的只读核对或明确入口限制/受支持安全下一步仍待整合验收，不能仅因缺查询按钮报新 bug，也不能把“刷新连接状态”或重新开始当作只读世界原件查询。Stop、持久预算、权限 fence 与过期收口已有实现，不因此降为未实现。 后续分别见[网页整合 #4836][r5]与[必要历史恢复 #4837](https://github.com/nil-studio/oasis7/issues/4837)。
+- 实现与验证依据：[PR #4812](https://github.com/nil-studio/oasis7/pull/4812) 已交付 Stop 运行代撤销、迟到结果隔离、原 operation 全槽核对、同 run 持久预算，以及严格过期 Context 以原身份 committed context_expired 收口后的新决策路径。上述能力与[运行说明披露的旧托管适配器同 Context 必要历史恢复限制][r4]分别成立：原本地托管适配器 `SessionModelProvider`（`ProviderConversation` 模式）已随 `#10018` / `#10131` / `#10140` / `#10663` 删除退役，现行默认采用 `CallerSnapshot` 与端侧 AI / 浏览器直连 BYOK（缺失必要历史时 fail-closed 阻断续跑）。
+- 剩余范围：浏览器模型路径下同一未过期 Context 缺失或超限协议历史的 fail-closed 阻断、未知原件只读核对及明确入口限制/安全下一步仍待真实部署与浏览器整合终验，不能仅因缺查询按钮报新 bug，也不能把“刷新连接状态”或重新开始当作只读世界原件查询。Stop、持久预算、权限 fence 与过期收口已有实现，不因此降为未实现。历史网页整合已由 [#4836][r5] 结项，原托管适配器历史恢复单 [#4837](https://github.com/nil-studio/oasis7/issues/4837) 已随目标栈退役按 `not_planned` 归档；现行正式浏览器模型 Provider 恢复与终验统一由 [#10774](https://github.com/nil-studio/oasis7/issues/10774) 承接。
 
 <a id="req-byok-005"></a>
 
