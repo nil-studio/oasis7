@@ -1,5 +1,5 @@
 //! Private retained queue candidate, extracted from Main Token admission.
-//! Dark #8337: no live queue uses this owner yet.
+//! No live queue uses this candidate owner yet.
 use super::{Work, add, charge, mul};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{
@@ -278,7 +278,7 @@ impl PaidPendingOwnerV1 {
         }
     }
 
-    /// #8337 Structural wire qualification only. The caller must independently
+    /// Structural wire qualification only. The caller must independently
     /// establish parent eligibility. Never remove entries while proposing.
     pub(super) fn encode_proposal_window(
         &self,
@@ -540,7 +540,7 @@ impl super::NodeRuntime {
     }
 }
 
-// #8337 Host qualification only. Return the actual dequeued owner so the
+// Host qualification only. Return the actual dequeued owner so the
 // producer can drop its buffer and independently check bytes and charges.
 #[cfg(feature = "test-hooks")]
 impl super::NodeRuntime {

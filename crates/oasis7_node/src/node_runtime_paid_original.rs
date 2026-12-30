@@ -1,4 +1,4 @@
-//! Dark #8337. Only the typed entry points can retain a local original.
+//! Only the typed entry points can retain a local original.
 //! No method writes to the live queue or grants execution authority.
 use super::{
     CanonicalCborAllocator, CanonicalCborWorkV1, NodeRuntime, QualificationError, RefCell,
