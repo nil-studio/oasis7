@@ -520,8 +520,8 @@ impl Executor {
                     send_traced_completion(&job.destination, completion, terminal);
                 }
             })?;
-        #[allow(unused_variables)]
-        let worker = worker;
+        #[cfg(not(test))]
+        let _ = worker;
         Ok(Arc::new(Self {
             sender,
             outstanding: Arc::new(AtomicUsize::new(0)),

@@ -598,10 +598,15 @@ mod tests {
         assert!(loop_state.submit_action(action("a-1", 10)));
 
         let report = loop_state.tick(&dht, 100).expect("tick");
+        assert_eq!(report.world_id, "w1");
+        assert_eq!(report.node_id, "sequencer-1");
         assert_eq!(report.state, SequencerTickState::Committed);
+        assert!(report.lease_granted);
         assert_eq!(report.height, Some(1));
         assert_eq!(report.slot, Some(0));
         assert!(report.batch_id.is_some());
+        assert!(report.block_hash.is_some());
+        assert_eq!(report.status, Some(PosConsensusStatus::Committed));
 
         let head = dht
             .get_world_head("w1")
