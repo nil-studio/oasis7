@@ -140,6 +140,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "supply_orders",
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
+    (
+        "currency.vesting",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state_records/src/main_token.rs",
+    ),
+    (
+        "currency.epoch_issuance",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+    ),
+    (
+        "starter.pioneer_lease",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
 ];
 
 fn check_candidates(root: &Path, published: &Tokens) -> BTreeMap<String, String> {
