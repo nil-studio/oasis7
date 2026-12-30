@@ -15,6 +15,18 @@ struct SeededDelegatedTask {
     owner_pk: String,
 }
 
+fn clone_executor_config(cfg: &ExecutorDeviceConfig) -> ExecutorDeviceConfig {
+    ExecutorDeviceConfig {
+        authority_mode: cfg.authority_mode,
+        identity: cfg.identity.clone(),
+        login_operation: cfg.login_operation.clone(),
+        executor_vault_directory: cfg.executor_vault_directory.clone(),
+        service_public_key: cfg.service_public_key.clone(),
+        fence: cfg.fence.clone(),
+        state_directory: cfg.state_directory.clone(),
+    }
+}
+
 fn seed_delegated_executor_b(endpoint: &str, service_pk: &str) -> SeededDelegatedTask {
     let root = temp_state_dir("delegated-b");
     std::fs::create_dir_all(&root.0).unwrap();
@@ -133,9 +145,11 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
     let service_priv = self_a.service_private_hex.clone();
     let delegated_b = seed_delegated_executor_b(&endpoint, &service_pk);
 
+    assert!(delegated_b.root.0.exists());
+
     // Negative 1: Delegated Task B cannot point its OperationStore state_directory at self-owned --self-dir root OR --self-dir/operations.
     {
-        let mut cross_root_cfg = delegated_b.config.clone();
+        let mut cross_root_cfg = clone_executor_config(&delegated_b.config);
         cross_root_cfg.state_directory = self_a.root.0.clone();
         let err = Client::from_authenticated_config(cross_root_cfg, DELEGATED_UNLOCK)
             .err()
@@ -145,7 +159,7 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
             "unexpected error: {err}"
         );
 
-        let mut cross_ops_cfg = delegated_b.config.clone();
+        let mut cross_ops_cfg = clone_executor_config(&delegated_b.config);
         cross_ops_cfg.state_directory = self_a.root.0.join("operations");
         let ops_err = Client::from_authenticated_config(cross_ops_cfg, DELEGATED_UNLOCK)
             .err()
@@ -158,9 +172,11 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
 
     // Negative 2: self-entry cannot be pointed at an existing delegated executor vault OR initialized delegated OperationStore directory.
     {
-        let _init_b_store =
-            Client::from_authenticated_config(delegated_b.config.clone(), DELEGATED_UNLOCK)
-                .unwrap();
+        let _init_b_store = Client::from_authenticated_config(
+            clone_executor_config(&delegated_b.config),
+            DELEGATED_UNLOCK,
+        )
+        .unwrap();
 
         for target_dir in [
             &delegated_b.config.executor_vault_directory,
@@ -327,7 +343,7 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
                 );
             } else if path.ends_with("/entry-executor/control") {
                 let req: EntryExecutorControlRequestV1 = serde_json::from_str(&body).unwrap();
-                if req.fence.agent_id == "agent-delegated-b" {
+                if req.access.fence.agent_id == "agent-delegated-b" {
                     assert!(cookie_hdr.contains(&sid_b));
                     if server_revoked_b.load(Ordering::SeqCst) {
                         write_http(
@@ -338,20 +354,21 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
                         );
                         continue;
                     }
-                } else if req.fence.agent_id == "agent-self-1" {
+                } else if req.access.fence.agent_id == "agent-self-1" {
                     assert!(cookie_hdr.contains(&sid_a));
                 } else {
-                    panic!("unexpected agent_id: {}", req.fence.agent_id);
+                    panic!("unexpected agent_id: {}", req.access.fence.agent_id);
                 }
 
                 let EntryExecutorOperationV1::Describe(signed_desc) = req.operation else {
                     panic!("unexpected operation in coexistence test");
                 };
-                let expected_signer = if req.fence.agent_id == "agent-self-1" {
+                let expected_signer = if req.access.fence.agent_id == "agent-self-1" {
                     &expected_pk_a
                 } else {
                     &expected_pk_b
                 };
+                assert_eq!(&req.access.read.subject_public_key, expected_signer);
                 assert_eq!(&signed_desc.subject_public_key, expected_signer);
                 let signed_desc_req: SignedReadRequest<DescribeWorldRequest> = signed_desc;
                 let world = WorldIdentity {
@@ -394,15 +411,15 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
 
     // 1. Open both self-owned Agent A (`--self-dir`) and delegated Task B (`ExecutorDeviceConfig`) in one process.
     let client_a = open_self_owned_client_with_test_loopback(&self_a.root.0, true).unwrap();
-    let client_b =
-        Client::from_authenticated_config(delegated_b.config.clone(), DELEGATED_UNLOCK).unwrap();
+    let client_b = Client::from_authenticated_config(
+        clone_executor_config(&delegated_b.config),
+        DELEGATED_UNLOCK,
+    )
+    .unwrap();
 
     assert_ne!(client_a.public_key, client_b.public_key);
-    assert_eq!(client_a.task_fence().unwrap()["agent_id"], "agent-self-1");
-    assert_eq!(
-        client_b.task_fence().unwrap()["agent_id"],
-        "agent-delegated-b"
-    );
+    assert_eq!(client_a.agent, "agent-self-1");
+    assert_eq!(client_b.agent, "agent-delegated-b");
 
     // Both clients independently execute signed ExecutorGateway calls under their own credentials and fences.
     let desc_a1 = client_a.remote.describe().unwrap();
