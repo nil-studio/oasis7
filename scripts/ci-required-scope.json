@@ -3867,6 +3867,9 @@
     "wasm_build_suite": [
       "crates/oasis7_builtin_wasm_modules/m1_power_storage/src/**",
       "crates/oasis7_builtin_wasm_modules/_templates/**",
+      "crates/oasis7_builtin_wasm_modules/economic_contract_expiry/**",
+      "crates/oasis7_builtin_wasm_modules/industrial_production_priority/**",
+      "crates/oasis7_builtin_wasm_modules/market_matching/**",
       "crates/oasis7_builtin_wasm_modules/local_test_provider/src/**",
       "crates/oasis7_builtin_wasm_modules/m1_body_core/src/**",
       "crates/oasis7_builtin_wasm_modules/m1_memory_core/src/**",
@@ -5056,6 +5059,9 @@
     {
       "match": [
         "crates/oasis7_builtin_wasm_modules/_templates/**",
+        "crates/oasis7_builtin_wasm_modules/economic_contract_expiry/**",
+        "crates/oasis7_builtin_wasm_modules/industrial_production_priority/**",
+        "crates/oasis7_builtin_wasm_modules/market_matching/**",
         "crates/oasis7_builtin_wasm_modules/local_test_provider/src/**",
         "crates/oasis7_builtin_wasm_modules/m1_body_core/src/**",
         "crates/oasis7_builtin_wasm_modules/m1_memory_core/src/**",
