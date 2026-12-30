@@ -224,3 +224,30 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；依据[真实 DTO 增�
    - 若 7 大核心 L0–L1 crate（`oasis7_proto`、`oasis7_bft_protocol`、`oasis7_formal_protocol`、`oasis7_cas`、`oasis7_consensus`、`oasis7_client_api`、`oasis7_custody_core`）任一从 `1` 次退化至 `>= 2` 次，即视为跨 invocation 第三方特征下界回退，应按步骤 1 定位触发边并在不违反四条架构原则的前提下修复。
 
 通过条件：全部独立锁文件与 native/`wasm32` 架构图通过，7 大 L0–L1 核心 crate 跨根包保持 `Fresh` / `Rust Full` 单次编译，且无重型/安全隔离特征向 L0/L1 泄漏。
+
+<a id="rg-t02"></a>
+## RG-T02：测试与 CI 五项系统性防回归规范与本地快速自检
+
+为从源头阻断集成测试漏登、超大文件回潮、临时目录碰撞/紧超时抖动、`test_tier_full` 误门控以及安全层笼统 `.is_err()` 假阳性（#11489 / #11490 / #11491 / #11492），日常开发与评审统一遵循以下五项工程契约：
+
+1. **集成测试成本表与 `--features` 包级对齐。**
+   - `oasis7_required_packages` 新增或重命名 `crates/<pkg>/tests/*.rs`（或 `Cargo.toml` `[[test]]`）时，同步在 `scripts/ci-ordinary-harness-costs.json` 登记对应条目（非 `test_tier_full` 目标须包含 `required` 变体）；`scripts/ci-tests.sh` 中 `-p <pkg> --features ...` 与分片包装函数引用的特性须由目标包显式声明。
+2. **Rust 与 Viewer 模块 `950` LOC 增量软棘轮及前端静态绑定干跑。**
+   - 新增或修改 Rust 源文件与 `crates/oasis7_viewer/software_safe_src` 模块时，保持单文件 `<= 950` 行（存量 `> 950` 行历史模块只减不增，且禁止以单行 `>= 5` 分号挤压规避行数统计）；Viewer 模块拆分后须确保 ES 模块导出链与顶层词法作用域绑定零缺失。
+3. **跨环共享测试原语优先采用 `oasis7_test_support`。**
+   - `[dev-dependencies]` 临时目录统一使用纯 `std` 零依赖 L0 包 `oasis7_test_support::TestTempDir::new("<prefix>")`（严禁裸 `std::env::temp_dir()`，特殊探针须标注 `// keep(raw_temp_dir): <reason>`）；跨线程同步与异步收敛优先采用 `oasis7_test_support::{TestLatch, StepGate, poll_until}`，正向超时不低于 `5s`（负向超时探针标注 `// negative_timeout: <reason>`）。
+4. **`test_tier_full` 结构化准入标记契约。**
+   - 纯内存、无外部进程/Docker 且单目标 `< 1s`（单外部私有测试模块 `< 300` LOC）的快测保持在 `pr-fast`；新增或扩容 `#[cfg(...feature = "test_tier_full"...)]` 须同行或前一行附带 `// tier_full(<io|docker|wasm_fixture|slow|subprocess|network>): <reason>`（`>= 8` 字符非占位理由），并与 `scripts/check-rust-hygiene-tier-full-ledger.json` 水位保持单调不增。
+5. **L0/L1 安全与共识核心包精确负向断言。**
+   - 在 `oasis7_bft_protocol`、`oasis7_protected_bft`、`oasis7_consensus*`、`oasis7_cas`、`oasis7_custody_core`、`oasis7_local_signer`、`oasis7_secure_envelope`、`oasis7_signer_protocol`、`oasis7_node_types`、`oasis7_formal_bft`、`oasis7_formal_protocol` 及 `oasis7_runtime` 权限鉴权测试中，禁止新增裸 `assert!(res.is_err())`；统一使用 `assert!(matches!(res, Err(ExpectedVariant { .. })))` 或稳定错误码字段断言（确属不透明外部错误时标注 `// keep(any_err): <reason>`）。
+
+提交前可在 `< 30s` 内执行以下本地只读快速自检：
+
+```bash
+python3 scripts/check-rust-hygiene.py --base origin/main --head HEAD
+bash scripts/check-rust-file-size.sh --base origin/main --head HEAD
+npm --prefix crates/oasis7_viewer run test:frontend-structure
+python3 scripts/check-governance-hygiene-test-audit.py --base origin/main --head HEAD
+```
+
+通过条件：`check-rust-hygiene.py`、`check-rust-file-size.sh` 与 `frontend-structure-audit.mjs` 均零违规返回 `0`，`check-rust-hygiene-tier-full-ledger.json` 水位零回升，L0/L1 新增负向测试全部绑定具体错误语义。
