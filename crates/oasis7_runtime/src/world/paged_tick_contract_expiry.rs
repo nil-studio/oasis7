@@ -1,5 +1,6 @@
 //! Sort the current live contracts by embedded ID before any lifecycle writes.
 use super::*;
+use crate::domains::institutions::economic_contract_expiry::PlannedExpiry;
 use oasis7_world_state::control_page_cbor::OwnedTickEvent;
 use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
 
@@ -43,6 +44,24 @@ impl ContractRows<'_> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<ReservedValue<Vec<Due>>> {
+        self.select_due(maximum, ctx, |row, _| {
+            Ok(AtomicContractExpiry::due_at(row, now))
+        })
+    }
+
+    // Select only after resolving the latest FIFO overlay. A failed decision
+    // drops the entire reserved prefix before publication can begin.
+    fn select_due<'a, C, D, F>(
+        &'a self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+        mut decide: F,
+    ) -> Result<ReservedValue<Vec<Due>>>
+    where
+        C: FnMut() -> bool,
+        D: PlannedExpiry<'a>,
+        F: FnMut(&'a EconomicContractState, &mut ControlPageContext<'_, C>) -> Result<Option<D>>,
+    {
         self.qualify(ctx)?;
         let base = &self.base.economic_contracts;
         let capacity = add(base.len(), self.patches.len())?;
@@ -63,7 +82,7 @@ impl ContractRows<'_> {
                 }
             }
             let row = self.current(id, ctx)?.ok_or_else(invalid)?.terms;
-            let Some(expiry) = AtomicContractExpiry::due_at(row, now) else {
+            let Some(expiry) = decide(row, ctx)? else {
                 continue;
             };
             longest = longest.max(row.contract_id.len());
@@ -75,7 +94,7 @@ impl ContractRows<'_> {
             remaining = remaining.checked_sub(bytes).ok_or_else(invalid)?;
             rows.push(Due {
                 ordinal,
-                event: paid.retain(expiry.event()),
+                event: paid.retain(expiry.into_event()),
             });
         }
         let visits = rows
@@ -202,3 +221,7 @@ where
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "wasmtime"))]
+#[path = "../../tests/unit/contract_expiry_post_fifo_tests.rs"]
+mod tests;
