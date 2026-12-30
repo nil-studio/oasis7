@@ -186,6 +186,12 @@ export function PixelWorldCanvasRenderer(props) {
     } else if ((event.key === "f" || event.key === "F") && props.onFitWorld) {
       event.preventDefault();
       props.onFitWorld();
+    } else if (event.key === "[" && cyclableTargets().length > 1 && typeof props.onSelect === "function") {
+      event.preventDefault();
+      cycleSelectionBy(-1);
+    } else if (event.key === "]" && cyclableTargets().length > 1 && typeof props.onSelect === "function") {
+      event.preventDefault();
+      cycleSelectionBy(1);
     } else if (event.key === "Escape" && !activeHotspot() && (activeSelection() || props.selectionStatus?.() === "unavailable") && props.onClearSelection) {
       event.preventDefault();
       event.stopPropagation();
@@ -226,7 +232,7 @@ export function PixelWorldCanvasRenderer(props) {
         class="pixel-world-canvas__surface"
         tabIndex="0"
         role="img"
-        aria-keyshortcuts="+ = - _ 0 f F"
+        aria-keyshortcuts="+ = - _ 0 f F [ ] Escape"
         aria-label={tr(props.locale(), "世界 Canvas 概览", "World canvas overview")}
         aria-describedby="pixel-world-canvas-accessible-summary"
         width="960"
@@ -295,9 +301,9 @@ export function PixelWorldCanvasRenderer(props) {
             </Show>
             <Show when={!props.selectionStatus?.() && props.onSelect && cyclableTargets().length > 1}>
               <span class="pixel-world-canvas__selection-cycle" data-testid="pixel-world-selection-cycle" role="group" aria-label={tr(props.locale(), "快速切换场上目标", "Cycle stage targets")}>
-                <button type="button" class="pixel-world-canvas__selection-step" data-testid="pixel-world-selection-prev" title={tr(props.locale(), "上一个目标", "Previous target")} aria-label={tr(props.locale(), "切换到上一个目标", "Previous stage target")} onClick={() => cycleSelectionBy(-1)}>‹</button>
+                <button type="button" class="pixel-world-canvas__selection-step" data-testid="pixel-world-selection-prev" aria-keyshortcuts="[" title={tr(props.locale(), "上一个目标 ([)", "Previous target ([)")} aria-label={tr(props.locale(), "切换到上一个目标", "Previous stage target")} onClick={() => cycleSelectionBy(-1)}>‹</button>
                 <span class="pixel-world-canvas__selection-count" data-testid="pixel-world-selection-index">{activeCycleIndex() >= 0 ? `${activeCycleIndex() + 1}/${cyclableTargets().length}` : `1/${cyclableTargets().length}`}</span>
-                <button type="button" class="pixel-world-canvas__selection-step" data-testid="pixel-world-selection-next" title={tr(props.locale(), "下一个目标", "Next target")} aria-label={tr(props.locale(), "切换到下一个目标", "Next stage target")} onClick={() => cycleSelectionBy(1)}>›</button>
+                <button type="button" class="pixel-world-canvas__selection-step" data-testid="pixel-world-selection-next" aria-keyshortcuts="]" title={tr(props.locale(), "下一个目标 (])", "Next target (])")} aria-label={tr(props.locale(), "切换到下一个目标", "Next stage target")} onClick={() => cycleSelectionBy(1)}>›</button>
               </span>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onCenterSelection}>
@@ -336,7 +342,7 @@ export function PixelWorldCanvasRenderer(props) {
         )}
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && !props.maximized?.()}>
-        <PixelWorldTacticalRadar locale={props.locale} focusMode={props.focusMode} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} onPanToRatio={props.onPanToRatio} onSetZoom={props.onSetZoom} onSelect={props.onSelect} />
+        <PixelWorldTacticalRadar locale={props.locale} focusMode={props.focusMode} autoCollapseInFocus={props.focusMinimapActive} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} onPanToRatio={props.onPanToRatio} onSetZoom={props.onSetZoom} onSelect={props.onSelect} />
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
         <div class="pixel-world-canvas__camera-controls" data-testid="pixel-world-camera-controls" data-camera-modified={props.cameraModified?.() ? "true" : "false"} role="toolbar" aria-label={tr(props.locale(), "画布视角控制", "Canvas camera controls")}>
@@ -355,10 +361,24 @@ export function PixelWorldCanvasRenderer(props) {
 }
 
 export function PixelWorldFocusHud(props) {
+  let moreControlsRef = null;
   const surface = () => props.renderState().commercial_surface;
-  const closeMoreControls = (event) => {
-    event?.currentTarget?.closest?.("details")?.removeAttribute("open");
+  const closeMoreControls = (event, { returnFocus = false } = {}) => {
+    const details = event?.currentTarget?.closest?.("details") || moreControlsRef;
+    if (!details) return;
+    details.removeAttribute("open");
+    if (returnFocus) details.querySelector("summary")?.focus();
   };
+  onMount(() => {
+    if (typeof document === "undefined") return;
+    const handleOutsidePointerDown = (event) => {
+      if (!moreControlsRef?.hasAttribute("open")) return;
+      if (event.target instanceof Node && moreControlsRef.contains(event.target)) return;
+      moreControlsRef.removeAttribute("open");
+    };
+    document.addEventListener("pointerdown", handleOutsidePointerDown);
+    onCleanup(() => document.removeEventListener("pointerdown", handleOutsidePointerDown));
+  });
   return (
     <Show when={surface()}>
       <div class="pixel-world-focus-hud" data-focus-hud="true">
@@ -407,10 +427,22 @@ export function PixelWorldFocusHud(props) {
           </Show>
           <button type="button" class="pixel-world-focus-control pixel-world-focus-control--primary" aria-expanded={props.commandOpen?.() ? "true" : "false"} onClick={props.onOpenCommand}>{tr(props.locale(), "命令与目标", "Command & Target")}</button>
           <button id="viewer-focus-exit" type="button" class="pixel-world-focus-control pixel-world-focus-control--quiet" onClick={props.onExit}>{tr(props.locale(), "退出电影视图", "Exit Cinematic")}</button>
-          <details class="pixel-world-focus-more-controls">
+          <details
+            ref={(el) => { moreControlsRef = el; }}
+            class="pixel-world-focus-more-controls"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && moreControlsRef?.hasAttribute("open")) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeMoreControls(event, { returnFocus: true });
+              }
+            }}
+          >
             <summary>{tr(props.locale(), "更多控制", "More controls")}</summary>
-            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"} onClick={(event) => { closeMoreControls(event); props.onOpenDiagnostics(event); }}>{tr(props.locale(), "世界状态", "World Status")}</button>
-            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" onClick={(event) => { closeMoreControls(event); props.onToggleMaximized(event); }}>{props.maximized() ? tr(props.locale(), "还原布局", "Restore Layout") : tr(props.locale(), "最大化", "Maximize")}</button>
+            <div class="pixel-world-focus-more-controls__menu" role="group" aria-label={tr(props.locale(), "更多电影视图控制", "More cinematic controls")}>
+              <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"} onClick={(event) => { closeMoreControls(event); props.onOpenDiagnostics(event); }}>{tr(props.locale(), "世界状态", "World Status")}</button>
+              <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" onClick={(event) => { closeMoreControls(event); props.onToggleMaximized(event); }}>{props.maximized() ? tr(props.locale(), "还原布局", "Restore Layout") : tr(props.locale(), "最大化", "Maximize")}</button>
+            </div>
           </details>
         </div>
       </div>

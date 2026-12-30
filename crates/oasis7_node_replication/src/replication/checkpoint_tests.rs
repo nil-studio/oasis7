@@ -298,3 +298,91 @@ fn attach_execution_checkpoint_descriptor_pins_augmented_payload_blob() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn attach_checkpoint_skips_export_when_payload_height_mismatches_request_height() {
+    use crate::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct CountingHook {
+        exports: Arc<AtomicUsize>,
+    }
+
+    impl NodeExecutionHook for CountingHook {
+        fn on_commit(
+            &mut self,
+            _context: NodeExecutionCommitContext,
+        ) -> Result<NodeExecutionCommitResult, String> {
+            Err("unused in fetch export test".to_string())
+        }
+
+        fn export_checkpoint_bundle(
+            &mut self,
+            height: u64,
+        ) -> Result<Option<NodeExecutionCheckpointBundle>, String> {
+            self.exports.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(checkpoint_bundle(
+                height,
+                "exec-block-mismatch",
+                "exec-state-mismatch",
+                b"mismatched-bundle",
+            )))
+        }
+    }
+
+    let dir = temp_dir("fetch-height-mismatch");
+    let world_id = "world-checkpoint-fetch-height-mismatch";
+    let (private_hex, public_hex) = deterministic_keypair_hex(214);
+    let config = NodeReplicationConfig::new(&dir)
+        .expect("config")
+        .with_signing_keypair(private_hex, public_hex)
+        .expect("signing");
+    let mut runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
+    let msg_h1 = runtime
+        .build_local_commit_message(
+            "node-a",
+            world_id,
+            1_000,
+            &committed_decision(1),
+            Some("exec-block-1"),
+            Some("exec-state-1"),
+        )
+        .expect("build commit 1")
+        .expect("message 1");
+    runtime
+        .build_local_commit_message(
+            "node-a",
+            world_id,
+            2_000,
+            &committed_decision(2),
+            Some("exec-block-2"),
+            Some("exec-state-2"),
+        )
+        .expect("build commit 2")
+        .expect("message 2");
+
+    let exports = Arc::new(AtomicUsize::new(0));
+    let hook: Arc<Mutex<Box<dyn NodeExecutionHook>>> =
+        Arc::new(Mutex::new(Box::new(CountingHook {
+            exports: Arc::clone(&exports),
+        })));
+    let out =
+        crate::replication_fetch_handler_support::attach_checkpoint_for_fetch_commit_if_boundary(
+            Some(msg_h1.clone()),
+            Some(&hook),
+            &dir,
+            world_id,
+            "node-a",
+            &config,
+            2,
+        )
+        .expect("attach check");
+
+    assert_eq!(exports.load(Ordering::SeqCst), 0);
+    assert_eq!(out, Some(msg_h1));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

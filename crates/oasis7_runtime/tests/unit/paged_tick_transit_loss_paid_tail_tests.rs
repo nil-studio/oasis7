@@ -19,14 +19,21 @@ fn paged_paid_tail_rolls_back_when_one_original_event_is_missing() {
 // execution so the failure cases must discard the verified first receipt.
 fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
     use crate::world::{
-        paged_actions::commands::authorization::tick::rule_plan::tests::{
-            raw_worker, with_installed_worker,
+        paged_actions::commands::authorization::tick::{
+            factory_depreciation::FactoryDepreciationRoute,
+            rule_plan::tests::{raw_worker, with_installed_worker},
         },
-        paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
+        paid_rule_budget_scope::{
+            plan_host::IndexedControlFloorBacking, runtime_adapter::PaidRuleFailureKind,
+        },
         rule_plan_stage_dispatch::StageLogicalLedger,
         rules::transit_loss_rule_adapter::tests::paid_worker::{FrozenBatchCase, paid_batches},
     };
+    use oasis7_agent_api::world_action::GeoPos;
     use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, SinkPort};
+    use oasis7_world_state::control_page_cbor::{
+        ControlBudgetFloor, ControlPageError, indexed_action_count,
+    };
     use std::sync::atomic::AtomicBool;
 
     struct Terminal<F>(F);
@@ -48,13 +55,18 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
         let stop = AtomicBool::new(false);
         let mut worker = raw_worker(file, &stop);
         worker.limits.max_output_bytes = 65_536;
-        let world = world_with_due_jobs();
+        let mut world = world_with_due_jobs();
+        let action = world.submit_action(crate::Action::RegisterAgent {
+            agent_id: "post-fifo".into(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+        let pending = world.pending_actions.clone();
         let native = world.prepare_due_material_transits_at(10);
         let (owner, pages) = bootstrap_paged_owner(world, memory);
         let before = owner.roots().clone();
         let world = &owner.state().world;
         let height = world.journal.events.len();
-        let baseline = memory.used();
+        let metadata = owner.metadata();
         {
             let mut sink = pages.clone();
             let mut q = quota();
@@ -72,19 +84,13 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
                 IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAX_OWNED)
                     .unwrap();
             let mut frame = TickFrame::begin(&owner, &control).unwrap();
-            let mut port = MultiStagePagedRulePort::new(world, 1 << 20);
-            let point = frame
+            let mut port = MultiStagePagedRulePort::new(world, MAX_OWNED);
+            let before_fifo = frame
                 .compute_rule_candidate_read_point(&port, MAX_OWNED)
                 .unwrap();
-            let binding = ExecutionBinding {
-                candidate_read_point: point,
-                ..sample_binding()
-            };
-            let frozen = port
-                .freeze_group(&frame, &binding, &transit_loss_source_descriptor_v1(), 3, 3)
-                .unwrap();
-            assert_eq!(port.transit_loss.seen_read_points, [point]);
 
+            // Model prior logical use before crossing the real native FIFO.
+            // No governed pre-FIFO group is active in this fixture.
             let mut ledger = StageLogicalLedger::new(LogicalUsage {
                 calls: 3,
                 original_events: 4,
@@ -103,6 +109,62 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
             let ticket = ledger.reserve(usage).unwrap();
             ledger.settle(ticket, usage).unwrap();
             let prefix = ledger.accounting();
+
+            let mut backing = IndexedControlFloorBacking::new(
+                &control,
+                &ControlBudgetFloor {
+                    visits: 1_000,
+                    work_bytes: 16_384,
+                    ordinary_bytes: 65_536,
+                    nodes: 16,
+                    read_bytes: 16_384,
+                    write_bytes: 16_384,
+                    operations: 16,
+                },
+            );
+            let _held = backing.lock_ordinary_floor().unwrap();
+            let phase = frame
+                .depreciate_before_fifo(
+                    FactoryDepreciationRoute::WithModules(&mut worker),
+                    MAX_OWNED,
+                )
+                .unwrap_or_else(|_| panic!("native prologue"));
+            let mut frame = phase
+                .drain_native_fifo(&mut worker, MAX_OWNED)
+                .unwrap_or_else(|_| panic!("native FIFO"))
+                .frame;
+            control.with_io(|tx, source, _, ctx| {
+                assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 0);
+            });
+            {
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(stage.private_event_count(), 1);
+                let event = stage
+                    .clone_private_tick_event(&control, 0, MAX_OWNED)
+                    .unwrap();
+                assert_eq!(
+                    event.value().caused_by,
+                    Some(crate::CausedBy::Action(action))
+                );
+                assert!(matches!(
+                    &event.value().body,
+                    crate::WorldEventBody::Domain(crate::DomainEvent::AgentRegistered { .. })
+                ));
+            }
+            backing.verify_floor_intact().unwrap();
+            let point = frame
+                .compute_rule_candidate_read_point(&port, MAX_OWNED)
+                .unwrap();
+            assert_ne!(point, before_fifo);
+            let binding = ExecutionBinding {
+                candidate_read_point: point,
+                ..sample_binding()
+            };
+            let frozen = port
+                .freeze_group(&frame, &binding, &transit_loss_source_descriptor_v1(), 3, 3)
+                .unwrap();
+            assert_eq!(port.transit_loss.seen_read_points, [point]);
+
             let case = FrozenBatchCase {
                 binding,
                 time: frame.clock.time(),
@@ -113,7 +175,7 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
             };
             let actual = paid_batches(
                 &worker,
-                memory,
+                &mut backing,
                 case,
                 &mut Terminal(
                     |b: &ExecutionBinding, d: &RuleDescriptorRefV1, r: &FrozenRows| {
@@ -124,12 +186,20 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
                 Some(ledger),
                 fail.then_some(PaidRuleFailureKind::Logical(PortError::Limit)),
             );
+            control.with_io(|tx, _, _, ctx| {
+                assert_eq!(ctx.is_poisoned(), fail);
+                assert_eq!(
+                    tx.contribute(|_| Ok::<_, ControlPageError>(())).is_err(),
+                    fail
+                );
+            });
             assert_eq!(port.factory_wear.freeze_calls, 0);
             if fail {
                 assert_eq!(actual, prefix);
                 assert_eq!(port.transit_loss.stage_calls, 0);
                 assert!(port.transit_loss.into_staged().is_err());
             } else {
+                backing.verify_floor_intact().unwrap();
                 assert_eq!(actual.used().calls, 3);
                 assert_eq!(actual.used().original_events, 4);
                 assert_eq!(port.transit_loss.stage_calls, 1);
@@ -143,6 +213,15 @@ fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
         }
         assert_eq!(owner.roots(), &before);
         assert_eq!(world.journal.events.len(), height);
-        assert_eq!(memory.used(), baseline);
+        assert_eq!(owner.metadata(), metadata);
+        // Read through the original roots even after a poisoned private drain.
+        // with_installed_worker checks the pool after the page store drops.
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(memory, &mut q, work(), 1_000_000, no_stop).unwrap();
+        let snapshot = owner.snapshot(&mut ctx, MAX_OWNED).unwrap();
+        assert_eq!(
+            snapshot.pending_actions,
+            pending.into_iter().collect::<Vec<_>>()
+        );
     });
 }

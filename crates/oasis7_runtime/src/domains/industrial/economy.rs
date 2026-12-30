@@ -15,9 +15,8 @@ use serde::Serialize;
 
 use super::World;
 pub(crate) use super::economy_scheduling::{
-    ProductionQueuePriority, bottleneck_low_stock_threshold, charge_factory_build_priority,
-    charge_recipe_priority, factory_build_priority, factory_depreciation,
-    production_priority_from_role_tag, recipe_priority,
+    ProductionQueuePriority, charge_factory_build_priority, charge_recipe_priority,
+    factory_build_priority, factory_depreciation, recipe_priority,
 };
 use crate::util::{hash_json, to_canonical_cbor};
 use crate::{

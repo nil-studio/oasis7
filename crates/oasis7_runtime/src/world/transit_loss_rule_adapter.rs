@@ -11,17 +11,15 @@
 //!   `MaterialTransitCompleted` event construction, `LogisticsSlaMetrics` updates, and
 //!   private candidate application before module subscription routing.
 
+pub(crate) use super::scalar_rule_group::ScalarNodeConfig as TransitLossPlanNodeConfig;
+use super::scalar_rule_group::ScalarRule;
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::{
     ModuleSandbox,
-    rule_plan::{
-        RuleBatchLimitsV1, RuleDescriptorRefV1, RuleGroupV1, RuleHashV1, RuleInputRefV1,
-        RuleNodeV1, RulePlanLimitsV1, RulePlanV1, RuleSinkV1,
-    },
+    rule_plan::{RuleDescriptorRefV1, RuleGroupV1, RulePlanV1},
 };
 use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort, SourcePort};
 use oasis7_world_state::state::MaterialTransitJobState;
-use sha2::{Digest, Sha256};
 
 use crate::{
     DomainEvent, World, WorldError, WorldEvent, WorldEventBody, WorldTime,
@@ -35,51 +33,31 @@ pub(crate) const TRANSIT_LOSS_V1_SINK_ID: &str = "domain.industrial.transit_loss
 pub(crate) const TRANSIT_LOSS_V1_NODE_SCHEMA_ID: &str = "schema.industrial.transit_loss_amount";
 pub(crate) const TRANSIT_LOSS_V1_DESCRIPTOR_VERSION: &str = "v1";
 
-fn rule_descriptor_hash_v1(domain_tag: &str, id: &str, version: &str) -> RuleHashV1 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"oasis7/rule-descriptor/v1\0");
-    hasher.update(domain_tag.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(id.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(version.as_bytes());
-    hasher.finalize().into()
-}
+pub(in crate::world) const RULE: ScalarRule = ScalarRule {
+    group_id: TRANSIT_LOSS_V1_GROUP_ID,
+    module_id: TRANSIT_LOSS_V1_MODULE_ID,
+    node_id: TRANSIT_LOSS_V1_NODE_ID,
+    interface_version: TRANSIT_LOSS_V1_INTERFACE_VERSION,
+    descriptor_version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
+    columns: TRANSIT_LOSS_SOURCE_COLUMNS,
+    source_id: TRANSIT_LOSS_V1_SOURCE_ID,
+    source_layout: "source:[amount:0..=i64::MAX,distance_km:0..=i64::MAX,loss_bps:0..=10000]",
+    schema_id: TRANSIT_LOSS_V1_NODE_SCHEMA_ID,
+    node_layout: "node:[amount,distance_km,loss_bps]->[loss_amount]",
+    sink_id: TRANSIT_LOSS_V1_SINK_ID,
+    sink_layout: "sink:[loss_amount:0..=i64::MAX]",
+};
 
 pub(crate) fn transit_loss_source_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: TRANSIT_LOSS_V1_SOURCE_ID.to_owned(),
-        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: rule_descriptor_hash_v1(
-            "source:[amount:0..=i64::MAX,distance_km:0..=i64::MAX,loss_bps:0..=10000]",
-            TRANSIT_LOSS_V1_SOURCE_ID,
-            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
-        ),
-    }
+    RULE.source()
 }
 
 pub(crate) fn transit_loss_sink_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: TRANSIT_LOSS_V1_SINK_ID.to_owned(),
-        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: rule_descriptor_hash_v1(
-            "sink:[loss_amount:0..=i64::MAX]",
-            TRANSIT_LOSS_V1_SINK_ID,
-            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
-        ),
-    }
+    RULE.sink()
 }
 
 pub(crate) fn transit_loss_node_schema_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: TRANSIT_LOSS_V1_NODE_SCHEMA_ID.to_owned(),
-        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: rule_descriptor_hash_v1(
-            "node:[amount,distance_km,loss_bps]->[loss_amount]",
-            TRANSIT_LOSS_V1_NODE_SCHEMA_ID,
-            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
-        ),
-    }
+    RULE.schema()
 }
 
 pub(crate) const TRANSIT_LOSS_V1_NODE_ID: &str = "transit_loss_v1";
@@ -125,57 +103,14 @@ pub(crate) fn compute_transit_loss_v1_amount(
     Ok(loss)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransitLossPlanNodeConfig {
-    pub system_id: String,
-    pub instance_id: String,
-    pub module_version: String,
-    pub module_manifest_hash: RuleHashV1,
-    pub wasm_hash: RuleHashV1,
-    pub metering_schedule_hash: RuleHashV1,
-    pub max_rows: u64,
-    pub batch_limits: RuleBatchLimitsV1,
-    pub plan_limits: RulePlanLimitsV1,
-}
-
 /// Construct the canonical 1-node, 1-sink `RuleGroupV1` for `transit_loss_v1`.
 pub(crate) fn build_transit_loss_v1_group(cfg: &TransitLossPlanNodeConfig) -> RuleGroupV1 {
-    RuleGroupV1 {
-        group_id: TRANSIT_LOSS_V1_GROUP_ID.to_owned(),
-        source: transit_loss_source_descriptor_v1(),
-        max_rows: cfg.max_rows,
-        nodes: vec![RuleNodeV1 {
-            node_id: TRANSIT_LOSS_V1_NODE_ID.to_owned(),
-            system_id: cfg.system_id.clone(),
-            instance_id: cfg.instance_id.clone(),
-            module_id: TRANSIT_LOSS_V1_MODULE_ID.to_owned(),
-            module_version: cfg.module_version.clone(),
-            module_manifest_hash: cfg.module_manifest_hash,
-            wasm_hash: cfg.wasm_hash,
-            interface_version: TRANSIT_LOSS_V1_INTERFACE_VERSION.to_owned(),
-            metering_schedule_hash: cfg.metering_schedule_hash,
-            schema: transit_loss_node_schema_descriptor_v1(),
-            inputs: vec![
-                RuleInputRefV1::Source(0),
-                RuleInputRefV1::Source(1),
-                RuleInputRefV1::Source(2),
-            ],
-            batch_limits: cfg.batch_limits.clone(),
-        }],
-        sinks: vec![RuleSinkV1 {
-            adapter: transit_loss_sink_descriptor_v1(),
-            inputs: vec![RuleInputRefV1::EarlierNode { node: 0, column: 0 }],
-        }],
-    }
+    RULE.group(cfg)
 }
 
 /// Construct a standalone 1-group `RulePlanV1` for `transit_loss_v1`.
 pub(crate) fn build_transit_loss_v1_rule_plan(cfg: TransitLossPlanNodeConfig) -> RulePlanV1 {
-    let group = build_transit_loss_v1_group(&cfg);
-    RulePlanV1 {
-        limits: cfg.plan_limits,
-        groups: vec![group],
-    }
+    RULE.plan(cfg)
 }
 
 /// Staged post-FIFO transit-loss completion events and updated SLA metrics ready

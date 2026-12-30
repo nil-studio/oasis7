@@ -573,3 +573,26 @@ it("keeps safe diagnostics in a blocked executor session snapshot", async () => 
  expect(session.snapshot()).toMatchObject({ phase: "blocked", diagnostic: { stage: "participant_owner_view", httpStatus: 403, serverCode: "csrf_failed" } });
  expect(JSON.stringify(session.snapshot())).not.toContain("PRIVATE_KEY");
 });
+
+it("allows read-only recover() after a blocked prepare() aborted its controller and clears scope on stop()", async () => {
+ const env = setup({ bound: false });
+ const session = env.create();
+ const inspected = await session.prepare({ inspectOnly: true });
+ env.hooks.registration = async () => { throw Object.assign(new Error("delegation_not_committed"), { code: "delegation_not_committed" }); };
+ await expect(session.prepare({ confirmedFence: inspected.fence })).rejects.toMatchObject({ code: "delegation_not_committed" });
+ expect(session.snapshot()).toMatchObject({ phase: "blocked", code: "delegation_not_committed", ready: false });
+ const pendingRecover = deferred();
+ env.hooks.recover = () => pendingRecover.promise;
+ const recoveringCall = session.recover();
+ await flush();
+ await expect(session.recover()).rejects.toMatchObject({ code: "already_running" });
+ await expect(session.prepare({ inspectOnly: true })).rejects.toMatchObject({ code: "already_running" });
+ env.hooks.recover = undefined;
+ pendingRecover.resolve();
+ expect(await recoveringCall).toBe(true);
+ expect(session.snapshot()).toMatchObject({ phase: "inspected", code: null, ready: false, fence: inspected.fence });
+ expect(env.effects()).toBe(0);
+ // Stopping clears the recovery scope so stale originals cannot be reconciled across sessions.
+ session.stop();
+ await expect(session.recover()).rejects.toMatchObject({ code: "task_scope_required" });
+});

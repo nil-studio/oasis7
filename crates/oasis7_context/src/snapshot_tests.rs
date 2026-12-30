@@ -419,3 +419,56 @@ fn assert_snapshot_context_err<T>(
         "{context}: empty ContextError code/message"
     );
 }
+
+#[test]
+fn restore_preflight_checks_held_parent_instead_of_replaced_target_path() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().canonicalize().unwrap();
+    let input = root.join("snapshot.enc");
+    let pass = b"held-parent-preflight";
+    std::fs::write(
+        &input,
+        oasis7_secure_envelope::seal(KIND, &serde_json::to_vec(&fixture()).unwrap(), pass).unwrap(),
+    )
+    .unwrap();
+
+    let selected = root.join("selected");
+    std::fs::create_dir(&selected).unwrap();
+    let held = crate::fs::Directory::open(&selected).unwrap();
+    let moved = root.join("moved");
+    std::fs::rename(&selected, &moved).unwrap();
+    std::fs::create_dir_all(selected.join("restored")).unwrap();
+
+    restore_in_parent(
+        &input,
+        &selected.join("restored"),
+        None,
+        None,
+        pass,
+        None,
+        &held,
+    )
+    .unwrap();
+    assert!(moved.join("restored/entries/machine-test.md").is_file());
+
+    let unreplaced_absent = root.join("absent-parent");
+    std::fs::create_dir(&unreplaced_absent).unwrap();
+    let err = restore_in_parent(
+        &input,
+        &unreplaced_absent.join("restored"),
+        None,
+        None,
+        pass,
+        None,
+        &held,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(err.code, "RESTORE_TARGET_EXISTS");
+    assert_eq!(err.effect, "none");
+    let entries: Vec<String> = std::fs::read_dir(&moved)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["restored".to_string()]);
+}
