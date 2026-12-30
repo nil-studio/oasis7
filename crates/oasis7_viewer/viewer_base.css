@@ -1142,10 +1142,10 @@
 @media (prefers-reduced-motion: reduce) {
   .entity-list-pending__spinner, button.is-loading::before, .entity-list-pending__skeleton span,
   .pixel-world-tactical-radar, .pixel-world-radar-svg__node { animation: none !important; }
-  button, .pixel-world-command-cell--next, .inline-help-tip__panel, .pixel-world-entity[data-selected="true"],
-  .pixel-world-tactical-radar, .pixel-world-canvas__camera-controls, .pixel-world-focus-drawer,
-  .pixel-world-focus-minimap, .pixel-world-canvas__selection, .pixel-world-canvas__hover-readout,
-  [data-hotspot-tooltip] { transition: none !important; scroll-behavior: auto; }
+  button, .pixel-world-command-cell--next, .inline-help-tip__panel { transition: none; }
+  .pixel-world-entity[data-selected="true"], .pixel-world-tactical-radar, .pixel-world-canvas__camera-controls,
+  .pixel-world-focus-drawer, .pixel-world-focus-minimap, .pixel-world-canvas__selection,
+  .pixel-world-canvas__hover-readout, [data-hotspot-tooltip] { transition: none !important; scroll-behavior: auto; }
   button:not(:disabled):hover, .pixel-world-command-cell--next:active { transform: none; }
 }
 /* Round 36: World Feed & Command Advanced/Diagnostics convergence */

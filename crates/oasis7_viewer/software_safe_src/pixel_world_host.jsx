@@ -583,8 +583,15 @@ export function PixelWorldHost(props) {
     locale(); legendFilter(); densityMode(); worldViewState(); navigation(); spatial.selection();
     untrack(() => runtimeController.scheduleIfMountedReady());
   });
+  let hostRootRef = null;
+  const isFullscreenShellHidingFocusMinimap = () => {
+    coreRevision();
+    if (hostRootRef?.closest) return Boolean(hostRootRef.closest('[data-viewer-shell="player-fullscreen"]'));
+    return typeof document !== "undefined" && Boolean(document.querySelector('[data-viewer-shell="player-fullscreen"]'));
+  };
   return (
     <div
+      ref={(el) => { hostRootRef = el; }}
       class={`pixel-world-host stack ${focusMode() ? "pixel-world-host--focus" : ""} ${focusMode() && maximized() ? "pixel-world-host--focus-maximized" : ""}`}
       data-viewer-overlay="world-hud"
       data-world-focus={focusMode() ? "true" : "false"}
@@ -650,7 +657,7 @@ export function PixelWorldHost(props) {
           cameraState={cameraState} cameraModified={cameraModified}
           densityMode={densityMode} onChangeDensityMode={setDensityMode}
           focusMode={focusMode} maximized={() => focusMode() && maximized()}
-          focusMinimapActive={() => Boolean(focusMode() && !maximized() && renderState()?.commercial_surface)}
+          focusMinimapActive={() => Boolean(focusMode() && !maximized() && renderState()?.commercial_surface && !isFullscreenShellHidingFocusMinimap())}
           onTogglePureTheater={toggleMaximized}
           onDirectorShot={(kind) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().frameCinematicShot?.(kind); }}
           onZoomIn={handleZoomIn}

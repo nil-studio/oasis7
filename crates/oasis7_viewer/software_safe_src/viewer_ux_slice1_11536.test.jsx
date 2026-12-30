@@ -155,6 +155,7 @@ describe("Issue #11536 Slice UX-1 (V1-V6): stage radar a11y, safe-area HUD, mobi
     expect(terminalCss).toMatch(/@media\s*\(max-width:\s*640px\)[\s\S]*?\.pixel-world-canvas__camera-controls\s*\{[^}]*display:\s*inline-flex;/);
     expect(terminalCss).toContain(".pixel-world-canvas__camera-controls .pixel-world-zoom-preset-btn:not(.pixel-world-zoom-preset-btn--fit)");
     expect(terminalCss).toContain("width: 36px; min-width: 36px; min-height: 36px;");
+    expect(terminalCss).toContain('.pixel-world-host--focus:has(.pixel-world-focus-receipt) .pixel-world-canvas__camera-controls[data-camera-modified="true"] { bottom: calc(66px + var(--safe-bottom, 0px)); }');
 
     // V6: prefers-reduced-motion covers radar, camera controls, focus drawer, selection, hover readout, and hotspot tooltip
     expect(baseCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.pixel-world-tactical-radar[\s\S]*?\.pixel-world-canvas__camera-controls[\s\S]*?\[data-hotspot-tooltip\]/);
@@ -215,6 +216,13 @@ describe("Issue #11536 Slice UX-1 (V1-V6): stage radar a11y, safe-area HUD, mobi
     await waitFor(() => {
       expect(document.querySelector("#viewer-focus-command-drawer")).not.toBeNull();
     });
+    // When mounted inside player-fullscreen shell (where CSS hides .pixel-world-focus-minimap), Tactical Radar remains expanded
+    const shellWrap = document.createElement("div");
+    shellWrap.setAttribute("data-viewer-shell", "player-fullscreen");
+    document.body.appendChild(shellWrap);
+    shellWrap.appendChild(document.querySelector(".pixel-world-host"));
+    core.requestRender();
+    expect(screen.getByTestId("pixel-world-tactical-radar-toggle")).toHaveAttribute("aria-expanded", "true");
 
     // Neither Cinematic drawer nests a <button> inside <summary>
     for (const drawerSelector of ["#viewer-focus-command-drawer", "#viewer-focus-diagnostics-drawer"]) {
