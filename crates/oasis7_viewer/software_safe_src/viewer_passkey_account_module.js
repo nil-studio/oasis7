@@ -5,7 +5,7 @@ import { createFirstBind, firstBindNotice, renderProtection } from "./viewer_fir
 import { accountCopy, formatAccountErrorNotice } from "./viewer_passkey_account_i18n.js";
 const API = "/api/public/hosted-account/v2";
 
-export function decodePasskeyBytes(encoded) {
+function decodePasskeyBytes(encoded) {
   if (typeof encoded !== "string" || !/^[A-Za-z0-9_-]*$/.test(encoded)) throw new Error("invalid_passkey_encoding");
   const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));

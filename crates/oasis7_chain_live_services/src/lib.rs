@@ -77,9 +77,4 @@ pub(crate) mod submit_api_test_support;
 pub mod transfer_submit_api;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use balances_api::ChainBalancesResponse;
-#[cfg(not(target_arch = "wasm32"))]
-pub use http_json::{
-    DEFAULT_RECENT_MINT_RECORD_LIMIT, consensus_status_to_string, mark_ignored_field,
-    write_json_response,
-};
+pub(crate) use http_json::{DEFAULT_RECENT_MINT_RECORD_LIMIT, write_json_response};

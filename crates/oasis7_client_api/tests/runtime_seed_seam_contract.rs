@@ -1,4 +1,4 @@
-//! Crate-local source contract for the reviewed runtime envelope seed seam (#8977, #8337).
+//! Crate-local source contract for the reviewed runtime envelope seed seam.
 //!
 //! Scans `src/**/*.rs` with Rust lexical tokenization (stripping comments, normal/raw/byte/C
 //! strings, char literals, lifetimes, and `r#` raw-identifier prefixes) under `cargo test`.

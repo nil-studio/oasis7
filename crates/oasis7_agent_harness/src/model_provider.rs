@@ -43,7 +43,10 @@ mod identity_tests {
         };
         let shared: api::ModelProviderToolResult = legacy;
         assert_eq!(shared.call_id, "tool-1");
-        assert_eq!(api::DEFAULT_LLM_MODEL, harness::DEFAULT_LLM_MODEL);
+        assert_eq!(
+            api::DEFAULT_LLM_MODEL,
+            harness::llm_defaults::DEFAULT_LLM_MODEL
+        );
         let error: api::ModelProviderError =
             harness::ModelProviderError::new("test", "test", false);
         assert_eq!(error.code(), "test");

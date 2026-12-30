@@ -686,7 +686,7 @@ fn main_token_signing_envelope_with_context<'a>(
     })
 }
 
-// Dark #8337: paid signing DATA image; verifier and Node integration follow.
+// Paid signing DATA image.
 #[path = "runtime_action_auth_paid_image.rs"]
 mod paid_image;
 pub use paid_image::{
@@ -694,7 +694,7 @@ pub use paid_image::{
     build_paid_main_token_signing_image_with_context_v1,
 };
 
-// Dark #8337: same proof verifier with admitted scratch and paid JSON.
+// Proof verifier with admitted scratch and paid JSON.
 #[path = "runtime_action_auth_paid_verify.rs"]
 mod paid_verify;
 pub use paid_verify::{
