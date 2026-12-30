@@ -108,7 +108,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     // Signed ClaimAgent (nonce 1 under mtctrl:<owner_acct>) debits 325 OC upfront and locks 200 OC bond.
     let (claim_action, _) = sign_claim_agent_action(
         "claimer",
-        "target",
+        "claimer",
         &owner_acct,
         CHAIN_ID,
         1,
@@ -119,7 +119,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     world.submit_action(claim_action);
     world.step().expect("apply signed ClaimAgent");
 
-    let claim = world.agent_claim("target").expect("claim created").clone();
+    let claim = world.agent_claim("claimer").expect("claim created").clone();
     assert_eq!(claim.owner_account_id.as_deref(), Some(owner_acct.as_str()));
     assert_eq!(claim.locked_bond_amount, 200 * OC);
     assert_eq!(world.main_token_controller_last_nonce(&owner_acct), Some(1));
@@ -129,7 +129,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     // Signed ReleaseAgentClaim (nonce 2 under mtctrl:<owner_acct>) + cooldown settlement refunds 200 OC bond.
     let (release_action, _) = sign_release_agent_claim_action(
         "claimer",
-        "target",
+        "claimer",
         &owner_acct,
         CHAIN_ID,
         2,
@@ -147,7 +147,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
     }
     let before_refund = world.main_token_liquid_balance(&owner_acct);
     world.step().expect("settle cooldown bond refund");
-    assert!(world.agent_claim("target").is_none());
+    assert!(world.agent_claim("claimer").is_none());
     let after_refund = world.main_token_liquid_balance(&owner_acct);
     assert!(after_refund >= before_refund + 200 * OC - claim.upkeep_per_epoch);
 
@@ -247,7 +247,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     // 1) Wrong chain_id rejected.
     let (wrong_chain_claim, _) = sign_claim_agent_action(
         "claimer",
-        "target",
+        "claimer",
         &owner_acct,
         "oasis7-testnet-1",
         1,
@@ -257,7 +257,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     .unwrap();
     let id1 = world.submit_action(wrong_chain_claim);
     world.step().unwrap();
-    assert!(world.agent_claim("target").is_none());
+    assert!(world.agent_claim("claimer").is_none());
     assert!(world.journal().events.iter().any(|e| matches!(
         &e.body,
         WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, .. }) if *action_id == id1
@@ -266,7 +266,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     // 2) Non-owner attacker signing for owner's bound claimer rejected.
     let (attacker_claim, _) = sign_claim_agent_action(
         "claimer",
-        "target",
+        "claimer",
         &attacker_acct,
         CHAIN_ID,
         1,
@@ -276,7 +276,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     .unwrap();
     let id2 = world.submit_action(attacker_claim);
     world.step().unwrap();
-    assert!(world.agent_claim("target").is_none());
+    assert!(world.agent_claim("claimer").is_none());
     assert!(world.journal().events.iter().any(|e| matches!(
         &e.body,
         WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason: RejectReason::RuleDenied { notes } })
@@ -286,7 +286,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     // 3) Valid owner claim succeeds, then replayed nonce 1 is rejected, and attacker release is rejected.
     let (valid_claim, _) = sign_claim_agent_action(
         "claimer",
-        "target",
+        "claimer",
         &owner_acct,
         CHAIN_ID,
         1,
@@ -296,7 +296,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     .unwrap();
     world.submit_action(valid_claim);
     world.step().unwrap();
-    assert!(world.agent_claim("target").is_some());
+    assert!(world.agent_claim("claimer").is_some());
 
     let (replay_claim, _) = sign_claim_agent_action(
         "claimer",
@@ -318,7 +318,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
 
     let (attacker_release, _) = sign_release_agent_claim_action(
         "claimer",
-        "target",
+        "claimer",
         &attacker_acct,
         CHAIN_ID,
         1,
@@ -330,7 +330,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
     world.step().unwrap();
     assert!(
         world
-            .agent_claim("target")
+            .agent_claim("claimer")
             .unwrap()
             .release_requested_at_epoch
             .is_none()
