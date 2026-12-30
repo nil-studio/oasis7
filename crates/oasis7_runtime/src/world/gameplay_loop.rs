@@ -828,3 +828,7 @@ mod tests {
 #[cfg(test)]
 #[path = "../../tests/unit/gameplay_tick_subscription_tests.rs"]
 mod subscription_tests;
+
+#[path = "gameplay_tick_candidate.rs"]
+#[allow(dead_code)] // #11602: isolated candidate until versioned Tick routing is available
+pub(in crate::world) mod tick_candidate;
