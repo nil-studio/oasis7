@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::main_token_account::*;
+pub use super::main_token_fee::*;
 
 const DEFAULT_MAIN_TOKEN_SYMBOL: &str = "OC";
 const DEFAULT_MAIN_TOKEN_DECIMALS: u8 = 9;
@@ -31,6 +32,7 @@ pub fn production_hardened_main_token_config() -> MainTokenConfig {
         inflation_policy: MainTokenInflationPolicy::default(),
         issuance_split: MainTokenIssuanceSplitPolicy::default(),
         burn_policy: MainTokenBurnPolicy::default(),
+        ..MainTokenConfig::default()
     }
 }
 
