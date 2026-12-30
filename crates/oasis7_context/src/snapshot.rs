@@ -537,16 +537,16 @@ fn restore_staged(
             "snapshot store differs from expected store",
         ));
     }
-    if std::fs::symlink_metadata(target).is_ok() {
+    let name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(invalid)?;
+    if parent_dir.contains(name)? {
         return Err(ContextError::new(
             "RESTORE_TARGET_EXISTS",
             "restore target already exists",
         ));
     }
-    let name = target
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(invalid)?;
     let dir = parent_dir.create_dir_new(stage)?;
     let result = (|| {
         checkpoint("staged", &dir)?;

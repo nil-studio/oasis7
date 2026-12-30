@@ -44,44 +44,33 @@ where
         economy::charge_recipe_priority(job, ctx)?;
         let retained = &self.base.state.product_profiles;
         let edits = &self.transit.industry.products;
-        let mut role = None;
-        for stack in job.produce.iter().chain(&job.byproducts) {
-            pay_lookup(edits.len(), &stack.kind, ctx)?;
-            pay_lookup(retained.len(), &stack.kind, ctx)?;
-            let profile = if let Some(row) = edits.get(&stack.kind) {
-                if !row.0.uses_budget(ctx.memory_budget()) {
-                    return Err(invalid());
-                }
-                Some(&*row.0)
-            } else {
-                retained.get(&stack.kind)
-            };
-            if let Some(profile) = profile {
+        economy::recipe_priority(
+            job,
+            ctx,
+            |ctx, kind| {
+                pay_lookup(edits.len(), kind, ctx)?;
+                pay_lookup(retained.len(), kind, ctx)?;
+                let profile = if let Some(row) = edits.get(kind) {
+                    if !row.0.uses_budget(ctx.memory_budget()) {
+                        return Err(invalid());
+                    }
+                    Some(&*row.0)
+                } else {
+                    retained.get(kind)
+                };
+                let Some(profile) = profile else {
+                    return Ok(None);
+                };
                 let tag = &profile.role_tag;
                 ctx.charge_work(10, (tag.len() as u64).saturating_mul(10))?;
-                if let Some(rank) = economy::production_priority_from_role_tag(tag) {
-                    role =
-                        Some(role.map_or(rank, |prior: ProductionQueuePriority| prior.min(rank)));
-                }
-            }
-        }
-        let mut pressure = false;
-        for tag in &job.bottleneck_tags {
-            ctx.charge_work(32, (tag.len() as u64).saturating_mul(32))?;
-            if self.materials.recipe_stock(tag, ctx)?
-                <= economy::bottleneck_low_stock_threshold(tag)
-            {
-                pressure = true;
-                break;
-            }
-        }
-        Ok(economy::recipe_priority(
-            job,
-            role,
-            electricity,
-            hardware,
-            pressure,
-        ))
+                Ok(Some(tag.as_str()))
+            },
+            |ctx, tag| {
+                ctx.charge_work(32, (tag.len() as u64).saturating_mul(32))?;
+                self.materials.recipe_stock(tag, ctx)
+            },
+            || (electricity, hardware),
+        )
     }
 
     pub(super) fn due_recipes(&self, maximum: usize) -> Result<ReservedValue<Vec<DueRecipe>>> {

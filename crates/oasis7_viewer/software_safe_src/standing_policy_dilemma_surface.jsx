@@ -215,7 +215,7 @@ export function StandingPolicyDilemmaSurface(props) {
         {(pol) => (
           <div class="dilemma-paused-bar" data-paused-standing-policy={pol.policy_id}>
             <div class="dilemma-paused-bar__info">
-              <span class="badge badge--warn">{zh() ? "策略已暂停" : "paused"}</span>
+              <span class="badge badge--warn">{zh() ? "策略已暂停" : "Policy paused"}</span>
               <strong class="dilemma-paused-bar__id">{pol.policy_id}</strong>
             </div>
             <div class="dilemma-paused-bar__actions">
@@ -248,7 +248,7 @@ export function StandingPolicyDilemmaSurface(props) {
         {(f) => (
           <div class="dilemma-folding-card stack" data-starter-cognitive-folding>
             <div class="badge-row" data-foreground-resources>
-              <span class="badge badge--good">{zh() ? `电力 ${f().owner_electricity}` : `Electricity=${f().owner_electricity}`}</span>
+              <span class="badge badge--good">{zh() ? `电力 ${f().owner_electricity}` : `Electricity: ${f().owner_electricity}`}</span>
               <For each={f().foreground_materials || []}>
                 {(mat) => (
                   <span class={mat.is_byproduct ? "badge badge--warn" : "badge"} data-byproduct-material={mat.is_byproduct ? "1" : undefined}>

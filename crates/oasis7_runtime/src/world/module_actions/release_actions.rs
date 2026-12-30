@@ -432,120 +432,118 @@ impl World {
                 Ok(true)
             }
             Action::BuyModuleArtifact {
-                buyer_agent_id,
+                buyer_agent_id: actor,
                 wasm_hash,
+            }
+            | Action::PlaceModuleArtifactBid {
+                bidder_agent_id: actor,
+                wasm_hash,
+                ..
             } => {
-                if !self.state.agents.contains_key(buyer_agent_id) {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::AgentNotFound {
-                                agent_id: buyer_agent_id.clone(),
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-
-                let Some(listing) = self.state.module_artifact_listings.get(wasm_hash).cloned()
-                else {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![format!(
-                                    "buy module artifact rejected: listing missing for {}",
-                                    wasm_hash
-                                )],
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
+                use crate::domains::module_lifecycle::market_admission::{
+                    Decision, Request, admit,
                 };
-                if listing.seller_agent_id == *buyer_agent_id {
+                let cause = Some(CausedBy::Action(action_id));
+                let reject = |reason| {
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
+                };
+                if !self.state.agents.contains_key(actor) {
                     self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![format!(
-                                    "buy module artifact rejected: buyer {} already owns listing {}",
-                                    buyer_agent_id, wasm_hash
-                                )],
-                            },
+                        reject(RejectReason::AgentNotFound {
+                            agent_id: actor.clone(),
                         }),
-                        Some(CausedBy::Action(action_id)),
+                        cause,
                     )?;
                     return Ok(true);
                 }
-                if !self.state.agents.contains_key(&listing.seller_agent_id) {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::AgentNotFound {
-                                agent_id: listing.seller_agent_id.clone(),
+                let request = if let Action::PlaceModuleArtifactBid {
+                    price_kind,
+                    price_amount,
+                    ..
+                } = &envelope.action
+                {
+                    if *price_amount <= 0 {
+                        self.append_event(
+                            reject(RejectReason::InvalidAmount {
+                                amount: *price_amount,
+                            }),
+                            cause,
+                        )?;
+                        return Ok(true);
+                    }
+                    Request::Bid(actor, *price_kind, *price_amount)
+                } else {
+                    Request::Buy(actor, self.state.module_artifact_listings.get(wasm_hash))
+                };
+                let decision = admit(
+                    request,
+                    &mut (),
+                    |_, seller| {
+                        Ok::<_, std::convert::Infallible>(self.state.agents.contains_key(seller))
+                    },
+                    |_| Ok(self.module_artifacts.contains(wasm_hash)),
+                    |_| {
+                        Ok(self
+                            .state
+                            .module_artifact_owners
+                            .get(wasm_hash)
+                            .map(String::as_str))
+                    },
+                    |_| Ok(self.state.has_unbuilt_pioneer_lease(actor)),
+                    |_, kind| {
+                        Ok(self
+                            .state
+                            .agents
+                            .get(actor)
+                            .map(|cell| cell.state.resources.get(kind))
+                            .unwrap_or(0))
+                    },
+                )
+                .unwrap_or_else(|never| match never {});
+                let body = match decision {
+                    Decision::Buy(listing) => {
+                        WorldEventBody::Domain(DomainEvent::ModuleArtifactSaleCompleted {
+                            buyer_agent_id: actor.clone(),
+                            seller_agent_id: listing.seller_agent_id.clone(),
+                            wasm_hash: wasm_hash.clone(),
+                            price_kind: listing.price_kind,
+                            price_amount: listing.price_amount,
+                            sale_id: self.peek_next_module_market_sale_id(),
+                            listing_order_id: (listing.order_id > 0).then_some(listing.order_id),
+                            bid_order_id: None,
+                        })
+                    }
+                    Decision::Bid(price_kind, price_amount) => {
+                        self.append_module_marketplace_order(
+                            DomainEvent::ModuleArtifactBidPlaced {
+                                bidder_agent_id: actor.clone(),
+                                wasm_hash: wasm_hash.clone(),
+                                order_id: self.peek_next_module_market_order_id(),
+                                price_kind,
+                                price_amount,
                             },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-
-                if self.state.has_unbuilt_pioneer_lease(buyer_agent_id) {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![
-                                    "pioneer_lease_escrow_requires_starter_factory_built".into(),
-                                ],
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                let available = self
-                    .state
-                    .agents
-                    .get(buyer_agent_id)
-                    .map(|cell| cell.state.resources.get(listing.price_kind))
-                    .unwrap_or(0);
-                if available < listing.price_amount {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::InsufficientResource {
-                                agent_id: buyer_agent_id.clone(),
-                                kind: listing.price_kind,
-                                requested: listing.price_amount,
-                                available,
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                let sale_id = self.peek_next_module_market_sale_id();
-
-                self.append_event(
-                    WorldEventBody::Domain(DomainEvent::ModuleArtifactSaleCompleted {
-                        buyer_agent_id: buyer_agent_id.clone(),
-                        seller_agent_id: listing.seller_agent_id,
-                        wasm_hash: wasm_hash.clone(),
-                        price_kind: listing.price_kind,
-                        price_amount: listing.price_amount,
-                        sale_id,
-                        listing_order_id: if listing.order_id > 0 {
-                            Some(listing.order_id)
-                        } else {
-                            None
-                        },
-                        bid_order_id: None,
+                            cause,
+                        )?;
+                        return Ok(true);
+                    }
+                    Decision::MissingSeller(seller) => reject(RejectReason::AgentNotFound {
+                        agent_id: seller.into(),
                     }),
-                    Some(CausedBy::Action(action_id)),
-                )?;
+                    Decision::Insufficient {
+                        kind,
+                        requested,
+                        available,
+                    } => reject(RejectReason::InsufficientResource {
+                        agent_id: actor.clone(),
+                        kind,
+                        requested,
+                        available,
+                    }),
+                    Decision::Denied(rule) => reject(RejectReason::RuleDenied {
+                        notes: vec![rule.with_note(actor, wasm_hash, |note| note.to_string())],
+                    }),
+                };
+                self.append_event(body, cause)?;
                 Ok(true)
             }
             Action::DelistModuleArtifact {
@@ -650,130 +648,6 @@ impl World {
                         fee_kind,
                         fee_amount,
                     }),
-                    Some(CausedBy::Action(action_id)),
-                )?;
-                Ok(true)
-            }
-            Action::PlaceModuleArtifactBid {
-                bidder_agent_id,
-                wasm_hash,
-                price_kind,
-                price_amount,
-            } => {
-                if !self.state.agents.contains_key(bidder_agent_id) {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::AgentNotFound {
-                                agent_id: bidder_agent_id.clone(),
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                if *price_amount <= 0 {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::InvalidAmount {
-                                amount: *price_amount,
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                if !self.module_artifacts.contains(wasm_hash) {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![format!(
-                                    "place module artifact bid rejected: missing artifact {}",
-                                    wasm_hash
-                                )],
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                let Some(owner) = self.state.module_artifact_owners.get(wasm_hash) else {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![format!(
-                                    "place module artifact bid rejected: owner missing for {}",
-                                    wasm_hash
-                                )],
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                };
-                if owner == bidder_agent_id {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![format!(
-                                    "place module artifact bid rejected: bidder {} already owns {}",
-                                    bidder_agent_id, wasm_hash
-                                )],
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                if self.state.has_unbuilt_pioneer_lease(bidder_agent_id) {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::RuleDenied {
-                                notes: vec![
-                                    "pioneer_lease_escrow_requires_starter_factory_built".into(),
-                                ],
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-                let available = self
-                    .state
-                    .agents
-                    .get(bidder_agent_id)
-                    .map(|cell| cell.state.resources.get(*price_kind))
-                    .unwrap_or(0);
-                if available < *price_amount {
-                    self.append_event(
-                        WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::InsufficientResource {
-                                agent_id: bidder_agent_id.clone(),
-                                kind: *price_kind,
-                                requested: *price_amount,
-                                available,
-                            },
-                        }),
-                        Some(CausedBy::Action(action_id)),
-                    )?;
-                    return Ok(true);
-                }
-
-                let order_id = self.peek_next_module_market_order_id();
-                self.append_module_marketplace_order(
-                    DomainEvent::ModuleArtifactBidPlaced {
-                        bidder_agent_id: bidder_agent_id.clone(),
-                        wasm_hash: wasm_hash.clone(),
-                        order_id,
-                        price_kind: *price_kind,
-                        price_amount: *price_amount,
-                    },
                     Some(CausedBy::Action(action_id)),
                 )?;
                 Ok(true)

@@ -593,7 +593,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         for root in roots:
             with self.subTest(root=root):
                 closure = production_workspace_closure(root, wasm=True)
-                for package in ('oasis7_world_service', 'oasis7_game_client', 'oasis7_game_client_sdk', 'oasis7_game_client_identity',
+                for package in ('oasis7_world_service', 'oasis7_game_client', 'oasis7_game_client_dev_test', 'oasis7_game_client_sdk', 'oasis7_game_client_identity',
                                 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_client_gateway',
                                 'oasis7_model_provider'):
                     self.assertNotIn(package, closure)
@@ -689,7 +689,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             with self.subTest(root=root):
                 closure = production_workspace_closure(root, wasm=True)
                 self.assertIn('oasis7_agent_harness', closure)
-                for package in ('oasis7_game_client', 'oasis7_game_client_sdk', 'oasis7_model_provider'):
+                for package in ('oasis7_game_client', 'oasis7_game_client_dev_test', 'oasis7_game_client_sdk', 'oasis7_model_provider'):
                     self.assertNotIn(package, closure)
 
     def test_invalid_lists_fail_before_execution(self):

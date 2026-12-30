@@ -425,7 +425,16 @@
         "commands::native_context_display::tests::required_native_context_list_confirms_default_validation",
         "commands::native_context_display::tests::missing_native_context_grant_field_is_not_silently_empty",
         "commands::native_context_display::tests::nonempty_native_context_keeps_revoked_grants_scoped",
-        "commands::native_context_display::tests::provider_local_display_bytes_are_unchanged",
+        "commands::native_context_display::tests::provider_local_display_bytes_are_unchanged"
+      ]
+    },
+    "game-client-dev-test-lib": {
+      "package": "oasis7_game_client_dev_test",
+      "target_kind": "lib",
+      "target_name": "oasis7_game_client_dev_test",
+      "default_features": true,
+      "features": [],
+      "cases": [
         "dev_test_service::tests::completed_peer_response_is_read_through_eof",
         "dev_test_service::tests::slow_drip_cannot_extend_absolute_read_deadline",
         "dev_test_service::tests::capabilities_enforce_credential_and_closed_methods"
@@ -1239,6 +1248,7 @@
     "oasis7_game_client_formal",
     "oasis7_game_client_identity",
     "oasis7_game_client_sdk",
+    "oasis7_game_client_dev_test",
     "oasis7_game_client",
     "oasis7_browser_game_client",
     "oasis7_cas",
@@ -3072,6 +3082,9 @@
     "oasis7_game_client_sdk": {
       "ordinary_package": true
     },
+    "oasis7_game_client_dev_test": {
+      "ordinary_package": true
+    },
     "oasis7_game_client": {
       "ordinary_package": true,
       "no_default_features_production_check": true,
@@ -3630,6 +3643,9 @@
     "oasis7_game_client_sdk": [
       "oasis7_required"
     ],
+    "oasis7_game_client_dev_test": [
+      "oasis7_required"
+    ],
     "oasis7_game_client": [
       "workspace_support"
     ],
@@ -3819,6 +3835,11 @@
       "fixtures/orthogonal-blob-download/**"
     ],
     "oasis7_game_client_sdk": [
+      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
+      "crates/oasis7_game_client/testdata/**",
+      "skills/oasis7-play/**"
+    ],
+    "oasis7_game_client_dev_test": [
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
       "crates/oasis7_game_client/testdata/**",
       "skills/oasis7-play/**"

@@ -283,15 +283,17 @@ _TEST_MODULES = {
     ),
     "crates/oasis7_runtime_host": (("viewer/auth.rs", "auth_tests.rs"),),
     "crates/oasis7_game_client": (
-        ("account_service_identity.rs", "account_service_identity_tests.rs"),
-        ("account_service_identity_tests.rs", "account_service_cutover_tests.rs", "cutover"),
         ("cold_entry.rs", "cold_entry_tests.rs"),
-        ("dev_test_operations.rs", "dev_test_operations_tests.rs"),
-        ("runtime_broker.rs", "runtime_broker_tests.rs"),
         ("self_entry.rs", "self_entry_tests.rs"),
         ("self_entry_tests.rs", "self_entry_goal_tests.rs", "goal_tests"),
         ("self_entry_tests.rs", "self_entry_reopen_tests.rs", "reopen_tests"),
         ("self_starter_grant.rs", "self_starter_grant_tests.rs"),
+    ),
+    "crates/oasis7_game_client_dev_test": (
+        ("account_service_identity.rs", "account_service_identity_tests.rs"),
+        ("account_service_identity_tests.rs", "account_service_cutover_tests.rs", "cutover"),
+        ("dev_test_operations.rs", "dev_test_operations_tests.rs"),
+        ("runtime_broker.rs", "runtime_broker_tests.rs"),
     ),
     "crates/oasis7_game_client_sdk": (
         ("device_client.rs", "device_client_tests.rs"),

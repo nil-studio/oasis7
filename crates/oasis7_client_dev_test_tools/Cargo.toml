@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 oasis7_client_storage = { path = "../oasis7_client_storage" }
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_dev_test = { path = "../oasis7_game_client_dev_test" }
 oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
 oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }

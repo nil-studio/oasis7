@@ -17,6 +17,7 @@ import {
   gameplayActionTestId,
 } from "./viewer_gameplay_action_helpers.js";
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
+import { ensureSafeAlternativeStyles } from "./safe_alternative_styles.js";
 
 function uiLocale() {
   return core.state.uiLocale;
@@ -181,8 +182,8 @@ export function EmptyEntityRecoveryCard(props) {
       <div class="feedback-detail">{gameplay()?.nextStepHint || blockerPresentation().nextAction}</div>
       <Show when={gameplay()?.entityCounts}>
         <div class="badge-row">
-          <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
-          <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
+          <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `Agents: ${gameplay().entityCounts.agents}`)}</Badge>
+          <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `Locations: ${gameplay().entityCounts.locations}`)}</Badge>
         </div>
       </Show>
       <div class="feedback-detail">
@@ -203,6 +204,7 @@ export function EmptyEntityRecoveryCard(props) {
 }
 
 export function ViewerEntryMenu(props) {
+  ensureSafeAlternativeStyles();
   const { observeViewerStateRevision, buildViewerEntryUrls } = props;
   const locale = () => uiLocale();
   const viewerEntryUrls = () => buildViewerEntryUrls(locale());
@@ -240,13 +242,13 @@ export function ViewerEntryMenu(props) {
           </button>
         </div>
         <div class="badge-row">
-          <Badge>{tr(locale(), "当前语言：简体中文", `locale=${localeCode(locale())}`)}</Badge>
+          <Badge>{tr(locale(), "当前语言：简体中文", "Language: English")}</Badge>
         </div>
         <div class="feedback-detail">{viewerEntryUrls().softwareSafeUrl}</div>
         <Show when={isHostedPublicJoinDeploymentMode(core.state.hostedAccess?.deployment_mode) && core.state.auth.available}>
           <details aria-label={tr(locale(), "账号与安全", "Account and Security")}>
             <summary>{tr(locale(), "账号与安全", "Account and Security")}</summary>
-            <div style={{ "max-height": "60vh", overflow: "auto" }}><HostedLoginForm locale={locale()} onAccountState={(next) => core.syncHostedAccountSignInIntent(next)} /></div>
+            <div class="entry-menu__account-scroll"><HostedLoginForm locale={locale()} onAccountState={(next) => core.syncHostedAccountSignInIntent(next)} /></div>
           </details>
         </Show>
       </div>
