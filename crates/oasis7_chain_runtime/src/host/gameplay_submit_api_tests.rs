@@ -338,6 +338,26 @@ fn gameplay_submit_handler_preserves_signed_action_errors_without_consuming_nonc
         assert!(!world_dir.join(super::GAMEPLAY_NONCE_LEDGER_FILE).exists());
     }
 
+    for retired in ["claim_agent", "release_agent_claim"] {
+        let mut req = base_request.clone();
+        req.action_id = retired.to_string();
+        req.actor_agent_id = Some("agent-1".to_string());
+        req.auth = Some(
+            sign_gameplay_action_auth_proof(&req, 17, &public_key, &private_key).expect("sign"),
+        );
+        let (st, resp) = submit_json(
+            &runtime,
+            world_dir.as_path(),
+            &serde_json::to_string(&req).unwrap(),
+        );
+        assert_eq!(st, 400, "{retired}");
+        assert_eq!(
+            resp.error_code.as_deref(),
+            Some("claim_owner_auth_required"),
+            "{retired}"
+        );
+    }
+
     let valid = signed_gameplay_submit_request(player_id, 17);
     let body = serde_json::to_string(&valid).expect("serialize valid action with same nonce");
     let (status, response) = submit_json(&runtime, world_dir.as_path(), &body);

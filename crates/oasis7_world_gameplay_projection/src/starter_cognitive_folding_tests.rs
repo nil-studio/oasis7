@@ -374,3 +374,83 @@ fn pipeline_summary_projects_stages_and_excludes_consumed_outputs_and_resumed_fa
         0
     );
 }
+
+#[test]
+fn starter_folding_reads_canonical_owner_account_without_agent_id_balance_fallback() {
+    let mut state = WorldState::default();
+    let pk_hex = "11".repeat(32);
+    let canonical_acct = format!("oc:pk:{pk_hex}");
+    state.starter_oc_claims.insert(
+        "agent-1".into(),
+        StarterOcClaimState {
+            agent_id: "agent-1".into(),
+            player_id: "player-1".into(),
+            public_key: Some(pk_hex),
+            amount: 1_000_000_000,
+            claimed_at: 0,
+            source_treasury_bucket_id: None,
+        },
+    );
+    state
+        .agents
+        .insert("agent-1".into(), sample_cell("agent-1"));
+    // Unmigrated agent_id island entry must never be dual-read when canonical owner account is absent.
+    state.main_token_balances.insert(
+        "agent-1".into(),
+        oasis7_world_state::MainTokenAccountBalance {
+            account_id: "agent-1".into(),
+            liquid_balance: 999_000_000_000,
+            vested_balance: 0,
+            restricted_starter_claim_balance: 888_000_000_000,
+        },
+    );
+    let owned_delinquent: oasis7_world_state::AgentClaimState =
+        serde_json::from_value(serde_json::json!({
+            "target_agent_id": "agent-claimed-2",
+            "claim_owner_id": "agent-1",
+            "owner_account_id": canonical_acct,
+            "delinquent_since_epoch": 2
+        }))
+        .unwrap();
+    state
+        .agent_claims
+        .insert("agent-claimed-2".into(), owned_delinquent);
+
+    let without_canonical_balance =
+        build_starter_cognitive_folding_view(&base_folding_input(&state, "player-1", "agent-1"));
+    // Because agent-1 island balance is ignored, liquid_oc_balance == 0 triggers delinquent grace elevation.
+    assert_eq!(
+        without_canonical_balance.elevated_metric_ids,
+        vec!["liquid_oc"]
+    );
+
+    state.main_token_balances.insert(
+        canonical_acct.clone(),
+        oasis7_world_state::MainTokenAccountBalance {
+            account_id: canonical_acct,
+            liquid_balance: 25_000_000_000,
+            vested_balance: 0,
+            restricted_starter_claim_balance: 125_000_000_000,
+        },
+    );
+    let with_canonical_balance =
+        build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
+            selected_candidate_consumes: &[
+                SecondaryMetricKindV1::LiquidOc,
+                SecondaryMetricKindV1::RestrictedSlot1Claim,
+            ],
+            ..base_folding_input(&state, "player-1", "agent-1")
+        });
+    let liquid_metric = with_canonical_balance
+        .secondary_metrics
+        .iter()
+        .find(|m| m.metric_id == "liquid_oc")
+        .expect("liquid_oc metric");
+    let claim_metric = with_canonical_balance
+        .secondary_metrics
+        .iter()
+        .find(|m| m.metric_id == "restricted_slot1_claim")
+        .expect("restricted_slot1_claim metric");
+    assert_eq!(liquid_metric.amount, 25_000_000_000);
+    assert_eq!(claim_metric.amount, 125_000_000_000);
+}

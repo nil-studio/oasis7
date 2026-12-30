@@ -545,3 +545,64 @@ fn transfer_submit_handler_rejects_invalid_signature_and_account_auth_mismatch()
         assert_eq!(response.error_code.as_deref(), Some(expected_error));
     }
 }
+
+#[test]
+fn transfer_submit_handler_rejects_non_canonical_recipient_and_sender_keys() {
+    let _guard = lock_transfer_test_state();
+    let runtime = Arc::new(Mutex::new(NodeRuntime::new(
+        NodeConfig::new("node-transfer-bad-key", "oasis7-main", NodeRole::Sequencer)
+            .expect("node config"),
+    )));
+    let (pk, sk) = transfer_test_signer(31);
+    let canonical_from = main_token_account_id_from_node_public_key(pk.as_str());
+    for bad_to in [
+        "agent-1",
+        "alice",
+        "player:bob",
+        "treasury:ecosystem",
+        "mtctrl:oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
+        "oc:pk:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    ] {
+        let req = build_signed_transfer_request_with_accounts(
+            canonical_from.clone(),
+            bad_to.to_string(),
+            5,
+            1,
+            pk.clone(),
+            sk.clone(),
+        );
+        let body = serde_json::to_string(&req).expect("serialize");
+        assert!(
+            parse_transfer_submit_request(body.as_bytes()).is_err(),
+            "illegal to_account_id `{bad_to}` must be rejected at parse"
+        );
+        let raw_http = format!(
+            "POST /v1/chain/transfer/submit HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let (mut srv, mut cli) = tcp_stream_pair();
+        maybe_handle_transfer_submit_request(
+            &mut srv,
+            raw_http.as_bytes(),
+            &runtime,
+            "POST",
+            "/v1/chain/transfer/submit",
+            "node-transfer-bad-key",
+            "oasis7-main",
+            Path::new("."),
+        )
+        .expect("handled");
+        drop(srv);
+        let mut resp_bytes = Vec::new();
+        cli.read_to_end(&mut resp_bytes).expect("read");
+        let (status, resp): (u16, ChainTransferSubmitResponse) =
+            decode_http_json_response(&resp_bytes);
+        assert_eq!(status, 400, "{bad_to}");
+        assert_eq!(
+            resp.error_code.as_deref(),
+            Some("invalid_request"),
+            "{bad_to}"
+        );
+    }
+}

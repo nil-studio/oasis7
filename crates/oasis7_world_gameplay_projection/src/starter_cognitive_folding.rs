@@ -104,17 +104,27 @@ fn build_secondary_metrics(
     owner_id: Option<&str>,
     agent_id: Option<&str>,
 ) -> Vec<SecondaryMetricReadoutV1> {
-    let account_balance = agent_id
-        .and_then(|aid| input.state.main_token_balances.get(aid))
-        .or_else(|| owner_id.and_then(|oid| input.state.main_token_balances.get(oid)));
-    let restricted_claim_balance: u128 = account_balance
-        .map(|b| into_u128(b.restricted_starter_claim_balance))
-        .or_else(|| {
-            agent_id
-                .and_then(|aid| input.state.starter_oc_claims.get(aid))
-                .map(|claim| into_u128(claim.amount))
+    let canonical_account_id = agent_id
+        .and_then(|aid| {
+            input
+                .state
+                .resolve_agent_owner_account_id(aid)
+                .ok()
+                .flatten()
         })
-        .unwrap_or(0);
+        .or_else(|| {
+            owner_id
+                .filter(|oid| {
+                    oasis7_world_state::main_token::validate_canonical_main_token_account_id(oid)
+                        .is_ok()
+                })
+                .map(str::to_owned)
+        });
+    let account_balance = canonical_account_id
+        .as_deref()
+        .and_then(|acct| input.state.main_token_balances.get(acct));
+    let restricted_claim_balance: u128 =
+        account_balance.map_or(0, |b| into_u128(b.restricted_starter_claim_balance));
     let liquid_oc_balance: u128 = account_balance.map_or(0, |b| into_u128(b.liquid_balance));
     let consumes_claim = input
         .selected_candidate_consumes

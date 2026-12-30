@@ -110,10 +110,18 @@ pub fn build_runtime_action_from_gameplay_request(
                 }
             })?,
         }),
-        ACTION_CLAIM_AGENT => Some(oasis7_runtime::new_claim_agent_action(
-            required_actor_agent_id(request)?,
-            target_agent_id.to_string(),
-        )),
+        ACTION_CLAIM_AGENT | ACTION_RELEASE_AGENT_CLAIM => {
+            let _ = required_actor_agent_id(request)?;
+            return Err(GameplayActionError {
+                code: "claim_owner_auth_required".to_string(),
+                message: format!(
+                    "gameplay_action `{}` requires canonical oc:pk:<pubkey_hex> owner signature auth",
+                    request.action_id
+                ),
+                action_id: Some(request.action_id.clone()),
+                target_agent_id: Some(request.target_agent_id.clone()),
+            });
+        }
         ACTION_CLAIM_STARTER_OC => Some(RuntimeAction::ClaimStarterOc {
             agent_id: target_agent_id.to_string(),
             player_id: required_player_id(request)?,
@@ -124,10 +132,6 @@ pub fn build_runtime_action_from_gameplay_request(
                 .filter(|value| !value.is_empty())
                 .map(ToOwned::to_owned),
         }),
-        ACTION_RELEASE_AGENT_CLAIM => Some(oasis7_runtime::new_release_agent_claim_action(
-            required_actor_agent_id(request)?,
-            target_agent_id.to_string(),
-        )),
         ACTION_BUILD_SMELTER_MK1 => runtime_factory_build_action(
             target_agent_id,
             "site-smelter",
@@ -672,6 +676,22 @@ mod native_owner_tests {
                     && plan.accepted_batches == 2
             ));
             assert!(first_delivery_preview_inputs(action_id).is_some());
+        }
+    }
+
+    #[test]
+    fn claim_and_release_gameplay_actions_require_canonical_owner_signature_auth() {
+        for action_id in [ACTION_CLAIM_AGENT, ACTION_RELEASE_AGENT_CLAIM] {
+            let missing_actor =
+                build_runtime_action_from_gameplay_request(&request(action_id, "agent-2"))
+                    .expect_err("missing actor must still fail with actor_agent_required");
+            assert_eq!(missing_actor.code, "actor_agent_required");
+
+            let mut with_actor = request(action_id, "agent-2");
+            with_actor.actor_agent_id = Some("agent-1".to_string());
+            let err = build_runtime_action_from_gameplay_request(&with_actor)
+                .expect_err("unauthenticated gameplay claim ingress must be rejected");
+            assert_eq!(err.code, "claim_owner_auth_required");
         }
     }
 }
