@@ -1148,7 +1148,6 @@ export {
   requestMarketQuoteDecision, injectMarketQuoteDecisionForTest,
   sendPromptControl,
   setMode,
-  setStrongAuthApprovalCode,
   expirePendingPromptControlAckTimeoutForTest,
   expirePendingGameplayActionAckTimeoutForTest,
   updatePixelWorldRuntimeMeta,

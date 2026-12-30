@@ -1,4 +1,4 @@
-//! Native shared Action seed; transition owner #8335, consumer #8336/#8337.
+//! Native shared Action seed.
 //! Only repository-reviewed Proto roots may use this composition seam.
 use oasis7_proto::budgeted_cbor::{
     CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as Result,

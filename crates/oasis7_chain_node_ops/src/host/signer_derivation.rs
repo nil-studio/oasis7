@@ -1,6 +1,8 @@
-use super::{BTreeMap, FeedbackSubmitSigner, PosValidator, node_keypair_config};
+use super::{FeedbackSubmitSigner, node_keypair_config};
 use ed25519_dalek::SigningKey;
+use oasis7_node_types::PosValidator;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 pub fn build_feedback_submit_signer(
     node_id: &str,
