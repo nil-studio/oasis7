@@ -24,6 +24,7 @@ use crate::{
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
 use crate::{ModuleChangeSet, ModuleRegistry, ProposalId};
 
+pub(crate) mod instance_admission;
 pub(crate) mod market_admission;
 mod module_admission_freeze;
 pub(crate) mod module_artifact_retirement;
