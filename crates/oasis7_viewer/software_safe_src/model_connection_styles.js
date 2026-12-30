@@ -1,2 +1,29 @@
-// Scoped component styles stay in the JS bundle; no extra canonical asset.
-export const modelConnectionStyles = '.model-connection-panel { margin-block: 1rem; padding: .8rem; border: 1px solid var(--border, #777); border-radius: .5rem; min-width: 0; }\n.model-connection-panel summary { cursor: pointer; font-weight: 600; }\n.model-connection-panel p { overflow-wrap: anywhere; line-height: 1.5; }\n.model-connection-panel label { display: grid; gap: .4rem; margin-block: .7rem; min-width: 0; }\n.model-connection-panel select, .model-connection-panel input[type=password] { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; font: inherit; padding: .5rem; }\n.model-connection-panel .model-connection-panel__check { display: flex; align-items: flex-start; gap: .5rem; }\n.model-connection-panel__check input { flex: 0 0 auto; margin-top: .25rem; }\n.model-connection-panel__actions { display: flex; flex-wrap: wrap; gap: .6rem; }\n.model-connection-panel button { white-space: normal; overflow-wrap: anywhere; min-height: 2.75rem; font: inherit; margin-block: .25rem; }\n.model-connection-panel :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }\n\n';
+// Scoped component styles stay in the JS bundle; injected once into document.head.
+export const modelConnectionStyles = `
+.model-connection-panel { margin-block: 1rem; padding: .8rem; border: 1px solid var(--border, #777); border-radius: .5rem; min-width: 0; }
+.model-connection-panel summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.model-connection-panel p { overflow-wrap: anywhere; line-height: 1.5; }
+.model-connection-panel label { display: grid; gap: .4rem; margin-block: .7rem; min-width: 0; }
+.model-connection-panel select, .model-connection-panel input[type=password] { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; font: inherit; padding: .5rem; }
+.model-connection-panel .model-connection-panel__check { display: flex; align-items: flex-start; gap: .5rem; }
+.model-connection-panel__check input { flex: 0 0 auto; margin-top: .25rem; }
+.model-connection-panel__actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.model-connection-panel__hint { margin: .25rem 0 .5rem; font-size: 12px; color: var(--muted-strong, #b8c8c0); }
+.model-connection-panel__meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .5rem; margin-block: .35rem .65rem; }
+.model-connection-panel__meter { width: 100%; height: 7px; accent-color: var(--accent, #8dc7aa); }
+.model-connection-panel button { white-space: normal; overflow-wrap: anywhere; min-height: 2.75rem; font: inherit; margin-block: .25rem; }
+.model-connection-panel :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.first-session-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; list-style: none; padding: 0; margin: 4px 0 8px; }
+.first-session-steps__item { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1px solid rgba(148, 163, 184, 0.24); background: rgba(11, 18, 16, 0.66); color: var(--muted, #9ca89a); }
+.first-session-steps__item[data-step-state="done"] { border-color: rgba(126, 211, 166, 0.48); background: rgba(16, 85, 58, 0.24); color: #d1fae5; }
+.first-session-steps__item[data-step-state="current"] { border-color: rgba(244, 193, 93, 0.58); background: rgba(244, 193, 93, 0.14); color: #fff8e7; }
+`;
+
+export function ensureModelConnectionStyles(doc = globalThis.document) {
+  if (!doc?.head) return;
+  if (doc.head.querySelector('style[data-viewer-scoped-style="model-connection"]')) return;
+  const styleEl = doc.createElement("style");
+  styleEl.setAttribute("data-viewer-scoped-style", "model-connection");
+  styleEl.textContent = modelConnectionStyles;
+  doc.head.appendChild(styleEl);
+}

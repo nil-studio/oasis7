@@ -6,7 +6,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         dev_test_remote_deadline::serve_loopback_mcp,
         dev_test_sessions::ServiceConfig,
     };
-    use oasis7_game_client::dev_test_private_config::read_private_config;
+    use oasis7_game_client_dev_test::dev_test_private_config::read_private_config;
     serve_loopback_mcp(
         "oasis7_dev_test_remote_tools",
         true,

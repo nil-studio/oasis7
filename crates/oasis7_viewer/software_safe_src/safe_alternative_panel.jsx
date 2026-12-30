@@ -8,8 +8,8 @@ import {
   alternativeScopeLabel,
   alternativeStatusLabel,
 } from "./safe_alternative_display.js";
-import { safeAlternativeStyles } from "./safe_alternative_styles.js";
-import { For, Show, createSignal } from "solid-js";
+import { ensureSafeAlternativeStyles } from "./safe_alternative_styles.js";
+import { For, Show, createSignal, createUniqueId } from "solid-js";
 import { createKeyedActionStore } from "./domain_models/keyed_action_store.js";
 import {
   selectSafeAlternativeDraft,
@@ -35,7 +35,11 @@ export function hasActiveSafeAlternativeState(coreObj) {
 
 const SAFE_ALT_ACTION_KEY = "safe_alternative::command";
 
+const SAMPLE_WAYPOINTS_JSON = '[{"x_cm":120000,"y_cm":180000,"z_cm":0},{"x_cm":360000,"y_cm":240000,"z_cm":0}]';
+
 export function SafeAlternativePanel(props) {
+  ensureSafeAlternativeStyles();
+  const waypointsInputId = `safe-alt-waypoints-${createUniqueId()}`;
   const initialDraft = selectSafeAlternativeDraft(props.core);
   const [goal, setGoalSignal] = createSignal(String(initialDraft.goal || ""));
   const [waypoints, setWaypointsSignal] = createSignal(String(initialDraft.waypoints || ""));
@@ -54,13 +58,38 @@ export function SafeAlternativePanel(props) {
   const run = (fn) => {
     if (isBusy()) return;
     return actionStore.run(SAFE_ALT_ACTION_KEY, fn, {
-      formatThrownError: (e) => String(e),
+      formatThrownError: (e) => (e instanceof Error ? e.message : String(e)),
     });
   };
   const op = (operation, data) => props.core.safeAlternative.command({ operation, data });
   const expiry = () => Number(props.core.state.logicalTime) + 100;
+  const fillSampleWaypoints = () => setWaypoints(SAMPLE_WAYPOINTS_JSON);
+  const appendWaypoint = () => {
+    let list = [];
+    const raw = waypoints().trim();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed.slice(0, 8);
+      } catch {
+        list = [];
+      }
+    }
+    if (list.length >= 8) return;
+    const step = list.length + 1;
+    setWaypoints(JSON.stringify([...list, { x_cm: step * 120000, y_cm: step * 180000, z_cm: 0 }]));
+  };
   const propose = () => {
-    const points = JSON.parse(waypoints());
+    let points;
+    try {
+      points = JSON.parse(waypoints());
+    } catch {
+      throw new Error(tr(
+        locale(),
+        "途经点坐标格式无效，请填写 1 到 8 个坐标对象组成的数组（可点击「填入示例」快速生成）。",
+        "Invalid waypoint JSON format. Enter an array of 1 to 8 coordinate objects, or use Fill sample.",
+      ));
+    }
     if (!Array.isArray(points) || !points.length || points.length > 8) {
       throw new Error(tr(locale(), "请输入 1 到 8 个途经点坐标", "Enter 1 to 8 waypoint coordinates"));
     }
@@ -77,7 +106,6 @@ export function SafeAlternativePanel(props) {
   const isActive = () => hasActiveSafeAlternativeState(props.core);
   return (
     <details class="safe-alternative-panel" data-safe-alt-active={isActive() ? "true" : "false"} open={isActive() ? true : undefined}>
-      <style>{safeAlternativeStyles}</style>
       <summary>{tr(locale(), "安全移动替代", "Safe movement alternatives")}</summary>
       <div class="safe-alternative-panel__body">
         <p>
@@ -95,20 +123,43 @@ export function SafeAlternativePanel(props) {
             onInput={(e) => setGoal(e.currentTarget.value)}
           />
         </label>
-        <label>
-          {tr(locale(), "途经点坐标 (JSON)", "Waypoint coordinates")}
+        <div class="safe-alternative-panel__field">
+          <div class="safe-alternative-panel__field-head">
+            <label for={waypointsInputId}>{tr(locale(), "途经点坐标", "Waypoint coordinates")}</label>
+            <div class="safe-alternative-panel__helper-bar">
+              <button
+                type="button"
+                class="safe-alternative-panel__btn--helper"
+                data-testid="safe-alt-fill-sample-waypoints"
+                disabled={isBusy()}
+                onClick={fillSampleWaypoints}
+              >
+                {tr(locale(), "填入示例", "Fill sample")}
+              </button>
+              <button
+                type="button"
+                class="safe-alternative-panel__btn--helper"
+                data-testid="safe-alt-append-waypoint"
+                disabled={isBusy()}
+                onClick={appendWaypoint}
+              >
+                {tr(locale(), "追加坐标点", "Add waypoint")}
+              </button>
+            </div>
+          </div>
           <textarea
+            id={waypointsInputId}
             rows="2"
             placeholder={'[{"x_cm":0,"y_cm":0,"z_cm":0},{"x_cm":1,"y_cm":0,"z_cm":0}]'}
             value={waypoints()}
             onInput={(e) => setWaypoints(e.currentTarget.value)}
           />
-        </label>
+        </div>
         <label>
           {tr(locale(), "期望到达 Tick（可选）", "Requested arrival tick (optional)")}
           <input type="number" value={arrival()} onInput={(e) => setArrival(e.currentTarget.value)} />
         </label>
-        <div class="safe-alternative-panel__actions">
+        <div class="safe-alternative-panel__actions safe-alternative-panel__actions--split">
           <button
             type="button"
             class="safe-alternative-panel__btn--primary"
@@ -117,12 +168,14 @@ export function SafeAlternativePanel(props) {
           >
             {tr(locale(), "比较替代方案", "Compare alternatives")}
           </button>
-          <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover())}>
-            {tr(locale(), "恢复原命令", "Recover original command")}
-          </button>
-          <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover(true))}>
-            {tr(locale(), "重发原签名命令", "Retry exact original")}
-          </button>
+          <div class="safe-alternative-panel__recovery-group">
+            <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover())}>
+              {tr(locale(), "恢复原命令", "Recover original command")}
+            </button>
+            <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover(true))}>
+              {tr(locale(), "重发原签名命令", "Retry exact original")}
+            </button>
+          </div>
         </div>
         <p class="safe-alternative-panel__status" role="status">
           {ui()?.outcome && !error()

@@ -8,6 +8,17 @@ use oasis7_agent_api::world_quote::builtin_factory_spec;
 
 #[test]
 fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_300_ticks() {
+    check_lease_reclamation(false);
+}
+
+#[test]
+fn ordinary_starter_revoked_lease_releases_slot_after_300_ticks() {
+    check_lease_reclamation(true);
+}
+
+// Each case advances a real world for the full lease. Running the two clocks
+// serially in a single test can exceed the fast suite's per-test timeout.
+fn check_lease_reclamation(revoked: bool) {
     let mut world = fixture();
     world
         .install_private_participant_fixture_policy(policy())
@@ -229,29 +240,28 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
         4
     );
 
-    let mut revoked_world = world.clone();
-    revoked_world
-        .install_capability_agent_identity(&rec_a.agent_id, &rec_a.owner_binding, 2)
-        .unwrap();
-    revoked_world
-        .state
-        .gameplay_policy
-        .blocked_agents
-        .push(rec_a.agent_id.clone());
+    if revoked {
+        world
+            .install_capability_agent_identity(&rec_a.agent_id, &rec_a.owner_binding, 2)
+            .unwrap();
+        world
+            .state
+            .gameplay_policy
+            .blocked_agents
+            .push(rec_a.agent_id.clone());
+    }
     for _ in 0..=ORDINARY_STARTER_PIONEER_LEASE_TICKS {
-        revoked_world.step().unwrap();
         world.step().unwrap();
     }
-    assert_eq!(
-        revoked_world.ordinary_starter_status(None).offers[ORDINARY_STARTER_PROFILE_ID]
-            .available_slots,
-        vec!["slot-rt-1".to_string()]
-    );
     let pub_st = world.ordinary_starter_status(None);
     assert_eq!(
         pub_st.offers[ORDINARY_STARTER_PROFILE_ID].available_slots,
         vec!["slot-rt-1".to_string()]
     );
+    if revoked {
+        // A blocked participant need not be eligible for a new lease.
+        return;
+    }
     assert_eq!(
         world
             .agent_resource_balance(&rec_a.agent_id, ResourceKind::Electricity)

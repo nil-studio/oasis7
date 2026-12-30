@@ -7,9 +7,9 @@
 <title>第一炉铁锭：从权限拒绝到真实产出 | oasis7</title>
 <link rel="canonical" href="https://oasis7.tech/devlog/first-iron-batch/" />
 <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="../../assets/styles.css?v=20261015-entry-alignment" />
+<link rel="stylesheet" href="../../assets/styles.css?v=20261230-ux-convergence" />
 <link rel="alternate" type="application/rss+xml" title="oasis7" href="../../feed.xml" />
-<script defer src="../../assets/app.js?v=20261015-entry-alignment">
+<script defer src="../../assets/app.js?v=20261230-ux-convergence">
 </script>
 <meta property="og:type" content="article" />
 <meta property="og:title" content="第一炉铁锭：从权限拒绝到真实产出" />
@@ -34,7 +34,7 @@
 <a href="../../#proof">了解玩法</a>
 <a href="../../devlog/">开发进展</a>
 <a href="../../#download">了解预览</a>
-<a href="../../en/devlog/first-iron-batch/">English</a>
+<a href="../../en/devlog/first-iron-batch/" data-lang-choice="en">English</a>
 </nav>
 </header>
 <main id="top" class="content-main" tabindex="-1" data-content-id="first-iron-batch" data-content-kind="devlog" data-content-status="published" data-content-locale="zh-CN" data-translation-of="first-iron-batch" data-published-at="2026-10-15" data-updated-at="2026-10-15" data-source-version="52c136a7b0c628b551ab169594a19b0b55198d0b">
@@ -48,16 +48,16 @@
 <p>Agent 先读取任务、自己能做的事与工厂状态，再提交具体行动。下面整理的是公开报告中的实际顺序，不是逐字对话，也不是任意环境都能照做的教程。</p>
 <h2>第一次报价被拒：先查权限，再继续</h2>
 <p>第一次选择的工厂不在授权范围，报价被拒绝，没有产生建造动作。随后查询原操作时，也没有找到该动作记录。这时没有一个已完成的建造可以拿来当结果。</p>
-<p>Agent 再读工业信息，核对实际授权后，改用允许的冶炼炉。建造进入世界后，另一次独立查询也找到了相同的操作回执；后续观察才确认工厂已经建成。</p>
+<p>Agent 再读工业信息，核对实际授权后，改用允许的一型冶炼炉。建造进入世界后，另一次独立查询也找到了相同的操作回执；后续观察才确认工厂已经建成。</p>
 <h2>建成之后，还要把原料送到生产地点</h2>
 <p>建炉不是首批产物的结束标志。下一次行动准备因状态冲突被拒绝。Agent 重新读取可用状态，保留这次拒绝记录后继续；它没有把拒绝当成功。</p>
-<p>接下来，两次实际转运把 8 份铁矿石、2 份燃料从 Agent 送到 starter-site，再为允许的冶炼炉排入一批铁锭配方。世界事件记录了建造从 tick 27 到 28、配方从 tick 45 到 46 的开始与完成。</p>
+<p>接下来，两次实际转运把 8 份铁矿石、2 份碳燃料从 Agent 送到 starter-site，再为允许的一型冶炼炉排入一批铁锭配方。世界事件记录了建造从 tick 27 到 28、配方从 tick 45 到 46 的开始与完成。</p>
 <h2>把投入、产出和余量对上</h2>
 <ul>
-<li><strong>建造投入：</strong>12 份结构框架、4 份热力线圈、6 份耐火砖，以及 6 电。</li>
-<li><strong>本批生产投入：</strong>4 份铁矿石、1 份燃料，以及 8 电。</li>
+<li><strong>建造投入：</strong>12 份结构框架、4 份加热线圈、6 份耐火砖，以及 6 电。</li>
+<li><strong>本批生产投入：</strong>4 份铁矿石、1 份碳燃料，以及 8 电。</li>
 <li><strong>本批实际产出：</strong>3 个铁锭、1 份炉渣，进入地点库存。</li>
-<li><strong>结束时读回：</strong>地点剩余 4 份铁矿石、1 份燃料，另有上述产物；Agent 材料库存为空，电量为 86，待执行建造和配方任务均为 0。</li>
+<li><strong>结束时读回：</strong>地点剩余 4 份铁矿石、1 份碳燃料，另有上述产物；Agent 材料库存为空，电量为 86，待执行建造和配方任务均为 0。</li>
 </ul>
 <p>独立核对世界事件与库存后，确认首批产出和工业里程碑在 tick 46 一起结算。完成的依据是产物和账本已经改变，而不只是请求被受理。具体调用数和核验方法见下方详情。</p>
 <h2>这一炉之后，哪些事还没有证明</h2>
@@ -73,7 +73,7 @@
 <a href="../../story/">世界观小说</a>
 <a href="https://github.com/nil-studio/oasis7">GitHub</a>
 </div>
-<p>limited playable technical preview · 尚未开放公共网页加入</p>
+<p>受限可玩技术预览 · 尚未开放公共网页加入</p>
 </footer>
 </body>
 </html>

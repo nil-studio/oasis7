@@ -472,14 +472,18 @@
     min-height: 44px;
     padding: 0;
     margin-left: auto;
-    margin-right: 2.1rem;
+    margin-right: 0;
   }
 
   .lang-switch {
-    position: absolute;
-    right: 0.84rem;
-    top: 0.32rem;
+    position: relative;
+    right: auto;
+    top: auto;
     margin: 0;
+  }
+
+  html:not([data-js="true"]) .lang-switch {
+    margin-left: auto;
   }
 
   .nav {

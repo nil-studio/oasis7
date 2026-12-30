@@ -2,8 +2,10 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { firstSessionFacts, firstSessionGrantDraft } from "./browser_first_session_facts.js";
 import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 import { directActionSelection } from "./browser_game_permit.js";
+import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 
 export function BrowserFirstSessionPane(props) {
+ ensureModelConnectionStyles();
  const tr = (cn, en) => String(typeof props.locale === "function" ? props.locale() : props.locale || "en").startsWith("zh") ? cn : en;
  const driver = () => props.driver(), state = () => props.state();
  const [facts, setFacts] = createSignal(null), [busy, setBusy] = createSignal(false), [error, setError] = createSignal("");
@@ -167,8 +169,35 @@ export function BrowserFirstSessionPane(props) {
  };
  const rejectedCleanup = (pending) => pending.hasOriginal && pending.originalStates?.length > 0
   && pending.originalStates.every((value) => ["rejected", "expired"].includes(value));
+ const progressSteps = () => {
+  const f = facts();
+  const claimed = Boolean(f?.claim);
+  const built = Boolean(f?.factory);
+  const supplied = Boolean(f?.first || Object.values(f?.inputMaterials || {}).some((n) => Number(n) > 0));
+  const settled = Boolean(f?.first);
+  const flags = [claimed, built, supplied, settled];
+  const currentIdx = flags.findIndex((done) => !done);
+  const labels = [
+   tr("1. 领取起步包", "1. Claim starter"),
+   tr("2. 建造冶炼厂", "2. Build smelter"),
+   tr("3. 送入原料", "3. Supply inputs"),
+   tr("4. 首批产出结算", "4. Settle first batch"),
+  ];
+  return labels.map((label, idx) => ({
+   label,
+   state: flags[idx] ? "done" : idx === currentIdx ? "current" : "upcoming",
+  }));
+ };
  return <section class="stack first-session-pane" aria-label={tr("第一座工厂与一次 Agent 代办", "First factory and one Agent delegation")}>
   <h3>{tr("你的第一座工厂", "Your first factory")}</h3>
+  <ol class="first-session-steps" data-testid="first-session-progress-rail" aria-label={tr("首座工厂四步进度", "First factory 4-step progress")}>
+   <For each={progressSteps()}>{(step) => (
+    <li class="first-session-steps__item" data-step-state={step.state} aria-current={step.state === "current" ? "step" : undefined}>
+     <span aria-hidden="true">{step.state === "done" ? "✓" : step.state === "current" ? "●" : "○"}</span>
+     <span>{step.label}</span>
+    </li>
+   )}</For>
+  </ol>
   <p>{tr("原料是生产投入，电力是每次行动的成本；授权规定 Agent 能操作哪些对象。请求确认、世界作业受理与产品结算分别核对。", "Materials are production inputs; electricity pays for actions. Authority determines which objects the Agent may operate. Request confirmation, job admission and product settlement are checked separately.")}</p>
   <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => { setDraft(null); void act(async () => {}); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
   <Show when={props.formalOnly && !state()?.ready && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
@@ -211,8 +240,8 @@ export function BrowserFirstSessionPane(props) {
    <Show when={!facts()?.claim}>
     <p>{tr("公共起步方案提供有限的材料、电力与场地。每个账号只能领取一次；可在详情中核对领取记录。", "The public starter provides finite materials, electricity and sites. Each account may claim once; review the claim record in the details.")}</p>
     <Show when={facts()?.starter.blocker || !offers().length || !facts()?.starter.eligible}><p role="status">{guidance(facts()?.starter.blocker || (!offers().length ? "ordinary_starter_supply_unavailable" : "ordinary_starter_not_eligible"))}</p></Show>
-    <label>{tr("公开供应", "Published offer")}<select value={offerId()} onChange={(event) => { const id = event.currentTarget.value; setOfferId(id); setSlotId(facts().starter.offers[id]?.available_slots[0] || ""); setDraft(null); }}><For each={offers()}>{(item, index) => <option value={item.offer.offer_id}>{tr("冶炼厂起步包", "Smelter starter")} {index() + 1}</option>}</For></select></label>
-    <label>{tr("可用场地", "Available site")}<select value={slotId()} onChange={(event) => { setSlotId(event.currentTarget.value); setDraft(null); }}><For each={offer()?.available_slots ?? []}>{(id, index) => <option value={id}>{tr("场地", "Site")} {index() + 1}</option>}</For></select></label>
+    <label class="field">{tr("公开供应", "Published offer")}<select value={offerId()} onChange={(event) => { const id = event.currentTarget.value; setOfferId(id); setSlotId(facts().starter.offers[id]?.available_slots[0] || ""); setDraft(null); }}><For each={offers()}>{(item, index) => <option value={item.offer.offer_id}>{tr("冶炼厂起步包", "Smelter starter")} {index() + 1}</option>}</For></select></label>
+    <label class="field">{tr("可用场地", "Available site")}<select value={slotId()} onChange={(event) => { setSlotId(event.currentTarget.value); setDraft(null); }}><For each={offer()?.available_slots ?? []}>{(id, index) => <option value={id}>{tr("场地", "Site")} {index() + 1}</option>}</For></select></label>
     <p>{readable(offer()?.offer.materials)}<br />{tr("建造电力", "Construction electricity")}: {slot()?.construction_electricity ?? "—"}</p>
     <Show when={offer()?.blocker && offer()?.blocker !== facts()?.starter.blocker}><p role="status">{guidance(offer()?.blocker)}</p></Show>
     <Show when={setupOnly()} fallback={
@@ -241,8 +270,8 @@ export function BrowserFirstSessionPane(props) {
      <p>{tr("冶炼厂已建成。", "Smelter built.")}<br />{tr("工厂可用材料", "Factory input stock")}: {readable(facts()?.inputMaterials)}</p>
      <Show when={!facts()?.first || choice()}>
       <Show when={!facts()?.first}><p>{tr("你持有的材料需要送到工厂，才能用于生产。补料后核对单批报价；报价会列出完整投入，包含维护消耗。", "Materials you hold need to reach the factory before production. After supplying them, review the one-batch quote, including maintenance inputs.")}</p></Show>
-      <label>{tr("补料种类", "Material to supply")}<select value={transferKind()} onChange={(event) => { setTransferKind(event.currentTarget.value); setDraft(null); }}><option value="">—</option><For each={Object.keys(facts()?.claim.materials ?? {}).filter((kind) => (facts()?.agentMaterials[kind] ?? 0) > 0)}>{(kind) => <option value={kind}>{materialName(kind)} ({facts()?.agentMaterials[kind]})</option>}</For></select></label>
-      <label>{tr("补料数量", "Supply amount")}<input type="number" min="1" step="1" value={amount()} onInput={(event) => { setAmount(event.currentTarget.value); setDraft(null); }} /></label>
+      <label class="field">{tr("补料种类", "Material to supply")}<select value={transferKind()} onChange={(event) => { setTransferKind(event.currentTarget.value); setDraft(null); }}><option value="">—</option><For each={Object.keys(facts()?.claim.materials ?? {}).filter((kind) => (facts()?.agentMaterials[kind] ?? 0) > 0)}>{(kind) => <option value={kind}>{materialName(kind)} ({facts()?.agentMaterials[kind]})</option>}</For></select></label>
+      <label class="field">{tr("补料数量", "Supply amount")}<input type="number" min="1" step="1" value={amount()} onInput={(event) => { setAmount(event.currentTarget.value); setDraft(null); }} /></label>
       <button type="button" disabled={disabled() || !transferKind() || !facts()?.canTransfer} onClick={transferDraft}>{tr("核对补料操作", "Review material transfer")}</button>
       <Show when={!facts()?.canTransfer}><p>{tr("当前地点或场地权限未匹配；不能按本地补料提交。请刷新并核对世界位置事实。", "Current location or site authority does not match. Local transfer is unavailable; refresh the world location facts.")}</p></Show>
      </Show>
@@ -250,7 +279,7 @@ export function BrowserFirstSessionPane(props) {
       <p role="status">{tr("首批产品已由世界结算", "First product settled by the world")}: {readable(facts()?.first.produce)} · {tr("副产物", "Byproducts")}: {readable(facts()?.first.byproducts)}<br />{tr("消耗", "Consumed")}: {readable(facts()?.first.consume)} · {facts()?.first.power_required} {tr("电力", "electricity")}</p>
       <h4>{tr("现在由你决定", "Now choose for yourself")}</h4>
       <p>{tr("查看剩余投入、电力和授权，再决定是否继续。", "Inspect remaining inputs, electricity and authority, then decide whether to continue.")}</p>
-      <label>{tr("下一步", "Next choice")}<select value={choice()} onChange={(event) => { setChoice(event.currentTarget.value); setPreview(null); setConsent(false); }}><option value="">—</option><option value="produce">{tr("我选择再生产一批", "I choose one more batch")}</option><option value="inspect">{tr("先看约束，暂不生产", "Inspect constraints before producing")}</option></select></label>
+      <label class="field">{tr("下一步", "Next choice")}<select value={choice()} onChange={(event) => { setChoice(event.currentTarget.value); setPreview(null); setConsent(false); }}><option value="">—</option><option value="produce">{tr("我选择再生产一批", "I choose one more batch")}</option><option value="inspect">{tr("先看约束，暂不生产", "Inspect constraints before producing")}</option></select></label>
       <Show when={choice() === "inspect"}><p>{tr("核对上方两处材料账本、电力和权限余量。原件待确认时只查回执；材料不足时自行决定补哪种、多少。", "Inspect both material ledgers, electricity and authority remaining. Look up unresolved originals. If materials are short, choose which inputs and amounts to supply.")}</p></Show>
      </Show>
      <Show when={!facts()?.first || choice() === "produce"}>
@@ -293,6 +322,6 @@ export function BrowserFirstSessionPane(props) {
    <Show when={state()?.modelNote}><p>{tr("Agent 的判断（建议，结果以世界事实为准）", "Agent assessment (advice; world facts determine the result)")}: {state()?.modelNote}</p></Show>
   </Show>
   <Show when={error()}><p role="alert">{guidance(error())}</p></Show>
-  <Show when={facts() || error()}><details><summary>{tr("查看身份、授权与原件凭据", "Inspect identity, authority and original evidence")}</summary><p>tick {facts()?.tick} · Agent {agentId()} · Task {fence()?.task_id}<br />{facts()?.claim?.offer_id || offerId()} · {facts()?.claim?.site_id || slot()?.site_id} · {facts()?.claim?.factory_id || slot()?.factory_id}<br />{facts()?.factory?.input_ledger} · job {facts()?.first?.job_id ?? "—"}<br />{state()?.originalOperationId || "—"}</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{JSON.stringify({ operation: draft()?.value.operation || draft()?.value.selection.action || null, starter_blocker: facts()?.starter.blocker || null, offer_blocker: offer()?.blocker || null, error: error() || null }, null, 2)}</pre></details></Show>
+  <Show when={facts() || error()}><details><summary>{tr("查看身份、授权与原件凭据", "Inspect identity, authority and original evidence")}</summary><p>tick {facts()?.tick} · Agent {agentId()} · Task {fence()?.task_id}<br />{facts()?.claim?.offer_id || offerId()} · {facts()?.claim?.site_id || slot()?.site_id} · {facts()?.claim?.factory_id || slot()?.factory_id}<br />{facts()?.factory?.input_ledger} · job {facts()?.first?.job_id ?? "—"}<br />{state()?.originalOperationId || "—"}</p><pre class="json" style="white-space:pre-wrap;overflow-wrap:anywhere">{JSON.stringify({ operation: draft()?.value.operation || draft()?.value.selection.action || null, starter_blocker: facts()?.starter.blocker || null, offer_blocker: offer()?.blocker || null, error: error() || null }, null, 2)}</pre></details></Show>
  </section>;
 }

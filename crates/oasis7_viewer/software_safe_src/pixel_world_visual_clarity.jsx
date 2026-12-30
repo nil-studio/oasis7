@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 import { For, Index, Show, createSignal } from "solid-js";
 import { resolveEffectiveSiteBeacons, resolveEffectiveSpatialCrises } from "./pixel_world_beacons_crises.js";
 import { filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
@@ -172,7 +173,8 @@ export function PixelWorldHostVisualLayer(props) {
 export function PixelWorldCanvasLegend(props) {
   const [localActiveFilter, setLocalActiveFilter] = createSignal(null);
   const activeFilter = () => (typeof props.activeFilter === "function" ? props.activeFilter() : localActiveFilter());
-  const [collapsed, setCollapsed] = createSignal(false);
+  const LEGEND_COLLAPSED_STORAGE_KEY = "oasis7.viewer.hud.legend_collapsed";
+  const [collapsed, setCollapsed] = createSignal(readSafeStorageItem(globalThis, LEGEND_COLLAPSED_STORAGE_KEY) === "1");
   const readState = () => (typeof props.renderState === "function" ? props.renderState() : props.renderState) || null;
   const countFor = (layer) => {
     const rs = readState();
@@ -225,7 +227,7 @@ export function PixelWorldCanvasLegend(props) {
         data-testid="pixel-world-legend-toggle"
         aria-expanded={collapsed() ? "false" : "true"}
         title={collapsed() ? tr(props.locale(), "展开图层图例", "Expand layer legend") : tr(props.locale(), "收起图层图例", "Collapse layer legend")}
-        onClick={() => setCollapsed((v) => !v)}
+        onClick={() => setCollapsed((v) => { const next = !v; writeSafeStorageItem(globalThis, LEGEND_COLLAPSED_STORAGE_KEY, next ? "1" : "0"); return next; })}
       >
         <span>{tr(props.locale(), "图例", "Legend")}</span>
         <span aria-hidden="true">{` ${collapsed() ? "▸" : "▾"}`}</span>
