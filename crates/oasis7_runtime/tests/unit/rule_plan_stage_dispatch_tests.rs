@@ -57,8 +57,8 @@ fn sample_batch_limits() -> RuleBatchLimitsV1 {
     }
 }
 
-fn factory_wear_plan() -> RulePlanV1 {
-    build_factory_wear_v1_rule_plan(FactoryWearPlanNodeConfig {
+pub(super) fn sample_node_config() -> FactoryWearPlanNodeConfig {
+    FactoryWearPlanNodeConfig {
         system_id: "sys.industrial".to_owned(),
         instance_id: "inst.factory_wear".to_owned(),
         module_version: "0.1.0".to_owned(),
@@ -68,7 +68,11 @@ fn factory_wear_plan() -> RulePlanV1 {
         max_rows: 32,
         batch_limits: sample_batch_limits(),
         plan_limits: sample_limits(),
-    })
+    }
+}
+
+fn factory_wear_plan() -> RulePlanV1 {
+    build_factory_wear_v1_rule_plan(sample_node_config())
 }
 
 fn transit_loss_group() -> RuleGroupV1 {
