@@ -1,8 +1,96 @@
+import { createSignal } from "solid-js";
 import { hasPositiveViewportBox, normalizeFiniteCameraTelemetry } from "./runtime_primitives/viewport_geometry_primitive.js";
 
 const PIXEL_WORLD_CANVAS_WIDTH = 960;
 const PIXEL_WORLD_CANVAS_HEIGHT = 540;
 export const PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX = 44;
+
+const [retainedLegendFilter, setRetainedLegendFilter] = createSignal(null);
+let retainedLegendConsumerCount = 0;
+let removeGlobalLegendListener = null;
+
+export function normalizeLegendFilterLayer(rawLayer) {
+  const trimmed = typeof rawLayer === "string" ? rawLayer.trim() : "";
+  return !trimmed || trimmed === "all" ? null : trimmed;
+}
+
+export function syncRetainedLegendFilter(rawLayer) {
+  const normalized = normalizeLegendFilterLayer(rawLayer);
+  setRetainedLegendFilter((prev) => (prev === normalized ? prev : normalized));
+  return normalized;
+}
+
+export function readRetainedLegendFilter() {
+  return retainedLegendFilter();
+}
+
+export function retainLegendFilterConsumer() {
+  retainedLegendConsumerCount += 1;
+  if (!removeGlobalLegendListener && typeof window !== "undefined") {
+    const onLegend = (ev) => {
+      syncRetainedLegendFilter(ev?.detail?.layer);
+    };
+    window.addEventListener("oasis7:pixel-world-legend-filter", onLegend);
+    removeGlobalLegendListener = () => {
+      window.removeEventListener("oasis7:pixel-world-legend-filter", onLegend);
+      removeGlobalLegendListener = null;
+    };
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    retainedLegendConsumerCount = Math.max(0, retainedLegendConsumerCount - 1);
+    if (retainedLegendConsumerCount === 0) {
+      removeGlobalLegendListener?.();
+      setRetainedLegendFilter(null);
+    }
+  };
+}
+
+const CAMERA_HOOK_SYMBOL = Symbol.for("oasis7.pixelWorldCameraHook");
+
+export function observeCorePixelWorldCamera(stateObj, onCameraChange) {
+  if (!stateObj || typeof stateObj !== "object" || typeof onCameraChange !== "function") {
+    return () => {};
+  }
+  let hook = stateObj[CAMERA_HOOK_SYMBOL];
+  if (!hook) {
+    const listeners = new Set();
+    let currentValue = stateObj.pixelWorldCamera ?? null;
+    const desc = Object.getOwnPropertyDescriptor(stateObj, "pixelWorldCamera");
+    if (!desc || desc.configurable !== false) {
+      hook = { listeners, getCurrent: () => currentValue };
+      Object.defineProperty(stateObj, CAMERA_HOOK_SYMBOL, {
+        value: hook,
+        enumerable: false,
+        configurable: true,
+      });
+      Object.defineProperty(stateObj, "pixelWorldCamera", {
+        enumerable: true,
+        configurable: true,
+        get() {
+          return currentValue;
+        },
+        set(next) {
+          currentValue = next ?? null;
+          for (const listener of [...listeners]) {
+            listener(currentValue);
+          }
+        },
+      });
+    }
+  }
+  if (!hook) {
+    onCameraChange(stateObj.pixelWorldCamera ?? null);
+    return () => {};
+  }
+  hook.listeners.add(onCameraChange);
+  onCameraChange(hook.getCurrent());
+  return () => {
+    hook.listeners.delete(onCameraChange);
+  };
+}
 
 export function pixelWorldHotspotIntersectsStage(
   style,
@@ -41,22 +129,31 @@ export function projectWorldEntityPoint(
   worldBounds,
   cameraState,
   stageSize = { width: PIXEL_WORLD_CANVAS_WIDTH, height: PIXEL_WORLD_CANVAS_HEIGHT },
+  offsetPx = [0, 0],
 ) {
   const stageWidth = Number(stageSize?.width) > 0 ? Number(stageSize.width) : PIXEL_WORLD_CANVAS_WIDTH;
   const stageHeight = Number(stageSize?.height) > 0 ? Number(stageSize.height) : PIXEL_WORLD_CANVAS_HEIGHT;
   const point = toCanvasPoint(position, worldBounds, stageWidth, stageHeight, cameraState);
   if (!point) return null;
+  const dx = Number(offsetPx?.[0]) || 0;
+  const dy = Number(offsetPx?.[1]) || 0;
+  const effectiveX = point.x + dx;
+  const effectiveY = point.y + dy;
   const radius = PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX / 2;
-  const visible = point.x + radius > 0 && point.y + radius > 0
-    && point.x - radius < stageWidth && point.y - radius < stageHeight;
+  const visible = effectiveX + radius > 0 && effectiveY + radius > 0
+    && effectiveX - radius < stageWidth && effectiveY - radius < stageHeight;
   return {
-    x: point.x,
-    y: point.y,
+    x: effectiveX,
+    y: effectiveY,
+    anchorX: point.x,
+    anchorY: point.y,
     visible,
     style: {
       left: `${(point.x / stageWidth) * 100}%`,
       top: `${(point.y / stageHeight) * 100}%`,
-      transform: "translate(-50%, -50%)",
+      transform: dx === 0 && dy === 0
+        ? "translate(-50%, -50%)"
+        : `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`,
     },
   };
 }

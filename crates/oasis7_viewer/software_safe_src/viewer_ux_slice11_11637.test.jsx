@@ -1,12 +1,14 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { PixelWorldHotspot, PixelWorldHotspotTooltip, pixelWorldHotspotTooltipId } from "./pixel_world_hotspot.jsx";
 import { canvasClientPoint } from "./pixel_world_hotspot_probe.js";
 import { projectWorldEntityPoint } from "./pixel_world_hotspot_projection.js";
 import { applyPixelWorldMarkerClearance } from "./pixel_world_marker_clearance.js";
 import { hotspotTooltipSafeBand } from "./pixel_world_tooltip_placement.js";
 import {
+  PixelWorldCanvasAgentHitTargets,
   PixelWorldCanvasLegend,
   PixelWorldHostVisualLayer,
 } from "./pixel_world_visual_clarity.jsx";
@@ -15,10 +17,9 @@ import { createViewerSelectionProjectionModule } from "./viewer_selection_projec
 import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
 
 describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotspot Escape Persistence, Layer Filter Isolation & Explorer Control (P1-P6)", () => {
-  it("P1 & P3: aligns DOM hit targets with zoomed/panned camera projection, cycles through co-located overlapping entities on repeated clicks, and disables hidden legend layers", () => {
+  it("P1 & P3: aligns DOM hit targets with live runtime camera telemetry, cycles repeated pointer clicks while preserving direct keyboard/distinct-button selection, and syncs controlled legend resets", () => {
     const [selection, setSelection] = createSignal(null);
-    const [cam] = createSignal({ zoom: 2, pan_x_px: 60, pan_y_px: -30 });
-    const [filter, setFilter] = createSignal(null);
+    const [controlledLegend, setControlledLegend] = createSignal(null);
     const sharedPos = { x_cm: 5000, y_cm: 4000, z_cm: 0 };
     const worldBounds = { width_cm: 10000, depth_cm: 8000 };
     const renderState = () => ({
@@ -33,31 +34,39 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
       fragment_terrain: [],
     });
 
+    // Update camera via production core.updatePixelWorldRuntimeMeta WITHOUT passing cameraState prop
+    core.updatePixelWorldRuntimeMeta({ camera: { zoom: 2, pan_x_px: 60, pan_y_px: -30 } });
+
     const parentClicks = vi.fn();
     const view = render(() => (
       <div onClick={parentClicks}>
-        <PixelWorldHostVisualLayer
-          enabled={() => true}
+        <div style={{ width: "960px", height: "540px" }}>
+          <PixelWorldHostVisualLayer
+            enabled={() => true}
+            locale={() => "en"}
+            renderState={renderState}
+            selection={selection}
+            onHover={() => {}}
+            onSelect={(sel) => setSelection(sel)}
+          />
+        </div>
+        <PixelWorldCanvasLegend
           locale={() => "en"}
           renderState={renderState}
-          cameraState={cam}
-          stageSize={{ width: 960, height: 540 }}
-          activeLegendFilter={filter}
-          selection={selection}
-          onHover={() => {}}
-          onSelect={(sel) => setSelection(sel)}
+          activeFilter={controlledLegend}
+          onChangeFilter={setControlledLegend}
         />
       </div>
     ));
     assertSurfaceInvariants(view.container);
 
-    // Verify camera-projected position matches projectWorldEntityPoint under zoom=2, pan=(60, -30)
-    const expected = projectWorldEntityPoint(sharedPos, worldBounds, cam(), { width: 960, height: 540 });
+    // Verify live core.state.pixelWorldCamera projected position matches projectWorldEntityPoint
+    const expected = projectWorldEntityPoint(sharedPos, worldBounds, { zoom: 2, pan_x_px: 60, pan_y_px: -30 }, { width: 960, height: 540 });
     const topButton = view.container.querySelector('[data-module-id="mod-1"]');
     expect(parseFloat(topButton.style.left)).toBeCloseTo(parseFloat(expected.style.left), 3);
     expect(parseFloat(topButton.style.top)).toBeCloseTo(parseFloat(expected.style.top), 3);
 
-    // Repeated clicks on the topmost overlapping marker cycle through every co-located entity & stopPropagation
+    // Repeated pointer clicks on the SAME overlapping marker cycle through every co-located entity & stopPropagation
     fireEvent.click(topButton);
     expect(selection()).toEqual({ kind: "module_visual", id: "mod-1" });
     fireEvent.click(topButton);
@@ -66,13 +75,24 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     expect(selection()).toEqual({ kind: "agent", id: "agent-b" });
     fireEvent.click(topButton);
     expect(selection()).toEqual({ kind: "location", id: "loc-1" });
-    // Shift+Click cycles backward
+    // Shift+Click on the same marker cycles backward
     fireEvent.click(topButton, { shiftKey: true });
     expect(selection()).toEqual({ kind: "agent", id: "agent-b" });
     expect(parentClicks).not.toHaveBeenCalled();
 
-    // P3: Activating "facility" legend filter disables & hides agent and location DOM hit targets from click/Tab
-    setFilter("facility");
+    // Tabbing to a focused marker (topButton / mod-1) while agent-b is selected and pressing Enter selects mod-1 directly (never cycles to loc-1!)
+    topButton.focus();
+    fireEvent.keyDown(topButton, { key: "Enter" });
+    fireEvent.click(topButton);
+    expect(selection()).toEqual({ kind: "module_visual", id: "mod-1" });
+
+    // Clicking a different button (agent-b) while mod-1 is selected also selects agent-b directly (never cycles from mod-1 to agent-a!)
+    const agentBBtn = view.container.querySelector('[data-agent-id="agent-b"]');
+    fireEvent.click(agentBBtn);
+    expect(selection()).toEqual({ kind: "agent", id: "agent-b" });
+
+    // P3: Clicking "facility" legend filter disables & hides agent and location DOM hit targets
+    fireEvent.click(view.container.querySelector('[data-legend-filter="facility"]'));
     const agentBtn = view.container.querySelector('[data-agent-id="agent-a"]');
     const locBtn = view.container.querySelector('[data-location-id="loc-1"]');
     expect(agentBtn).toBeDisabled();
@@ -80,10 +100,32 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     expect(locBtn).toBeDisabled();
     expect(topButton).not.toBeDisabled();
 
+    // Controlled Focus HUD reset: setControlledLegend(null) WITHOUT dispatching window event restores all layers!
+    setControlledLegend(null);
+    expect(agentBtn).not.toBeDisabled();
+    expect(locBtn).not.toBeDisabled();
+
+    // Panning camera far offscreen via core.updatePixelWorldRuntimeMeta disables offscreen hit targets
+    const unmountedHitView = render(() => (
+      <div style={{ width: "960px", height: "540px" }}>
+        <PixelWorldCanvasAgentHitTargets
+          locale={() => "en"}
+          renderState={renderState}
+          selection={selection}
+          onHover={() => {}}
+          onSelect={(sel) => setSelection(sel)}
+        />
+      </div>
+    ));
+    core.updatePixelWorldRuntimeMeta({ camera: { zoom: 3, pan_x_px: 2500, pan_y_px: 2500 } });
+    expect(unmountedHitView.container.querySelector('[data-agent-id="agent-a"]')).toBeDisabled();
+    core.updatePixelWorldRuntimeMeta({ camera: null });
+
+    unmountedHitView.unmount();
     view.unmount();
   });
 
-  it("P2: keeps Escape-dismissed hotspot tooltips closed across pointer micro-movement, prevents punctuation ID collisions, and hides filtered hotspot layers", () => {
+  it("P2: keeps Escape-dismissed hotspot tooltips closed across pointer micro-movement, prevents punctuation ID collisions, and filters newly mounted hotspots under active legend filter", () => {
     // Clean slug IDs stay unchanged while punctuation variants never collide
     expect(pixelWorldHotspotTooltipId({ id: "hs-1" })).toBe("pixel-world-hotspot-tooltip-hs-1");
     expect(pixelWorldHotspotTooltipId({ id: "hs:alpha" })).not.toBe(pixelWorldHotspotTooltipId({ id: "hs/alpha" }));
@@ -91,16 +133,23 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     const onHover = vi.fn();
     const onHoverIntent = vi.fn();
     const [open, setOpen] = createSignal(false);
-    const [legendFilter, setLegendFilter] = createSignal(null);
+    const [controlledLegend, setControlledLegend] = createSignal(null);
+    const [showDynamicHotspot, setShowDynamicHotspot] = createSignal(false);
     const hs = { id: "hs:alpha", kind: "goal", label: "North Ridge" };
+    const lateHs = { id: "hs:late-blocker", kind: "blocker", label: "Late Storm" };
 
     const view = render(() => (
       <div>
+        <PixelWorldCanvasLegend
+          locale={() => "en"}
+          renderState={() => ({ agents: [{ id: "a-1" }], locations: [] })}
+          activeFilter={controlledLegend}
+          onChangeFilter={setControlledLegend}
+        />
         <PixelWorldHotspot
           locale="en"
           hotspot={hs}
           style={{ left: "40%", top: "40%", width: "44px", height: "44px" }}
-          activeLegendFilter={legendFilter}
           explanationOpen={open()}
           onHover={(sel) => {
             onHover(sel);
@@ -109,12 +158,19 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
           onHotspotHoverIntent={onHoverIntent}
           onHotspotClear={() => setOpen(false)}
         />
+        {showDynamicHotspot() && (
+          <PixelWorldHotspot
+            locale="en"
+            hotspot={lateHs}
+            style={{ left: "60%", top: "60%", width: "44px", height: "44px" }}
+          />
+        )}
         {open() && <PixelWorldHotspotTooltip locale="en" hotspot={hs} onClose={() => setOpen(false)} />}
       </div>
     ));
     assertSurfaceInvariants(view.container);
 
-    const btn = view.container.querySelector(".pixel-world-hotspot");
+    const btn = view.container.querySelector('[data-hotspot-kind="goal"]');
     fireEvent.mouseEnter(btn);
     expect(open()).toBe(true);
     expect(btn.getAttribute("aria-describedby")).toBe(pixelWorldHotspotTooltipId(hs));
@@ -132,10 +188,18 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     fireEvent.mouseEnter(btn);
     expect(open()).toBe(true);
 
-    // Filtering to "blocker" hides the "goal" hotspot from tab order
-    setLegendFilter("blocker");
+    // Activate "agent" legend filter, THEN mount a brand-new blocker hotspot without activeLegendFilter prop
+    fireEvent.click(view.container.querySelector('[data-legend-filter="agent"]'));
     expect(btn).toBeDisabled();
-    expect(btn).toHaveAttribute("tabindex", "-1");
+    setShowDynamicHotspot(true);
+    const lateBtn = view.container.querySelector('[data-hotspot-kind="blocker"]');
+    expect(lateBtn).toBeDisabled();
+    expect(lateBtn).toHaveAttribute("tabindex", "-1");
+
+    // Controlled reset (setControlledLegend(null) without dispatching event) un-filters both hotspots
+    setControlledLegend(null);
+    expect(btn).not.toBeDisabled();
+    expect(lateBtn).not.toBeDisabled();
 
     view.unmount();
   });

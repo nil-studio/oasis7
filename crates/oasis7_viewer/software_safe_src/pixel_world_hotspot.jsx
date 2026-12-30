@@ -3,7 +3,13 @@ import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { installHotspotTooltipPlacement } from "./pixel_world_tooltip_placement.js";
 import { moveFocusFromHotspotTooltip } from "./pixel_world_hotspot_focus.js";
-import { PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX, pixelWorldHotspotIntersectsStage } from "./pixel_world_hotspot_projection.js";
+import {
+  PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX,
+  normalizeLegendFilterLayer,
+  pixelWorldHotspotIntersectsStage,
+  readRetainedLegendFilter,
+  retainLegendFilterConsumer,
+} from "./pixel_world_hotspot_projection.js";
 
 function formatHotspotAxisDistance(cmValue) {
   const num = Number(cmValue);
@@ -80,28 +86,19 @@ export function PixelWorldHotspot(props) {
   let buttonRef;
   const [localExplanationOpen, setLocalExplanationOpen] = createSignal(false);
   const [stageSize, setStageSize] = createSignal({ width: 960, height: 540 });
-  const [eventLegendFilter, setEventLegendFilter] = createSignal(null);
   onMount(() => {
+    const releaseLegend = retainLegendFilterConsumer();
     const stage = buttonRef.parentElement;
     const update = () => {
       const rect = stage.getBoundingClientRect();
       if (rect.width && rect.height) setStageSize(rect);
     };
     update();
-    const onLegendFilter = (ev) => {
-      const raw = typeof ev?.detail?.layer === "string" ? ev.detail.layer.trim() : "";
-      setEventLegendFilter(!raw || raw === "all" ? null : raw);
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
-    }
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(stage);
     onCleanup(() => {
+      releaseLegend();
       observer?.disconnect();
-      if (typeof window !== "undefined") {
-        window.removeEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
-      }
     });
   });
   const glyphOffset = (axis, dimension) => {
@@ -112,8 +109,8 @@ export function PixelWorldHotspot(props) {
   const hotspot = () => props.hotspot;
   const effectiveLegendFilter = () => {
     const explicit = typeof props.activeLegendFilter === "function" ? props.activeLegendFilter() : props.activeLegendFilter;
-    const candidate = explicit !== undefined ? explicit : eventLegendFilter();
-    return candidate && candidate !== "all" ? candidate : null;
+    if (explicit !== undefined) return normalizeLegendFilterLayer(explicit);
+    return readRetainedLegendFilter();
   };
   const filteredOut = () => {
     const active = effectiveLegendFilter();
