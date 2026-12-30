@@ -12,9 +12,11 @@ pub type RemoteWorldServiceClient =
         crate::projection::WorldServiceProjection,
     >;
 
+// tier_full(network): End-to-end world-service HTTP client & lifecycle transport suite (>= 300 LOC)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "client_cooldown_tests.rs"]
 mod cooldown_tests;
+// tier_full(network): End-to-end world-service HTTP client & lifecycle transport suite (>= 300 LOC)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "client_formal_operation_tests.rs"]
 mod formal_operation_tests;
