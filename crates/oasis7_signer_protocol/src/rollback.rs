@@ -67,6 +67,14 @@ pub fn validate_canonical_payload(
     {
         return Err(SignerError::CryptoOrBindingInvalid);
     }
+    for digest in [
+        &unsigned.canonical_intent_digest,
+        &unsigned.recovery_snapshot_hash,
+        &unsigned.candidate_state_root,
+    ] {
+        crate::identity::parse_sha256_hex(digest)
+            .map_err(|_| SignerError::CryptoOrBindingInvalid)?;
+    }
 
     Ok(ValidatedRollbackPayload {
         authority_id: unsigned.authority_id,
@@ -177,5 +185,34 @@ mod tests {
         let mut changed = SIGNING_DOMAIN.to_vec();
         changed.extend(serde_json::to_vec(&unsigned).expect("serialize changed payload"));
         assert!(validate_canonical_payload(&changed, &context).is_err());
+    }
+
+    #[test]
+    fn rollback_validator_rejects_noncanonical_digest_fields() {
+        let (payload, context) = fixture();
+        let unsigned_bytes = payload
+            .strip_prefix(SIGNING_DOMAIN)
+            .expect("signing domain");
+        let baseline: UnsignedRollbackPayload =
+            serde_json::from_slice(unsigned_bytes).expect("unsigned payload");
+        let upper = "AA".repeat(32);
+        for bad_digest in ["", upper.as_str(), "not-a-sha256-digest"] {
+            for field in 0..3 {
+                let mut mutated = baseline.clone();
+                match field {
+                    0 => mutated.canonical_intent_digest = bad_digest.to_owned(),
+                    1 => mutated.recovery_snapshot_hash = bad_digest.to_owned(),
+                    _ => mutated.candidate_state_root = bad_digest.to_owned(),
+                }
+                let encoded = canonical_signing_payload(&mutated).expect("canonical payload");
+                assert!(
+                    matches!(
+                        validate_canonical_payload(&encoded, &context),
+                        Err(SignerError::CryptoOrBindingInvalid)
+                    ),
+                    "field={field} bad_digest={bad_digest:?} must be rejected"
+                );
+            }
+        }
     }
 }

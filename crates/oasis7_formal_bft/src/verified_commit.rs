@@ -89,6 +89,9 @@ impl BftHeightProposerScheduleV2 {
         genesis_manifest_hash: impl Into<String>,
     ) -> Result<Self, String> {
         policy.validate()?;
+        if authority_epoch == 0 {
+            return Err("BFT V2 authority epoch must be positive".into());
+        }
         let genesis_state_root = genesis_state_root.into();
         validate_hash("genesis state root", &genesis_state_root)?;
         let genesis_manifest_hash = genesis_manifest_hash.into();
@@ -121,7 +124,10 @@ impl BftHeightProposerScheduleV2 {
         anchor: FormalHandoffScheduleAnchorV1,
     ) -> Result<Self, String> {
         policy.validate()?;
-        if anchor.height == 0 || anchor.parent_tick.checked_add(1) != Some(anchor.height) {
+        if anchor.authority_epoch == 0
+            || anchor.height == 0
+            || anchor.parent_tick.checked_add(1) != Some(anchor.height)
+        {
             return Err("formal BFT handoff schedule cursor binding".into());
         }
         validate_hash(
@@ -611,6 +617,37 @@ mod tests {
             schedule_at_h
                 .validate_for_commit(&block_for(&schedule_at_h, Some(wrong_root)))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn schedule_constructors_reject_zero_authority_epoch() {
+        let (_, active, _) = fixture(8);
+        let policy = BftSchedulePolicyV2::new(8, "controlled-bft").expect("schedule policy");
+        assert!(
+            BftHeightProposerScheduleV2::genesis(
+                active.clone(),
+                policy.clone(),
+                0,
+                hash("a"),
+                hash("b"),
+            )
+            .is_err()
+        );
+        assert!(
+            BftHeightProposerScheduleV2::from_formal_handoff_v1(
+                active,
+                policy,
+                FormalHandoffScheduleAnchorV1 {
+                    authority_epoch: 0,
+                    height: 5,
+                    parent_commit_ref: hash("c"),
+                    parent_tick: 4,
+                    parent_state_root: hash("a"),
+                    parent_manifest_hash: hash("b"),
+                },
+            )
+            .is_err()
         );
     }
 }
