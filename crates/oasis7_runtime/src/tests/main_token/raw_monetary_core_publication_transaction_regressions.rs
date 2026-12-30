@@ -5,6 +5,10 @@ fn into_u128<T: Into<u128>>(v: T) -> u128 {
 use super::*;
 use oasis7_agent_api::world_action::GeoPos;
 
+const TRANSFER_FROM: &str =
+    "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+const TRANSFER_TO: &str = "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
+
 fn captured(
     mut world: World,
     action: Action,
@@ -79,16 +83,16 @@ fn fixtures() -> Vec<(World, DomainEvent)> {
         total_burned: 0,
     });
     transfer_world
-        .set_main_token_account_balance("alice", 80, 0)
+        .set_main_token_account_balance(TRANSFER_FROM, 80, 0)
         .unwrap();
     transfer_world
-        .set_main_token_account_balance("bob", 20, 0)
+        .set_main_token_account_balance(TRANSFER_TO, 20, 0)
         .unwrap();
     let transfer = captured(
         transfer_world,
         Action::TransferMainToken {
-            from_account_id: "alice".into(),
-            to_account_id: "bob".into(),
+            from_account_id: TRANSFER_FROM.into(),
+            to_account_id: TRANSFER_TO.into(),
             amount: 25,
             nonce: 1,
             asset_id: None,
@@ -306,9 +310,9 @@ fn successful_compound_writes_and_routing_are_exact() {
                 assert!(world.main_token_liquid_balance("alice") > 0);
             }
             DomainEvent::MainTokenTransferred { .. } => {
-                assert_eq!(world.main_token_liquid_balance("alice"), 55);
-                assert_eq!(world.main_token_liquid_balance("bob"), 45);
-                assert_eq!(world.main_token_last_transfer_nonce("alice"), Some(1));
+                assert_eq!(world.main_token_liquid_balance(TRANSFER_FROM), 55);
+                assert_eq!(world.main_token_liquid_balance(TRANSFER_TO), 45);
+                assert_eq!(world.main_token_last_transfer_nonce(TRANSFER_FROM), Some(1));
             }
             DomainEvent::MainTokenEpochIssued { epoch_index, .. } => {
                 assert!(
@@ -342,7 +346,7 @@ fn late_errors_and_genesis_guards_preserve_every_monetary_field() {
 
     let (mut transfer_world, transfer) = fixtures().swap_remove(2);
     transfer_world
-        .set_main_token_account_balance("bob", u128::MAX, 0)
+        .set_main_token_account_balance(TRANSFER_TO, u128::MAX, 0)
         .unwrap();
     assert_error(transfer_world, transfer, "target balance overflow");
 
@@ -387,21 +391,21 @@ fn beneficiary_and_padded_transfer_routing_and_compound_writes_are_exact() {
     );
 
     let (mut transfer_world, mut transfer) = fixtures().swap_remove(2);
-    add_agent(&mut transfer_world, "alice");
-    let mailbox_len = transfer_world.state().agents["alice"].mailbox.len();
+    add_agent(&mut transfer_world, TRANSFER_FROM);
+    let mailbox_len = transfer_world.state().agents[TRANSFER_FROM].mailbox.len();
     if let DomainEvent::MainTokenTransferred {
         from_account_id, ..
     } = &mut transfer
     {
-        *from_account_id = " alice ".into();
+        *from_account_id = format!(" {TRANSFER_FROM} ");
     }
     transfer_world
         .append_event_for_test(WorldEventBody::Domain(transfer), None)
         .unwrap();
-    assert_eq!(transfer_world.main_token_liquid_balance("alice"), 55);
-    assert_eq!(transfer_world.main_token_liquid_balance("bob"), 45);
+    assert_eq!(transfer_world.main_token_liquid_balance(TRANSFER_FROM), 55);
+    assert_eq!(transfer_world.main_token_liquid_balance(TRANSFER_TO), 45);
     assert_eq!(
-        transfer_world.state().agents["alice"].mailbox.len(),
+        transfer_world.state().agents[TRANSFER_FROM].mailbox.len(),
         mailbox_len
     );
 

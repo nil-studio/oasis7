@@ -2,11 +2,17 @@ use super::industry_fifo::compare;
 use super::*;
 use crate::{MainTokenConfig, MainTokenFeeKind, MainTokenGenesisAllocationPlan};
 
+const ALICE: &str = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+const ALICE_PADDED: &str =
+    " oc:pk:1111111111111111111111111111111111111111111111111111111111111111 ";
+const BOB: &str = "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
+const CAROL: &str = "oc:pk:3333333333333333333333333333333333333333333333333333333333333333";
+
 fn genesis() -> Action {
     Action::InitializeMainTokenGenesis {
         allocations: vec![MainTokenGenesisAllocationPlan {
             bucket_id: "vesting".into(),
-            recipient: "alice".into(),
+            recipient: ALICE.into(),
             ratio_bps: 10000,
             cliff_epochs: 0,
             linear_unlock_epochs: 0,
@@ -16,7 +22,7 @@ fn genesis() -> Action {
 }
 fn vest() -> Action {
     Action::ClaimMainTokenVesting {
-        beneficiary: "alice".into(),
+        beneficiary: ALICE.into(),
         bucket_id: "vesting".into(),
         nonce: 1,
     }
@@ -57,20 +63,20 @@ fn genesis_vesting_then_spending_sees_latest_balances_and_nonces() {
         genesis(),
         vest(),
         vest(),
-        send(" alice ", "bob", 40, 1),
-        send("alice", "bob", 1, 1),
-        send("bob", "carol", 41, 1),
+        send(ALICE_PADDED, BOB, 40, 1),
+        send(ALICE, BOB, 1, 1),
+        send(BOB, CAROL, 41, 1),
     ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(send("bob", "carol", 19, 1));
+    let last = source.submit_action(send(BOB, CAROL, 19, 1));
     compare(source, last, |prefix, events| {
         let state = &prefix.state;
-        assert_eq!(state.main_token_balances["alice"].liquid_balance, 999960);
-        assert_eq!(state.main_token_balances["bob"].liquid_balance, 21);
-        assert_eq!(state.main_token_balances["carol"].liquid_balance, 19);
-        assert_eq!(state.main_token_transfer_nonces["bob"], 1);
-        assert_eq!(state.main_token_claim_nonces["alice"], 1);
+        assert_eq!(state.main_token_balances[ALICE].liquid_balance, 999960);
+        assert_eq!(state.main_token_balances[BOB].liquid_balance, 21);
+        assert_eq!(state.main_token_balances[CAROL].liquid_balance, 19);
+        assert_eq!(state.main_token_transfer_nonces[BOB], 1);
+        assert_eq!(state.main_token_claim_nonces[ALICE], 1);
         assert_eq!(
             events
                 .iter()
@@ -91,8 +97,8 @@ fn external_issuance_fee_and_chainless_transfers_reject_with_hot_paged_parity() 
     source.submit_action(vest());
     source.step().unwrap();
     source.state.time = source.governance_execution_policy.epoch_length_ticks.max(1) - 1;
-    let mut missing_chain = send("alice", "bob", 10, 1);
-    let mut wrong_chain = send("alice", "bob", 10, 1);
+    let mut missing_chain = send(ALICE, BOB, 10, 1);
+    let mut wrong_chain = send(ALICE, BOB, 10, 1);
     if let Action::TransferMainToken { chain_id, .. } = &mut missing_chain {
         *chain_id = None;
     }
@@ -113,7 +119,7 @@ fn external_issuance_fee_and_chainless_transfers_reject_with_hot_paged_parity() 
     ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(send("alice", "bob", 15, 1));
+    let last = source.submit_action(send(ALICE, BOB, 15, 1));
     compare(source, last, |prefix, events| {
         let issued = prefix.state.main_token_epoch_issuance_records[&1].clone();
         assert!(issued.issued_amount > 0 && issued.node_service_reward_amount > 0);
@@ -127,7 +133,7 @@ fn external_issuance_fee_and_chainless_transfers_reject_with_hot_paged_parity() 
             1_000_000 + issued.issued_amount
         );
         assert_eq!(prefix.state.main_token_supply.circulating_supply, 1_000_000);
-        assert_eq!(prefix.state.main_token_balances["bob"].liquid_balance, 15);
+        assert_eq!(prefix.state.main_token_balances[BOB].liquid_balance, 15);
         assert_eq!(
             events
                 .iter()
@@ -146,7 +152,7 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
     let mut source = world();
     super::industry_fifo::approve(&mut source);
     source.submit_action(Action::RegisterAgent {
-        agent_id: "alice".into(),
+        agent_id: "alice-agent".into(),
         pos: GeoPos::new(0, 0, 0),
     });
     source.step().unwrap();
@@ -164,11 +170,11 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
         bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
         distributions: vec![
             crate::MainTokenTreasuryDistribution {
-                account_id: "bob".into(),
+                account_id: BOB.into(),
                 amount: 3,
             },
             crate::MainTokenTreasuryDistribution {
-                account_id: "carol".into(),
+                account_id: CAROL.into(),
                 amount: 2,
             },
         ],
@@ -178,7 +184,7 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
         vest(),
         Action::FundMainTokenTreasury {
             funding_id: "seed-eco".into(),
-            funder_account_id: "alice".into(),
+            funder_account_id: ALICE.into(),
             target_bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
             amount: 10,
             nonce: 1,
@@ -188,17 +194,17 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
         policy,
         distribute.clone(),
         distribute,
-        send("alice", "bob", 2, 2),
-        send("alice", "bob", 1, 3),
+        send(ALICE, BOB, 2, 2),
+        send(ALICE, BOB, 1, 3),
     ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(send("bob", "carol", 6, 1));
+    let last = source.submit_action(send(BOB, CAROL, 6, 1));
     compare(source, last, |prefix, _| {
         let mut issued = prefix.clone();
         issued.state.time =
             issued.governance_execution_policy.epoch_length_ticks.max(1) * epoch - 1;
-        let tick_last = issued.submit_action(send("alice", "bob", 1, 4));
+        let tick_last = issued.submit_action(send(ALICE, BOB, 1, 4));
         compare(issued, tick_last, |after, _| {
             assert_eq!(
                 after.state.main_token_epoch_issuance_records[&epoch].inflation_rate_bps,
@@ -210,8 +216,8 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
             state.main_token_treasury_distribution_records["first"].total_amount,
             5
         );
-        assert_eq!(state.main_token_balances["carol"].liquid_balance, 8);
-        assert_eq!(state.main_token_transfer_nonces["alice"], 3);
+        assert_eq!(state.main_token_balances[CAROL].liquid_balance, 8);
+        assert_eq!(state.main_token_transfer_nonces[ALICE], 3);
     });
 }
 
@@ -320,7 +326,7 @@ fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
     let mut source = world();
     let fund = |id: &str, bucket: &str, amount: u128, nonce: u64| Action::FundMainTokenTreasury {
         funding_id: id.into(),
-        funder_account_id: " alice ".into(),
+        funder_account_id: ALICE_PADDED.into(),
         target_bucket_id: bucket.into(),
         amount,
         nonce,
@@ -339,7 +345,7 @@ fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
     let last = source.submit_action(fund("f-2", "restricted_starter_claim_liveops_pool", 200, 2));
     compare(source, last, |prefix, events| {
         let state = &prefix.state;
-        assert_eq!(state.main_token_balances["alice"].liquid_balance, 999_500);
+        assert_eq!(state.main_token_balances[ALICE].liquid_balance, 999_500);
         assert_eq!(state.main_token_supply.circulating_supply, 999_500);
         assert_eq!(state.main_token_supply.total_supply, 1_000_000);
         assert_eq!(state.main_token_treasury_balances["ecosystem_pool"], 300);
@@ -347,7 +353,7 @@ fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
             state.main_token_treasury_balances["restricted_starter_claim_liveops_pool"],
             200
         );
-        assert_eq!(state.main_token_transfer_nonces["alice"], 2);
+        assert_eq!(state.main_token_transfer_nonces[ALICE], 2);
         assert_eq!(
             events
                 .iter()
@@ -401,7 +407,7 @@ fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() 
         distribution_id: "expand".into(),
         bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
         distributions: vec![crate::MainTokenTreasuryDistribution {
-            account_id: "alice".into(),
+            account_id: ALICE.into(),
             amount: 1_000,
         }],
     });
@@ -423,7 +429,7 @@ fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() 
             )));
             let mut epoch2 = after_e1.clone();
             epoch2.state.time = epoch_ticks * 2 - 1;
-            let tick_e2 = epoch2.submit_action(send("alice", "bob", 1, 1));
+            let tick_e2 = epoch2.submit_action(send(ALICE, BOB, 1, 1));
             compare(epoch2, tick_e2, |after_e2, _| {
                 assert_eq!(after_e2.state.main_token_supply.total_supply, 1_003);
                 assert!(
@@ -432,7 +438,7 @@ fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() 
                         .main_token_epoch_issuance_records
                         .contains_key(&2)
                 );
-                assert_eq!(after_e2.state.main_token_balances["bob"].liquid_balance, 1);
+                assert_eq!(after_e2.state.main_token_balances[BOB].liquid_balance, 1);
             });
         });
     });
