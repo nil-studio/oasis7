@@ -144,7 +144,7 @@ fn peer_record_v2_rejects_sequence_and_payload_tampering() {
         .as_mut()
         .expect("V2 publication")
         .sequence += 1;
-    assert_peer_record_err(
+    crate::assert_nonempty_err(
         &verify_signed_peer_record(&changed_sequence),
         "verify_signed_peer_record(&changed_sequence)",
     );
@@ -155,14 +155,14 @@ fn peer_record_v2_rejects_sequence_and_payload_tampering() {
         .as_mut()
         .expect("V2 publication")
         .schema_version += 1;
-    assert_peer_record_err(
+    crate::assert_nonempty_err(
         &verify_signed_peer_record(&changed_version),
         "verify_signed_peer_record(&changed_version)",
     );
 
     let mut changed_record = signed.clone();
     changed_record.record.direct_addrs[0] = "/ip4/192.0.2.8/tcp/4103".to_string();
-    assert_peer_record_err(
+    crate::assert_nonempty_err(
         &verify_signed_peer_record(&changed_record),
         "verify_signed_peer_record(&changed_record)",
     );
@@ -548,25 +548,9 @@ fn dht_get_peer_record_rejects_signed_record_for_requested_target_mismatch() {
         &super::super::peer_record_time::DiscoveryClock::default(),
     );
     let response = receiver.recv().expect("command response");
-    assert_peer_record_err(&response, "mismatched record must fail closed");
+    crate::assert_nonempty_err(&response, "mismatched record must fail closed");
     let PendingDhtQuery::GetPeerRecord { record, .. } = pending else {
         panic!("unexpected query state");
     };
     assert!(record.is_none(), "mismatched record must not be returned");
-}
-
-fn assert_peer_record_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

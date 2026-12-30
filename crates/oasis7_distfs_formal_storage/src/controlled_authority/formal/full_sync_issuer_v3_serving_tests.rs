@@ -61,7 +61,7 @@ fn serving_lifecycle_cold_reopens_exact_lease_after_uncertain_cas() {
             deadline()
         };
         witness.delay_event_reply_until = late_reply.then_some(first_deadline);
-        assert_issuer_v3_serving_err(
+        crate::assert_nonempty_err(
             &serving.read_evidence_for_provider(
                 &access,
                 query.clone(),
@@ -82,11 +82,11 @@ fn serving_lifecycle_cold_reopens_exact_lease_after_uncertain_cas() {
         let pending_bytes = fs::read(directory.path().join(PENDING_FILE)).unwrap();
         let mut wrong = query.clone();
         wrong.provider_public_key = public(9);
-        assert_issuer_v3_serving_err(
+        crate::assert_nonempty_err(
             &serving.read_evidence_for_provider(&access, wrong, deadline(), &mut witness),
             "serving .read_evidence_for_provider(&access, wrong, deadline(), &mut ...",
         );
-        assert_issuer_v3_serving_err(
+        crate::assert_nonempty_err(
             &serving.read_evidence_for_provider(
                 &access,
                 query.clone(),
@@ -125,21 +125,5 @@ fn serving_lifecycle_cold_reopens_exact_lease_after_uncertain_cas() {
             .unwrap();
         assert_eq!(current.history, evidence.history);
         assert_eq!(witness.inner.event_commits, commits + 1);
-    }
-}
-
-fn assert_issuer_v3_serving_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
     }
 }
