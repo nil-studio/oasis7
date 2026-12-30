@@ -77,8 +77,6 @@ pub(crate) use crate::status_server_support::{
 };
 pub(crate) use crate::traffic_profile::apply_traffic_profile_to_node_config;
 #[cfg(test)]
-pub(crate) use crate::traffic_profile::feedback_p2p_config_for_role;
-#[cfg(test)]
 pub(crate) use crate::traffic_status::ChainTrafficStatus;
 pub(crate) use crate::traffic_status::build_chain_traffic_status;
 pub(crate) use crate::wasm_status::build_chain_wasm_status;
@@ -187,11 +185,6 @@ pub(crate) fn stop_storage_metrics_worker(worker: &mut StorageMetricsWorker) {
     }
 }
 
-#[cfg(all(test, unix))]
-pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
-    run_cli_with_reads(raw_args, crate::task_read_adapter::DECODERS)
-}
-
 /// Dispatch arguments without terminating the calling process. The executable
 /// supplies trusted decoders once, before reading node or participant input.
 pub fn run_cli_with_reads(
@@ -247,12 +240,7 @@ pub fn run_cli_with_reads(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
-pub fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
-    run_configured(options, crate::task_read_adapter::DECODERS)
-}
-
-pub(crate) fn run_configured(
+pub fn run_configured(
     options: CliOptions,
     reads: crate::task_read::Decoders,
 ) -> Result<(), String> {

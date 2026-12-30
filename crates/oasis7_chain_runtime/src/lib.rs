@@ -356,7 +356,7 @@ pub mod __host_test_support {
         };
     }
     pub mod development_runtime {
-        pub use crate::development_runtime::{from_options, into_options};
+        pub use crate::development_runtime::{from_options, into_options, read_config};
     }
     pub mod execution_bridge {
         pub use crate::execution_bridge::ExecutionCheckpointStatusEvidence;
@@ -394,7 +394,8 @@ pub mod __host_test_support {
         StartupReconcileBindGuard, apply_network_tier_manifest_defaults,
         build_node_replication_config, build_replication_fetch_requester_allowlist,
         build_replication_remote_writer_allowlist, network_tier_allows_open_observer_fetch,
-        reserve_startup_reconcile_bind_guard, resolve_runtime_paths, run_chain_runtime, run_cli,
+        reserve_startup_reconcile_bind_guard, resolve_runtime_paths, run_cli_with_reads,
+        run_configured,
     };
     pub use crate::p2p_status::build_live_node_network_policy_recommendation;
     pub use crate::replication_network::{

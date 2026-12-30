@@ -14,7 +14,7 @@ use std::{
 
 pub(super) const CONFIG_API: &str = "oasis7.development-node/v1";
 
-pub(super) fn read_config(path: &Path) -> Result<DevelopmentNodeConfigV1, String> {
+pub fn read_config(path: &Path) -> Result<DevelopmentNodeConfigV1, String> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .map_err(|e| format!("read engineering config: {e}"))?

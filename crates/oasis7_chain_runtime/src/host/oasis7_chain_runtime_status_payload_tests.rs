@@ -866,13 +866,25 @@ mod status_payload_release_policy_tests;
 #[test]
 fn feedback_p2p_is_disabled_for_observer_role() {
     assert!(
-        super::feedback_p2p_config_for_role(NodeRole::Observer, TrafficProfile::Default).is_none()
+        crate::traffic_profile::feedback_p2p_config_for_role(
+            NodeRole::Observer,
+            TrafficProfile::Default
+        )
+        .is_none()
     );
     assert!(
-        super::feedback_p2p_config_for_role(NodeRole::Sequencer, TrafficProfile::Default).is_some()
+        crate::traffic_profile::feedback_p2p_config_for_role(
+            NodeRole::Sequencer,
+            TrafficProfile::Default
+        )
+        .is_some()
     );
     assert!(
-        super::feedback_p2p_config_for_role(NodeRole::Storage, TrafficProfile::Default).is_some()
+        crate::traffic_profile::feedback_p2p_config_for_role(
+            NodeRole::Storage,
+            TrafficProfile::Default
+        )
+        .is_some()
     );
 }
 

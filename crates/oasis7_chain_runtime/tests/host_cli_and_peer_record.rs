@@ -2,6 +2,16 @@
 
 pub(crate) use oasis7_chain_runtime::__host_test_support::*;
 
+#[cfg(unix)]
+pub(crate) fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
+    run_cli_with_reads(raw_args, oasis7_client_gateway::task_read::DECODERS)
+}
+
+#[cfg(unix)]
+pub(crate) fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
+    run_configured(options, oasis7_client_gateway::task_read::DECODERS)
+}
+
 pub(crate) mod submit_api_test_support {
     pub(crate) fn assert_non_empty_debug_err<T, E: std::fmt::Debug>(
         result: &std::result::Result<T, E>,
