@@ -214,6 +214,6 @@ export function createViewerPromptFeedbackModule({ feedbackBadgeClass, isLocaleZ
   };
 }
 
-export function formatPromptVersionLabel(value) {
+function formatPromptVersionLabel(value) {
   return `v${Math.max(0, Math.floor(Number(value || 0)))}`;
 }

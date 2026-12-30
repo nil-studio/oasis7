@@ -1006,29 +1006,14 @@ fn query_observation_requires_rule_module() {
     }
 }
 
-// Historical binary from #8351 CI, run 47365657191, artifact 15857236234.
-// Source HEAD 54ac407fbc27791bbf1ebce3bcb2615faaf86e68; tested tree
-// 94c2157c5722f9c89103066b168e054dff654e73. Never rebuild this fixture.
-// The original is checked in; ordinary native Wasmtime CI executes it.
+#[cfg(feature = "wasmtime")]
+#[path = "transfer_wasm_decision_tests.rs"]
+mod transfer_wasm_decision_tests;
+
 #[cfg(feature = "wasmtime")]
 #[test]
 fn historical_transfer_guest_executes_original_rule_contract() {
-    let bytes: &[u8] =
-        include_bytes!("../../tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm");
-    assert_eq!(bytes.len(), 349_764);
-    let hash = util::sha256_hex(bytes);
-    assert_eq!(
-        hash,
-        "2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316"
-    );
-    assert_eq!(&bytes[..8], b"\0asm\x01\0\0\0");
-
-    let base_world = {
-        let mut world = World::new();
-        world.register_module_artifact(hash.clone(), bytes).unwrap();
-        install_m1_transfer_rule_from_hash(&mut world, hash.clone());
-        world
-    };
+    let (base_world, hash, bytes) = transfer_wasm_decision_tests::frozen_transfer_guest();
     assert_transfer_rule_moves_resources(base_world.clone(), Some((&hash, bytes)));
     assert_transfer_rule_rejects_when_insufficient(base_world.clone(), Some((&hash, bytes)));
     assert_transfer_rule_denies_when_not_colocated(base_world, Some((&hash, bytes)));

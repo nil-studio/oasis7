@@ -26,6 +26,7 @@ const MESSAGES_ZH = {
   authentication_failed: "认证失败。请检查密钥是否已绑定且未撤销；未绑定的密钥不会创建账号。若服务端已重建身份存储导致原绑定不存在，可通过已登记的恢复入口找回或创建新账号。",
   credential_conflict: "这把公钥已登记，无法重复绑定或转移到其他账号。",
   NotAllowedError: "操作已取消或超时。账号不会因此丢失，请重新点击。",
+  passkey_cancelled: "已取消本次通行密钥验证；需要时可重新点击按钮继续。",
   passkey_unsupported: "当前浏览器无法使用通行密钥，请使用支持的浏览器、外部安全密钥或邮箱入口。",
   last_credential_protected: "请用另一把已登记的公钥凭证确认移除，并至少保留一把有效公钥。",
   reauth_required: "请使用已登记的公钥凭证确认这次操作。",
@@ -64,6 +65,7 @@ const MESSAGES_EN = {
   authentication_failed: "Authentication failed. Verify that the key is linked and active; unlinked keys never create a new account. If the server rebuilt its identity store, recover via a linked method or create a new account.",
   credential_conflict: "This public key is already registered and cannot be linked again or transferred to another account.",
   NotAllowedError: "Operation was cancelled or timed out. Your account is safe; click again to retry.",
+  passkey_cancelled: "Passkey verification was cancelled. Click the button again whenever you are ready to continue.",
   passkey_unsupported: "Passkeys are unavailable in this browser. Use a supported browser, hardware security key, or email sign-in.",
   last_credential_protected: "Confirm removal with another registered public-key credential and keep at least one active public key.",
   reauth_required: "Confirm this action with a registered public-key credential.",
@@ -196,8 +198,10 @@ export function formatAccountErrorNotice(error, stage = "账号请求", locale) 
   const STAGES_ZH = Object.fromEntries(Object.entries(STAGES_EN).map(([zhLabel, enLabel]) => [enLabel, zhLabel]));
   const rawStage = error.stage || endpoint || stage;
   const resolvedStage = en ? (STAGES_EN[rawStage] || rawStage) : (STAGES_ZH[rawStage] || rawStage);
+  const hasKnownMessage = registrationStale || Boolean(dict[code] || dict[error.name]);
+  const hasServerDiagnosticContext = Number.isInteger(error.status) || Boolean(safe(error.diagnostic_id));
   const details = [
-    safe(code),
+    (!hasKnownMessage || hasServerDiagnosticContext) ? safe(code) : null,
     Number.isInteger(error.status) ? `HTTP ${error.status}` : null,
     safe(error.diagnostic_id)
       ? (en ? `Diagnostic ID ${error.diagnostic_id}` : `诊断编号 ${error.diagnostic_id}`)

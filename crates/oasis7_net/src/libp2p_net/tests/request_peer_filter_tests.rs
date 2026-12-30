@@ -10,39 +10,25 @@ fn filter_request_peers_by_health_prefers_non_suspect_peers() {
     let healths = HashMap::from([
         (
             peer_a,
-            PeerManagerPeerHealth {
-                peer_id: peer_a.to_string(),
-                status: PeerManagerHealthStatus::Suspect,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("relay_reserved".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                peer_a,
+                PeerManagerHealthStatus::Suspect,
+                Vec::new(),
+                Some("relay_reserved"),
+            ),
         ),
         (
             peer_b,
-            PeerManagerPeerHealth {
-                peer_id: peer_b.to_string(),
-                status: PeerManagerHealthStatus::Active,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                peer_b,
+                PeerManagerHealthStatus::Active,
+                Vec::new(),
+                Some("direct"),
+            ),
         ),
         (
             peer_c,
-            PeerManagerPeerHealth {
-                peer_id: peer_c.to_string(),
-                status: PeerManagerHealthStatus::Candidate,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: None,
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(peer_c, PeerManagerHealthStatus::Candidate, Vec::new(), None),
         ),
     ]);
 
@@ -58,27 +44,11 @@ fn filter_request_peers_by_health_excludes_all_blocked_peers() {
     let healths = HashMap::from([
         (
             peer_a,
-            PeerManagerPeerHealth {
-                peer_id: peer_a.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: None,
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(peer_a, PeerManagerHealthStatus::Blocked, Vec::new(), None),
         ),
         (
             peer_b,
-            PeerManagerPeerHealth {
-                peer_id: peer_b.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: None,
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(peer_b, PeerManagerHealthStatus::Blocked, Vec::new(), None),
         ),
     ]);
 
@@ -95,49 +65,40 @@ fn filter_request_peers_by_health_keeps_record_exchange_pending_blocked_peer_as_
     let healths = HashMap::from([
         (
             active_peer,
-            PeerManagerPeerHealth {
-                peer_id: active_peer.to_string(),
-                status: PeerManagerHealthStatus::Active,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                active_peer,
+                PeerManagerHealthStatus::Active,
+                Vec::new(),
+                Some("direct"),
+            ),
         ),
         (
             soft_blocked_peer,
-            PeerManagerPeerHealth {
-                peer_id: soft_blocked_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![
+            test_peer_health(
+                soft_blocked_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![
                     PeerManagerHealthIssue::MissingPeerRecord,
                     PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                         observed_sources: 1,
                         required_sources: 2,
                     },
                 ],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("direct"),
+            ),
         ),
         (
             hard_blocked_peer,
-            PeerManagerPeerHealth {
-                peer_id: hard_blocked_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::RelayBudgetExceeded {
+            test_peer_health(
+                hard_blocked_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::RelayBudgetExceeded {
                     relayed_active_peers: 2,
                     active_peer_count: 2,
                     limit_per_mille: 500,
                 }],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("relay_reserved".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("relay_reserved"),
+            ),
         ),
     ]);
 
@@ -152,37 +113,31 @@ fn active_transport_request_peers_keeps_record_exchange_pending_bootstrap_peer()
     let healths = HashMap::from([
         (
             bootstrap_peer,
-            PeerManagerPeerHealth {
-                peer_id: bootstrap_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![
+            test_peer_health(
+                bootstrap_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![
                     PeerManagerHealthIssue::MissingPeerRecord,
                     PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                         observed_sources: 1,
                         required_sources: 2,
                     },
                 ],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("direct"),
+            ),
         ),
         (
             hard_blocked_peer,
-            PeerManagerPeerHealth {
-                peer_id: hard_blocked_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::RelayBudgetExceeded {
+            test_peer_health(
+                hard_blocked_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::RelayBudgetExceeded {
                     relayed_active_peers: 2,
                     active_peer_count: 2,
                     limit_per_mille: 500,
                 }],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("relay_reserved".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("relay_reserved"),
+            ),
         ),
     ]);
 
@@ -197,21 +152,18 @@ fn active_transport_request_peers_returns_empty_without_active_path() {
     let bootstrap_peer = PeerId::random();
     let healths = HashMap::from([(
         bootstrap_peer,
-        PeerManagerPeerHealth {
-            peer_id: bootstrap_peer.to_string(),
-            status: PeerManagerHealthStatus::Blocked,
-            issues: vec![
+        test_peer_health(
+            bootstrap_peer,
+            PeerManagerHealthStatus::Blocked,
+            vec![
                 PeerManagerHealthIssue::MissingPeerRecord,
                 PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                     observed_sources: 1,
                     required_sources: 2,
                 },
             ],
-            discovery_sources: Vec::new(),
-            active_path_kind: None,
-            source_operator: None,
-            source_asn: None,
-        },
+            None,
+        ),
     )]);
 
     assert!(active_transport_request_peers(&healths).is_empty());
@@ -251,37 +203,31 @@ fn request_filtering_keeps_unknown_bootstrap_fallback_after_hard_blocked_capable
     let healths = HashMap::from([
         (
             capable_peer,
-            PeerManagerPeerHealth {
-                peer_id: capable_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::RelayBudgetExceeded {
+            test_peer_health(
+                capable_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::RelayBudgetExceeded {
                     relayed_active_peers: 2,
                     active_peer_count: 2,
                     limit_per_mille: 500,
                 }],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("relay_reserved".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("relay_reserved"),
+            ),
         ),
         (
             bootstrap_peer,
-            PeerManagerPeerHealth {
-                peer_id: bootstrap_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![
+            test_peer_health(
+                bootstrap_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![
                     PeerManagerHealthIssue::MissingPeerRecord,
                     PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
                         observed_sources: 1,
                         required_sources: 2,
                     },
                 ],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("direct"),
+            ),
         ),
     ]);
 

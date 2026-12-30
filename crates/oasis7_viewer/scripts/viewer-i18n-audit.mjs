@@ -26,6 +26,10 @@ const BANNED_ZH_JARGON_PATTERNS = [
   { id: "retry-renderer-jargon", pattern: /重试\s*Renderer\b/i },
   { id: "renderer-diagnostics-jargon", pattern: /\bRenderer\s*诊断/i },
   { id: "rust-bridge-deriving-jargon", pattern: /\bRust\s+bridge\s*正在/i },
+  { id: "canonical-player-gameplay-jargon", pattern: /\bcanonical\s+player_gameplay\b/i },
+  { id: "mixed-leverage-jargon", pattern: /(?:反刷|新)\s*leverage\b|\bleverage\s*类型/i },
+  { id: "anti-grind-truth-jargon", pattern: /\banti-grind\s+truth\b/i },
+  { id: "grind-only-risk-jargon", pattern: /\bgrind_only\s*风险/i },
 ];
 
 const BILINGUAL_HELPERS = new Set(["tr", "localeText", "pickCopy", "text", "t"]);

@@ -6,8 +6,8 @@
 //! effects cross this boundary only through host-supplied opaque values and
 //! callbacks.
 
-/// Shared portable model-selection default and budget contract; transport stays native.
-pub use oasis7_agent_api::{BudgetContractV1, DEFAULT_LLM_MODEL};
+/// Shared portable budget contract; transport stays native.
+pub use oasis7_agent_api::BudgetContractV1;
 
 mod actor;
 mod authority;
@@ -33,17 +33,7 @@ pub use continuation::{
     ContinuationHarness, ContinuationHostProjection, ContinuationInvalidationReason,
     ContinuationProjectionV1, ContinuationStatusProjectionV1, RuntimeContinuationStatusV1,
 };
-pub use feedback_recovery::{FinalityBindingV1, project_preverified_scoped_feedback_history};
-pub use llm_defaults::{
-    DEFAULT_CONFIG_FILE_NAME, DEFAULT_LLM_FORCE_REPLAN_AFTER_SAME_ACTION,
-    DEFAULT_LLM_LONG_TERM_GOAL, DEFAULT_LLM_MAX_DECISION_STEPS, DEFAULT_LLM_MAX_MODULE_CALLS,
-    DEFAULT_LLM_MAX_REPAIR_ROUNDS, DEFAULT_LLM_PROMPT_MAX_HISTORY_ITEMS,
-    DEFAULT_LLM_SHORT_TERM_GOAL, DEFAULT_LLM_SYSTEM_PROMPT, ENV_LLM_API_KEY, ENV_LLM_BASE_URL,
-    ENV_LLM_FORCE_REPLAN_AFTER_SAME_ACTION, ENV_LLM_LONG_TERM_GOAL, ENV_LLM_MAX_DECISION_STEPS,
-    ENV_LLM_MAX_MODULE_CALLS, ENV_LLM_MAX_REPAIR_ROUNDS, ENV_LLM_MODEL,
-    ENV_LLM_PROMPT_MAX_HISTORY_ITEMS, ENV_LLM_PROMPT_PROFILE, ENV_LLM_SHORT_TERM_GOAL,
-    ENV_LLM_SYSTEM_PROMPT, ENV_LLM_TIMEOUT_MS,
-};
+pub use feedback_recovery::FinalityBindingV1;
 pub use memory::{
     GoalSnapshotInputV1, GoalSnapshotProjector, MemoryCorrectionV1, MemoryWriteIntentPolicyV1,
     MemoryWritePolicyContextV1, MemoryWritePolicyOutcome, MemoryWriteStore,

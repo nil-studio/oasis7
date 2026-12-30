@@ -44,6 +44,7 @@
 - 模块根入口：`README.md`、`prd.md`、PR、实际 CI 与评审记录（Issue 按需）、`design.md`、`prd.index.md`。
 - 公开 HTML 入口（仓库外显层）：`site/index.html`、`site/en/index.html`、`site/doc/{cn,en}/index.html`、`site/doc/{cn,en}/viewer-manual.html`。
 - 公开 raw skill 入口（可直接抓取）：`site/skills/oasis7.md`。
+- 故事阅读器脚本与 UX-6 回归校验：`site/assets/story-reader.js` 与 `scripts/tests/site-release-candidate-ux-slice6.test.cjs`（已串联至 `scripts/site-download-check.sh`）。
 
 ## 高密度提示
 - 本页不维护容易漂移的文件数量快照；当前模块库存与热点子目录统一以 `./scripts/doc-inventory-report.sh` 为准。默认入口不再尝试把 github-pages 长表直接摊平到模块首页。

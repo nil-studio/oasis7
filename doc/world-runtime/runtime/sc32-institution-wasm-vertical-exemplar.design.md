@@ -43,7 +43,7 @@ Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3, O7-REQ-f081f96d-f95a-45
 | [SC32-budgetcommit][r4]；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | 全适用入口的 `preview`、`stale`、`deny`、`no_effect` 零扣费；accepted 效果、预算扣减与 receipt 同根单次原子结算；重试/重连/恢复/回放不双扣且不发 replay credit | [全入口免费门与单根原子单次结算][r15] | `TrustedCommandStage` / `ExecutionTransaction`、`CapabilityBudgetAccount` | 外部系统物理端到端送达仍走提交后 Outbox 至少一次投递加幂等键 |
 | [REQ-DWE-001][r5]；Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607 | 同构件不同 `instance_id` 并行执行不串写，命令目录、授权、状态读写、事件与回执统一绑定 `(world_id, module_id, instance_id)` 及受治理版本摘要，缺证或越界原子零效果拒绝 | [双实例精确寻址与确定性准入][r13] | `oasis7_wasm_abi` 目标信封、P2P 排序输入与验证者确定性重执行 | 单机 fixture root 一致不代签多验证者 BFT 全链路组合证据 |
 | [REQ-DCS-002][r6]；Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4 | 提交后外部效果经 `(world_id, execution_receipt_id, effect_id)` 持久 Outbox 去重、同键异载荷 `effect_id_conflict` fail-closed、回放不重发，持久 `StatusUnknown` 遵守 G1 代际围栏核对原件 | [提交后 Durable Outbox 与代际恢复][r16] | `oasis7_cas` / G1 代际提交判定、P2P 跨节点状态同步 | 本地 Outbox 恢复与回放测试不代签跨验证人切换组合验收 |
-| [SC32-pilot][r2]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | 在 `P3-1..P3-4` 收口且严守单试点串行排他门（`pilot_exclusivity_violation`）与 `War=Defer` 前提下，定义风暴互助保险池、走廊通行分红宪章与星区减灾/共享精炼巨构银团三大和平共建制度样板 | [和平共建制度样板串行目录](#sc32-peacetime-institution-catalog) | 受治理激活提案、`KernelEscrowAdapter`、`SparseTableSchemaV1` 与 `DurableEffectOutboxRecordV1` | 目标设计未实现；绝不并发绕过唯一试点门，不新增 `WorldState` 顶层字段 |
+| [SC32-pilot][r2]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | 在 `P3-1..P3-4` 收口且严守单试点串行排他门（`pilot_exclusivity_violation`）与 `War=Defer` 前提下，定义风暴互助保险池、走廊通行分红宪章与星区减灾/共享精炼巨构银团三大和平共建制度样板 | [和平共建制度样板串行目录](#sc32-peacetime-institution-catalog) | 受治理激活提案、`KernelEscrowAdapter`、`SparseTableSchemaV1` 与 `DurableEffectOutboxRecordV1` | 已实现待治理激活验证（见 `#11287` / `#11262` / `#11306` / `#11110`）；绝不并发绕过唯一试点门，不新增 `WorldState` 顶层字段 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -238,7 +238,7 @@ Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3, O7-REQ-f081f96d-f95a-45
 > **熔断与后续批量迁移门禁**：只有在 `P3-1`～`P3-4` 全部合入、`institution-migration-v1` 报告达标且治理批准唯一试点 activation boundary 后，才允许按同一模板（先 `Dark`/`Adapter` 落位，再以 `<= 600` LOC 独立 `Cutover` 切换受治理入口）分批冻结并排空被选中制度的旧写入路径；在那之前，严禁在 `domains/institutions/` 中启动面向 44 个存量制度文件的无锚点大搬迁。
 
 <a id="sc32-peacetime-institution-catalog"></a>
-### 10.3 P3-4 收口后的三大和平共建 WASM 制度样板串行目录（全部样板已在隔离测试世界实现：`#11287` / `#11262` / `#11306`，默认创世世界未预置激活）
+### 10.3 P3-4 收口后的三大和平共建 WASM 制度样板串行目录（当前实现状态：已实现待治理激活验证，见 `#11287` / `#11262` / `#11306` / `#11110`，默认创世世界未预置激活）
 
 Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3; O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a。承接 [SC32-institution][r1] 与 [SC32-pilot][r2]：为填补 `War=Defer` 和平期第 14 天至第 30+ 天的多人协作终局空白，同时绝对服从 §5.1 第 4 项**单试点串行排他纪律**（任何未获治理单独激活或试图越过唯一试点排他门的并发激活一律以 `pilot_not_activated / pilot_exclusivity_violation` 零副作用拒绝），在 `P3-1..P3-4` 基础设施与首发唯一 `Compatibility keep` 试点治理边界验证收口后（不改变 `EconomicContract` / `Alliance` 双候选互斥门，也不并发激活两类存量 `Compatibility keep` 制度），后续面向玩家的和平共建扩展模块按以下串行目录逐个独立提案准入与验收（前一样板未完成受治理上线与对账前不并发准入下一模板），且全部零新增 `WorldState` 顶层字段、100% 复用 `SparseTableSchemaV1` + 层二 `KernelEscrowAdapter` + `DurableEffectOutboxRecordV1`：
 

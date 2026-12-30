@@ -469,3 +469,7 @@ impl World {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/industrial_guest.rs"]
+pub(crate) mod industrial_guest;

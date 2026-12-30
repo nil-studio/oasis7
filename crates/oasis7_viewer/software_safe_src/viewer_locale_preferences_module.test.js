@@ -51,11 +51,36 @@ describe("viewer locale preferences module", () => {
     expect(createPreferencesModule().resolveInitialUiLocale()).toBe("en");
   });
 
-  it("prefers a valid locale query over stored choices", () => {
+  it("prefers a valid locale query over stored choices and falls back to English for explicit unsupported foreign locale tags", () => {
     window.localStorage.setItem("oasis7:viewer:ui-locale:viewer", "zh");
     setViewerPath("/viewer.html?locale=en&language=zh");
     expect(createPreferencesModule().resolveInitialUiLocale()).toBe("en");
     expect(window.localStorage.getItem("oasis7:viewer:ui-locale:viewer")).toBe("zh");
+
+    const zhBrowserModule = () => createViewerLocalePreferencesModule({
+      documentRef: document,
+      getSearchParams: () => new URL(window.location.href).searchParams,
+      normalizeUiLocale,
+      promptOverridesVisibilityStoragePrefix: "oasis7:viewer:prompt-overrides-visible",
+      renderViewer: vi.fn(),
+      state: { promptOverridesVisible: false, uiLocale: "en" },
+      uiLocaleStoragePrefix: "oasis7:viewer:ui-locale",
+      windowRef: {
+        history: window.history,
+        localStorage: window.localStorage,
+        location: window.location,
+        navigator: { languages: ["zh-CN", "zh"], language: "zh-CN" },
+      },
+    });
+
+    setViewerPath("/viewer.html?locale=fr-FR&test_api=1");
+    expect(zhBrowserModule().resolveInitialUiLocale()).toBe("en");
+
+    setViewerPath("/viewer.html?locale=ja-JP&test_api=1");
+    expect(zhBrowserModule().resolveInitialUiLocale()).toBe("en");
+
+    setViewerPath("/viewer.html?locale=zh-TW&test_api=1");
+    expect(zhBrowserModule().resolveInitialUiLocale()).toBe("zh");
   });
 
   it("ignores existing path-specific locale keys without writing either key", () => {

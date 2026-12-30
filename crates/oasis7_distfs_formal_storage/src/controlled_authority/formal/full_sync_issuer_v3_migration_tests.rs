@@ -31,7 +31,7 @@ fn migration_resolves_v2_pending_only_with_complete_witness_proof() {
     );
     let committed_head = committed_witness.v2_state().unwrap().anchor().clone();
     let committed_migration = migration(&old, &new, committed_head, 92);
-    assert_issuer_v3_migration_err(
+    crate::assert_nonempty_err(
         &DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 committed_dir.path(),
@@ -76,7 +76,7 @@ fn migration_resolves_v2_pending_only_with_complete_witness_proof() {
     );
     let same_head_pending = fs::read(same_head_dir.path().join(PENDING_FILE)).unwrap();
     let same_head_ledger = fs::read(same_head_dir.path().join(LEDGER_FILE)).unwrap();
-    assert_issuer_v3_migration_err(
+    crate::assert_nonempty_err(
         &DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 same_head_dir.path(),
@@ -125,7 +125,7 @@ fn migration_resolves_v2_pending_only_with_complete_witness_proof() {
         loser_record,
     );
     let advanced_head = advanced_witness.v2_state().unwrap().anchor().clone();
-    assert_issuer_v3_migration_err(
+    crate::assert_nonempty_err(
         &DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 advanced_dir.path(),
@@ -190,24 +190,8 @@ fn migration_refuses_a_validly_encoded_local_fork_without_repairing_over_it() {
         migration,
         &mut witness,
     );
-    assert_issuer_v3_migration_err(&result, "a local history fork must stop migration");
+    crate::assert_nonempty_err(&result, "a local history fork must stop migration");
     assert_eq!(fs::read(temp.path().join(LEDGER_FILE)).unwrap(), bytes);
     assert_eq!(witness.migration_commits, 0);
     assert!(!temp.path().join(PENDING_FILE).exists());
-}
-
-fn assert_issuer_v3_migration_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

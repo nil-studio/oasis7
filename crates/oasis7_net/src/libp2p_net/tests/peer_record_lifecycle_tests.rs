@@ -44,7 +44,7 @@ fn expiry_removes_cache_responses_dedup_and_queued_dials_but_preserves_session()
         .observe(signed.record.expires_at_ms().unwrap(), Instant::now())
         .unwrap();
     assert!(cache.get(&peer).is_none());
-    assert_peer_record_lifecycle_err(
+    crate::assert_nonempty_err(
         &cached_response(&cache, peer),
         "cached_response(&cache, peer)",
     );
@@ -92,7 +92,7 @@ fn expiry_removes_cache_responses_dedup_and_queued_dials_but_preserves_session()
     );
     assert!(queued.contains(&peer));
     let mut last = HashMap::new();
-    assert_peer_record_lifecycle_err(
+    crate::assert_nonempty_err(
         &dial_transport_path(&mut swarm, &mut last, path),
         "dial_transport_path(&mut swarm, &mut last, path)",
     );
@@ -167,7 +167,7 @@ fn rejected_ingress_preserves_previous_record_and_observation() {
         expired,
         super::super::peer_discovery_observations::DiscoveryIngress::Direct { peer },
     );
-    assert_peer_record_lifecycle_err(&result, "result");
+    crate::assert_nonempty_err(&result, "result");
     assert_eq!(cache.get(&peer), Some(&original));
 }
 
@@ -284,7 +284,7 @@ fn tcp_local_peer_record_publication_uses_durable_v2_sequence_after_restart() {
         ..Default::default()
     };
     let uninitialized_config = config(Vec::new());
-    assert_peer_record_lifecycle_err(
+    crate::assert_nonempty_err(
         &Libp2pNetwork::try_new(uninitialized_config),
         "Libp2pNetwork::try_new(uninitialized_config)",
     );
@@ -324,7 +324,7 @@ fn tcp_local_peer_record_publication_uses_durable_v2_sequence_after_restart() {
     let first_config = config(Vec::new());
     Libp2pNetwork::initialize_peer_record_publication(&first_config)
         .expect("explicitly initialize V2 publisher");
-    assert_peer_record_lifecycle_err(
+    crate::assert_nonempty_err(
         &Libp2pNetwork::initialize_peer_record_publication(&first_config),
         "Libp2pNetwork::initialize_peer_record_publication(&first_config)",
     );
@@ -493,7 +493,7 @@ fn dht_result_expiring_between_selection_and_completion_is_not_delivered() {
         true,
         &clock,
     );
-    assert_peer_record_lifecycle_err(&receiver.recv().unwrap(), "receiver.recv().unwrap()");
+    crate::assert_nonempty_err(&receiver.recv().unwrap(), "receiver.recv().unwrap()");
 }
 
 #[test]
@@ -618,24 +618,8 @@ fn final_resolution_rejects_expired_record_even_when_kad_retains_the_address() {
             .unwrap()
             .is_empty()
     );
-    assert_peer_record_lifecycle_err(
+    crate::assert_nonempty_err(
         &super::super::swarm_behaviour::dial_record_addr(&mut swarm, path.addr),
         "super::super::swarm_behaviour::dial_record_addr(&mut swarm, path.addr)",
     );
-}
-
-fn assert_peer_record_lifecycle_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

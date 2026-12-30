@@ -1,6 +1,6 @@
 # `testing/evidence` 热点子域入口
 
-更新时间: 2026-11-21
+更新时间: 2026-12-30
 
 ## 从这里开始
 - 想确认当前 release readiness 或测试层级：先读 [`../../../testing-manual.md`](../../../testing-manual.md) 与 [`../README.md`](../README.md)；`release-evidence-bundle-task-game-018-2026-03-10.md`、`closed-beta-candidate-release-gate-2026-03-22.md` 和 `gameplay-ten-minute-trust-gate-2026-04-09.md` 仅作为对应窗口的历史/待领域复核证据
@@ -34,9 +34,9 @@
   - `doc/testing/evidence/`: 49 份 Markdown
   - `doc/testing/`: 178 份 Markdown
 - 历史盘点（2026-08-02）记录 124 个 evidence 对象，其中 81 份 Markdown、28 个 JSON、9 张 PNG、4 个 TSV、2 个 TXT；该记录只说明当时触发了 lifecycle 分类复核，不代表当前数量或已完成当前有效性审查。
-- 巡检快照（2026-11-21，由 `./scripts/doc-inventory-report.sh` 复算）:
-  - `doc/testing/evidence/`: 91 份 Markdown（`action_required`），含子目录 JSON/JSONL/PNG/TSV/TXT 共 193 个文件
-  - `doc/testing/`: 204 份 Markdown（`action_required`）
+- 巡检快照（2026-12-30，由 `./scripts/doc-inventory-report.sh` 复算）:
+  - `doc/testing/evidence/`: 95 份 Markdown（`action_required`），含子目录 JSON/JSONL/PNG/TSV/TXT 共 201 个文件
+  - `doc/testing/`: 224 份 Markdown（`action_required`）
   - 以上快照仅记录存量密度与触发复核事实，不代表当前发布或运行态已验收。
 
 ## 首读主题簇

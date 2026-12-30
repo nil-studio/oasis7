@@ -97,7 +97,7 @@ fn concurrent_expected_parent_allows_only_one_irrevocable_decision() {
     let a = proposal("a", &genesis);
     let b = proposal("b", &genesis);
     let ra = r.prepare(&a).unwrap();
-    assert_replicated_process_err(&r.prepare(&b), "r.prepare(&b)");
+    crate::assert_nonempty_err(&r.prepare(&b), "r.prepare(&b)");
     let rb = crypto::sign_receipt(
         &trust(),
         EndpointRole::Replica,
@@ -154,7 +154,7 @@ fn prepared_and_primary_only_anchors_cannot_be_restored_as_qualified() {
     drop(p);
     let mut false_anchor = decision_anchor.clone();
     false_anchor.qualified = true;
-    assert_replicated_process_err(
+    crate::assert_nonempty_err(
         &FileEndpoint::open(
             root.join("p"),
             trust(),
@@ -186,7 +186,7 @@ fn prepared_and_primary_only_anchors_cannot_be_restored_as_qualified() {
     drop((p, r));
     let saved = serde_json::to_vec(&serde_json::json!({"schema_version":1,"trust":trust(),"role":EndpointRole::Primary,"prepared":[],"decisions":[{"proposal":e.proposal,"replica_prepare":e.replica_prepare,"primary_receipt":e.primary_receipt,"replica_receipt":e.replica_receipt,"published":true}]})).unwrap();
     std::fs::remove_dir_all(root.join("p")).unwrap();
-    assert_replicated_process_err(
+    crate::assert_nonempty_err(
         &FileEndpoint::open(
             root.join("p"),
             trust(),
@@ -217,7 +217,7 @@ fn endpoint_paths_and_snapshot_symlinks_fail_closed() {
     let genesis = trust().genesis_anchor().unwrap();
     std::fs::create_dir(root.join("outside")).unwrap();
     symlink(root.join("outside"), root.join("p")).unwrap();
-    assert_replicated_process_err(
+    crate::assert_nonempty_err(
         &FileEndpoint::open(
             root.join("p"),
             trust(),
@@ -234,7 +234,7 @@ fn endpoint_paths_and_snapshot_symlinks_fail_closed() {
         root.join("p/replicated-endpoint.json"),
     )
     .unwrap();
-    assert_replicated_process_err(
+    crate::assert_nonempty_err(
         &FileEndpoint::open(
             root.join("p"),
             trust(),
@@ -263,20 +263,4 @@ fn unsupported_platform_does_not_create_endpoint_files() {
     ));
     assert!(!root.join("p").exists());
     std::fs::remove_dir_all(root).unwrap();
-}
-
-fn assert_replicated_process_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

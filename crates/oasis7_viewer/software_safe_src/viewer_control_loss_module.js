@@ -1,9 +1,9 @@
-export const VIEWER_CONTROL_LOST_CODE = "control_lost";
-export const VIEWER_CONTROL_LOST_NEXT_STEP = "reauthenticate_and_refresh_binding";
+const VIEWER_CONTROL_LOST_CODE = "control_lost";
+const VIEWER_CONTROL_LOST_NEXT_STEP = "reauthenticate_and_refresh_binding";
 export const VIEWER_CONTROL_LOST_MESSAGE = "Agent control was lost; re-authenticate and refresh the current binding before retrying.";
 export const VIEWER_CONTROL_LOST_MESSAGE_ZH = "Agent 控制权已失效；请重新认证并刷新当前绑定后再试。";
 
-export function viewerControlLostMessage(locale) {
+function viewerControlLostMessage(locale) {
   return String(locale || "").trim().toLowerCase().startsWith("zh")
     ? VIEWER_CONTROL_LOST_MESSAGE_ZH
     : VIEWER_CONTROL_LOST_MESSAGE;

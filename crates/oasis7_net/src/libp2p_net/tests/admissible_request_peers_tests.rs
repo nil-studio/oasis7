@@ -1,23 +1,6 @@
 use super::*;
 use crate::libp2p_net::api::request_candidate_peers_from_healths;
 
-fn test_peer_health(
-    peer_id: PeerId,
-    status: PeerManagerHealthStatus,
-    issues: Vec<PeerManagerHealthIssue>,
-    active_path_kind: Option<&str>,
-) -> PeerManagerPeerHealth {
-    PeerManagerPeerHealth {
-        peer_id: peer_id.to_string(),
-        status,
-        issues,
-        discovery_sources: Vec::new(),
-        active_path_kind: active_path_kind.map(str::to_string),
-        source_operator: None,
-        source_asn: None,
-    }
-}
-
 #[test]
 fn admissible_request_peers_prefers_non_hard_blocked_connected_peer_without_health_snapshot_clone()
 {

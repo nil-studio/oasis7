@@ -15,7 +15,7 @@ use oasis7_wasm_abi::{
     ModuleArtifactIdentity, ModuleEmit, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput,
     ModuleRecord, ModuleRegistry, ModuleRole, ModuleSubscription, encode_canonical_cbor,
     rule_plan::{
-        EXECUTION_VERSION_RULE_PLAN_V1, MANIFEST_FIELD_RULE_PLAN_V1, RuleHashV1, RulePlanLimitsV1,
+        ExecutionVersionSpecV1, RULE_PLAN_V1_EXECUTION_SPEC, RuleHashV1, RulePlanLimitsV1,
         RuleWireBoundsV1,
     },
 };
@@ -41,7 +41,8 @@ use crate::{
     util::hash_json,
     world::{
         ActiveRuleBinding, GovernedActivationInput, GovernedActivationLimits, GovernedAnchorOrigin,
-        GovernedRuleCut, GovernedRuleResolutionRequest, GovernedRuleScope, World,
+        GovernedRuleBindingError, GovernedRuleCut, GovernedRuleResolutionRequest,
+        GovernedRuleScope, World,
         activation_evidence::{
             EXECUTION_VERSION_NATIVE_V0,
             core::{Binding, Core, Hash32, Reference, Scope as CoreScope, domain_hash},
@@ -386,6 +387,26 @@ impl GovernedFactoryWearFixture {
         h1_batch_rows: u64,
         h2_batch_rows: u64,
     ) -> Self {
+        Self::build_for_execution_spec(
+            base_business_world,
+            distfs_root,
+            max_rows,
+            h1_batch_rows,
+            h2_batch_rows,
+            &RULE_PLAN_V1_EXECUTION_SPEC,
+        )
+    }
+
+    // Change the carrier before proposal approval and finality signing. The
+    // version registry used by the real binding resolver is never overridden.
+    pub(in crate::world) fn build_for_execution_spec(
+        base_business_world: &World,
+        distfs_root: &Path,
+        max_rows: u64,
+        h1_batch_rows: u64,
+        h2_batch_rows: u64,
+        spec: &ExecutionVersionSpecV1,
+    ) -> Self {
         let gov_key = SigningKey::from_bytes(&[0x73; 32]);
         let mut genesis = Box::new(base_business_world.clone());
         genesis.chain_resource_manifest.world_id = "world".into();
@@ -499,7 +520,7 @@ impl GovernedFactoryWearFixture {
             );
         };
 
-        // H=1: `NativeV0 -> RulePlanV1` (`batch_rows = h1_batch_rows`).
+        // H=1: First governed carrier (`batch_rows = h1_batch_rows`).
         let (h1_limits, h1_plan_bytes) = encode_canonical_factory_wear_plan_bytes(
             manifest_hash_bytes,
             wasm_hash_bytes,
@@ -514,7 +535,7 @@ impl GovernedFactoryWearFixture {
             &mut h1_before,
             &gov_key,
             json!({
-                MANIFEST_FIELD_RULE_PLAN_V1: {
+                (spec.manifest_field): {
                     "digest": h1_plan_hex,
                     "byte_length": h1_plan_bytes.len().to_string(),
                 },
@@ -539,7 +560,7 @@ impl GovernedFactoryWearFixture {
             base_manifest_hash: Hash32::hex(&h1_before.current_manifest_hash().unwrap()).unwrap(),
             new_manifest_hash: Hash32::hex(&h1_applied).unwrap(),
             from_execution_version: EXECUTION_VERSION_NATIVE_V0.into(),
-            to_execution_version: EXECUTION_VERSION_RULE_PLAN_V1.into(),
+            to_execution_version: spec.version_id.into(),
             effective_canonical_height: 1,
             metering_schedule_version: "factory-wear-zero-fee-v1".into(),
             metering_schedule_hash: Hash32(METERING_H1),
@@ -554,7 +575,7 @@ impl GovernedFactoryWearFixture {
         let h1_core_bytes = encode_canonical_cbor(&h1_core).unwrap();
         let h1_activation_id = domain_hash(b"oasis7/version-activation/v1", &h1_core_bytes);
 
-        // H=2: Governed upgrade `RulePlanV1 -> RulePlanV1` (`batch_rows = h2_batch_rows`).
+        // H=2: Governed upgrade in the same version (`batch_rows = h2_batch_rows`).
         let (h2_limits, h2_plan_bytes) = encode_canonical_factory_wear_plan_bytes(
             manifest_hash_bytes,
             wasm_hash_bytes,
@@ -569,7 +590,7 @@ impl GovernedFactoryWearFixture {
             &mut h2_before,
             &gov_key,
             json!({
-                MANIFEST_FIELD_RULE_PLAN_V1: {
+                (spec.manifest_field): {
                     "digest": h2_plan_hex,
                     "byte_length": h2_plan_bytes.len().to_string(),
                 },
@@ -587,8 +608,8 @@ impl GovernedFactoryWearFixture {
             prior_activation_id: Some(Hash32(h1_activation_id)),
             base_manifest_hash: Hash32::hex(&h2_before.current_manifest_hash().unwrap()).unwrap(),
             new_manifest_hash: Hash32::hex(&h2_applied).unwrap(),
-            from_execution_version: EXECUTION_VERSION_RULE_PLAN_V1.into(),
-            to_execution_version: EXECUTION_VERSION_RULE_PLAN_V1.into(),
+            from_execution_version: spec.version_id.into(),
+            to_execution_version: spec.version_id.into(),
             effective_canonical_height: 2,
             metering_schedule_version: "factory-wear-zero-fee-v2".into(),
             metering_schedule_hash: Hash32(METERING_H2),
@@ -603,7 +624,7 @@ impl GovernedFactoryWearFixture {
         let h2_core_bytes = encode_canonical_cbor(&h2_core).unwrap();
         let h2_activation_id = domain_hash(b"oasis7/version-activation/v1", &h2_core_bytes);
 
-        // H=3: Governed rollback `RulePlanV1 -> NativeV0` (`"v0"`), finalized/included
+        // H=3: Governed rollback to `NativeV0` (`"v0"`), finalized/included
         // at canonical height 2 and effective at height 3.
         let mut h3_before = h2_after.clone();
         let (h3_pid, h3_receipt, h3_after, h3_applied) = finalize_manifest_proposal(
@@ -622,7 +643,7 @@ impl GovernedFactoryWearFixture {
             prior_activation_id: Some(Hash32(h2_activation_id)),
             base_manifest_hash: Hash32::hex(&h3_before.current_manifest_hash().unwrap()).unwrap(),
             new_manifest_hash: Hash32::hex(&h3_applied).unwrap(),
-            from_execution_version: EXECUTION_VERSION_RULE_PLAN_V1.into(),
+            from_execution_version: spec.version_id.into(),
             to_execution_version: EXECUTION_VERSION_NATIVE_V0.into(),
             effective_canonical_height: 3,
             metering_schedule_version: "native-zero-fee-v0".into(),
@@ -693,6 +714,17 @@ impl GovernedFactoryWearFixture {
         target_height: u64,
         covered_through_height: u64,
     ) -> ActiveRuleBinding {
+        self.resolve_binding_at(memory, target_height, covered_through_height, false)
+            .unwrap()
+    }
+
+    pub(in crate::world) fn resolve_binding_at(
+        &self,
+        memory: &MemoryBudget,
+        target_height: u64,
+        covered_through_height: u64,
+        checkpoint_at_first_activation: bool,
+    ) -> Result<ActiveRuleBinding, GovernedRuleBindingError> {
         let mut io = quota();
         let mut ctx = ControlPageContext::new(memory, &mut io, work(), 8_000_000, no_stop).unwrap();
         let scope = GovernedRuleScope {
@@ -758,6 +790,16 @@ impl GovernedFactoryWearFixture {
             });
         }
 
+        let (anchor, origin, transitions) = if checkpoint_at_first_activation {
+            let (first, rest) = transitions.split_first().expect("checkpoint requires H=1");
+            (
+                cut(1),
+                GovernedAnchorOrigin::GovernedActivation(*first),
+                rest,
+            )
+        } else {
+            (cut(0), origin, transitions.as_slice())
+        };
         let world_ref = self.world_at(target_height);
         let active_step = match target_height {
             1 => Some(&self.h1),
@@ -772,57 +814,53 @@ impl GovernedFactoryWearFixture {
                 step.batch_rows,
                 self.wasm_byte_len,
                 |compile| {
-                    world_ref
-                        .resolve_active_rule_binding(
-                            GovernedRuleResolutionRequest {
-                                anchor: cut(0),
-                                origin,
-                                target: target_cut,
-                                covered_through: target_cut,
-                                transitions: &transitions,
-                                limits: GovernedActivationLimits {
-                                    core_bytes: 65_536,
-                                    receipt_bytes: 16_384,
-                                    total_manifest_bytes: 262_144,
-                                    total_wasm_bytes: 2 << 20,
-                                    wire_bounds: RuleWireBoundsV1 {
-                                        max_bytes: 65_536,
-                                        max_items: 16_384,
-                                    },
-                                    max_transitions: 4,
+                    world_ref.resolve_active_rule_binding(
+                        GovernedRuleResolutionRequest {
+                            anchor,
+                            origin,
+                            target: target_cut,
+                            covered_through: target_cut,
+                            transitions,
+                            limits: GovernedActivationLimits {
+                                core_bytes: 65_536,
+                                receipt_bytes: 16_384,
+                                total_manifest_bytes: 262_144,
+                                total_wasm_bytes: 2 << 20,
+                                wire_bounds: RuleWireBoundsV1 {
+                                    max_bytes: 65_536,
+                                    max_items: 16_384,
                                 },
-                                compile: Some(compile),
+                                max_transitions: 4,
                             },
-                            &mut ctx,
-                        )
-                        .unwrap()
+                            compile: Some(compile),
+                        },
+                        &mut ctx,
+                    )
                 },
             )
         } else {
-            world_ref
-                .resolve_active_rule_binding(
-                    GovernedRuleResolutionRequest {
-                        anchor: cut(0),
-                        origin,
-                        target: target_cut,
-                        covered_through: target_cut,
-                        transitions: &transitions,
-                        limits: GovernedActivationLimits {
-                            core_bytes: 65_536,
-                            receipt_bytes: 16_384,
-                            total_manifest_bytes: 262_144,
-                            total_wasm_bytes: 2 << 20,
-                            wire_bounds: RuleWireBoundsV1 {
-                                max_bytes: 65_536,
-                                max_items: 16_384,
-                            },
-                            max_transitions: 4,
+            world_ref.resolve_active_rule_binding(
+                GovernedRuleResolutionRequest {
+                    anchor,
+                    origin,
+                    target: target_cut,
+                    covered_through: target_cut,
+                    transitions,
+                    limits: GovernedActivationLimits {
+                        core_bytes: 65_536,
+                        receipt_bytes: 16_384,
+                        total_manifest_bytes: 262_144,
+                        total_wasm_bytes: 2 << 20,
+                        wire_bounds: RuleWireBoundsV1 {
+                            max_bytes: 65_536,
+                            max_items: 16_384,
                         },
-                        compile: None,
+                        max_transitions: 4,
                     },
-                    &mut ctx,
-                )
-                .unwrap()
+                    compile: None,
+                },
+                &mut ctx,
+            )
         }
     }
 }

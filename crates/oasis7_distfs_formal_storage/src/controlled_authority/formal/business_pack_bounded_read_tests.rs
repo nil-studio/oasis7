@@ -74,7 +74,7 @@ fn raw_magic_truncated_and_apparent_pack_keep_original_wire_hash_and_fee() {
         drop(out);
         assert_eq!(memory.used(), 0);
         if !bytes.is_empty() {
-            assert_bounded_read_err(
+            crate::assert_nonempty_err(
                 &read_legacy_unknown_length_durable_v1(
                     &path,
                     &id,
@@ -123,7 +123,7 @@ fn actual_pack_small_member_is_not_rejected_by_whole_pack_size() {
     );
     drop(out);
     assert_eq!(memory.used(), 0);
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_legacy_unknown_length_durable_v1(
             &path,
             &selected.digest,
@@ -202,7 +202,7 @@ fn real_missing_is_none_and_present_corrupt_content_is_error_on_next_call() {
             .unwrap(),
     );
     fs::write(&path, b"corrupt! bytes").unwrap();
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_legacy_unknown_length_durable_v1(&path, &id, 100, &memory, &mut work(), &mut || {
             false
         }),
@@ -235,7 +235,7 @@ fn actual_pack_payload_and_metadata_corruption_are_not_absence() {
         file.write_all(&[255]).unwrap();
         file.sync_all().unwrap();
         let memory = memory();
-        assert_bounded_read_err(
+        crate::assert_nonempty_err(
             &read_legacy_unknown_length_durable_v1(
                 &path,
                 &id,
@@ -266,7 +266,7 @@ fn memory_and_continuous_work_are_admitted_and_released() {
         if mode == 1 {
             w.remaining_read_bytes = 0;
         }
-        assert_bounded_read_err(
+        crate::assert_nonempty_err(
             &read_legacy_unknown_length_durable_v1(&path, &id, 100, &memory, &mut w, &mut || false),
             "read_legacy_unknown_length_durable_v1(&path, &id, 100, &memory, &mut ...",
         );
@@ -283,7 +283,7 @@ fn memory_and_continuous_work_are_admitted_and_released() {
     let spent = before - w.remaining_read_bytes;
     assert!(spent > 0);
     w.remaining_read_bytes = spent - 1;
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_legacy_unknown_length_durable_v1(&path, &id, 100, &memory, &mut w, &mut || false),
         "read_legacy_unknown_length_durable_v1(&path, &id, 100, &memory, &mut ...",
     );
@@ -312,26 +312,10 @@ fn legacy_sync_probe_counts_completed_reads_per_request() {
     assert!(sample.longest <= sample.total);
     assert_eq!(memory.used(), 0);
     sync_probe::begin();
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_legacy_unknown_length_durable_v1(&b.1, &b.0, 100, &memory, &mut work(), &mut || true),
         "read_legacy_unknown_length_durable_v1(&b.1, &b.0, 100, &memory, &mut ...",
     );
     assert_eq!(sync_probe::finish().unwrap().completed, 0);
     assert!(sync_probe::finish().is_none());
-}
-
-fn assert_bounded_read_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: &str,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

@@ -1,4 +1,4 @@
-import { normalizePhase4Wave1Surface } from "./phase4_wave1_surface.js"; import { normalizePhase4Wave2Surface } from "./phase4_wave2_surface.js";
+import { normalizePhase4Wave1Surface } from "./phase4_wave1_surface.js"; import { normalizePhase4Wave2Surface } from "./phase4_wave2_surface.js"; import { normalizePhase4Wave3Surface } from "./phase4_wave3_surface.js";
 import { normalizeRecipeSubstitution } from "./recipe_substitution.js";
 import { feedbackForScope } from "./viewer_feedback_scope.js";
 import {
@@ -843,7 +843,7 @@ export function createViewerFeedbackModule({
         || null,
       summary: localeText(
         locale,
-        "P1 玩家动词：不要只等 AI 继续，优先暴露打断、重排、纠偏和新旧意图交接。",
+        "核心能动性动词：不要只等 AI 自动继续，优先提供打断、重排、纠偏与新旧意图交接。",
         "P1 player verbs: do not only wait for AI to continue; expose interrupt, reprioritize, correction, and handoff.",
       ),
     };
@@ -866,11 +866,11 @@ export function createViewerFeedbackModule({
       antiGrind: leverageClass
         ? `${leverageClass}${normalizedRepeatCount == null ? "" : ` · repeat=${normalizedRepeatCount}`}${grindOnlyFlag ? " · grind_only" : ""}`
         : grindOnlyFlag
-          ? localeText(locale, "grind_only 风险已触发", "grind_only risk is active")
-          : localeText(locale, "等待 leverage_class / anti-grind truth", "Waiting for leverage_class / anti-grind truth"),
+          ? localeText(locale, "纯重复刷取风险已触发", "grind_only risk is active")
+          : localeText(locale, "等待杠杆类型与反刷验证数据", "Waiting for leverage_class / anti-grind truth"),
       summary: localeText(
         locale,
-        "P1 首个胜利：证明玩家动作带来可恢复、可复用或可谈判的新 leverage，而不是只增加产量。",
+        "首场胜利验证：证明玩家动作带来可恢复、可复用或可议价的新杠杆，而不只是增加产量。",
         "P1 first win: prove the player action creates recoverable, reusable, or negotiable leverage, not just more output.",
       ),
     };
@@ -1046,7 +1046,7 @@ export function createViewerFeedbackModule({
       snippet: shareReplaySnippet,
       summary: localeText(
         locale,
-        "P2 分享单位：玩家意图、AI/世界执行、世界结果和下一分支必须能组成一段可复盘短故事。",
+        "复盘分享片段：把玩家意图、世界执行、实际结果和下一分支组成一段可复盘的短故事。",
         "P2 share unit: player intent, AI/world execution, world result, and next branch should form a replayable short story.",
       ),
     };
@@ -1155,7 +1155,7 @@ export function createViewerFeedbackModule({
       microDepotFacilities,
       validationUnlockPreview,
       factoryProductionFailureDisposition,
-      factoryCapabilityBackpressure: deriveFactoryCapabilityBackpressureView(state.snapshot, gameplay), phase4Wave1Frontier: normalizePhase4Wave1Surface(state.snapshot, gameplay), phase4Wave2Veteran: normalizePhase4Wave2Surface(state.snapshot, gameplay),
+      factoryCapabilityBackpressure: deriveFactoryCapabilityBackpressureView(state.snapshot, gameplay), phase4Wave1Frontier: normalizePhase4Wave1Surface(state.snapshot, gameplay), phase4Wave2Veteran: normalizePhase4Wave2Surface(state.snapshot, gameplay), phase4Wave3Peacetime: normalizePhase4Wave3Surface(state.snapshot, gameplay),
       industrialStarterProfile: normalizeIndustrialStarterProfile(gameplay.starter_industrial_feasibility, gameplay.gameplay_capability?.energy_loop),
       recipeSubstitution: normalizeRecipeSubstitution(gameplay.recipe_substitution),
       narrativeBlockerDetail,

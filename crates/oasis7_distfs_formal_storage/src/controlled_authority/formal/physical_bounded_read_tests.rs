@@ -71,7 +71,7 @@ fn actual_unknown_length_compressed_and_raw_wire_hash_and_fee() {
         drop(out);
         assert_eq!(memory.used(), 0);
         FRAME_DECODES.with(|v| v.set(0));
-        assert_bounded_read_err(
+        crate::assert_nonempty_err(
             &read_unknown_length_durable_v1(
                 &path,
                 &original.0,
@@ -102,7 +102,7 @@ fn only_missing_selector_returns_none_and_bad_present_selector_is_error() {
         b"invalid-present-selector",
     )
     .unwrap();
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_unknown_length_durable_v1(&path, &id, 100, &memory, &mut work(), &mut || false),
         "read_unknown_length_durable_v1(&path, &id, 100, &memory, &mut work(),...",
     );
@@ -133,7 +133,7 @@ fn fresh_second_call_rejects_frame_corruption_after_success() {
         b"broken",
     )
     .unwrap();
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_unknown_length_durable_v1(
             &path,
             &original.0,
@@ -178,7 +178,7 @@ fn fresh_second_call_rejects_selector_mutation_and_alias_conflict() {
             )
             .unwrap();
         }
-        assert_bounded_read_err(
+        crate::assert_nonempty_err(
             &read_unknown_length_durable_v1(
                 &path,
                 &original.0,
@@ -211,7 +211,7 @@ fn continuous_steps_io_metadata_and_memory_exhaustion_return_no_owner() {
             2 => w.remaining_metadata_bytes = 0,
             _ => {}
         }
-        assert_bounded_read_err(
+        crate::assert_nonempty_err(
             &read_unknown_length_durable_v1(
                 &path,
                 &original.0,
@@ -228,7 +228,7 @@ fn continuous_steps_io_metadata_and_memory_exhaustion_return_no_owner() {
     let memory = memory();
     let mut w = work();
     let mut observations = 0;
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_unknown_length_durable_v1(&path, &original.0, 10_000, &memory, &mut w, &mut || {
             observations += 1;
             observations >= 6
@@ -256,26 +256,10 @@ fn continuous_work_is_not_reset_between_reads() {
     let spent = initial - w.remaining_read_bytes;
     assert!(spent > 0);
     w.remaining_read_bytes = spent - 1;
-    assert_bounded_read_err(
+    crate::assert_nonempty_err(
         &read_unknown_length_durable_v1(&path, &original.0, 2000, &memory, &mut w, &mut || false),
         "read_unknown_length_durable_v1(&path, &original.0, 2000, &memory, &mu...",
     );
     assert_eq!(w.remaining_read_bytes, 0);
     assert_eq!(memory.used(), 0);
-}
-
-fn assert_bounded_read_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

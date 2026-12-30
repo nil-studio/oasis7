@@ -45,6 +45,23 @@ mod transport_path_refresh_tests;
 #[path = "transport_retry_tests.rs"]
 mod transport_retry_tests;
 
+pub(super) fn test_peer_health(
+    peer_id: PeerId,
+    status: PeerManagerHealthStatus,
+    issues: Vec<PeerManagerHealthIssue>,
+    active_path_kind: Option<&str>,
+) -> PeerManagerPeerHealth {
+    PeerManagerPeerHealth {
+        peer_id: peer_id.to_string(),
+        status,
+        issues,
+        discovery_sources: Vec::new(),
+        active_path_kind: active_path_kind.map(str::to_string),
+        source_operator: None,
+        source_asn: None,
+    }
+}
+
 pub(super) fn signed_discovery_peer_record(
     keypair: &Keypair,
     discovery_sources: Vec<crate::dht::PeerDiscoverySource>,
@@ -309,55 +326,43 @@ fn peer_requires_active_quarantine_skips_missing_peer_record_block() {
     let healths = HashMap::from([
         (
             active_peer,
-            PeerManagerPeerHealth {
-                peer_id: active_peer.to_string(),
-                status: PeerManagerHealthStatus::Active,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                active_peer,
+                PeerManagerHealthStatus::Active,
+                Vec::new(),
+                Some("direct"),
+            ),
         ),
         (
             suspect_peer,
-            PeerManagerPeerHealth {
-                peer_id: suspect_peer.to_string(),
-                status: PeerManagerHealthStatus::Suspect,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("relay_reserved".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                suspect_peer,
+                PeerManagerHealthStatus::Suspect,
+                Vec::new(),
+                Some("relay_reserved"),
+            ),
         ),
         (
             blocked_peer,
-            PeerManagerPeerHealth {
-                peer_id: blocked_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::RelayBudgetExceeded {
+            test_peer_health(
+                blocked_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::RelayBudgetExceeded {
                     relayed_active_peers: 3,
                     active_peer_count: 4,
                     limit_per_mille: 500,
                 }],
-                discovery_sources: Vec::new(),
-                active_path_kind: None,
-                source_operator: None,
-                source_asn: None,
-            },
+                None,
+            ),
         ),
         (
             missing_record_peer,
-            PeerManagerPeerHealth {
-                peer_id: missing_record_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::MissingPeerRecord],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                missing_record_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::MissingPeerRecord],
+                Some("direct"),
+            ),
         ),
     ]);
 
@@ -413,55 +418,43 @@ fn collect_quarantined_active_peers_only_returns_quarantined_active_set() {
     let healths = HashMap::from([
         (
             active_peer,
-            PeerManagerPeerHealth {
-                peer_id: active_peer.to_string(),
-                status: PeerManagerHealthStatus::Active,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                active_peer,
+                PeerManagerHealthStatus::Active,
+                Vec::new(),
+                Some("direct"),
+            ),
         ),
         (
             suspect_peer,
-            PeerManagerPeerHealth {
-                peer_id: suspect_peer.to_string(),
-                status: PeerManagerHealthStatus::Suspect,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("relay_reserved".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                suspect_peer,
+                PeerManagerHealthStatus::Suspect,
+                Vec::new(),
+                Some("relay_reserved"),
+            ),
         ),
         (
             blocked_peer,
-            PeerManagerPeerHealth {
-                peer_id: blocked_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::RelayBudgetExceeded {
+            test_peer_health(
+                blocked_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::RelayBudgetExceeded {
                     relayed_active_peers: 3,
                     active_peer_count: 4,
                     limit_per_mille: 500,
                 }],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+                Some("direct"),
+            ),
         ),
         (
             inactive_blocked_peer,
-            PeerManagerPeerHealth {
-                peer_id: inactive_blocked_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: None,
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                inactive_blocked_peer,
+                PeerManagerHealthStatus::Blocked,
+                Vec::new(),
+                None,
+            ),
         ),
     ]);
 
@@ -512,39 +505,30 @@ fn admitted_active_transport_paths_excludes_non_active_peers_from_health_recompu
     let healths = HashMap::from([
         (
             active_peer,
-            PeerManagerPeerHealth {
-                peer_id: active_peer.to_string(),
-                status: PeerManagerHealthStatus::Active,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                active_peer,
+                PeerManagerHealthStatus::Active,
+                Vec::new(),
+                Some("direct"),
+            ),
         ),
         (
             suspect_peer,
-            PeerManagerPeerHealth {
-                peer_id: suspect_peer.to_string(),
-                status: PeerManagerHealthStatus::Suspect,
-                issues: Vec::new(),
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                suspect_peer,
+                PeerManagerHealthStatus::Suspect,
+                Vec::new(),
+                Some("direct"),
+            ),
         ),
         (
             missing_record_peer,
-            PeerManagerPeerHealth {
-                peer_id: missing_record_peer.to_string(),
-                status: PeerManagerHealthStatus::Blocked,
-                issues: vec![PeerManagerHealthIssue::MissingPeerRecord],
-                discovery_sources: Vec::new(),
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            },
+            test_peer_health(
+                missing_record_peer,
+                PeerManagerHealthStatus::Blocked,
+                vec![PeerManagerHealthIssue::MissingPeerRecord],
+                Some("direct"),
+            ),
         ),
     ]);
 

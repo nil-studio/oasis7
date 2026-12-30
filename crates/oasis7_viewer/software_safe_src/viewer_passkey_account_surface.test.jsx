@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { PasskeyAccountSurface } from "./viewer_passkey_account_surface.jsx";
 import { accountErrorNotice } from "./viewer_passkey_account_module.js";
 
@@ -93,15 +93,107 @@ describe("hosted account surface", () => {
     expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
-  it("formats accountErrorNotice in English without CJK leaks when locale is en", () => {
-    const notice = accountErrorNotice(
+  it("formats accountErrorNotice without raw client-side code brackets while preserving server HTTP and diagnostic details", () => {
+    const serverNotice = accountErrorNotice(
       { code: "native_key_invalid", stage: "本地密钥导入", endpoint: "/native-key/complete", status: 400, diagnostic_id: "diag-1" },
       "账号请求",
       "en",
     );
-    expect(notice).toContain("Local key import:");
-    expect(notice).toContain("Enter 64-character hexadecimal values");
-    expect(notice).toContain("Diagnostic ID diag-1");
-    expect(notice).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(serverNotice).toContain("Local key import:");
+    expect(serverNotice).toContain("Enter 64-character hexadecimal values");
+    expect(serverNotice).toContain("[native_key_invalid; HTTP 400; Diagnostic ID diag-1]");
+    expect(serverNotice).not.toMatch(/[\u4e00-\u9fff]/);
+
+    const localError = Object.assign(new Error("native_key_invalid"), { code: "native_key_invalid", stage: "本地密钥导入" });
+    const localZh = accountErrorNotice(localError, "账号请求", "zh");
+    const localEn = accountErrorNotice(localError, "账号请求", "en");
+    expect(localZh).toContain("本地密钥导入：请输入各 64 位十六进制的 Ed25519 公钥和私钥种子。");
+    expect(localZh).not.toContain("[native_key_invalid]");
+    expect(localEn).toContain("Local key import: Enter 64-character hexadecimal values for both the Ed25519 public key and private key seed.");
+    expect(localEn).not.toContain("[native_key_invalid]");
+  });
+
+  it("allows cancelling or timing out a hung WebAuthn passkey prompt without permanently locking the login dialog", async () => {
+    const { createPasskeyAccountClient, mountPasskeyAccount } = await import("./viewer_passkey_account_module.js");
+    const cancelCalls = [];
+    const fetchMock = vi.fn(async (url) => {
+      const path = String(url);
+      if (path.endsWith("/capabilities")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            api_version: 2,
+            ok: true,
+            csrf_token: "csrf-hang",
+            registration_enabled: true,
+            passkey: { available: true },
+          }),
+        };
+      }
+      if (path.endsWith("/passkeys/registration/options")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ceremony_id: "ceremony-hang-1",
+            operation_id: "ceremony-hang-1",
+            options: { publicKey: { challenge: "AQ", user: { id: "AQ" } } },
+          }),
+        };
+      }
+      if (path.endsWith("/ceremonies/ceremony-hang-1/cancel")) {
+        cancelCalls.push(path);
+        return { ok: true, status: 200, json: async () => ({ ok: true, phase: "cancelled" }) };
+      }
+      return { ok: false, status: 401, json: async () => ({ ok: false, error_code: "session_expired" }) };
+    });
+
+    let receivedSignal = null;
+    const hungCreate = vi.fn((opts) => {
+      receivedSignal = opts?.signal || null;
+      return new Promise(() => {});
+    });
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    const client = createPasskeyAccountClient({ fetch: fetchMock, credentials: { create: hungCreate } });
+    const surface = mountPasskeyAccount(root, { client, gateLocale: "zh", locale: "zh" });
+
+    try {
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "免邮箱创建账号" })).toBeEnabled();
+      });
+      screen.getByRole("button", { name: "免邮箱创建账号" }).click();
+
+      const cancelPromptBtn = await screen.findByRole("button", { name: "取消通行密钥等待" });
+      expect(cancelPromptBtn).toBeEnabled();
+      expect(root.querySelector('[role="status"]')?.textContent).toContain("正在等待浏览器或设备确认通行密钥");
+
+      surface.setLocale("en");
+      const cancelPromptBtnEn = screen.getByRole("button", { name: "Cancel passkey prompt" });
+      expect(cancelPromptBtnEn).toBeEnabled();
+      expect(root.querySelector('[role="status"]')?.textContent).toContain("Waiting for your browser or device to confirm the passkey");
+
+      cancelPromptBtnEn.click();
+      expect(receivedSignal?.aborted).toBe(true);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Create account without email" })).toBeEnabled();
+      });
+      expect(cancelCalls).toHaveLength(1);
+      expect(root.querySelector('[role="status"]')?.textContent).toContain("System passkey verification: Passkey verification was cancelled.");
+      expect(root.querySelector('[role="status"]')?.textContent).not.toContain("[passkey_cancelled]");
+    } finally {
+      surface.dispose();
+      root.remove();
+    }
+
+    const timedOutClient = createPasskeyAccountClient({
+      fetch: fetchMock,
+      credentials: { create: vi.fn(() => new Promise(() => {})) },
+      passkeyPromptTimeoutMs: 20,
+    });
+    await expect(timedOutClient.register()).rejects.toMatchObject({ name: "NotAllowedError" });
   });
 });

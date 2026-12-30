@@ -1,4 +1,4 @@
-//! Dark #8337: the original signing JSON, with a retained output charge.
+//! The original signing JSON, with a retained output charge.
 //! This is DATA only; the caller must still validate the proof and policy.
 use super::*;
 use crate::world_service_correlation::prepay_json_source_scan_v1;
@@ -130,7 +130,7 @@ fn encode<T: Serialize, A: CapabilityCanonicalWorkV1>(
     })
 }
 
-/// Dark #8337: construct the exact legacy signing bytes for a parsed public
+/// Construct the exact legacy signing bytes for a parsed public
 /// key and a borrowed action, with a caller-owned continuing meter. A signing
 /// image does not establish signature validity, account binding or authority.
 pub fn build_paid_main_token_signing_image_v1<A: CapabilityCanonicalWorkV1>(
