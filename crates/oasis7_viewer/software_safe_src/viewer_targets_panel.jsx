@@ -557,10 +557,9 @@ export function TargetsPanel(props) {
                     class={`targets-depot-overview__card${item.degraded ? " targets-depot-overview__card--warn" : ""}${isSelectedTarget("location", item.id) ? " targets-depot-overview__card--selected" : ""}`}
                     data-testid={`targets-depot-quick-${item.id}`}
                     onClick={() => {
-                      core.applySelection({ kind: "location", id: item.id });
-                      if (typeof window !== "undefined") {
-                        window.dispatchEvent(new CustomEvent("oasis7:pixel-world-pan-to-entity", { detail: { kind: "location", id: item.id } }));
-                      }
+                      const ref = { kind: "location", id: item.id };
+                      core.applySelection(ref);
+                      dispatchStagePanToTarget(ref, { focusStage: false });
                     }}
                   >
                     <div class="targets-depot-overview__top">
@@ -622,7 +621,7 @@ export function TargetsPanel(props) {
                     : <EmptyState>{tr(locale(), "当前快照里没有行动体。", "No agents in current snapshot.")}</EmptyState>
               }
             >
-              <TargetListWindow items={displayedAgents()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent">
+              <TargetListWindow items={displayedAgents()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent" selectedId={() => (core.state.selectedKind === "agent" ? core.state.selectedId : null)}>
                 {(agent, index) => {
                   const status = () => props.describeAgentSessionStatus(agent().id, locale());
                   const displayName = () => agent().name || agent().label || agent().id;
@@ -638,7 +637,7 @@ export function TargetsPanel(props) {
                       coords={coords()}
                       selectedLabel={tr(locale(), "已选中", "Selected")}
                       quickActionLabel={tr(locale(), "指令 →", "Command →")}
-                      onSelect={() => core.applySelection({ kind: "agent", id: agent().id })}
+                      onSelect={() => { const ref = { kind: "agent", id: agent().id }; core.applySelection(ref); dispatchStagePanToTarget(ref, { focusStage: false }); }}
                       onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
                       <div class="badge-row">
@@ -703,7 +702,7 @@ export function TargetsPanel(props) {
                     : <EmptyState>{tr(locale(), "当前快照里没有地点。", "No locations in current snapshot.")}</EmptyState>
               }
             >
-              <TargetListWindow items={displayedLocations()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location">
+              <TargetListWindow items={displayedLocations()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location" selectedId={() => (core.state.selectedKind === "location" ? core.state.selectedId : null)}>
                 {(location) => {
                   const coords = () => formatEntityPositionTag(location().pos);
                   const stationed = () => stationedAgentCount(location().id);
@@ -733,7 +732,7 @@ export function TargetsPanel(props) {
                       coords={coords()}
                       selectedLabel={tr(locale(), "已选中", "Selected")}
                       quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
-                      onSelect={() => core.applySelection({ kind: "location", id: location().id })}
+                      onSelect={() => { const ref = { kind: "location", id: location().id }; core.applySelection(ref); dispatchStagePanToTarget(ref, { focusStage: false }); }}
                       onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
                       <div class="badge-row">
@@ -803,7 +802,7 @@ export function TargetsPanel(props) {
                 </EmptyState>
               )}
             >
-              <TargetListWindow items={displayedModules()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="facility">
+              <TargetListWindow items={displayedModules()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="facility" selectedId={() => (core.state.selectedKind === "module_visual" ? core.state.selectedId : null)}>
                 {(modEntry) => {
                   const mod = () => modEntry();
                   const pos = () => mod().pos || mod().anchor?.data?.pos;
@@ -843,7 +842,7 @@ export function TargetsPanel(props) {
                       coords={coords()}
                       selectedLabel={tr(locale(), "已选中", "Selected")}
                       quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
-                      onSelect={() => core.applySelection({ kind: "module_visual", id: mod().id })}
+                      onSelect={() => { const ref = { kind: "module_visual", id: mod().id }; core.applySelection(ref); dispatchStagePanToTarget(ref, { focusStage: false }); }}
                       onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
                       <div class="badge-row">

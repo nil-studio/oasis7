@@ -1,4 +1,5 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { PIXEL_WORLD_DRAG_THRESHOLD_PX, buildPinchDragState, buildRemainingPointerDragState, clampCameraPan, computeCanvasViewportBounds, computeWheelZoomFactor, isNonPrimaryMousePointer, parsePanRatio } from "./pixel_world_camera_gesture.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
 import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, resolveSemanticZoomProfile, resolveSmartDoubleClickZoom, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
@@ -327,15 +328,22 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     onEvent?.(event);
   }
 
-  function emitCameraState() {
-    emit({
-      type: "camera_state_changed",
-      camera: {
-        zoom: Number(cameraState.zoom.toFixed(3)),
-        pan_x_px: Math.round(cameraState.pan_x_px),
-        pan_y_px: Math.round(cameraState.pan_y_px),
-      },
-    });
+  const activePointers = new Map();
+
+  function emitCameraState(options = {}) {
+    const dims = mountedCanvas ? logicalDimensions(mountedCanvas) : { width: 960, height: 540 };
+    const viewportBounds = computeCanvasViewportBounds(lastRenderState?.world_bounds, dims.width, dims.height, cameraState);
+    const camera = {
+      zoom: Number(cameraState.zoom.toFixed(3)),
+      pan_x_px: Math.round(cameraState.pan_x_px),
+      pan_y_px: Math.round(cameraState.pan_y_px),
+      ...(viewportBounds ? { viewport_bounds: viewportBounds } : {}),
+      ...(options.manualInteraction ? { manual_interaction: true } : {}),
+    };
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent("oasis7:pixel-world-camera-state", { detail: camera }));
+    }
+    emit({ type: "camera_state_changed", camera });
   }
 
   function applyTargetZoom(targetZoom, anchorPoint = null) {
@@ -355,7 +363,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     return findEntityWorldPosInState(hit, lastRenderState);
   }
 
-  function centerCameraOnWorldPos(pos) {
+  function centerCameraOnWorldPos(pos, options = {}) {
     if (!mountedCanvas || !lastRenderState?.world_bounds || !pos) return false;
     const { width, height } = logicalDimensions(mountedCanvas);
     const unpanned = toCanvasPoint(
@@ -367,18 +375,19 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     );
     if (!unpanned) return false;
     const stageCenter = resolveVisibleStageCenter(width, height, resolveCanvasRightSafeLimit(width));
+    const clamped = clampCameraPan(stageCenter.x - unpanned.x, stageCenter.y - unpanned.y, width, height, cameraState.zoom);
     cameraState = {
       ...cameraState,
-      pan_x_px: Math.round(stageCenter.x - unpanned.x),
-      pan_y_px: Math.round(stageCenter.y - unpanned.y),
+      pan_x_px: Math.round(clamped.pan_x_px),
+      pan_y_px: Math.round(clamped.pan_y_px),
     };
     renderCurrentFrame();
-    emitCameraState();
+    emitCameraState(options);
     return true;
   }
 
-  function centerCameraOnSelection(hit) {
-    return centerCameraOnWorldPos(findEntityWorldPos(hit));
+  function centerCameraOnSelection(hit, options = {}) {
+    return centerCameraOnWorldPos(findEntityWorldPos(hit), options);
   }
 
   function fatal(error) {
@@ -556,6 +565,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     boundDensityListener = null;
     boundCinematicListener = null;
     activeSpotlightFilter = null;
+    activePointers.clear();
     dragState = null;
     suppressNextClick = false;
     mountedCanvas.style.cursor = "default";
@@ -573,8 +583,19 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   function attachCanvasEvents(canvas) {
     detachCanvasEvents();
     boundPointerDown = (event) => {
+      if (isNonPrimaryMousePointer(event)) return;
+      const pid = event.pointerId ?? 1;
+      activePointers.set(pid, { clientX: event.clientX, clientY: event.clientY });
+      canvas.style.cursor = "grabbing";
+      try { canvas.setPointerCapture?.(pid); } catch {}
+      if (activePointers.size >= 2) {
+        dragState = buildPinchDragState(activePointers, cameraState);
+        suppressNextClick = true;
+        return;
+      }
       dragState = {
-        pointerId: event.pointerId,
+        mode: "pan",
+        pointerId: pid,
         startClientX: event.clientX,
         startClientY: event.clientY,
         startPanX: cameraState.pan_x_px,
@@ -582,24 +603,46 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
         moved: false,
       };
       suppressNextClick = false;
-      canvas.style.cursor = "grabbing";
-      canvas.setPointerCapture?.(event.pointerId);
     };
     boundPointerMove = (event) => {
-      if (dragState && event.pointerId === dragState.pointerId) {
-        const deltaX = event.clientX - dragState.startClientX;
-        const deltaY = event.clientY - dragState.startClientY;
-        if (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1) dragState.moved = true;
-        cameraState = {
-          ...cameraState,
-          pan_x_px: dragState.startPanX + deltaX,
-          pan_y_px: dragState.startPanY + deltaY,
-        };
-        renderCurrentFrame();
-        emitCameraState();
-        return;
+      const pid = event.pointerId ?? 1;
+      if (activePointers.has(pid) && event.type !== "pointerleave") {
+        activePointers.set(pid, { clientX: event.clientX, clientY: event.clientY });
+        const rect = canvas.getBoundingClientRect();
+        const { width, height } = logicalDimensions(canvas);
+        const scaleX = rect.width > 0 ? width / rect.width : 1;
+        const scaleY = rect.height > 0 ? height / rect.height : 1;
+        if (dragState?.mode === "pinch" && activePointers.size >= 2) {
+          const [p0, p1] = [...activePointers.values()];
+          const midX = (p0.clientX + p1.clientX) / 2;
+          const midY = (p0.clientY + p1.clientY) / 2;
+          const dist = Math.max(8, Math.hypot(p1.clientX - p0.clientX, p1.clientY - p0.clientY));
+          const anchor = { x: (midX - (rect.left || 0)) * scaleX, y: (midY - (rect.top || 0)) * scaleY };
+          const baseCam = {
+            zoom: dragState.startZoom,
+            pan_x_px: dragState.startPanX + (midX - dragState.startMidX) * scaleX,
+            pan_y_px: dragState.startPanY + (midY - dragState.startMidY) * scaleY,
+          };
+          const zoomed = computeAnchoredZoomCamera(baseCam, dragState.startZoom * (dist / dragState.startDist), width, height, anchor, resolveCanvasRightSafeLimit(width), lastRenderState?.exploration_mode ? 65536 : 3.5);
+          cameraState = { ...zoomed, ...clampCameraPan(zoomed.pan_x_px, zoomed.pan_y_px, width, height, zoomed.zoom) };
+          renderCurrentFrame();
+          emitCameraState({ manualInteraction: true });
+          return;
+        }
+        if (dragState?.mode === "pan" && dragState.pointerId === pid) {
+          const rawDx = event.clientX - dragState.startClientX;
+          const rawDy = event.clientY - dragState.startClientY;
+          if (!dragState.moved && Math.hypot(rawDx, rawDy) <= PIXEL_WORLD_DRAG_THRESHOLD_PX) return;
+          dragState.moved = true;
+          const clamped = clampCameraPan(dragState.startPanX + rawDx * scaleX, dragState.startPanY + rawDy * scaleY, width, height, cameraState.zoom);
+          cameraState = { ...cameraState, ...clamped };
+          renderCurrentFrame();
+          emitCameraState();
+          return;
+        }
       }
       if (event.type === "pointerleave") {
+        if (activePointers.size > 0) return;
         const hadPointer = currentPointerPoint !== null;
         currentPointerPoint = null;
         if (lastHoverId !== null) {
@@ -630,19 +673,27 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       emit({ type: "hover_entity", selection: hit });
     };
     boundPointerUp = (event) => {
-      if (dragState && (event.pointerId == null || event.pointerId === dragState.pointerId)) {
-        const moved = dragState.moved, pid = dragState.pointerId;
-        suppressNextClick = event.type === "pointerup" && moved;
-        dragState = null;
-        canvas.style.cursor = moved ? "grab" : (lastHoverId ? "pointer" : "default");
-        if (event.type !== "lostpointercapture") {
-          try { if (!canvas.hasPointerCapture || canvas.hasPointerCapture(pid)) canvas.releasePointerCapture?.(pid); } catch {}
-        }
+      const pid = event.pointerId ?? dragState?.pointerId ?? 1;
+      if (!activePointers.has(pid) && !dragState) return;
+      const wasMoved = Boolean(dragState?.moved);
+      activePointers.delete(pid);
+      if (event.type !== "lostpointercapture") {
+        try { if (!canvas.hasPointerCapture || canvas.hasPointerCapture(pid)) canvas.releasePointerCapture?.(pid); } catch {}
       }
+      if (activePointers.size >= 1) {
+        dragState = buildRemainingPointerDragState(activePointers, cameraState);
+        suppressNextClick = true;
+        return;
+      }
+      suppressNextClick = event.type === "pointerup" && wasMoved;
+      dragState = null;
+      canvas.style.cursor = wasMoved ? "grab" : (lastHoverId ? "pointer" : "default");
     };
     boundWheel = (event) => {
+      const factor = computeWheelZoomFactor(event, 1.12, 0.89);
+      if (factor === null) return;
       event.preventDefault();
-      stepZoom(event.deltaY < 0 ? 1.12 : 0.89, eventPoint(canvas, event));
+      stepZoom(factor, eventPoint(canvas, event));
     };
     boundClick = (event) => {
       if (suppressNextClick) {
@@ -665,7 +716,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       event.preventDefault();
       emit({ type: "select_entity", selection: target });
       cameraState = { ...cameraState, zoom: resolveSmartDoubleClickZoom(cameraState.zoom) };
-      centerCameraOnSelection(target);
+      centerCameraOnSelection(target, { manualInteraction: true });
     };
     canvas.style.cursor = "grab";
     canvas.addEventListener("pointerdown", boundPointerDown);
@@ -783,18 +834,37 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       }
       return ok;
     },
+    panBy(dxPx, dyPx) {
+      if (!mountedCanvas) return;
+      const { width, height } = logicalDimensions(mountedCanvas);
+      const clamped = clampCameraPan(
+        cameraState.pan_x_px + (Number(dxPx) || 0),
+        cameraState.pan_y_px + (Number(dyPx) || 0),
+        width,
+        height,
+        cameraState.zoom,
+      );
+      cameraState = {
+        ...cameraState,
+        pan_x_px: Math.round(clamped.pan_x_px),
+        pan_y_px: Math.round(clamped.pan_y_px),
+      };
+      renderCurrentFrame();
+      emitCameraState();
+    },
     panToRatio(ratioX, ratioY) {
       if (!mountedCanvas) return;
-      const rx = clamp(Number(ratioX) || 0.5, 0, 1);
-      const ry = clamp(Number(ratioY) || 0.5, 0, 1);
+      const rx = parsePanRatio(ratioX, 0.5);
+      const ry = parsePanRatio(ratioY, 0.5);
       const { width, height } = logicalDimensions(mountedCanvas);
       const zoom = Math.max(0.5, Number(cameraState.zoom) || 1);
       const unpannedX = width / 2 + (20 + rx * Math.max(1, width - 40) - width / 2) * zoom;
       const unpannedY = height / 2 + (20 + ry * Math.max(1, height - 40) - height / 2) * zoom;
+      const clamped = clampCameraPan((width / 2) - unpannedX, (height / 2) - unpannedY, width, height, zoom);
       cameraState = {
         ...cameraState,
-        pan_x_px: Math.round((width / 2) - unpannedX),
-        pan_y_px: Math.round((height / 2) - unpannedY),
+        pan_x_px: Math.round(clamped.pan_x_px),
+        pan_y_px: Math.round(clamped.pan_y_px),
       };
       renderCurrentFrame();
       emitCameraState();

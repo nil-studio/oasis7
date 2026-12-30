@@ -213,10 +213,7 @@ fn admin_key_create_returns_public_key_only_and_persists_signer_owned_files() {
     );
 }
 
-#[test]
-fn admin_policy_install_requires_exact_digest_disabled_state_and_immutable_revision() {
-    let (_scratch, store, _request, _payload, _request_key, _evidence) = fixture();
-    let admin = crate::admin::AdminStore::from_signer_fixture(&store);
+fn disabled_policy_candidate(store: &SignerStore, revision: &str) -> (Policy, Vec<u8>, String) {
     let mut policy: Policy = read_control(
         &store.root.join(POLICY_FILE),
         store.control_owner_uid,
@@ -224,9 +221,24 @@ fn admin_policy_install_requires_exact_digest_disabled_state_and_immutable_revis
     )
     .expect("fixture policy");
     policy.enabled_purposes.clear();
-    policy.policy_revision = "policy-02".to_owned();
+    policy.policy_revision = revision.to_owned();
     let bytes = canonical_json(&policy).expect("candidate bytes");
     let digest = sha256_hex(&bytes);
+    (policy, bytes, digest)
+}
+
+fn assert_signing_recovery_required(store: &SignerStore, request: &IpcRequest) {
+    assert!(matches!(
+        store.handle_request_at(request.clone(), unix_time_ms().expect("clock")),
+        Err(SignerError::RecoveryRequired)
+    ));
+}
+
+#[test]
+fn admin_policy_install_requires_exact_digest_disabled_state_and_immutable_revision() {
+    let (_scratch, store, _request, _payload, _request_key, _evidence) = fixture();
+    let admin = crate::admin::AdminStore::from_signer_fixture(&store);
+    let (policy, bytes, digest) = disabled_policy_candidate(&store, "policy-02");
 
     admin
         .install_policy_candidate(&bytes, &digest)
@@ -252,16 +264,8 @@ fn admin_policy_install_requires_exact_digest_disabled_state_and_immutable_revis
 fn admin_intent_before_target_publication_blocks_signing_until_exact_retry() {
     let (_scratch, store, request, _payload, _request_key, _evidence) = fixture();
     let admin = crate::admin::AdminStore::from_signer_fixture(&store);
-    let mut policy: Policy = read_control(
-        &store.root.join(POLICY_FILE),
-        store.control_owner_uid,
-        store.control_group_gid,
-    )
-    .expect("fixture policy");
-    policy.enabled_purposes.clear();
-    policy.policy_revision = "policy-maintenance-prepublish".to_owned();
-    let bytes = canonical_json(&policy).expect("candidate bytes");
-    let digest = sha256_hex(&bytes);
+    let (_policy, bytes, digest) =
+        disabled_policy_candidate(&store, "policy-maintenance-prepublish");
 
     admin
         .test_fault
@@ -277,10 +281,7 @@ fn admin_intent_before_target_publication_blocks_signing_until_exact_retry() {
     )
     .expect("durable prepared intent");
     assert_eq!(maintenance.phase, "prepared");
-    assert!(matches!(
-        store.handle_request_at(request.clone(), unix_time_ms().expect("clock")),
-        Err(SignerError::RecoveryRequired)
-    ));
+    assert_signing_recovery_required(&store, &request);
 
     admin
         .install_policy_candidate(&bytes, &digest)
@@ -303,16 +304,8 @@ fn admin_intent_before_target_publication_blocks_signing_until_exact_retry() {
 fn admin_published_target_sync_ambiguity_stays_blocked_until_retry_syncs_target() {
     let (_scratch, store, request, _payload, _request_key, _evidence) = fixture();
     let admin = crate::admin::AdminStore::from_signer_fixture(&store);
-    let mut policy: Policy = read_control(
-        &store.root.join(POLICY_FILE),
-        store.control_owner_uid,
-        store.control_group_gid,
-    )
-    .expect("fixture policy");
-    policy.enabled_purposes.clear();
-    policy.policy_revision = "policy-maintenance-postpublish".to_owned();
-    let bytes = canonical_json(&policy).expect("candidate bytes");
-    let digest = sha256_hex(&bytes);
+    let (_policy, bytes, digest) =
+        disabled_policy_candidate(&store, "policy-maintenance-postpublish");
 
     admin.test_fault.set(Some(
         crate::admin::AdminFaultPoint::AfterTargetPublishBeforeParentSync,
@@ -325,10 +318,7 @@ fn admin_published_target_sync_ambiguity_stays_blocked_until_retry_syncs_target(
         fs::read(store.root.join(POLICY_FILE)).expect("published target"),
         bytes
     );
-    assert!(matches!(
-        store.handle_request_at(request.clone(), unix_time_ms().expect("clock")),
-        Err(SignerError::RecoveryRequired)
-    ));
+    assert_signing_recovery_required(&store, &request);
 
     admin
         .install_policy_candidate(&bytes, &digest)
@@ -352,10 +342,7 @@ fn interrupted_key_create_without_complete_staging_remains_manual_recovery() {
         admin.create_key("signer-02", "rollback_strict_audit_v1"),
         Err(SignerError::PersistenceFailed(_))
     ));
-    assert!(matches!(
-        store.handle_request_at(request, unix_time_ms().expect("clock")),
-        Err(SignerError::RecoveryRequired)
-    ));
+    assert_signing_recovery_required(&store, &request);
     assert!(matches!(
         admin.create_key("signer-02", "rollback_strict_audit_v1"),
         Err(SignerError::RecoveryRequired)
@@ -376,10 +363,7 @@ fn key_create_post_rename_retry_returns_same_public_key_and_commits_intent() {
     ));
     let public_path = store.root.join("keys/signer-02/public.bin");
     let first_public = fs::read(&public_path).expect("published public key");
-    assert!(matches!(
-        store.handle_request_at(request.clone(), unix_time_ms().expect("clock")),
-        Err(SignerError::RecoveryRequired)
-    ));
+    assert_signing_recovery_required(&store, &request);
 
     let retried_public = admin
         .create_key("signer-02", "rollback_strict_audit_v1")
@@ -416,10 +400,7 @@ fn create_only_admin_link_residue_fails_closed_and_exact_revoke_retry_recovers()
             .nlink(),
         2
     );
-    assert!(matches!(
-        store.handle_request_at(request.clone(), unix_time_ms().expect("clock")),
-        Err(SignerError::RecoveryRequired)
-    ));
+    assert_signing_recovery_required(&store, &request);
 
     admin
         .revoke_grant("grant-01")

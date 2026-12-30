@@ -3867,6 +3867,9 @@
     "wasm_build_suite": [
       "crates/oasis7_builtin_wasm_modules/m1_power_storage/src/**",
       "crates/oasis7_builtin_wasm_modules/_templates/**",
+      "crates/oasis7_builtin_wasm_modules/economic_contract_expiry/**",
+      "crates/oasis7_builtin_wasm_modules/industrial_production_priority/**",
+      "crates/oasis7_builtin_wasm_modules/market_matching/**",
       "crates/oasis7_builtin_wasm_modules/local_test_provider/src/**",
       "crates/oasis7_builtin_wasm_modules/m1_body_core/src/**",
       "crates/oasis7_builtin_wasm_modules/m1_memory_core/src/**",
@@ -3905,6 +3908,9 @@
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/**",
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/**",
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
+      "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
+      "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
+      "crates/oasis7_builtin_wasm_modules/power_redemption/**",
       "scripts/module-release-node-attestation-flow.sh",
       "scripts/stage-wasm-summary-imports.sh",
       "scripts/wasm-release-evidence-report.sh",
@@ -5056,6 +5062,9 @@
     {
       "match": [
         "crates/oasis7_builtin_wasm_modules/_templates/**",
+        "crates/oasis7_builtin_wasm_modules/economic_contract_expiry/**",
+        "crates/oasis7_builtin_wasm_modules/industrial_production_priority/**",
+        "crates/oasis7_builtin_wasm_modules/market_matching/**",
         "crates/oasis7_builtin_wasm_modules/local_test_provider/src/**",
         "crates/oasis7_builtin_wasm_modules/m1_body_core/src/**",
         "crates/oasis7_builtin_wasm_modules/m1_memory_core/src/**",
@@ -5093,7 +5102,10 @@
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/**",
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/**",
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/**",
-        "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**"
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
+        "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
+        "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
+        "crates/oasis7_builtin_wasm_modules/power_redemption/**"
       ],
       "groups": [
         "rust_baseline",

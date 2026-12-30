@@ -10,7 +10,7 @@ import {
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { SelectableActionCard } from "./surfaces/selectable_action_card.jsx";
-
+import { dispatchStagePanToTarget } from "./viewer_command_tactical_cards.jsx";
 
 function formatPositionTag(pos) {
   if (!pos || typeof pos !== "object") return "";
@@ -54,7 +54,14 @@ export function TargetsBeaconsCrisesSection(props) {
                   </EmptyState>
                 )}
               >
-                <TargetListWindow items={props.displayedCrises()} filterKey={props.filterKey?.() || ""} scopeKey={props.scopeKey?.() || ""} locale={locale()} kind="crisis">
+                <TargetListWindow
+                  items={props.displayedCrises()}
+                  filterKey={props.filterKey?.() || ""}
+                  scopeKey={props.scopeKey?.() || ""}
+                  locale={locale()}
+                  kind="crisis"
+                  selectedId={() => (core.state.selectedKind === "spatial_crisis" ? core.state.selectedId : null)}
+                >
                   {(crisisEntry) => {
                     const crisis = () => crisisEntry();
                     const meta = () => describeSpatialCrisisSummary(crisis(), isZh());
@@ -71,7 +78,11 @@ export function TargetsBeaconsCrisesSection(props) {
                         coords={coords()}
                         selectedLabel={tr(locale(), "已选中", "Selected")}
                         quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
-                        onSelect={() => core.applySelection({ kind: "spatial_crisis", id: crisis().id })}
+                        onSelect={() => {
+                          const ref = { kind: "spatial_crisis", id: crisis().id };
+                          core.applySelection(ref);
+                          dispatchStagePanToTarget(ref, { focusStage: false });
+                        }}
                         onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                       >
                         <div class="badge-row">
@@ -117,7 +128,14 @@ export function TargetsBeaconsCrisesSection(props) {
                   </EmptyState>
                 )}
               >
-                <TargetListWindow items={props.displayedBeacons()} filterKey={props.filterKey?.() || ""} scopeKey={props.scopeKey?.() || ""} locale={locale()} kind="beacon">
+                <TargetListWindow
+                  items={props.displayedBeacons()}
+                  filterKey={props.filterKey?.() || ""}
+                  scopeKey={props.scopeKey?.() || ""}
+                  locale={locale()}
+                  kind="beacon"
+                  selectedId={() => (core.state.selectedKind === "site_beacon" ? core.state.selectedId : null)}
+                >
                   {(bcnEntry) => {
                     const bcn = () => bcnEntry();
                     const summary = () => describeSiteBeaconSummary(bcn(), isZh());
@@ -140,7 +158,11 @@ export function TargetsBeaconsCrisesSection(props) {
                         coords={coords()}
                         selectedLabel={tr(locale(), "已选中", "Selected")}
                         quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
-                        onSelect={() => core.applySelection({ kind: "site_beacon", id: bcn().id })}
+                        onSelect={() => {
+                          const ref = { kind: "site_beacon", id: bcn().id };
+                          core.applySelection(ref);
+                          dispatchStagePanToTarget(ref, { focusStage: false });
+                        }}
                         onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                       >
                         <div class="badge-row">

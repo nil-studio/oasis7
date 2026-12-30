@@ -42,12 +42,29 @@ export function TargetListWindow(props) {
   const entities = createMemo(() => new Map(items().slice(page() * PAGE_SIZE, (page() + 1) * PAGE_SIZE).map((entry) => [entry.id, entry])));
   const keys = createMemo(() => [...entities().keys()]);
   const changePage = (next) => setRequested({ key: resetKey(), page: Math.max(0, Math.min(next, lastPage())) });
+  const selectedPage = createMemo(() => {
+    const rawId = typeof props.selectedId === "function" ? props.selectedId() : props.selectedId;
+    const id = rawId ? String(rawId) : "";
+    if (!id || items().length <= PAGE_SIZE) return -1;
+    const idx = items().findIndex((entry) => entry?.id === id);
+    return idx >= 0 ? Math.floor(idx / PAGE_SIZE) : -1;
+  });
   return <>
     <div class={items().length > PAGE_SIZE ? "toolbar" : "toolbar sr-only"} aria-label={zh() ? `${noun()}分页` : `${noun()} pagination`}>
       <span role="status" aria-live="polite">{zh() ? "获准匹配目标" : "Authorized matches"}: {items().length ? page() * PAGE_SIZE + 1 : 0}–{Math.min((page() + 1) * PAGE_SIZE, items().length)} / {items().length}</span>
       <Show when={items().length > PAGE_SIZE}>
         <button type="button" disabled={page() === 0} aria-label={zh() ? `上一页${noun()}` : `Previous ${noun()} page`} onClick={() => changePage(page() - 1)}>{zh() ? "上一页" : "Previous"}</button>
         <button type="button" disabled={page() >= lastPage()} aria-label={zh() ? `下一页${noun()}` : `Next ${noun()} page`} onClick={() => changePage(page() + 1)}>{zh() ? "下一页" : "Next"}</button>
+        <Show when={selectedPage() >= 0 && selectedPage() !== page()}>
+          <button
+            type="button"
+            class="route-handoff-btn"
+            data-testid={`target-list-locate-selected-${props.kind || "agent"}`}
+            onClick={() => changePage(selectedPage())}
+          >
+            {zh() ? `定位已选目标（第 ${selectedPage() + 1} 页）` : `Locate selected (page ${selectedPage() + 1})`}
+          </button>
+        </Show>
       </Show>
     </div>
     <For each={keys()}>{(key, index) => {
