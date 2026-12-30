@@ -129,9 +129,17 @@ mod sandbox {
         // keep(raw_temp_dir): exclusive target directory removed before any build assertions.
         let target = std::env::temp_dir().join(name);
         std::fs::create_dir(&target).unwrap();
-        let status = Command::new(env!("CARGO"))
-            .current_dir(dir)
+        // Test artifacts run outside Cargo. Pin the job's installed toolchain
+        // for every rustc child so parallel build scripts never run rustup sync.
+        let mut cargo = Command::new(env!("CARGO"));
+        if let Some(toolchain) = std::env::var_os("RUST_TOOLCHAIN") {
+            cargo.env("RUSTUP_TOOLCHAIN", toolchain);
+        }
+        let status = cargo
             .args(["build", "--locked", "--release", "--target", TARGET])
+            .arg("--manifest-path")
+            .arg(dir.join("Cargo.toml"))
+            .env("RUSTUP_AUTO_INSTALL", "0")
             .env("CARGO_TARGET_DIR", &target)
             .status();
         let file = target
