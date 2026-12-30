@@ -244,3 +244,6 @@ fn ownership_rejects_duplicates_and_reports_both_sides_of_a_rename() {
     let err = check_owners(&live, &[("org", "WorldRule.Org.Old")]).unwrap_err();
     assert!(err.contains("WorldRule.Org.New") && err.contains("WorldRule.Org.Old"));
 }
+
+#[path = "builtin_guest_ownership_tests.rs"]
+mod builtin_guest_ownership_tests;

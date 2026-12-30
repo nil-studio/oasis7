@@ -1,0 +1,291 @@
+//! #11601. Join business ownership to the compiled guest source and the
+//! published release records. No inference about runtime selection or activation.
+use super::{OWNERS, check_owners, parse_rust_file};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+use syn::{Expr, Item, Lit};
+
+const SOURCES: &str = "crates/oasis7_builtin_wasm_modules";
+const ARTIFACTS: &str = "crates/oasis7_runtime/src/world/artifacts";
+
+// Primary reviewer domain and a runtime review target. A new logical ID
+// needs an explicit review even if another guest already has identical bytes.
+const FAMILIES: &[(&str, &str, &str)] = &[
+    (
+        "agent_body",
+        "world/rules.rs",
+        "m1.rule.move m1.rule.visibility",
+    ),
+    (
+        "agent_body",
+        "world/body.rs",
+        "m1.body.core m1.sensor.basic m1.mobility.basic m1.memory.core m1.storage.cargo",
+    ),
+    (
+        "logistics",
+        "domains/industrial/resource_transfer_admission.rs",
+        "m1.rule.transfer",
+    ),
+    (
+        "power",
+        "world/bootstrap_power.rs",
+        "m1.power.radiation_harvest m1.power.storage",
+    ),
+    (
+        "industrial_work",
+        "world/paged_tick_economy.rs",
+        "m4.factory.miner.mk1 m4.factory.smelter.mk1 m4.factory.assembler.mk1
+        m4.recipe.smelter.iron_ingot m4.recipe.smelter.copper_wire
+        m4.recipe.smelter.polymer_resin m4.recipe.smelter.alloy_plate
+        m4.recipe.assembler.gear m4.recipe.assembler.control_chip m4.recipe.assembler.motor_mk1
+        m4.recipe.assembler.logistics_drone m4.recipe.assembler.sensor_pack
+        m4.recipe.assembler.module_rack m4.recipe.assembler.factory_core",
+    ),
+    (
+        "industrial_work",
+        "world/paged_tick_recipe_output.rs",
+        "m4.product.material.iron_ingot m4.product.material.alloy_plate
+        m4.product.component.control_chip m4.product.component.motor_mk1
+        m4.product.component.sensor_pack m4.product.finished.logistics_drone
+        m4.product.finished.module_rack m4.product.infrastructure.factory_core",
+    ),
+    (
+        "gameplay",
+        "world/gameplay_loop.rs",
+        "m5.gameplay.war.core m5.gameplay.governance.council m5.gameplay.crisis.cycle
+        m5.gameplay.economic.overlay m5.gameplay.meta.progression",
+    ),
+];
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+// Only top-level declarations count. References in tests and aliases in
+// generated payload strings must not mask a missing guest identity.
+fn module_id(source: &str) -> Result<String, String> {
+    let file = parse_rust_file(source).map_err(|e| e.to_string())?;
+    let mut ids = file.items.iter().filter_map(|item| match item {
+        Item::Const(c) if c.ident == "MODULE_ID" => Some(&*c.expr),
+        _ => None,
+    });
+    let Some(Expr::Lit(literal)) = ids.next() else {
+        return Err("missing literal MODULE_ID".into());
+    };
+    let Lit::Str(id) = &literal.lit else {
+        return Err("expected string MODULE_ID".into());
+    };
+    if ids.next().is_some() {
+        return Err(format!("duplicate MODULE_ID after {}", id.value()));
+    }
+    Ok(id.value())
+}
+
+fn rows(text: &str, label: &str) -> BTreeMap<String, Vec<String>> {
+    let mut result = BTreeMap::new();
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else { continue };
+        let values = fields.map(str::to_owned).collect();
+        assert!(
+            result.insert(id.into(), values).is_none(),
+            "{label}: duplicate {id}"
+        );
+    }
+    result
+}
+
+fn check_sources(root: &Path, mapping: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, String> {
+    let mut versions = BTreeMap::new();
+    for entry in fs::read_dir(root.join(SOURCES)).unwrap() {
+        let dir = entry.unwrap().path();
+        let manifest = dir.join("Cargo.toml");
+        // The local provider is a test fixture with no production registration.
+        if !manifest.is_file() || dir.ends_with("local_test_provider") {
+            continue;
+        }
+        let relative = manifest
+            .strip_prefix(root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace('\\', "/");
+        let id =
+            module_id(&read(&dir.join("src/lib.rs"))).unwrap_or_else(|e| panic!("{relative}: {e}"));
+        let paths = mapping
+            .get(&id)
+            .unwrap_or_else(|| panic!("unmapped guest {id} in {relative}"));
+        assert_eq!(
+            paths.as_slice(),
+            std::slice::from_ref(&relative),
+            "{id}: wrong guest manifest"
+        );
+        let cargo = crate::parse_toml_value(&read(&manifest)).unwrap();
+        let library = &cargo["lib"];
+        assert!(
+            library["crate-type"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|ty| ty.as_str() == Some("cdylib")),
+            "{id}: not a guest library"
+        );
+        if let Some(path) = library.get("path") {
+            assert_eq!(
+                path.as_str(),
+                Some("src/lib.rs"),
+                "{id}: guest source moved"
+            );
+        }
+        let version = cargo["package"]["version"].as_str().unwrap();
+        assert!(
+            versions.insert(id.clone(), version.to_owned()).is_none(),
+            "duplicate guest source {id}"
+        );
+    }
+    for (id, paths) in mapping {
+        assert!(
+            versions.contains_key(id),
+            "{id}: no guest source for {paths:?}"
+        );
+    }
+    versions
+}
+
+type Tokens = BTreeMap<String, Vec<String>>;
+
+fn release(set: &str, hashes: &str, identity: &str) -> Result<Tokens, String> {
+    let mut pending = rows(hashes, set);
+    let data: serde_json::Value = serde_json::from_str(identity).map_err(|e| e.to_string())?;
+    if data["module_set"] != set {
+        return Err(format!("{set}: wrong identity set"));
+    }
+    let mut checked = BTreeMap::new();
+    for item in data["modules"]
+        .as_array()
+        .ok_or("expected identity modules")?
+    {
+        let id = item["module_id"].as_str().ok_or("missing module_id")?;
+        let mut tokens = pending
+            .remove(id)
+            .ok_or_else(|| format!("{id}: missing hash or duplicate identity"))?;
+        let mut signed: Vec<String> = serde_json::from_value(item["hash_tokens"].clone())
+            .map_err(|e| format!("{id}: {e}"))?;
+        tokens.sort();
+        signed.sort();
+        if tokens.is_empty() || tokens != signed || tokens.windows(2).any(|w| w[0] == w[1]) {
+            return Err(format!(
+                "{id}: release tokens {tokens:?} differ from identity or repeat {signed:?}"
+            ));
+        }
+        checked.insert(id.to_owned(), tokens);
+    }
+    if !pending.is_empty() {
+        return Err(format!("missing {set} identities: {:?}", pending.keys()));
+    }
+    Ok(checked)
+}
+
+#[test]
+fn builtin_guest_owners_cover_sources_and_versioned_artifacts() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let base = root.join(ARTIFACTS);
+    let mapping = rows(
+        &read(&base.join("builtin_module_manifest_map.txt")),
+        "manifest map",
+    );
+    let declared = mapping.keys().cloned().collect();
+    let mut owners = Vec::new();
+    for &(domain, consumer, ids) in FAMILIES {
+        assert!(
+            OWNERS.iter().any(|(name, _)| *name == domain),
+            "unknown domain {domain}"
+        );
+        assert!(
+            root.join("crates/oasis7_runtime/src")
+                .join(consumer)
+                .is_file(),
+            "{domain}: missing review target {consumer}"
+        );
+        owners.push((domain, ids));
+    }
+    check_owners(&declared, &owners).unwrap();
+    let versions = check_sources(&root, &mapping);
+    let load = |set: &str, stem: &str| {
+        release(
+            set,
+            &read(&base.join(format!("{stem}.sha256"))),
+            &read(&base.join(format!("{stem}.identity.json"))),
+        )
+        .unwrap()
+    };
+    let mut catalog = Tokens::new();
+    for set in ["m1", "m4", "m5"] {
+        let ids = rows(
+            &read(&base.join(format!("{set}_builtin_module_ids.txt"))),
+            set,
+        );
+        let released = load(set, &format!("{set}_builtin_modules"));
+        assert_eq!(
+            ids.keys().collect::<Vec<_>>(),
+            released.keys().collect::<Vec<_>>(),
+            "{set} release drift"
+        );
+        for (id, tokens) in released {
+            assert_eq!(
+                id.split('.').next(),
+                Some(set),
+                "{id}: release set mismatch"
+            );
+            assert!(
+                catalog.insert(id.clone(), tokens).is_none(),
+                "duplicate release {id}"
+            );
+        }
+    }
+    assert_eq!(declared, catalog.keys().cloned().collect::<BTreeSet<_>>());
+    // Keep the frozen v1 release and the version-specific storage artifact
+    // separate while counting one logical owner.
+    let storage = load("m1", "m1_storage_power_v0_2_0");
+    let id = "m1.power.storage";
+    assert_eq!(storage.len(), 1);
+    assert_eq!(versions[id], "0.2.0");
+    assert_ne!(storage[id], catalog[id]);
+    for &(domain, consumer, ids) in FAMILIES {
+        for id in ids.split_whitespace() {
+            println!(
+                "{domain} {id} source={} {} review={consumer} published={:?} version_override={:?}",
+                versions[id],
+                mapping[id][0],
+                catalog[id],
+                storage.get(id)
+            );
+        }
+    }
+}
+
+#[test]
+fn builtin_guest_source_rejects_missing_and_duplicate_declarations() {
+    let hidden = r#"mod tests {const MODULE_ID: &str = "m1.fake";}"#;
+    assert!(module_id(hidden).is_err());
+    let real = r#"const MODULE_ID: &str = "m1.real";"#;
+    assert_eq!(module_id(&format!("{hidden}{real}")).unwrap(), "m1.real");
+    assert!(
+        module_id(&real.repeat(2))
+            .unwrap_err()
+            .contains("duplicate")
+    );
+}
+
+#[test]
+fn builtin_guest_shared_bytes_preserve_owners_and_expose_identity_drift() {
+    let hashes = "m1.one linux=same\nm1.two linux=same";
+    let doc = r#"{"module_set":"m1","modules":[{"module_id":"m1.one","hash_tokens":["linux=same"]},{"module_id":"m1.two","hash_tokens":["linux=same"]}]}"#;
+    let published = release("m1", hashes, doc).unwrap();
+    let ids = published.keys().cloned().collect();
+    let missing = check_owners(&ids, &[("agent_body", "m1.one")]).unwrap_err();
+    assert!(missing.contains("m1.two"));
+    let changed = hashes.replace("m1.two linux=same", "m1.two linux=wrong");
+    assert!(release("m1", &changed, doc).unwrap_err().contains("m1.two"));
+}
