@@ -3585,6 +3585,1845 @@
         "issue": 11484,
         "reason": "Allow extracted oasis7_game_client_dev_test unit tests (account_service_identity_tests) to use oasis7_game_client_identity loopback session test helpers in dev-dependencies only.",
         "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "ci_storage_acceptance"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "default",
+          "node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "default",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "node-libp2p",
+          "dep:oasis7_executable_image"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "node-libp2p",
+          "dep:oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "node-libp2p",
+          "oasis7_node/libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "wasmtime",
+          "oasis7_world_service/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "test_tier_full",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_executable_image",
+          "crates/oasis7_executable_image/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_executable_image"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_wasm_executor",
+          "crates/oasis7_wasm_executor/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_wasm_executor"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_node",
+          "test-hooks"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_execution_bridge execution bridge boundary split from oasis7_chain_runtime (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "default",
+          "node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "default",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "node-libp2p",
+          "dep:oasis7_executable_image"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "node-libp2p",
+          "dep:oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "node-libp2p",
+          "oasis7_node/libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "wasmtime",
+          "oasis7_world_service/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_full",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_executable_image",
+          "crates/oasis7_executable_image/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_executable_image"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_wasm_executor",
+          "crates/oasis7_wasm_executor/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_wasm_executor"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_node",
+          "test-hooks"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "default",
+          "node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "default",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "node-libp2p",
+          "dep:oasis7_executable_image"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "node-libp2p",
+          "dep:oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "node-libp2p",
+          "oasis7_node/libp2p"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "wasmtime",
+          "oasis7_world_service/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_full",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_executable_image",
+          "crates/oasis7_executable_image/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_executable_image"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_wasm_executor",
+          "crates/oasis7_wasm_executor/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_wasm_executor"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_node",
+          "test-hooks"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_execution_bridge"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_execution_bridge (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_execution_bridge/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_execution_bridge (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_execution_bridge/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_execution_bridge (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_execution_bridge/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_execution_bridge (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_execution_bridge/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_execution_bridge (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "ci_storage_acceptance",
+          "oasis7_chain_execution_bridge/ci_storage_acceptance"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_execution_bridge (#11580).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11580)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_execution_bridge"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_execution_bridge/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_execution_bridge/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_execution_bridge/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_execution_bridge/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_node_lifecycle"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_node_lifecycle/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_node_lifecycle/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_node_lifecycle/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_node_lifecycle/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11581,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11581)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_execution_bridge"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_execution_bridge/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_execution_bridge/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_execution_bridge/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_execution_bridge/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "oasis7_chain_node_lifecycle",
+          "crates/oasis7_chain_node_lifecycle/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_node_lifecycle"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_node_lifecycle/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_node_lifecycle/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_node_lifecycle/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_node_lifecycle/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_http_host"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_http_host/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_http_host/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_http_host/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_http_host/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_entry",
+          "crates/oasis7_chain_entry/Cargo.toml",
+          "oasis7_chain_http_host",
+          "crates/oasis7_chain_http_host/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_chain_http_host"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_entry",
+          "crates/oasis7_chain_entry/Cargo.toml",
+          "default",
+          "oasis7_chain_http_host/default"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_entry",
+          "crates/oasis7_chain_entry/Cargo.toml",
+          "node-libp2p",
+          "oasis7_chain_http_host/node-libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_entry",
+          "crates/oasis7_chain_entry/Cargo.toml",
+          "wasmtime",
+          "oasis7_chain_http_host/wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_entry",
+          "crates/oasis7_chain_entry/Cargo.toml",
+          "test_tier_required",
+          "oasis7_chain_http_host/test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_entry",
+          "crates/oasis7_chain_entry/Cargo.toml",
+          "test_tier_full",
+          "oasis7_chain_http_host/test_tier_full"
+        ],
+        "state": "pending",
+        "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11582,
+        "exit_condition": "Retain as the steady-state L3 clean-room chain decomposition feature and default-feature boundary (#11582)."
       }
     ]
   },
