@@ -1,0 +1,232 @@
+//! #11605: compare the guest's event-derived positions and the host's current
+//! state at each FIFO front. Direct Emit is an independent host check, even
+//! for requests that the guest refuses before constructing an override.
+use super::*;
+
+#[test]
+fn frozen_transfer_wasm_matches_native_fifo() {
+    let (world, hash, bytes) = frozen_transfer_guest();
+    compare_fifo(world, Some((&hash, bytes)));
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn builtin_transfer_wasm_matches_native_fifo() {
+    compare_fifo(bootstrapped_m1_transfer_rule_world(), None);
+}
+
+struct Pair {
+    id: ActionId,
+    original: Action,
+    effective: Action,
+}
+
+fn submit_pair(
+    guest: &mut World,
+    native: &mut World,
+    to: &str,
+    kind: ResourceKind,
+    amount: i64,
+) -> Pair {
+    let original = Action::TransferResource {
+        from_agent_id: "sender".into(),
+        to_agent_id: to.into(),
+        kind,
+        amount,
+    };
+    let effective = Action::EmitResourceTransfer {
+        from_agent_id: "sender".into(),
+        to_agent_id: to.into(),
+        kind,
+        amount,
+    };
+    let id = guest.submit_action(original.clone());
+    assert_eq!(native.submit_action(effective.clone()), id);
+    Pair {
+        id,
+        original,
+        effective,
+    }
+}
+
+fn submit_both(guest: &mut World, native: &mut World, action: Action) {
+    let id = guest.submit_action(action.clone());
+    assert_eq!(native.submit_action(action), id);
+}
+
+fn terminal(world: &World, id: ActionId) -> &DomainEvent {
+    let mut results = world.journal().events.iter().filter_map(|event| {
+        if event.caused_by != Some(CausedBy::Action(id)) {
+            return None;
+        }
+        match &event.body {
+            WorldEventBody::Domain(
+                result @ (DomainEvent::ResourceTransferred { .. }
+                | DomainEvent::ActionRejected { .. }),
+            ) => Some(result),
+            _ => None,
+        }
+    });
+    let result = results.next().expect("transfer terminal event");
+    assert!(results.next().is_none(), "duplicate result for {id}");
+    result
+}
+
+fn assert_pair<'a>(
+    guest: &World,
+    native: &'a World,
+    pair: Pair,
+    verdict: RuleVerdict,
+) -> &'a DomainEvent {
+    let id = pair.id;
+    let mut trace = Vec::new();
+    for event in &guest.journal().events {
+        if event.caused_by != Some(CausedBy::Action(id)) {
+            continue;
+        }
+        match &event.body {
+            WorldEventBody::RuleDecisionRecorded(record) => {
+                assert_eq!(record.action_id, id);
+                assert_eq!(record.module_id, M1_TRANSFER_RULE_MODULE_ID);
+                assert_eq!(record.stage, ModuleSubscriptionStage::PreAction);
+                assert_eq!(record.verdict, verdict);
+                assert_eq!(
+                    record.override_action.as_ref(),
+                    (verdict == RuleVerdict::Modify).then_some(&pair.effective)
+                );
+                trace.push("decision");
+            }
+            WorldEventBody::ActionOverridden(record) => {
+                assert_eq!(record.action_id, id);
+                assert_eq!(record.original_action, pair.original);
+                assert_eq!(record.override_action, pair.effective);
+                trace.push("override");
+            }
+            WorldEventBody::Domain(
+                DomainEvent::ResourceTransferred { .. } | DomainEvent::ActionRejected { .. },
+            ) => trace.push("result"),
+            _ => {}
+        }
+    }
+    let expected = terminal(native, id);
+    if verdict == RuleVerdict::Modify {
+        assert_eq!(trace, ["decision", "override", "result"]);
+        assert_eq!(terminal(guest, id), expected);
+    } else {
+        assert_eq!(trace, ["decision", "result"]);
+        assert!(matches!(
+            terminal(guest, id),
+            DomainEvent::ActionRejected {
+                reason: RejectReason::RuleDenied { .. },
+                ..
+            }
+        ));
+    }
+    expected
+}
+
+fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
+    use ResourceKind::{Data, Electricity};
+    use RuleVerdict::{Deny, Modify};
+
+    let (mut sandbox, metrics) = transfer_rule_test_executor(prepared);
+    for id in ["sender", "buyer"] {
+        guest.submit_action(Action::RegisterAgent {
+            agent_id: id.into(),
+            pos: pos(0, 0),
+        });
+    }
+    transfer_rule_bootstrap(&mut guest, &mut sandbox, &metrics, prepared.is_some());
+    for kind in [Data, Electricity] {
+        guest.set_agent_resource_balance("sender", kind, 5).unwrap();
+    }
+    let mut native = guest.clone();
+
+    // Both start and end co-located. A stale start-of-tick (or end-of-tick)
+    // position cache must not authorize the first transfer.
+    let move_buyer = |x| Action::MoveAgent {
+        agent_id: "buyer".into(),
+        to: pos(x, 0),
+    };
+    submit_both(&mut guest, &mut native, move_buyer(10));
+    let distant = submit_pair(&mut guest, &mut native, "buyer", Electricity, 1);
+    submit_both(&mut guest, &mut native, move_buyer(0));
+    let funded = submit_pair(&mut guest, &mut native, "buyer", Electricity, 3);
+    let short = submit_pair(&mut guest, &mut native, "buyer", Electricity, 3);
+
+    // Access and stock are host checks even after a successful guest Modify.
+    submit_both(
+        &mut guest,
+        &mut native,
+        Action::GrantDataAccess {
+            owner_agent_id: "sender".into(),
+            grantee_agent_id: "buyer".into(),
+        },
+    );
+    let granted = submit_pair(&mut guest, &mut native, "buyer", Data, 4);
+    submit_both(
+        &mut guest,
+        &mut native,
+        Action::RevokeDataAccess {
+            owner_agent_id: "sender".into(),
+            grantee_agent_id: "buyer".into(),
+        },
+    );
+    let revoked = submit_pair(&mut guest, &mut native, "buyer", Data, 2);
+    let same = submit_pair(&mut guest, &mut native, "sender", Data, 1);
+    let zero = submit_pair(&mut guest, &mut native, "buyer", Electricity, 0);
+    let missing = submit_pair(&mut guest, &mut native, "missing", Electricity, 1);
+    guest.step_with_modules(&mut sandbox).unwrap();
+    native.step().unwrap();
+
+    assert!(matches!(
+        assert_pair(&guest, &native, distant, Deny),
+        DomainEvent::ActionRejected {
+            reason: RejectReason::AgentsNotCoLocated { .. },
+            ..
+        }
+    ));
+    for pair in [funded, granted, same] {
+        assert!(matches!(
+            assert_pair(&guest, &native, pair, Modify),
+            DomainEvent::ResourceTransferred { .. }
+        ));
+    }
+    assert!(matches!(
+        assert_pair(&guest, &native, short, Modify),
+        DomainEvent::ActionRejected {
+            reason: RejectReason::InsufficientResource {
+                requested: 3,
+                available: 2,
+                ..
+            },
+            ..
+        }
+    ));
+    assert!(matches!(
+        assert_pair(&guest, &native, revoked, Modify),
+        DomainEvent::ActionRejected {
+            reason: RejectReason::RuleDenied { notes }, ..
+        } if notes.iter().any(|note| note.contains("missing access grant"))
+    ));
+    assert!(matches!(
+        assert_pair(&guest, &native, zero, Deny),
+        DomainEvent::ActionRejected {
+            reason: RejectReason::InvalidAmount { amount: 0 },
+            ..
+        }
+    ));
+    assert!(matches!(
+        assert_pair(&guest, &native, missing, Deny),
+        DomainEvent::ActionRejected {
+            reason: RejectReason::AgentNotFound { agent_id }, ..
+        } if agent_id == "missing"
+    ));
+
+    for world in [&guest, &native] {
+        for (kind, from, to) in [(Electricity, 2, 3), (Data, 1, 4)] {
+            assert_eq!(world.agent_resource_balance("sender", kind).unwrap(), from);
+            assert_eq!(world.agent_resource_balance("buyer", kind).unwrap(), to);
+        }
+    }
+}

@@ -1011,8 +1011,7 @@ fn query_observation_requires_rule_module() {
 // 94c2157c5722f9c89103066b168e054dff654e73. Never rebuild this fixture.
 // The original is checked in; ordinary native Wasmtime CI executes it.
 #[cfg(feature = "wasmtime")]
-#[test]
-fn historical_transfer_guest_executes_original_rule_contract() {
+fn frozen_transfer_guest() -> (World, String, &'static [u8]) {
     let bytes: &[u8] =
         include_bytes!("../../tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm");
     assert_eq!(bytes.len(), 349_764);
@@ -1029,7 +1028,18 @@ fn historical_transfer_guest_executes_original_rule_contract() {
         install_m1_transfer_rule_from_hash(&mut world, hash.clone());
         world
     };
+    (base_world, hash, bytes)
+}
+
+#[cfg(feature = "wasmtime")]
+#[test]
+fn historical_transfer_guest_executes_original_rule_contract() {
+    let (base_world, hash, bytes) = frozen_transfer_guest();
     assert_transfer_rule_moves_resources(base_world.clone(), Some((&hash, bytes)));
     assert_transfer_rule_rejects_when_insufficient(base_world.clone(), Some((&hash, bytes)));
     assert_transfer_rule_denies_when_not_colocated(base_world, Some((&hash, bytes)));
 }
+
+#[cfg(feature = "wasmtime")]
+#[path = "transfer_wasm_decision_tests.rs"]
+mod transfer_wasm_decision_tests;
