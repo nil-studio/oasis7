@@ -4,6 +4,7 @@ use super::{
     FrontData, PublishedActionResult, TickFrame,
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
+use crate::domains::industrial::resource_transfer_admission::Transfer;
 use crate::world::capability_authorization_command_stage::{
     TrustedCommandStage,
     module_charge::{NativeActorStock, PreparedNativeActorStocks},
@@ -71,14 +72,6 @@ struct TransferStage<'a, 'stage> {
     stage: &'a TrustedCommandStage<'stage>,
     commanded: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     guard: PreparedGuard,
-}
-
-struct Transfer<'a> {
-    from: &'a str,
-    to: &'a str,
-    kind: ResourceKind,
-    amount: i64,
-    emitted: bool,
 }
 
 pub(super) fn rejection<C: FnMut() -> bool>(
@@ -233,27 +226,8 @@ where
             ctx.charge_work(3, size_of::<crate::ActionEnvelope>() as u64)?;
             Ok(())
         })?;
-        let (from, to, kind, amount, emitted) = match &envelope.action {
-            Action::TransferResource {
-                from_agent_id,
-                to_agent_id,
-                kind,
-                amount,
-            } => (from_agent_id, to_agent_id, *kind, *amount, false),
-            Action::EmitResourceTransfer {
-                from_agent_id,
-                to_agent_id,
-                kind,
-                amount,
-            } => (from_agent_id, to_agent_id, *kind, *amount, true),
-            _ => return Ok(None),
-        };
-        let transfer = Transfer {
-            from,
-            to,
-            kind,
-            amount,
-            emitted,
+        let Some(transfer) = Transfer::from_action(&envelope.action) else {
+            return Ok(None);
         };
         self.ensure_tick_journal_stage()?;
         let stage = self
@@ -345,80 +319,86 @@ where
             commanded,
             guard,
         } = source;
+        use crate::domains::industrial::resource_transfer_admission::Decision;
         let Transfer {
             from,
             to,
             kind,
             amount,
-            emitted,
+            ..
         } = transfer;
-        if emitted && amount <= 0 {
-            let reason = RejectReasonParts::InvalidAmount { amount };
-            return Ok((rejection(id, reason, maximum, ctx)?, None));
-        }
-        let Some(sender) = payer(&self.agents, commanded, from, ctx)? else {
-            let reason = RejectReasonParts::AgentNotFound { agent_id: from };
-            return Ok((rejection(id, reason, maximum, ctx)?, None));
-        };
-        let Some(receiver) = payer(&self.agents, commanded, to, ctx)? else {
-            let reason = RejectReasonParts::AgentNotFound { agent_id: to };
-            return Ok((rejection(id, reason, maximum, ctx)?, None));
-        };
-        if !emitted {
-            return Ok((
-                denied(id, "transfer requires rule module", maximum, ctx)?,
-                None,
-            ));
-        }
-        if self
-            .organization
-            .actor_has_unbuilt_pioneer_lease(from, &self.factories, ctx)?
-        {
-            return Ok((
-                denied(
-                    id,
-                    "pioneer_lease_escrow_requires_starter_factory_built",
-                    maximum,
-                    ctx,
-                )?,
-                None,
-            ));
-        }
-        ctx.charge_work(
-            24,
-            (2 * size_of::<oasis7_agent_api::world_action::GeoPos>()) as u64,
+        let decision = transfer.admit(
+            ctx,
+            |ctx, id| payer(&self.agents, commanded, id, ctx),
+            |ctx| {
+                self.organization
+                    .actor_has_unbuilt_pioneer_lease(from, &self.factories, ctx)
+            },
+            |ctx, sender, receiver| {
+                ctx.charge_work(
+                    24,
+                    (2 * size_of::<oasis7_agent_api::world_action::GeoPos>()) as u64,
+                )?;
+                let distance =
+                    space_distance_cm(sender.actor.position(), receiver.actor.position());
+                transfer.relation(distance, |bytes| {
+                    ctx.charge_work(1, bytes as u64)?;
+                    Ok(())
+                })
+            },
+            |ctx| self.data_permissions.granted(from, to, ctx),
+            |ctx, sender| sender.amount(&self.agents, from, kind, ctx),
         )?;
-        if space_distance_cm(sender.actor.position(), receiver.actor.position()) > 0 {
-            let reason = RejectReasonParts::AgentsNotCoLocated {
-                agent_id: from,
-                other_agent_id: to,
-            };
-            return Ok((rejection(id, reason, maximum, ctx)?, None));
-        }
-        ctx.charge_work(1, (from.len() + to.len()) as u64)?;
-        let same = from == to;
-        if kind == ResourceKind::Data && !same && !self.data_permissions.granted(from, to, ctx)? {
-            let (note, _fee) = paid_diagnostic::prepare(
-                format_args!(
-                    "data transfer denied: missing access grant owner={from} grantee={to}"
-                ),
-                0,
-                maximum,
-                "resource transfer permission diagnostic",
-                ctx,
-            )?;
-            return Ok((denied(id, &note, maximum, ctx)?, None));
-        }
-        let available = sender.amount(&self.agents, from, kind, ctx)?;
-        if available < amount {
-            let reason = RejectReasonParts::InsufficientResource {
-                agent_id: from,
-                kind: &kind,
-                requested: amount,
+        let reject = |ctx: &mut ControlPageContext<'_, C>, reason| {
+            rejection(id, reason, maximum, ctx).map(|body| (body, None))
+        };
+        let (sender, receiver, available, same) = match decision {
+            Decision::InvalidAmount => {
+                return reject(ctx, RejectReasonParts::InvalidAmount { amount });
+            }
+            Decision::Missing(agent_id) => {
+                return reject(ctx, RejectReasonParts::AgentNotFound { agent_id });
+            }
+            Decision::Denied(note) => return Ok((denied(id, note, maximum, ctx)?, None)),
+            Decision::Distant => {
+                return reject(
+                    ctx,
+                    RejectReasonParts::AgentsNotCoLocated {
+                        agent_id: from,
+                        other_agent_id: to,
+                    },
+                );
+            }
+            Decision::MissingGrant => {
+                let (note, _fee) = paid_diagnostic::prepare(
+                    format_args!(
+                        "data transfer denied: missing access grant owner={from} grantee={to}"
+                    ),
+                    0,
+                    maximum,
+                    "resource transfer permission diagnostic",
+                    ctx,
+                )?;
+                return Ok((denied(id, &note, maximum, ctx)?, None));
+            }
+            Decision::Insufficient(available) => {
+                return reject(
+                    ctx,
+                    RejectReasonParts::InsufficientResource {
+                        agent_id: from,
+                        kind: &kind,
+                        requested: amount,
+                        available,
+                    },
+                );
+            }
+            Decision::Accepted {
+                sender,
+                receiver,
                 available,
-            };
-            return Ok((rejection(id, reason, maximum, ctx)?, None));
-        }
+                same,
+            } => (sender, receiver, available, same),
+        };
         let now = self.clock.time();
         let (remainder, received) = if same {
             (available, None)

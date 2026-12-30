@@ -6,6 +6,68 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl World {
+    pub(super) fn resource_transfer_event(
+        &self,
+        action_id: ActionId,
+        action: &Action,
+    ) -> WorldEventBody {
+        use crate::domains::industrial::resource_transfer_admission::{Decision, Transfer};
+        let transfer = Transfer::from_action(action).expect("matched resource transfer");
+        let Transfer {
+            from,
+            to,
+            kind,
+            amount,
+            ..
+        } = transfer;
+        let decision = transfer
+            .admit(
+                &mut (),
+                |_, id| Ok::<_, std::convert::Infallible>(self.state.agents.get(id)),
+                |_| Ok(self.state.has_unbuilt_pioneer_lease(from)),
+                |_, sender, receiver| {
+                    let distance = space_distance_cm(sender.state.pos, receiver.state.pos);
+                    transfer.relation(distance, |_| Ok(()))
+                },
+                |_| Ok(self.state.has_data_access_permission(from, to)),
+                |_, sender| Ok(sender.state.resources.get(kind)),
+            )
+            .unwrap_or_else(|never| match never {});
+        let reason = match decision {
+            Decision::InvalidAmount => RejectReason::InvalidAmount { amount },
+            Decision::Missing(id) => RejectReason::AgentNotFound {
+                agent_id: id.into(),
+            },
+            Decision::Denied(note) => RejectReason::RuleDenied {
+                notes: vec![note.into()],
+            },
+            Decision::Distant => RejectReason::AgentsNotCoLocated {
+                agent_id: from.into(),
+                other_agent_id: to.into(),
+            },
+            Decision::MissingGrant => RejectReason::RuleDenied {
+                notes: vec![format!(
+                    "data transfer denied: missing access grant owner={from} grantee={to}"
+                )],
+            },
+            Decision::Insufficient(available) => RejectReason::InsufficientResource {
+                agent_id: from.into(),
+                kind,
+                requested: amount,
+                available,
+            },
+            Decision::Accepted { .. } => {
+                return WorldEventBody::Domain(DomainEvent::ResourceTransferred {
+                    from_agent_id: from.into(),
+                    to_agent_id: to.into(),
+                    kind,
+                    amount,
+                });
+            }
+        };
+        WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
+    }
+
     #[cfg(test)]
     #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn action_to_event_economy(
@@ -28,88 +90,8 @@ impl World {
             return Ok(WorldEventBody::Domain(event));
         }
         match action {
-            Action::EmitResourceTransfer {
-                from_agent_id,
-                to_agent_id,
-                kind,
-                amount,
-            } => {
-                if *amount <= 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InvalidAmount { amount: *amount },
-                    }));
-                }
-                let Some(from_cell) = self.state.agents.get(from_agent_id) else {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: from_agent_id.clone(),
-                        },
-                    }));
-                };
-                let Some(to_cell) = self.state.agents.get(to_agent_id) else {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: to_agent_id.clone(),
-                        },
-                    }));
-                };
-                if self.state.has_unbuilt_pioneer_lease(from_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![
-                                "pioneer_lease_escrow_requires_starter_factory_built".into(),
-                            ],
-                        },
-                    }));
-                }
-                let distance_cm = space_distance_cm(from_cell.state.pos, to_cell.state.pos);
-                if distance_cm > 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentsNotCoLocated {
-                            agent_id: from_agent_id.clone(),
-                            other_agent_id: to_agent_id.clone(),
-                        },
-                    }));
-                }
-                if *kind == ResourceKind::Data
-                    && from_agent_id != to_agent_id
-                    && !self
-                        .state
-                        .has_data_access_permission(from_agent_id, to_agent_id)
-                {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "data transfer denied: missing access grant owner={} grantee={}",
-                                from_agent_id, to_agent_id
-                            )],
-                        },
-                    }));
-                }
-                let available = from_cell.state.resources.get(*kind);
-                if available < *amount {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InsufficientResource {
-                            agent_id: from_agent_id.clone(),
-                            kind: *kind,
-                            requested: *amount,
-                            available,
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(DomainEvent::ResourceTransferred {
-                    from_agent_id: from_agent_id.clone(),
-                    to_agent_id: to_agent_id.clone(),
-                    kind: *kind,
-                    amount: *amount,
-                }))
+            Action::EmitResourceTransfer { .. } => {
+                Ok(self.resource_transfer_event(action_id, action))
             }
             Action::CollectData {
                 collector_agent_id,

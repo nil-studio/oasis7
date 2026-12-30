@@ -343,34 +343,7 @@ impl World {
                     },
                 }))
             }
-            Action::TransferResource {
-                from_agent_id,
-                to_agent_id,
-                ..
-            } => {
-                if !self.state.agents.contains_key(from_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: from_agent_id.clone(),
-                        },
-                    }));
-                }
-                if !self.state.agents.contains_key(to_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: to_agent_id.clone(),
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec!["transfer requires rule module".to_string()],
-                    },
-                }))
-            }
+            Action::TransferResource { .. } => Ok(self.resource_transfer_event(action_id, action)),
             Action::RedeemPower {
                 node_id,
                 target_agent_id,
