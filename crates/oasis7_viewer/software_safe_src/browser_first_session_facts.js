@@ -38,6 +38,15 @@ export function firstSessionFacts(observation, agentId) {
   hasGrant: (object, action, minimum = 0) => grants.some((authorization) => authorization.grant.object_id === object
    && authorization.grant.action_kinds.includes(action) && authorization.remaining_units >= minimum),
   pendingBuild: claim && Object.values(state?.pending_factory_builds ?? {}).find((job) => job.factory_id === claim.factory_id || job.spec?.factory_id === claim.factory_id),
+  pendingRecipe: claim && Object.values(state?.pending_recipe_jobs ?? {}).find((job) =>
+   job.factory_id === claim.factory_id
+   && (!job.requester_agent_id || job.requester_agent_id === agentId)
+   && (!job.recipe_id || job.recipe_id === claim.recipe_id)),
+  committedFirstBatch: Boolean(claim && (observation.actionOriginals ?? []).some((item) =>
+   item?.state === "committed"
+   && item.selection?.kind === "first_production"
+   && item.selection.factory === claim.factory_id
+   && item.selection.recipe === claim.recipe_id)),
  };
 }
 
@@ -57,12 +66,14 @@ export function firstSessionSupplySummary(facts) {
   ? heldStarterKinds.filter((kind) => (facts?.inputMaterials?.[kind] ?? 0) <= 0)
   : heldStarterKinds;
  const hasFactoryStock = Object.values(facts?.inputMaterials ?? {}).some((value) => Number(value) > 0);
- const supplied = Boolean(facts?.first || (facts?.factory && hasFactoryStock && unstockedHeldKinds.length === 0));
+ const batchAdmitted = Boolean(!facts?.first && (facts?.pendingRecipe || facts?.committedFirstBatch));
+ const supplied = Boolean(facts?.first || batchAdmitted || (facts?.factory && hasFactoryStock && unstockedHeldKinds.length === 0));
  return {
   claimedKinds,
   heldStarterKinds,
   unstockedHeldKinds,
   hasFactoryStock,
+  batchAdmitted,
   supplied,
   suggestedTransferKind: unstockedHeldKinds[0] || heldStarterKinds[0] || "",
  };
@@ -130,6 +141,9 @@ function isRejectedCleanup(pending) {
   && pending.originalStates.every((value) => ["rejected", "expired"].includes(value)));
 }
 
+const isTerminalOriginalState = (value) => ["committed", "rejected", "expired"].includes(value);
+const isUnresolvedOriginalState = (value) => Boolean(value && !isTerminalOriginalState(value));
+
 export function firstSessionWorkspaceState({
  facts = null,
  state = null,
@@ -183,7 +197,7 @@ export function firstSessionWorkspaceState({
  else if (!facts) stage = "loading_facts";
  else if (!claim) stage = anyEligibleSite ? "claim_starter" : "no_eligible_site";
  else if (!facts.factory) stage = facts.pendingBuild ? "build_admitted" : "build_smelter";
- else if (!facts.first) stage = supply.supplied ? "ready_first_batch" : "supply_inputs";
+ else if (!facts.first) stage = supply.batchAdmitted ? "batch_admitted" : supply.supplied ? "ready_first_batch" : "supply_inputs";
  else stage = "first_settled";
 
  const anchor = {
@@ -202,8 +216,26 @@ export function firstSessionWorkspaceState({
  const openPreviews = facts?.openPreviews ?? [];
  const unresolvedPreview = openPreviews.find((item) => item.hasOriginal && !isRejectedCleanup(item));
  const activePreviewLock = openPreviews[0] || null;
+ const actionOriginals = facts?.actionOriginals ?? [];
+ const unresolvedActionOriginal = actionOriginals.find((item) => isUnresolvedOriginalState(item?.state));
+ const trackedOriginal = state?.originalOperationId
+  ? actionOriginals.find((item) => item.operationId === state.originalOperationId) || null
+  : null;
+ const recoveredSessionClear = Boolean(
+  facts
+  && !unresolvedActionOriginal
+  && !unresolvedPreview
+  && ["ready", "formal_bound", "inspected"].includes(state?.phase)
+  && !state?.code,
+ );
+ const effectiveSubmissionState = trackedOriginal?.state
+  ?? (recoveredSessionClear && isUnresolvedOriginalState(state?.submissionState)
+   ? null
+   : state?.submissionState ?? null);
  const hasUnknownOriginal = UNKNOWN_ORIGINAL_CODES.has(error)
-  || ["unknown", "pending"].includes(state?.submissionState)
+  || UNKNOWN_ORIGINAL_CODES.has(state?.code)
+  || isUnresolvedOriginalState(effectiveSubmissionState)
+  || Boolean(unresolvedActionOriginal)
   || Boolean(unresolvedPreview);
  const ownStagedPreview = Boolean(
   !setupOnly
@@ -289,7 +321,10 @@ export function firstSessionWorkspaceState({
    nextKind = "review_build_quote";
   }
  } else if (!facts.first) {
-  if (supply.unstockedHeldKinds.length > 0) {
+  if (supply.batchAdmitted) {
+   blockerKind = "batch_admitted_pending_settlement";
+   nextKind = "wait_first_batch_settlement";
+  } else if (supply.unstockedHeldKinds.length > 0) {
    if (!facts.canTransfer) {
     blockerKind = "supply_location_unmatched";
     nextKind = "read_resources_and_jobs";
@@ -306,9 +341,6 @@ export function firstSessionWorkspaceState({
   } else if (authority.schedule.state !== "active") {
    blockerKind = authority.schedule.state === "revoke_required" ? "schedule_grant_revoke_required" : "schedule_grant_missing";
    nextKind = "review_schedule_authority";
-  } else if (state?.submissionState === "committed") {
-   blockerKind = "batch_admitted_pending_settlement";
-   nextKind = "wait_first_batch_settlement";
   } else {
    blockerKind = "first_batch_not_submitted";
    nextKind = "review_first_batch_quote";
@@ -318,5 +350,5 @@ export function firstSessionWorkspaceState({
   nextKind = "choose_post_settlement_step";
  }
 
- return { anchor, supply, authority, anyEligibleSite, eligibleSite, blockerKind, nextKind };
+ return { anchor, supply, authority, anyEligibleSite, eligibleSite, effectiveSubmissionState, blockerKind, nextKind };
 }

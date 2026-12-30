@@ -269,6 +269,7 @@ export function BrowserFirstSessionPane(props) {
   if (stage === "build_admitted") return tr("建造已受理，待世界结算", "Build admitted · awaiting settlement");
   if (stage === "build_smelter") return tr("场地已就位，待建造冶炼厂", "Site claimed · smelter unbuilt");
   if (stage === "supply_inputs") return tr("冶炼厂已建成，待补齐厂内原料", "Smelter built · inputs needed in factory");
+  if (stage === "batch_admitted") return tr("首产已受理，待世界结算", "First batch admitted · awaiting settlement");
   if (stage === "ready_first_batch") return tr("首厂准备就绪（尚未结算产出）", "Factory ready (no product settled yet)");
   if (stage === "first_settled") return tr("首批产出已结算", "First batch settled");
   return tr("读取中", "Reading");
@@ -486,7 +487,7 @@ export function BrowserFirstSessionPane(props) {
       <Show when={choice() === "inspect"}><p>{tr("核对上方两处材料账本、电力和权限余量。原件待确认时只查回执；材料不足时自行决定补哪种、多少。", "Inspect both material ledgers, electricity and authority remaining. Look up unresolved originals. If materials are short, choose which inputs and amounts to supply.")}</p></Show>
      </Show>
      <Show when={!facts()?.first || choice() === "produce"}>
-      <button type="button" disabled={actionDisabled()} onClick={() => void act(async () => {
+      <button type="button" disabled={actionDisabled() || Boolean(!facts()?.first && workspace().supply.batchAdmitted)} onClick={() => void act(async () => {
        if (!facts().hasGrant(facts().claim.factory_id, "ScheduleRecipe", 8)) grant(facts().claim.factory_id, "ScheduleRecipe", 8);
        else await quote("schedule");
       })}>{tr("核对单批权限与完整报价", "Review one-batch authority and full quote")}</button>
@@ -521,7 +522,7 @@ export function BrowserFirstSessionPane(props) {
     <label><input type="checkbox" checked={consent()} disabled={actionDisabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{delegateBatch() ? (deviceModel() ? tr("我确认这份报价及当前任务；仅使用已安装设备模型，消耗设备资源", "I confirm this quote and current task; use only installed on-device model resources") : tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account")) : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
     <button type="button" disabled={actionDisabled() || !consent()} onClick={() => void executePreview()}>{delegateBatch() ? tr("让 Agent 只代办这一批", "Let the Agent handle only this batch") : tr("由我提交这次操作", "Submit this action myself")}</button>
    </Show>
-   <Show when={state()?.submissionState}><p role="status">{tr("请求结果", "Request result")}: {({ committed: tr("已确认", "Confirmed"), rejected: tr("已拒绝", "Rejected"), expired: tr("已过期", "Expired"), pending: tr("待确认", "Pending"), unknown: tr("未知，需查询原件", "Unknown; look up the original") })[state()?.submissionState] || tr("待核对", "Unverified")} · {state()?.agentDelegated ? tr("已调用模型的 Agent 代办", "Agent work after model invocation") : tr("玩家直接操作", "Direct player action")}<br />{tr("请求确认后，继续以上方世界事实核对建成或产出。", "After request confirmation, check the world facts above for construction or product settlement.")}</p></Show>
+   <Show when={workspace().effectiveSubmissionState}><p role="status">{tr("请求结果", "Request result")}: {({ committed: tr("已确认", "Confirmed"), rejected: tr("已拒绝", "Rejected"), expired: tr("已过期", "Expired"), pending: tr("待确认", "Pending"), unknown: tr("未知，需查询原件", "Unknown; look up the original") })[workspace().effectiveSubmissionState] || tr("待核对", "Unverified")} · {state()?.agentDelegated ? tr("已调用模型的 Agent 代办", "Agent work after model invocation") : tr("玩家直接操作", "Direct player action")}<br />{tr("请求确认后，继续以上方世界事实核对建成或产出。", "After request confirmation, check the world facts above for construction or product settlement.")}</p></Show>
    <Show when={state()?.modelNote}><p>{tr("Agent 的判断（建议，结果以世界事实为准）", "Agent assessment (advice; world facts determine the result)")}: {state()?.modelNote}</p></Show>
   </Show>
   <Show when={error()}><p role="alert">{guidance(error())}</p></Show>

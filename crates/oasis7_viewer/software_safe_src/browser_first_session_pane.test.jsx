@@ -289,6 +289,7 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
   const authorizations = [];
   const observation = {
    openPreviews: [],
+   actionOriginals: [],
    owner: {
     logical_tick: 5,
     view: {
@@ -329,6 +330,7 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
       material_ledgers: { "agent:agent": {}, "site:site": {} },
       factories: {},
       pending_factory_builds: {},
+      pending_recipe_jobs: {},
       agent_location_authorities: { agent: { active: true, agent_id: "agent", location_id: "location" } },
       factory_site_authorities: { site: { active: true, chunk_ready: true, site_id: "site", location_id: "location", owner_agent_id: "agent" } },
       location_anchors: { location: { active: true, location_id: "location" } },
@@ -376,8 +378,10 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
       remaining_units: limit,
      });
     }
+    setState((old) => ({ ...old, phase: "ready", code: null, agentDelegated: false }));
    }),
-   directAction: vi.fn(async ({ selection: chosen, contextOperationId }) => {
+   directAction: vi.fn(async ({ permitId, selection: chosen, contextOperationId }) => {
+    const opId = `${contextOperationId ?? `direct:${permitId}`}:action`;
     if (contextOperationId) {
      observation.openPreviews = observation.openPreviews.filter((item) => item.contextOperationId !== contextOperationId);
     }
@@ -398,8 +402,24 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
       transferGrant.remaining_units -= 1;
      }
     } else if (chosen.kind === "first_production") {
-     setState((old) => ({ ...old, submissionState: "committed", agentDelegated: false, originalOperationId: "prod-op-1" }));
+     observation.world.view.state.pending_recipe_jobs = {
+      job_42: { factory_id: "factory", requester_agent_id: "agent", recipe_id: "recipe.smelter.iron_ingot" },
+     };
+     const scheduleGrant = authorizations.find(({ grant }) =>
+      !grant.revoked && grant.object_id === "factory" && grant.action_kinds.includes("ScheduleRecipe"));
+     if (scheduleGrant) {
+      scheduleGrant.spent_units += 8;
+      scheduleGrant.remaining_units -= 8;
+     }
     }
+    observation.actionOriginals.push({
+     selection: chosen,
+     mode: "direct",
+     operationId: opId,
+     state: "committed",
+     modelInvoked: false,
+    });
+    setState((old) => ({ ...old, phase: "settled", submissionState: "committed", agentDelegated: false, originalOperationId: opId }));
    }),
    starterClaim: vi.fn(async () => ({
     type: "WorldRule",
@@ -510,12 +530,15 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
    }
   }
 
-  // 4. Preparation ready != settled output: staged batch quote routes to confirm_production_quote, and Confirmed receipt keeps Step 4 current.
+  // 4. Preparation ready != settled output: committed TransferMaterial status must not masquerade as admitted production before quoting.
   expect(screen.getByTestId("first-session-anchor-badge")).toHaveTextContent("Factory ready (no product settled yet)");
   await clickEnabled("button", "Review one-batch authority and full quote");
   await clickEnabled("checkbox", "I confirm this exact object, scope and action");
   await clickEnabled("button", "Submit this player operation");
   await waitFor(() => expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent("Batch schedule right: Active (8/8)"));
+  expect(anchor).toHaveAttribute("data-workspace-stage", "ready_first_batch");
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("first iron-ingot batch quote has not been reviewed and submitted yet");
+  expect(screen.getByTestId("first-session-next-commitment")).toHaveTextContent("inspect the authenticated 1-batch iron-ingot quote");
 
   await clickEnabled("button", "Review one-batch authority and full quote");
   await waitFor(() => expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("An authenticated quote is staged"));
@@ -525,10 +548,14 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
 
   await waitFor(() => {
    expect(screen.getByText(/Request result: Confirmed/)).toBeVisible();
+   expect(anchor).toHaveAttribute("data-workspace-stage", "batch_admitted");
    expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("request confirmation is not product settlement");
   });
+  expect(screen.getByTestId("first-session-anchor-badge")).toHaveTextContent("First batch admitted · awaiting settlement");
+  expect(screen.getByRole("button", { name: "Review one-batch authority and full quote" })).toBeDisabled();
   expect(screen.queryByText(/First product settled by the world/)).toBeNull();
   const postSubmitItems = Array.from(screen.getByTestId("first-session-progress-rail").querySelectorAll("li"));
+  expect(postSubmitItems[2]).toHaveAttribute("data-step-state", "done");
   expect(postSubmitItems[3]).toHaveAttribute("data-step-state", "current");
   expect(driver.start).not.toHaveBeenCalled();
  });
@@ -647,13 +674,38 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
   expect(unknownWs.nextKind).toBe("lookup_original_readonly");
  });
 
- it("locks ready-mode quote and mutation buttons while submissionState is unknown", async () => {
+ it("locks ready-mode quote and mutation buttons while an original is unknown, then unlocks once recovery reconciles it", async () => {
   const f = fixture();
   const quoteBtn = await screen.findByRole("button", { name: "Review one-batch authority and full quote" });
   await waitFor(() => expect(quoteBtn).toBeEnabled());
-  f.setState({ ready: true, phase: "paused", submissionState: "unknown", fence });
-  await waitFor(() => expect(quoteBtn).toBeDisabled());
+  f.observation.actionOriginals = [
+   { operationId: "direct:op-1:action", mode: "direct", selection, state: "unknown", modelInvoked: false },
+  ];
+  f.setState({
+   ready: true,
+   phase: "paused",
+   code: "original_result_requires_recovery",
+   originalOperationId: "direct:op-1:action",
+   submissionState: "unknown",
+   fence,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Read current resources and jobs" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Read current resources and jobs" })).toBeEnabled());
+  expect(quoteBtn).toBeDisabled();
   expect(screen.getByRole("button", { name: "Review material transfer" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Read current resources and jobs" })).toBeEnabled();
+
+  // session.recover() + session.prepare() updates the journal original to rejected and restores phase="ready"/code=null while leaving stale submissionState="unknown" on status.
+  f.observation.actionOriginals[0].state = "rejected";
+  f.setState({
+   ready: true,
+   phase: "ready",
+   code: null,
+   originalOperationId: "direct:op-1:action",
+   submissionState: "unknown",
+   fence,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Read current resources and jobs" }));
+  await waitFor(() => expect(quoteBtn).toBeEnabled());
+  expect(screen.getByText(/Request result: Rejected/)).toBeVisible();
  });
 });
