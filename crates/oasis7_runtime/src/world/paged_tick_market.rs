@@ -407,30 +407,20 @@ where
         let (Some(listing), Some(bids)) = (book.listing, book.bids) else {
             return Ok(None);
         };
-        let mut best: Option<&Bid> = None;
-        for bid in bids {
-            ctx.charge_work(7, bid.bidder_agent_id.len() as u64)?;
-            if bid.bidder_agent_id == listing.seller_agent_id
-                || bid.price_kind != listing.price_kind
-                || bid.price_amount < listing.price_amount
-            {
-                continue;
-            }
-            let Some(buyer) = payer(&self.agents, stocks, &bid.bidder_agent_id, ctx)? else {
-                continue;
-            };
-            if buyer.amount(&self.agents, &bid.bidder_agent_id, listing.price_kind, ctx)?
-                < listing.price_amount
-            {
-                continue;
-            }
-            if best.is_none_or(|other| {
-                bid.price_amount > other.price_amount
-                    || (bid.price_amount == other.price_amount && bid.order_id < other.order_id)
-            }) {
-                best = Some(bid);
-            }
-        }
+        let best = listing.matching_bid(
+            bids,
+            ctx,
+            |ctx, bid| {
+                ctx.charge_work(7, bid.bidder_agent_id.len() as u64)?;
+                Ok::<_, PagedActionError>(())
+            },
+            |ctx, bidder, kind| {
+                let Some(buyer) = payer(&self.agents, stocks, bidder, ctx)? else {
+                    return Ok(None);
+                };
+                Ok(Some(buyer.amount(&self.agents, bidder, kind, ctx)?))
+            },
+        )?;
         best.map(|bid| {
             sale(
                 key,
