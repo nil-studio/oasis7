@@ -51,7 +51,7 @@ function resolveSnapshotLocationDisplayName(rawId, locale) {
 
 function formatTickBadgeText(rawTick, locale) {
   const tickNum = Number(rawTick || 0);
-  return core.isLocaleZh(locale) ? `世界 Tick ${tickNum}` : `tick=${tickNum}`;
+  return core.isLocaleZh(locale) ? `世界 Tick ${tickNum}` : `Tick ${tickNum}`;
 }
 
 function chatEntryTitle(entry, locale) {
@@ -74,18 +74,18 @@ function chatEntryCardClass(entry) {
 }
 
 function chatEntryMeta(entry, locale) {
+  const tickText = formatTickBadgeText(entry.tick, locale);
   if (!core.isLocaleZh(locale)) {
     if (entry.source === "error") {
-      const code = entry.code ? ` · code=${entry.code}` : "";
-      return `${entry.speaker || "runtime"}${code} · tick=${Number(entry.tick || 0)}`;
+      const code = entry.code ? ` · Code: ${entry.code}` : "";
+      return `${entry.speaker || "runtime"}${code} · ${tickText}`;
     }
     const speaker = entry.speaker || entry.playerId || "unknown speaker";
-    const location = entry.locationId || "unknown location";
-    return `${speaker} · ${location} · tick=${Number(entry.tick || 0)}`;
+    const location = resolveSnapshotLocationDisplayName(entry.locationId, locale);
+    return `${speaker} · ${location} · ${tickText}`;
   }
-  const tickText = formatTickBadgeText(entry.tick, locale);
   if (entry.source === "error") {
-    const code = entry.code ? ` · code=${entry.code}` : "";
+    const code = entry.code ? ` · 状态码：${entry.code}` : "";
     return `${entry.speaker || "runtime"}${code} · ${tickText}`;
   }
   let speaker = entry.speaker || entry.playerId || "未知发言者";
@@ -350,7 +350,7 @@ export function PixelWorldFocusCommandSurface(props) {
         <div class="badge-row focus-command-status-pills">
           <span class="badge badge--accent sr-only">{tr(locale(), "当前交互目标", "Current Target")}</span>
           <Show when={bindingBadgeLabel()}>
-            <span class="badge" title={binding()?.playerId ? `boundPlayer=${binding().playerId}` : undefined}>{bindingBadgeLabel()}</span>
+            <span class="badge" title={binding()?.playerId ? tr(locale(), `归属账号：${binding().playerId}`, `Owner: ${binding().playerId}`) : undefined}>{bindingBadgeLabel()}</span>
           </Show>
           <span class={chatCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
             {chatCapability().enabled ? tr(locale(), "聊天可用", "Chat Ready") : tr(locale(), "聊天受限", "Chat Limited")}
@@ -478,7 +478,7 @@ export function PixelWorldFocusCommandSurface(props) {
                   <div class="badge-row">
                     <span class={chatFeedbackDisplay().badgeClass}>{chatFeedbackDisplay().label}</span>
                     <Show when={chatFeedbackDisplay().code}>
-                      <span class="badge">{`code=${chatFeedbackDisplay().code}`}</span>
+                      <span class="badge">{tr(locale(), `状态码：${chatFeedbackDisplay().code}`, `Code: ${chatFeedbackDisplay().code}`)}</span>
                     </Show>
                   </div>
                   <div class="feedback-summary">{chatFeedbackDisplay().summary}</div>
