@@ -161,46 +161,63 @@ fn multi_stage_paged_port_routes_by_descriptor_and_rejects_unknown() {
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-#[test]
-fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
-    use crate::world::{
-        paged_actions::commands::authorization::tick::rule_plan::tests::{
-            raw_worker, with_installed_worker,
-        },
-        paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
-        rule_plan_stage_dispatch::StageLogicalLedger,
-        rules::transit_loss_rule_adapter::tests::paid_worker::{FrozenBatchCase, paid_batches},
-    };
-    use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, SinkPort};
-    use std::sync::atomic::AtomicBool;
-
-    struct Terminal<F>(F);
-    impl<F> SinkPort for Terminal<F>
-    where
-        F: FnMut(&ExecutionBinding, &RuleDescriptorRefV1, &FrozenRows) -> Result<(), PortError>,
-    {
-        fn stage(
-            &mut self,
-            binding: &ExecutionBinding,
-            sink: &RuleDescriptorRefV1,
-            rows: &FrozenRows,
-        ) -> Result<(), PortError> {
-            (self.0)(binding, sink, rows)
-        }
+mod paid_tail {
+    use super::*;
+    #[test]
+    fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
+        check_paged_paid_tail(1, 1, false);
     }
 
-    with_installed_worker(|memory, file| {
-        let stop = AtomicBool::new(false);
-        let mut worker = raw_worker(file, &stop);
-        worker.limits.max_output_bytes = 65_536;
-        let world = world_with_due_jobs();
-        let native = world.prepare_due_material_transits_at(10);
-        let (owner, pages) = bootstrap_paged_owner(world, memory);
-        let before = owner.roots().clone();
-        let world = &owner.state().world;
-        let height = world.journal.events.len();
-        let baseline = memory.used();
-        for (consumed, events) in [(2, 1), (1, 2), (1, 1)] {
+    #[test]
+    fn paged_paid_tail_rolls_back_when_one_call_is_missing() {
+        check_paged_paid_tail(2, 1, true);
+    }
+
+    #[test]
+    fn paged_paid_tail_rolls_back_when_one_original_event_is_missing() {
+        check_paged_paid_tail(1, 2, true);
+    }
+
+    // Each case owns its worker and private frame. Keep both batches in one
+    // execution so the failure cases must discard the verified first receipt.
+    fn check_paged_paid_tail(consumed: u64, events: u64, fail: bool) {
+        use crate::world::{
+            paged_actions::commands::authorization::tick::rule_plan::tests::{
+                raw_worker, with_installed_worker,
+            },
+            paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
+            rule_plan_stage_dispatch::StageLogicalLedger,
+            rules::transit_loss_rule_adapter::tests::paid_worker::{FrozenBatchCase, paid_batches},
+        };
+        use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, SinkPort};
+        use std::sync::atomic::AtomicBool;
+
+        struct Terminal<F>(F);
+        impl<F> SinkPort for Terminal<F>
+        where
+            F: FnMut(&ExecutionBinding, &RuleDescriptorRefV1, &FrozenRows) -> Result<(), PortError>,
+        {
+            fn stage(
+                &mut self,
+                binding: &ExecutionBinding,
+                sink: &RuleDescriptorRefV1,
+                rows: &FrozenRows,
+            ) -> Result<(), PortError> {
+                (self.0)(binding, sink, rows)
+            }
+        }
+
+        with_installed_worker(|memory, file| {
+            let stop = AtomicBool::new(false);
+            let mut worker = raw_worker(file, &stop);
+            worker.limits.max_output_bytes = 65_536;
+            let world = world_with_due_jobs();
+            let native = world.prepare_due_material_transits_at(10);
+            let (owner, pages) = bootstrap_paged_owner(world, memory);
+            let before = owner.roots().clone();
+            let world = &owner.state().world;
+            let height = world.journal.events.len();
+            let baseline = memory.used();
             {
                 let mut sink = pages.clone();
                 let mut q = quota();
@@ -250,7 +267,6 @@ fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
                 let ticket = ledger.reserve(usage).unwrap();
                 ledger.settle(ticket, usage).unwrap();
                 let prefix = ledger.accounting();
-                let fail = consumed == 2 || events == 2;
                 let case = FrozenBatchCase {
                     binding,
                     time: frame.clock.time(),
@@ -292,6 +308,6 @@ fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
             assert_eq!(owner.roots(), &before);
             assert_eq!(world.journal.events.len(), height);
             assert_eq!(memory.used(), baseline);
-        }
-    });
+        });
+    }
 }
