@@ -70,36 +70,19 @@ pub(super) fn signed_discovery_peer_record(
     let peer_id = PeerId::from(keypair.public());
     sign_peer_record(
         &PeerRecord {
-            peer_id: peer_id.to_string(),
-            node_id: format!("node-{peer_id}"),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
             direct_addrs: vec!["/ip4/127.0.0.1/udp/4103/quic-v1".to_string()],
-            hole_punch_addrs: Vec::new(),
-            relay_addrs: Vec::new(),
             discovery_sources,
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms,
-            ttl_ms: 60_000,
+            ..crate::base_peer_record(
+                peer_id.to_string(),
+                format!("node-{peer_id}"),
+                "world-a".to_string(),
+                "network-a".to_string(),
+                published_at_ms,
+            )
         },
         keypair,
     )
     .expect("sign discovery peer record")
-}
-
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for condition: {what}");
 }
 
 fn has_missing_peer_record_issue(health: &PeerManagerPeerHealth) -> bool {
@@ -550,7 +533,7 @@ fn request_uses_swarm_connected_peers_when_snapshot_is_empty() {
         },
         ..Libp2pNetworkConfig::default()
     });
-    wait_until("listener addr", deadline(), || {
+    crate::wait_until("listener addr", deadline(), || {
         !listener.listening_addrs().is_empty()
     });
     listener
@@ -581,7 +564,7 @@ fn request_uses_swarm_connected_peers_when_snapshot_is_empty() {
         },
         ..Libp2pNetworkConfig::default()
     });
-    wait_until("dialer connected", deadline(), || {
+    crate::wait_until("dialer connected", deadline(), || {
         dialer.connected_peers().contains(&listener.peer_id())
     });
     dialer
@@ -590,7 +573,7 @@ fn request_uses_swarm_connected_peers_when_snapshot_is_empty() {
         .expect("lock connected peers")
         .clear();
 
-    wait_until("request uses swarm connection", deadline(), || match dialer
+    crate::wait_until("request uses swarm connection", deadline(), || match dialer
         .request("/aw/test/snapshot-empty-request/1.0.0", b"ping")
     {
         Ok(response) => response == b"ping-ok".to_vec(),
@@ -598,7 +581,7 @@ fn request_uses_swarm_connected_peers_when_snapshot_is_empty() {
         Err(err) => panic!("unexpected request error: {err:?}"),
     });
 
-    wait_until(
+    crate::wait_until(
         "provider request uses swarm connection",
         deadline(),
         || match dialer.request_with_providers(
@@ -936,22 +919,14 @@ fn active_transport_path_from_endpoint_keeps_unsigned_ephemeral_tcp_port_distinc
     let peer_id = PeerId::random();
     let signed = sign_peer_record(
         &PeerRecord {
-            peer_id: peer_id.to_string(),
-            node_id: "node-a".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
             direct_addrs: vec!["/ip4/39.104.205.67/tcp/5612".to_string()],
-            hole_punch_addrs: Vec::new(),
-            relay_addrs: Vec::new(),
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 77,
-            ttl_ms: 60_000,
+            ..crate::base_peer_record(
+                peer_id.to_string(),
+                "node-a".to_string(),
+                "world-a".to_string(),
+                "network-a".to_string(),
+                77,
+            )
         },
         &Keypair::generate_ed25519(),
     )

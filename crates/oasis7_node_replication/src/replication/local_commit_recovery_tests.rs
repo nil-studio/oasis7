@@ -1,6 +1,6 @@
 use super::*;
 
-fn decision(height: u64) -> PosDecision {
+fn committed_decision(height: u64) -> PosDecision {
     PosDecision {
         height,
         slot: height,
@@ -31,9 +31,9 @@ fn fixture_with_proposer(
         .with_signing_keypair(private, public)
         .unwrap();
     let mut runtime = ReplicationRuntime::new(&config, "node-a").unwrap();
-    let mut first = decision(1);
+    let mut first = committed_decision(1);
     first.proposer_id = proposer.into();
-    let mut second = decision(2);
+    let mut second = committed_decision(2);
     second.proposer_id = proposer.into();
     runtime
         .build_local_commit_message("node-a", "world-a", 1000, &first, None, None)

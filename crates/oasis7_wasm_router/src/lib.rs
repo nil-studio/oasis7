@@ -5,17 +5,15 @@ mod preparation;
 mod preparation_profile;
 
 pub use preparation_profile::{
-    PREPARE_PROFILE_FINGERPRINT, PreparePhaseAllocation, ProfileError, prepare_phase_allocation,
+    PREPARE_PROFILE_FINGERPRINT, ProfileError, prepare_phase_allocation,
 };
 
 pub use preparation::{
-    OwnedPreparedSubscriptions, OwnedRouterDiagnostic, PreparationHooks, PreparationResult,
-    PrepareFailure, PrepareLayout, RegexPreparationFailure, RouterWork,
-    prepare_subscriptions_with_hooks, prepared_module_subscribes_to_action_with_hooks,
+    OwnedRouterDiagnostic, PreparationHooks, PrepareFailure, PrepareLayout,
+    RegexPreparationFailure, RouterWork, prepare_subscriptions_with_hooks,
+    prepared_module_subscribes_to_action_with_hooks,
     prepared_module_subscribes_to_event_with_hooks,
 };
-
-pub use bounded::{BoundedRouterErrorV1, RouterWorkV1, pre_action_matches_serialized_bounded_v1};
 
 #[cfg(test)]
 use filtering::ruleset_matches;

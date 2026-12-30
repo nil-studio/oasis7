@@ -19,6 +19,7 @@ Checks:
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import json
 import re
 import subprocess
@@ -44,6 +45,37 @@ TIER_FULL_REASON_RE = re.compile(
 )
 NEGATIVE_TIMEOUT_REASON_RE = re.compile(
     r"^//(?![/!])\s*(?:negative_timeout|keep\(\s*tight_timeout\s*\))\s*:\s*(?P<reason>\S.*)$"
+)
+
+KEEP_ANY_ERR_RE = re.compile(
+    r"^//(?![/!])\s*keep\(\s*any_err\s*\)\s*:\s*(?P<reason>\S.*)$"
+)
+ASSERT_MACRO_HEAD_RE = re.compile(
+    r"\b(?P<macro>(?:debug_|prop_)?assert(?:_eq|_ne)?)\s*!\s*(?P<open>[(\[{])"
+)
+SECURITY_CONSENSUS_CRATES = frozenset(
+    {
+        "oasis7_bft_protocol",
+        "oasis7_cas",
+        "oasis7_consensus",
+        "oasis7_consensus_membership",
+        "oasis7_consensus_tendermint",
+        "oasis7_custody_core",
+        "oasis7_formal_bft",
+        "oasis7_formal_protocol",
+        "oasis7_local_signer",
+        "oasis7_node_types",
+        "oasis7_protected_bft",
+        "oasis7_secure_envelope",
+        "oasis7_signer_protocol",
+    }
+)
+SECURITY_RUNTIME_PATH_TOKENS = (
+    "capability_authorization",
+    "permission",
+    "authority",
+    "service_admission",
+    "rules_enforcement",
 )
 
 QUALIFIED_TEMP_DIR_CALL_RE = re.compile(
@@ -796,6 +828,36 @@ def _has_valid_negative_timeout_reason(candidates: list[str]) -> bool:
             return True
     return False
 
+def _load_tier_and_assertions_module():
+    mod_path = Path(__file__).resolve().with_name("check-rust-hygiene-tier-and-assertions.py")
+    spec = importlib.util.spec_from_file_location("_check_rust_hygiene_tier_and_assertions", mod_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_TIER_ASSERT_MOD = _load_tier_and_assertions_module()
+is_security_consensus_test_scope = _TIER_ASSERT_MOD.is_security_consensus_test_scope
+_is_exclusive_test_tier_full_gate = _TIER_ASSERT_MOD._is_exclusive_test_tier_full_gate
+_find_weak_is_err_assertions = _TIER_ASSERT_MOD._find_weak_is_err_assertions
+
+
+def _has_valid_any_err_keep(candidates: list[str]) -> bool:
+    return _TIER_ASSERT_MOD._has_valid_any_err_keep(candidates, _is_meaningful_reason)
+
+
+def check_workspace_test_tier_full_ledger(repo_root: Path) -> list[str]:
+    return _TIER_ASSERT_MOD.check_workspace_test_tier_full_ledger_impl(
+        repo_root=repo_root,
+        allowed_categories=ALLOWED_TIER_FULL_CATEGORIES,
+        is_meaningful_reason=_is_meaningful_reason,
+        mask_rust_source=_mask_rust_source_preserve_offsets,
+        offset_to_line=_offset_to_line,
+        candidate_directive_comments=_candidate_directive_comments,
+        has_valid_tier_full_reason=_has_valid_tier_full_reason,
+    )
+
 
 def check_diff_test_hygiene(repo_root: Path, base: str, head: str) -> list[str]:
     """Audit diff-added Rust test constructs (single-line and multiline, comment/literal-masked)."""
@@ -874,6 +936,8 @@ def check_diff_test_hygiene(repo_root: Path, base: str, head: str) -> list[str]:
         file_findings: list[tuple[int, str]] = []
 
         for m_cfg in CFG_TEST_TIER_FULL_RE.finditer(masked_source):
+            if not _is_exclusive_test_tier_full_gate(m_cfg.group(0)):
+                continue
             s_ln = _offset_to_line(newline_offsets, m_cfg.start())
             e_ln = _offset_to_line(newline_offsets, max(m_cfg.start(), m_cfg.end() - 1))
             if not any(ln in added_lines for ln in range(s_ln, e_ln + 1)):
@@ -994,6 +1058,27 @@ def check_diff_test_hygiene(repo_root: Path, base: str, head: str) -> list[str]:
                     "use `oasis7_test_support::{TestLatch, StepGate, poll_until}` or >= 5s (`Duration::from_secs(5)`), or annotate `// negative_timeout: <reason>`.",
                 )
             )
+
+        if is_security_consensus_test_scope(rel_file):
+            for w_start, w_end in _find_weak_is_err_assertions(masked_source):
+                s_ln = _offset_to_line(newline_offsets, w_start)
+                e_ln = _offset_to_line(newline_offsets, max(w_start, w_end - 1))
+                if not any(ln in test_lines for ln in range(s_ln, e_ln + 1)):
+                    continue
+                if not any(ln in added_lines for ln in range(s_ln, e_ln + 1)):
+                    continue
+                directives = _candidate_directive_comments(masked_lines, line_comments, s_ln, e_ln)
+                if _has_valid_any_err_keep(directives):
+                    continue
+                file_findings.append(
+                    (
+                        s_ln,
+                        f"{rel_file}:{s_ln} | RUST_TEST_WEAK_IS_ERR_ASSERTION | "
+                        "Bare `.is_err()` in L0/L1 security/consensus test can mask fixture/setup errors; "
+                        "assert exact error variant/code (e.g. `assert!(matches!(res, Err(ExpectedVariant { .. })))`) "
+                        "or annotate opaque external errors with `// keep(any_err): <reason>`.",
+                    )
+                )
 
         file_findings.sort(key=lambda item: (item[0], item[1]))
         violations.extend(msg for _, msg in file_findings)

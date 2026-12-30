@@ -715,11 +715,11 @@ export function PixelWorldFocusMinimapCard(props) {
             <strong>{selectedName()}</strong>
           </div>
         </Show>
-        <div class="pixel-world-focus-minimap__meta" aria-label={tr(props.locale(), "世界摘要", "World summary")}>
-          <span>{isZh() ? `行动体 ${props.renderState().agents.length}` : `agents=${props.renderState().agents.length}`}</span>
-          <span>{isZh() ? `地点 ${props.renderState().locations.length}` : `targets=${props.renderState().locations.length}`}</span>
-          <span>{isZh() ? `路线 ${props.renderState().links.length}` : `routes=${props.renderState().links.length}`}</span>
-          <span>{isZh() ? `矿脉 ${props.renderState().fragment_terrain.length}` : `fragments=${props.renderState().fragment_terrain.length}`}</span>
+        <div class="pixel-world-focus-minimap__meta" role="group" aria-label={tr(props.locale(), "世界摘要", "World summary")}>
+          <span>{isZh() ? `行动体 ${props.renderState().agents.length}` : `Agents ${props.renderState().agents.length}`}</span>
+          <span>{isZh() ? `地点 ${props.renderState().locations.length}` : `Locations ${props.renderState().locations.length}`}</span>
+          <span>{isZh() ? `路线 ${props.renderState().links.length}` : `Routes ${props.renderState().links.length}`}</span>
+          <span>{isZh() ? `矿脉 ${props.renderState().fragment_terrain.length}` : `Veins ${props.renderState().fragment_terrain.length}`}</span>
         </div>
       </div>
     </Show>
@@ -755,6 +755,7 @@ export function PixelWorldZoomTierControls(props) {
         type="button"
         class={`pixel-world-zoom-preset-btn${profile().isMacro ? " pixel-world-zoom-preset-btn--active" : ""}`}
         data-testid="pixel-world-zoom-preset-macro"
+        aria-pressed={profile().isMacro ? "true" : "false"}
         title={isZh() ? "切换至广角全域战略视角 (52%)" : "Switch to Wide Macro overview (52%)"}
         onClick={() => props.onSetZoom(0.52)}
       >
@@ -764,6 +765,7 @@ export function PixelWorldZoomTierControls(props) {
         type="button"
         class={`pixel-world-zoom-preset-btn${profile().tier === "closeup" ? " pixel-world-zoom-preset-btn--active" : ""}`}
         data-testid="pixel-world-zoom-preset-closeup"
+        aria-pressed={profile().tier === "closeup" ? "true" : "false"}
         title={isZh() ? "切换至近距详查视角 (200%)" : "Switch to Close-Up inspection (200%)"}
         onClick={() => props.onSetZoom(2)}
       >
@@ -773,6 +775,7 @@ export function PixelWorldZoomTierControls(props) {
         type="button"
         class={`pixel-world-zoom-preset-btn${profile().isBlueprint ? " pixel-world-zoom-preset-btn--active" : ""}`}
         data-testid="pixel-world-zoom-preset-blueprint"
+        aria-pressed={profile().isBlueprint ? "true" : "false"}
         title={isZh() ? "切换至深距工业蓝图视角 (280%)" : "Switch to Deep Blueprint view (280%)"}
         onClick={() => props.onSetZoom(2.8)}
       >

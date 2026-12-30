@@ -67,7 +67,7 @@ export function createHotspotFocusRestoration() {
 
 export function PixelWorldHotspot(props) {
   let buttonRef;
-  let localExplanationOpen = false;
+  const [localExplanationOpen, setLocalExplanationOpen] = createSignal(false);
   const [stageSize, setStageSize] = createSignal({ width: 960, height: 540 });
   onMount(() => {
     const stage = buttonRef.parentElement;
@@ -91,17 +91,18 @@ export function PixelWorldHotspot(props) {
   const selection = () => ({ kind: "hotspot", id: hotspot().id });
   const inspect = () => {
     delete buttonRef.dataset.dismissedHover;
-    localExplanationOpen = true;
+    setLocalExplanationOpen(true);
     props.onHotspotTrigger?.(buttonRef);
     props.onHotspotInspect?.(selection());
     props.onHover?.(selection());
   };
   const hasOpenExplanation = () => {
-    const tooltipInDom = Boolean(document.getElementById(pixelWorldHotspotTooltipId(hotspot())));
+    const localOpen = localExplanationOpen();
+    const tooltipInDom = typeof document !== "undefined" && Boolean(document.getElementById(pixelWorldHotspotTooltipId(hotspot())));
     if (props.explanationOpen !== undefined) {
       return Boolean(props.explanationOpen || tooltipInDom);
     }
-    return Boolean(tooltipInDom || (localExplanationOpen && !buttonRef?.dataset?.dismissedHover));
+    return Boolean(tooltipInDom || (localOpen && !buttonRef?.dataset?.dismissedHover));
   };
   return (
     <button
@@ -122,26 +123,26 @@ export function PixelWorldHotspot(props) {
         left: props.rendererProjection ? props.style?.left : `clamp(22px, ${props.style?.left || "50%"}, calc(100% - 22px))`,
         top: props.rendererProjection ? props.style?.top : `clamp(22px, ${props.style?.top || "50%"}, calc(100% - 22px))`,
       }}
-      title={`${hotspot().kind}:${hotspot().label}`}
+      title={`${pixelWorldHotspotKindLabel(props.locale, hotspot().kind)}: ${hotspot().label}`}
       aria-label={pixelWorldHotspotAccessibleLabel(props.locale, hotspot())}
-      aria-describedby={pixelWorldHotspotTooltipId(hotspot())}
+      aria-describedby={hasOpenExplanation() ? pixelWorldHotspotTooltipId(hotspot()) : undefined}
       onFocus={() => {
         if (buttonRef.dataset.restoringFocus) return;
         inspect();
       }}
       onBlur={() => {
-        localExplanationOpen = false;
+        setLocalExplanationOpen(false);
         props.onHover?.(null);
       }}
       onMouseEnter={() => {
         if (buttonRef.dataset.dismissedHover) return;
-        localExplanationOpen = true;
+        setLocalExplanationOpen(true);
         props.onHotspotTrigger?.(buttonRef);
         props.onHover?.(selection());
       }}
       onMouseMove={() => {
         delete buttonRef.dataset.dismissedHover;
-        localExplanationOpen = true;
+        setLocalExplanationOpen(true);
         props.onHotspotHoverIntent?.();
         props.onHotspotTrigger?.(buttonRef);
         props.onHover?.(selection());
@@ -149,7 +150,7 @@ export function PixelWorldHotspot(props) {
       onMouseLeave={(event) => {
         if (event.relatedTarget?.closest?.("[data-hotspot-tooltip]")?.id === pixelWorldHotspotTooltipId(hotspot())) return;
         delete buttonRef.dataset.dismissedHover;
-        localExplanationOpen = false;
+        setLocalExplanationOpen(false);
         props.onHover?.(null);
       }}
       onKeyDown={(event) => {
@@ -161,7 +162,7 @@ export function PixelWorldHotspot(props) {
           }
         }
         if (event.key === "Escape" && hasOpenExplanation()) {
-          localExplanationOpen = false;
+          setLocalExplanationOpen(false);
           buttonRef.dataset.dismissedHover = "true";
           event.preventDefault();
           event.stopPropagation();

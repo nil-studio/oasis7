@@ -656,6 +656,24 @@ h3 {
   cursor: pointer;
 }
 
-.doc-code-copy:hover {
+.doc-code-copy:hover,
+.doc-code-copy[data-copied="true"] {
   border-color: var(--accent);
+}
+
+.doc-code-copy[data-copy-error="true"] {
+  border-color: #ffb578;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

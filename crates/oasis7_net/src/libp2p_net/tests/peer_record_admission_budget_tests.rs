@@ -19,7 +19,7 @@ fn inbound_peer_record_admissions(network: &Libp2pNetwork) -> u64 {
 fn wait_for_request_response_quiescence(client: &Libp2pNetwork, server: &Libp2pNetwork) {
     let mut previous = None;
     let mut stable_observations = 0;
-    wait_until(
+    crate::wait_until(
         "both request-response peers settle their special traffic",
         Instant::now() + Duration::from_secs(10),
         || {
@@ -48,7 +48,7 @@ fn tcp_special_peer_record_requests_share_per_source_admission_budget() {
         request_response_timeout: Duration::from_secs(3),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "peer-record service listener",
         Instant::now() + Duration::from_secs(10),
         || !server.listening_addrs().is_empty(),
@@ -61,7 +61,7 @@ fn tcp_special_peer_record_requests_share_per_source_admission_budget() {
         request_response_timeout: Duration::from_secs(3),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connected to peer-record service",
         Instant::now() + Duration::from_secs(10),
         || client.connected_peers().contains(&server.peer_id()),

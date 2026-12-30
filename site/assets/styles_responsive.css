@@ -214,8 +214,8 @@
   .story-page .docs-hero .button.secondary,
   .story-page .docs-hero .button.ghost {
     width: 100%;
-    min-height: 2rem;
-    padding: 0.34rem 0.42rem;
+    min-height: 44px;
+    padding: 0.55rem 0.75rem;
     font-size: 0.8rem;
   }
 

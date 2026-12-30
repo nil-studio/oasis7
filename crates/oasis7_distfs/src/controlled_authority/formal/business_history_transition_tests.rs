@@ -90,31 +90,15 @@ fn historical_business_material_rebuilds_hash_bound_parent_delta() {
             bad_envelope.delta.new.canonical_result_root().unwrap(),
             bad.candidate.record.result_root
         );
-        assert_business_history_transition_err(
+        crate::assert_nonempty_err(
             &verify(&bad, &coordinator.endpoints_mut().0.store),
             "verify(&bad, &coordinator.endpoints_mut().0.store)",
         );
-        assert_business_history_transition_err(
+        crate::assert_nonempty_err(
             &coordinator.endpoints_mut().0.prepare(bad),
             "coordinator.endpoints_mut().0.prepare(bad)",
         );
     }
     assert!(candidate.material.roots.contains_key(&ArtifactRole::Result));
     coordinator.submit(candidate).unwrap();
-}
-
-fn assert_business_history_transition_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

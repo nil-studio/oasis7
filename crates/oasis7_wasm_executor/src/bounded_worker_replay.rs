@@ -1,4 +1,4 @@
-//! Dark: #9410. Read-only request checks for a pre-admitted replay sequence.
+//! Read-only request checks for a pre-admitted replay sequence.
 use super::{BoundedWorkerSandboxV1, WorkerExecutableV1, native_bound::NativeBoundRequestV1};
 use oasis7_wasm_abi::ModuleCallRequest;
 use sha2::{Digest, Sha256};

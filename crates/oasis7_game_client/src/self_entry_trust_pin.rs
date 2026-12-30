@@ -1,16 +1,6 @@
 //! HTTPS TOFU `/entry/discovery` trust-pin persistence and cold-entry plan verification.
 use super::*;
 
-/// Discovers `/entry/discovery` and persists or verifies the immutable TOFU
-/// trust pin in `state_dir/trust-pin.v1.json`.
-pub fn pin_or_verify_trust(
-    state_dir: &Path,
-    endpoint: &str,
-    explicit_pin: Option<&TrustPinV1>,
-) -> Result<TrustPinV1, String> {
-    pin_or_verify_trust_inner(state_dir, endpoint, explicit_pin, None, None, None, false)
-}
-
 #[cfg(test)]
 pub(crate) fn pin_or_verify_trust_with_test_loopback(
     state_dir: &Path,

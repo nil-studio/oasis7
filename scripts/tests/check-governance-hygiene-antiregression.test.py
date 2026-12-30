@@ -344,5 +344,177 @@ class AntiRegressionHygieneTests(unittest.TestCase):
             self.assertEqual(rc, 1)
 
 
+
+    def test_security_consensus_weak_is_err_gate_and_tier_full_ledger(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "ci@test.local"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "CI Test"], cwd=root, check=True)
+            sec_test = root / "crates" / "oasis7_bft_protocol" / "src" / "verify_tests.rs"
+            non_sec_test = root / "crates" / "oasis7_viewer_codec" / "src" / "codec_tests.rs"
+            ledger_rs = root / "crates" / "oasis7_runtime" / "src" / "heavy_tests.rs"
+            for p in (sec_test, non_sec_test, ledger_rs):
+                p.parent.mkdir(parents=True, exist_ok=True)
+
+            sec_test.write_text("#[test]\nfn baseline() { assert_eq!(1, 1); }\n", encoding="utf-8")
+            non_sec_test.write_text("#[test]\nfn baseline() { assert_eq!(2, 2); }\n", encoding="utf-8")
+            ledger_rs.write_text(
+                '#[cfg(feature = "test_tier_full")]\n#[test]\nfn legacy_heavy() {}\n',
+                encoding="utf-8",
+            )
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            (root / "scripts" / "check-rust-hygiene-tier-full-ledger.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "files": {
+                            "crates/oasis7_runtime/src/heavy_tests.rs": {
+                                "category": "slow",
+                                "max_unannotated_sites": 1,
+                                "reason": "Legacy multi-tick heavy runtime test suite",
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Baseline workspace ledger passes cleanly
+            self.assertEqual(antireg.check_workspace_test_tier_full_ledger(root), [])
+
+            sec_test.write_text(
+                """#[test]
+fn security_negative_cases() {
+    let r1: Result<(), &'static str> = Err("bad_sig");
+    let r2: Result<(), &'static str> = Err("bad_epoch");
+    let ok_res: Result<(), &'static str> = Ok(());
+    // Must flag: bare assert!(r1.is_err()), multiline, assert_eq!(..., true), assert_ne!(false, ...)
+    assert!(r1.is_err());
+    assert!(
+        r2
+            .is_err(),
+        "context {}",
+        7
+    );
+    assert_eq!(r1.is_err(), true);
+    assert_ne!(false, r2.is_err());
+    assert!(!r1.is_ok());
+    assert_eq!(r2.is_ok(), false);
+    fn verify<A, B>() -> Result<(), &'static str> { Err("bad_generic") }
+    assert!(verify::<u8, u16>().is_err(), "generic msg");
+    assert!(verify::<(u8, u8), u8>().is_err());
+    assert!(verify::<fn(), u8>().is_err());
+    // Placeholder keep(any_err) must STILL flag
+    // keep(any_err): todo
+    assert!(r1.is_err());
+
+    // Must NOT flag: negation, oracle parity, specific matches!, valid keep(any_err)
+    assert!(!ok_res.is_err());
+    let gate_flag = false;
+    assert!(!(gate_flag && ok_res.is_ok()));
+    assert_eq!(r1.is_err(), r2.is_err());
+    assert!(matches!(r1, Err("bad_sig")));
+    // keep(any_err): opaque third-party ASN.1 parser error without variant
+    assert!(r2.is_err());
+}
+""",
+                encoding="utf-8",
+            )
+            # Non-security crate bare .is_err() is not blocked by L0/L1 security gate
+            non_sec_test.write_text(
+                "#[test]\nfn ui_parse() { let r: Result<(), ()> = Err(()); assert!(r.is_err()); }\n",
+                encoding="utf-8",
+            )
+            # `cfg_attr(not(feature = "test_tier_full"), ...)` must NOT count as an exclusive tier_full gate
+            ledger_rs.write_text(
+                '#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]\n'
+                '#[cfg(feature = "test_tier_full")]\n#[test]\nfn legacy_heavy() {}\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "head"], cwd=root, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            errs = antireg.check_diff_test_hygiene(root, base_sha, head_sha)
+            self.assertEqual(len(errs), 10, errs)
+            self.assertTrue(all("RUST_TEST_WEAK_IS_ERR_ASSERTION" in e for e in errs), errs)
+            self.assertEqual(antireg.check_workspace_test_tier_full_ledger(root), [])
+
+            # Growing unannotated test_tier_full sites above ledger ceiling triggers RUST_TEST_TIER_FULL_LEDGER_GROWTH
+            ledger_rs.write_text(
+                '#[cfg(feature = "test_tier_full")]\n#[test]\nfn legacy_heavy() {}\n'
+                '#[cfg(feature = "test_tier_full")]\n#[test]\nfn unannotated_extra() {}\n',
+                encoding="utf-8",
+            )
+            growth_errs = antireg.check_workspace_test_tier_full_ledger(root)
+            self.assertEqual(len(growth_errs), 1, growth_errs)
+            self.assertIn("RUST_TEST_TIER_FULL_LEDGER_GROWTH", growth_errs[0])
+
+            # Nested platform `any(unix, windows)` inside `all(..., feature = "test_tier_full")` MUST still require tier_full
+            self.assertTrue(
+                antireg._is_exclusive_test_tier_full_gate(
+                    '#[cfg(all(test, any(unix, windows), feature = "test_tier_full"))]'
+                )
+            )
+            self.assertTrue(
+                antireg._is_exclusive_test_tier_full_gate(
+                    '#[cfg_attr(test, cfg(feature = "test_tier_full"))]'
+                )
+            )
+            self.assertFalse(
+                antireg._is_exclusive_test_tier_full_gate(
+                    '#[cfg_attr(feature = "test_tier_full", cfg(unix))]'
+                )
+            )
+            self.assertTrue(
+                antireg._is_exclusive_test_tier_full_gate(
+                    '#[cfg_attr(not(feature = "test_tier_full"), cfg(any()))]'
+                )
+            )
+            self.assertFalse(
+                antireg._is_exclusive_test_tier_full_gate(
+                    '#! [cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]'.replace('! [', '![')
+                )
+            )
+            self.assertFalse(
+                antireg._is_exclusive_test_tier_full_gate(
+                    '#[cfg(any(test, feature = "test_tier_full"))]'
+                )
+            )
+            ledger_rs.write_text(
+                '#[cfg(feature = "test_tier_full")]\n#[test]\nfn legacy_heavy() {}\n'
+                '#[cfg(all(test, any(unix, windows), feature = "test_tier_full"))]\n#[test]\nfn nested_platform_heavy() {}\n',
+                encoding="utf-8",
+            )
+            nested_errs = antireg.check_workspace_test_tier_full_ledger(root)
+            self.assertEqual(len(nested_errs), 1, nested_errs)
+            self.assertIn("RUST_TEST_TIER_FULL_LEDGER_GROWTH", nested_errs[0])
+            for rt_path in (
+                "crates/oasis7_runtime/src/tests/capability_grant_v2_selector_authz_regressions.rs",
+                "crates/oasis7_runtime/src/domains/institutions/governance_authorization_tests.rs",
+                "crates/oasis7_runtime/src/tests/agent_delegation/signed_owner.rs",
+            ):
+                self.assertTrue(antireg.is_security_consensus_test_scope(rt_path), rt_path)
+            multi_gate_rs = root / "crates/demo/src/multi_gate_tests.rs"
+            multi_gate_rs.parent.mkdir(parents=True, exist_ok=True)
+            multi_gate_rs.write_text(
+                "// tier_full(slow): first gate in lines 1..5 is legitimately annotated\n"
+                "#[cfg(feature = \"test_tier_full\")]\n#[test]\nfn first_annotated_gate() {}\n\n"
+                "#[cfg(feature = \"test_tier_full\")]\n#[test]\nfn second_unannotated_gate_not_hidden_by_line1_reason() {}\n",
+                encoding="utf-8",
+            )
+            ledger_rs.write_text(
+                "#[cfg(feature = \"test_tier_full\")]\n#[test]\nfn legacy_heavy() {}\n",
+                encoding="utf-8",
+            )
+            mg_errs = antireg.check_workspace_test_tier_full_ledger(root)
+            self.assertEqual(len(mg_errs), 1, mg_errs)
+            self.assertIn("multi_gate_tests.rs:6", mg_errs[0])
+
+
 if __name__ == "__main__":
     unittest.main()

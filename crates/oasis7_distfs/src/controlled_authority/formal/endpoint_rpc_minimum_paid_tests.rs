@@ -102,7 +102,7 @@ fn protected_archive_object_uses_paid_real_store_original_and_keeps_both_fees() 
         assert_eq!(pool.used(), 0);
 
         let mut cancelled = || true;
-        assert_minimum_paid_rpc_err(
+        crate::assert_nonempty_err(
             &super::super::paid_archive_object(
                 &endpoint.store,
                 &id,
@@ -447,7 +447,7 @@ fn paid_rpc_checkpoint_binding_uses_original_caller_and_keeps_copy_fee_until_che
         drop(fee);
         assert_eq!(client_pool.used(), 0);
         let low = Work::new(1000, 1).unwrap();
-        assert_minimum_paid_rpc_err(
+        crate::assert_nonempty_err(
             &paid_checkpoint_binding(
                 &body,
                 &response.checkpoint_bytes,
@@ -456,7 +456,7 @@ fn paid_rpc_checkpoint_binding_uses_original_caller_and_keeps_copy_fee_until_che
             "paid_checkpoint_binding( &body, &response.checkpoint_bytes, &mut low....",
         );
         assert_eq!(client_pool.used(), 0);
-        assert_minimum_paid_rpc_err(
+        crate::assert_nonempty_err(
             &paid_checkpoint_binding(
                 &body,
                 &response.checkpoint_bytes,
@@ -531,7 +531,7 @@ fn signed_checkpoint_pinned_identity_reuses_paid_request_validators() {
         );
         for cancel in [false, true] {
             let low = Work::new(1000, 1).unwrap();
-            assert_minimum_paid_rpc_err(
+            crate::assert_nonempty_err(
                 &matches_paid_pinned_identity(
                     &hot.authority_id,
                     &hot.instance_digest,
@@ -547,20 +547,4 @@ fn signed_checkpoint_pinned_identity_reuses_paid_request_validators() {
         drop(owner);
         assert_eq!(server_pool.used(), 0);
     });
-}
-
-fn assert_minimum_paid_rpc_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

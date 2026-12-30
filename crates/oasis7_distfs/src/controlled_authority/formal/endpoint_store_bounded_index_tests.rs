@@ -181,7 +181,7 @@ fn original_named_packed_legacy_and_indefinite_wires_are_preserved() {
             compare(store, &request);
             let mut trailing = bytes.clone();
             trailing.push(0);
-            assert_bounded_index_err(
+            crate::assert_nonempty_err(
                 &serde_cbor::from_slice::<Index>(&trailing),
                 "serde_cbor::from_slice::<Index>(&trailing)",
             );
@@ -220,8 +220,8 @@ fn unused_bad_reference_is_not_checked_but_chosen_missing_and_bit_order_are_erro
                     })
                     .unwrap(),
             );
-            assert_bounded_index_err(&store.lookup(&request), "store.lookup(&request)");
-            assert_bounded_index_err(
+            crate::assert_nonempty_err(&store.lookup(&request), "store.lookup(&request)");
+            crate::assert_nonempty_err(
                 &store.lookup_bounded(&request, &memory(), &work(), &mut || false),
                 "store .lookup_bounded(&request, &memory(), &work(), &mut || false)",
             );
@@ -266,7 +266,7 @@ fn hostile_actual_short_declared_huge_deep_and_long_error_wire_have_bounded_fail
         )]))
         .unwrap();
         for bytes in [huge, deep, unknown] {
-            assert_bounded_index_err(
+            crate::assert_nonempty_err(
                 &serde_cbor::from_slice::<Index>(&bytes),
                 "serde_cbor::from_slice::<Index>(&bytes)",
             );
@@ -299,7 +299,7 @@ fn actual_store_continuous_meter_cancellation_and_heap_admission_release_owners(
             )
             .unwrap();
             let mut observations = 0;
-            assert_bounded_index_err(
+            crate::assert_nonempty_err(
                 &store.lookup_bounded(&request, &memory, &meter, &mut || {
                     observations += 1;
                     mode == 3 && observations >= 8
@@ -321,7 +321,7 @@ fn actual_store_continuous_meter_cancellation_and_heap_admission_release_owners(
         meter
             .consume_read_bytes(meter.remaining_read_bytes() - (spent - 1), &mut || false)
             .unwrap();
-        assert_bounded_index_err(
+        crate::assert_nonempty_err(
             &store.lookup_bounded(&request, &memory, &meter, &mut || false),
             "store .lookup_bounded(&request, &memory, &meter, &mut || false)",
         );
@@ -356,20 +356,4 @@ fn paid_reader_sticky_meter_first_cause_survives_serde_io_wrapper() {
         drop(raw);
         assert_eq!(memory.used(), 0);
     });
-}
-
-fn assert_bounded_index_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }
