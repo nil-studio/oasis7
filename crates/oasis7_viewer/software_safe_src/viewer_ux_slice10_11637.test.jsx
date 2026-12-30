@@ -3,7 +3,9 @@ import { createRoot, createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { createPixelWorldBevyBridge } from "./pixel_world_bevy_bridge.js";
 import { PixelWorldCanvasRenderer } from "./pixel_world_canvas_renderer.jsx";
+import { createPixelWorldHostAdapter } from "./pixel_world_host_adapter.js";
 import { PixelWorldFocusMinimapCard } from "./pixel_world_radar_minimap.jsx";
+import * as runtimeLoader from "./pixel_world_runtime_loader.js";
 import { createPixelWorldSpatialController } from "./pixel_world_spatial_controller.js";
 import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
 
@@ -117,7 +119,7 @@ describe("Slice UX-10 (#11637): Pixel World Camera, Multi-Touch/Wheel Physics, K
     bridge.unmount();
   });
 
-  it("C2 & C5: ignores <=4px click jitter and right-click drag, scales CSS->logical drag, supports 2-finger pinch-to-zoom, and ignores horizontal deltaY===0 wheel swipes", () => {
+  it("C2 & C5: ignores <=4px click jitter and right-click drag, scales CSS->logical drag, preserves 3->2 finger pinch, and ignores deltaY===0 wheel swipes", () => {
     const events = [];
     const bridge = createPixelWorldBevyBridge({
       onEvent: (ev) => events.push(ev),
@@ -149,10 +151,13 @@ describe("Slice UX-10 (#11637): Pixel World Camera, Multi-Touch/Wheel Physics, K
     canvas.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3, pointerType: "mouse", button: 0, clientX: 225, clientY: 115, bubbles: true }));
     expect(events.filter((e) => e.type === "camera_state_changed").at(-1).camera).toMatchObject({ pan_x_px: 50, pan_y_px: 30 });
 
-    // Two-finger touch pinch-to-zoom + smooth lift transition
+    // Two-finger touch pinch-to-zoom, 3rd finger touch + lift stays in pinch mode, then 1 remaining finger pans
     bridge.resetCamera();
     canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 10, pointerType: "touch", clientX: 200, clientY: 135, bubbles: true }));
     canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 11, pointerType: "touch", clientX: 280, clientY: 135, bubbles: true }));
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 12, pointerType: "touch", clientX: 240, clientY: 160, bubbles: true }));
+    // Lift 3rd finger -> 2 pointers (10 and 11) remain active and MUST continue pinching
+    canvas.dispatchEvent(new PointerEvent("pointerup", { pointerId: 12, pointerType: "touch", clientX: 240, clientY: 160, bubbles: true }));
     canvas.dispatchEvent(new PointerEvent("pointermove", { pointerId: 11, pointerType: "touch", clientX: 360, clientY: 135, bubbles: true }));
     const pinchedCam = events.filter((e) => e.type === "camera_state_changed").at(-1).camera;
     expect(pinchedCam.zoom).toBeGreaterThan(1.4);
@@ -179,7 +184,7 @@ describe("Slice UX-10 (#11637): Pixel World Camera, Multi-Touch/Wheel Physics, K
     bridge.unmount();
   });
 
-  it("C3: supports WASD and Arrow keyboard panning with Shift fast-pan on focused canvas while ignoring editable inputs", () => {
+  it("C3: supports WASD and Arrow keyboard panning with Shift fast-pan and scales WASM panToRatio fallback by actual viewport dimensions", async () => {
     const panCalls = [];
     const view = render(() => (
       <div>
@@ -197,7 +202,7 @@ describe("Slice UX-10 (#11637): Pixel World Camera, Multi-Touch/Wheel Physics, K
           selection={() => null}
           hoveredEntity={() => null}
           visualOverlayEnabled={() => false}
-          onPanBy={(dx, dy) => panCalls.push([dx, dy])}
+          onPanBy={(dx, dy, vp) => panCalls.push([dx, dy, vp])}
         />
         <input data-testid="external-input" />
       </div>
@@ -212,15 +217,49 @@ describe("Slice UX-10 (#11637): Pixel World Camera, Multi-Touch/Wheel Physics, K
     fireEvent.keyDown(canvas, { key: "w" });
     fireEvent.keyDown(canvas, { key: "ArrowLeft", shiftKey: true });
     expect(panCalls).toEqual([
-      [-48, 0],
-      [0, 48],
-      [140, 0],
+      [-48, 0, { width: 960, height: 540 }],
+      [0, 48, { width: 960, height: 540 }],
+      [140, 0, { width: 960, height: 540 }],
     ]);
 
     const input = view.getByTestId("external-input");
     fireEvent.keyDown(input, { key: "w" });
     expect(panCalls).toHaveLength(3);
     view.unmount();
+
+    // Verify WASM panToRatio fallback on a 1920x1080 canvas produces exact -48, -96, -144 steps
+    let rustCam = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
+    const loaderSpy = vi.spyOn(runtimeLoader, "createPixelWorldRuntimeBridge").mockResolvedValue({
+      source: "wasm_bindgen_runtime",
+      moduleUrl: "mock://wasm",
+      deriveRenderState: () => ({ selection: null, world_bounds: { width_cm: 1000, depth_cm: 1000 }, agents: [], locations: [] }),
+      bridge: {
+        mount: async () => ({ status: "ready", backend: "webgl2" }),
+        update: () => ({ status: "ready" }),
+        unmount: () => ({ status: "detached" }),
+        panToRatio(rx, ry) {
+          const w = 1920, h = 1080;
+          const baseX = 20 + Math.min(1, Math.max(0, rx)) * (w - 40);
+          const baseY = 20 + Math.min(1, Math.max(0, ry)) * (h - 40);
+          rustCam = {
+            zoom: rustCam.zoom,
+            pan_x_px: Math.round(-((baseX - w / 2) * rustCam.zoom)),
+            pan_y_px: Math.round(-((baseY - h / 2) * rustCam.zoom)),
+          };
+        },
+      },
+    });
+    const adapter = createPixelWorldHostAdapter({});
+    const wasmCanvas = makeCanvas2dStub({ left: 0, top: 0, width: 1920, height: 1080 });
+    await adapter.mount(wasmCanvas, { schema_version: 1, snapshot: { time: 1, model: {} } });
+    adapter.panBy(-48, 0, rustCam, { width: 1920, height: 1080 });
+    expect(rustCam.pan_x_px).toBe(-48);
+    adapter.panBy(-48, 0, rustCam, { width: 1920, height: 1080 });
+    expect(rustCam.pan_x_px).toBe(-96);
+    adapter.panBy(-48, 0, rustCam, { width: 1920, height: 1080 });
+    expect(rustCam.pan_x_px).toBe(-144);
+    adapter.unmount();
+    loaderSpy.mockRestore();
   });
 
   it("C4 & C5: recovers radar minimap click after pointercancel, preserves active drag across mouseleave, maps letterboxed SVG bounds, and ignores deltaY===0 wheel", () => {

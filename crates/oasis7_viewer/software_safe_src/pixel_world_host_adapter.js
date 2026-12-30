@@ -24,6 +24,7 @@ export function createPixelWorldHostAdapter({
   onFirstFramePresented,
 }) {
   let bridge = null;
+  let mountedCanvasEl = null;
   let generation = 0;
   const detached = () => ({ status: "detached", renderState: null, selection: null, fatal: null });
   let runtimeSource = "detached";
@@ -111,6 +112,7 @@ export function createPixelWorldHostAdapter({
     async mount(canvas, renderInput) {
       const attempt = ++generation;
       lastSignature = null; lastReady = null; activeBackend = null; awaitingFirstFrameConfirm = false;
+      mountedCanvasEl = canvas || null;
       bridge?.unmount();
       bridge = null;
       deriveRenderState = null;
@@ -233,6 +235,7 @@ export function createPixelWorldHostAdapter({
       generation += 1;
       const result = bridge?.unmount() || { status: "detached" };
       bridge = null;
+      mountedCanvasEl = null;
       deriveRenderState = null;
       runtimeSource = "detached";
       runtimeModuleUrl = null;
@@ -247,14 +250,19 @@ export function createPixelWorldHostAdapter({
       for (let i = 0; i < 7; i += 1) { if (target > 1) bridge?.zoomIn?.(); else bridge?.zoomOut?.(); }
     },
     resetCamera() { bridge?.resetCamera?.(); },
-    panBy(dx, dy, currentCam = null) {
+    panBy(dx, dy, currentCam = null, viewport = null) {
       if (typeof bridge?.panBy === "function") { bridge.panBy(dx, dy); return; }
       if (typeof bridge?.panToRatio === "function") {
-        const w = 960, h = 540, z = Math.max(0.5, Number(currentCam?.zoom) || 1);
+        const rect = mountedCanvasEl?.getBoundingClientRect?.();
+        const rawW = Number(viewport?.width) || Number(rect?.width) || 960;
+        const rawH = Number(viewport?.height) || Number(rect?.height) || 540;
+        const w = rawW > 0 ? rawW : 960;
+        const h = rawH > 0 ? rawH : 540;
+        const z = Math.max(0.5, Number(currentCam?.zoom) || 1);
         const nextPanX = (Number(currentCam?.pan_x_px) || 0) + (Number(dx) || 0);
         const nextPanY = (Number(currentCam?.pan_y_px) || 0) + (Number(dy) || 0);
-        const rx = Math.min(1, Math.max(0, ((-nextPanX) / z + w / 2 - 20) / (w - 40)));
-        const ry = Math.min(1, Math.max(0, ((-nextPanY) / z + h / 2 - 20) / (h - 40)));
+        const rx = Math.min(1, Math.max(0, ((-nextPanX) / z + w / 2 - 20) / Math.max(1, w - 40)));
+        const ry = Math.min(1, Math.max(0, ((-nextPanY) / z + h / 2 - 20) / Math.max(1, h - 40)));
         bridge.panToRatio(rx, ry);
       }
     },

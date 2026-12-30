@@ -1,5 +1,5 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
-import { PIXEL_WORLD_DRAG_THRESHOLD_PX, clampCameraPan, computeCanvasViewportBounds, computeWheelZoomFactor, isNonPrimaryMousePointer, parsePanRatio } from "./pixel_world_camera_gesture.js";
+import { PIXEL_WORLD_DRAG_THRESHOLD_PX, buildPinchDragState, buildRemainingPointerDragState, clampCameraPan, computeCanvasViewportBounds, computeWheelZoomFactor, isNonPrimaryMousePointer, parsePanRatio } from "./pixel_world_camera_gesture.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
 import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, resolveSemanticZoomProfile, resolveSmartDoubleClickZoom, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
@@ -589,17 +589,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       canvas.style.cursor = "grabbing";
       try { canvas.setPointerCapture?.(pid); } catch {}
       if (activePointers.size >= 2) {
-        const [p0, p1] = [...activePointers.values()];
-        dragState = {
-          mode: "pinch",
-          startMidX: (p0.clientX + p1.clientX) / 2,
-          startMidY: (p0.clientY + p1.clientY) / 2,
-          startDist: Math.max(8, Math.hypot(p1.clientX - p0.clientX, p1.clientY - p0.clientY)),
-          startZoom: cameraState.zoom,
-          startPanX: cameraState.pan_x_px,
-          startPanY: cameraState.pan_y_px,
-          moved: true,
-        };
+        dragState = buildPinchDragState(activePointers, cameraState);
         suppressNextClick = true;
         return;
       }
@@ -691,16 +681,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
         try { if (!canvas.hasPointerCapture || canvas.hasPointerCapture(pid)) canvas.releasePointerCapture?.(pid); } catch {}
       }
       if (activePointers.size >= 1) {
-        const [remId, remPt] = activePointers.entries().next().value;
-        dragState = {
-          mode: "pan",
-          pointerId: remId,
-          startClientX: remPt.clientX,
-          startClientY: remPt.clientY,
-          startPanX: cameraState.pan_x_px,
-          startPanY: cameraState.pan_y_px,
-          moved: true,
-        };
+        dragState = buildRemainingPointerDragState(activePointers, cameraState);
         suppressNextClick = true;
         return;
       }

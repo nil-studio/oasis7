@@ -13,6 +13,38 @@ export function isNonPrimaryMousePointer(event) {
   );
 }
 
+export function buildPinchDragState(activePointers, cameraState) {
+  const [p0, p1] = [...activePointers.values()];
+  if (!p0 || !p1) return null;
+  return {
+    mode: "pinch",
+    startMidX: (p0.clientX + p1.clientX) / 2,
+    startMidY: (p0.clientY + p1.clientY) / 2,
+    startDist: Math.max(8, Math.hypot(p1.clientX - p0.clientX, p1.clientY - p0.clientY)),
+    startZoom: Number(cameraState?.zoom) || 1,
+    startPanX: Number(cameraState?.pan_x_px) || 0,
+    startPanY: Number(cameraState?.pan_y_px) || 0,
+    moved: true,
+  };
+}
+
+export function buildRemainingPointerDragState(activePointers, cameraState) {
+  if (!activePointers || activePointers.size === 0) return null;
+  if (activePointers.size >= 2) {
+    return buildPinchDragState(activePointers, cameraState);
+  }
+  const [remId, remPt] = activePointers.entries().next().value;
+  return {
+    mode: "pan",
+    pointerId: remId,
+    startClientX: remPt.clientX,
+    startClientY: remPt.clientY,
+    startPanX: Number(cameraState?.pan_x_px) || 0,
+    startPanY: Number(cameraState?.pan_y_px) || 0,
+    moved: true,
+  };
+}
+
 export function parsePanRatio(value, fallback = 0.5) {
   if (value === null || value === undefined || value === "" || typeof value === "boolean") {
     return fallback;

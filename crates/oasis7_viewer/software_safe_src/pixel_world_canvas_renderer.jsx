@@ -45,6 +45,7 @@ function PixelWorldHostHotspotLayer(props) {
     <PixelWorldHotspot locale={props.locale()} hotspot={hotspot()}
       style={pixelWorldHotspotStyle(hotspot(), visualState().worldBounds, index, props.cameraState?.(), props.stageSize?.())}
       rendererProjection={props.rendererProjection?.()}
+      activeLegendFilter={props.activeLegendFilter}
       explanationOpen={props.activeHotspotId ? props.activeHotspotId() === hotspot().id : undefined}
       glyphSize={pixelWorldHotspotGlyphSize(hotspot())}
       onHover={props.onHover}
@@ -197,7 +198,7 @@ export function PixelWorldCanvasRenderer(props) {
     const panDelta = typeof props.onPanBy === "function" ? resolveKeyboardPanDelta(event) : null;
     if (panDelta) {
       event.preventDefault();
-      props.onPanBy(panDelta.dx, panDelta.dy);
+      props.onPanBy(panDelta.dx, panDelta.dy, stageSize());
       return;
     }
     if ((event.key === "+" || event.key === "=") && props.onZoomIn && zoomPercent() < maxZoomPercent()) {
@@ -291,12 +292,13 @@ export function PixelWorldCanvasRenderer(props) {
       </div>
       <div class="pixel-world-canvas__overlay">
         <Show when={props.rendererProjection?.()} fallback={<>
-          <PixelWorldCanvasAgentHitTargets locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} onSelect={props.onSelect} onHover={props.onHover} />
-          <PixelWorldHostVisualLayer enabled={props.visualOverlayEnabled} locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} onSelect={props.onSelect} onHover={props.onHover} />
+          <PixelWorldCanvasAgentHitTargets locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} cameraState={props.cameraState} stageSize={stageSize} activeLegendFilter={props.legendFilter} onSelect={props.onSelect} onHover={props.onHover} />
+          <PixelWorldHostVisualLayer enabled={props.visualOverlayEnabled} locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} cameraState={props.cameraState} stageSize={stageSize} activeLegendFilter={props.legendFilter} onSelect={props.onSelect} onHover={props.onHover} />
         </>}>
           <PixelWorldRendererTargets locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} stageSize={stageSize} rendererSize={rendererSize} onSelect={props.onSelect} onZoomInspectSelection={props.onZoomInspectSelection} onHover={props.onHover} />
         </Show>
         <PixelWorldHostHotspotLayer locale={props.locale} renderState={props.renderState} cameraState={props.cameraState}
+          activeLegendFilter={props.legendFilter}
           activeHotspotId={() => activeHotspot()?.id || null}
           rendererProjection={props.rendererProjection} stageSize={() => props.rendererProjection?.() ? stageSize() : undefined}
           onHover={props.onHover} onHotspotInspect={(selection) => { setHoverDismissed(false); setInspectedHotspot(selection); }}

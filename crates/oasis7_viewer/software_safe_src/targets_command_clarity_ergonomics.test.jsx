@@ -161,7 +161,7 @@ describe("Round 7 Targets & Command readability, / quick filter, and focused can
 
     const canvas = document.getElementById("pixel-world-embedded-runtime-canvas");
     const readout = screen.getByTestId("pixel-world-camera-zoom-readout");
-    expect(canvas).toHaveAttribute("aria-keyshortcuts", "+ = - _ 0 f F [ ] Escape");
+    expect(canvas).toHaveAttribute("aria-keyshortcuts", "ArrowUp ArrowDown ArrowLeft ArrowRight w a s d + = - _ 0 f F [ ] Escape");
     expect(readout).toHaveTextContent("100%");
 
     canvas.focus();

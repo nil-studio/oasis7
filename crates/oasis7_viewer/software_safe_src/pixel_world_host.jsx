@@ -657,6 +657,7 @@ export function PixelWorldHost(props) {
           locale={locale} rendererStatus={rendererStatus}
           rendererProjection={() => runtimeSource() === 'wasm_bindgen_runtime' && cameraState() !== null}
           cameraState={cameraState} cameraModified={cameraModified}
+          legendFilter={legendFilter}
           densityMode={densityMode} onChangeDensityMode={setDensityMode}
           focusMode={focusMode} maximized={() => focusMode() && maximized()}
           focusMinimapActive={() => Boolean(focusMode() && !maximized() && renderState()?.commercial_surface && !isFullscreenShellHidingFocusMinimap())}
@@ -668,7 +669,7 @@ export function PixelWorldHost(props) {
           onSetZoom={(z) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().setZoom(z); }}
           onFitWorld={() => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().fitWorldBounds(); }}
           onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
-          onPanBy={(dx, dy) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panBy(dx, dy, cameraState()); }}
+          onPanBy={(dx, dy, viewport) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panBy(dx, dy, cameraState(), viewport); }}
           onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
           onZoomInspectSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().zoomInspectSelection(selection); }}
           renderInput={renderInput}
