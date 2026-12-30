@@ -211,7 +211,7 @@ pub(crate) fn read_private_cli_config(path: &str) -> Result<Config, String> {
     serde_json::from_slice(&body).map_err(|_| "invalid_service_configuration".into())
 }
 
-pub(crate) fn read_cli_request(input: impl std::io::Read) -> Result<Request, String> {
+pub fn read_cli_request(input: impl std::io::Read) -> Result<Request, String> {
     use std::io::Read;
     let mut body = Vec::new();
     input
@@ -230,7 +230,7 @@ pub(crate) fn read_cli_request(input: impl std::io::Read) -> Result<Request, Str
 pub fn serve(config: Config) -> Result<(), String> {
     serve_reloading(config.clone(), || Ok(config.clone()))
 }
-pub(crate) fn serve_from_path(path: &str) -> Result<(), String> {
+pub fn serve_from_path(path: &str) -> Result<(), String> {
     let path = std::path::absolute(path).map_err(|_| "configuration_unavailable")?;
     let path = path.to_str().ok_or("configuration_unavailable")?;
     let initial = read_private_cli_config(path)?;

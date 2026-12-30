@@ -1,8 +1,6 @@
 //! Game Client CLI entrypoints, self-entry/cold-entry shells, and thin CLI command dispatchers.
 pub(crate) use oasis7_client_storage::operation_store;
 #[cfg(unix)]
-pub(crate) use oasis7_client_storage::private_storage;
-#[cfg(unix)]
 pub(crate) use oasis7_game_client_dev_test::{
     account_service_identity, dev_test_catalog, dev_test_local_adapter, dev_test_service,
     runtime_broker,

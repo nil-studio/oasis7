@@ -1,6 +1,8 @@
 //! Game Client dev-test service, account-service identity, and runtime broker library modules.
+#[cfg(all(unix, feature = "hosted-custody"))]
+pub(crate) use oasis7_client_storage::operation_store;
 #[cfg(unix)]
-pub(crate) use oasis7_client_storage::{operation_store, private_storage};
+pub(crate) use oasis7_client_storage::private_storage;
 #[cfg(unix)]
 pub(crate) use oasis7_game_client_identity::{identity_client, request_deadline};
 #[cfg(unix)]
