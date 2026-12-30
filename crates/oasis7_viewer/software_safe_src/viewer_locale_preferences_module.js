@@ -68,8 +68,11 @@ export function createViewerLocalePreferencesModule({
 
   function resolveInitialUiLocale() {
     const params = getSearchParams();
-    return normalizeUiLocale(params.get("locale"))
-      || resolveStoredUiLocale()
+    const rawQueryLocale = params.get("locale");
+    if (typeof rawQueryLocale === "string" && rawQueryLocale.trim()) {
+      return matchBrowserLanguageTag(rawQueryLocale) || "en";
+    }
+    return resolveStoredUiLocale()
       || resolveBrowserUiLocale()
       || "en";
   }

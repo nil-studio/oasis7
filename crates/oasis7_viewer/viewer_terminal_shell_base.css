@@ -703,40 +703,20 @@ body {
   box-shadow: 0 1px 0 rgba(152, 177, 150, 0.14);
 }
 
-#viewer-targets-panel:target,
-#viewer-targets-panel[data-route-open="true"],
-#viewer-details-panel:target,
-#viewer-details-panel[data-route-open="true"] {
-  display: block;
-}
+#viewer-targets-panel:target, #viewer-targets-panel[data-route-open="true"],
+#viewer-details-panel:target, #viewer-details-panel[data-route-open="true"] { display: block; }
 
-.mobile-rail__link,
-.secondary-viewer-nav__link {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
+.mobile-rail__link, .secondary-viewer-nav__link { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 
-[data-viewer-route-panel="targets"]:target,
-[data-viewer-route-panel="targets"][data-route-open="true"],
-[data-viewer-route-panel="command"]:target,
-[data-viewer-route-panel="command"][data-route-open="true"] {
-  display: block;
-}
+[data-viewer-route-panel="targets"]:target, [data-viewer-route-panel="targets"][data-route-open="true"],
+[data-viewer-route-panel="command"]:target, [data-viewer-route-panel="command"][data-route-open="true"] { display: block; }
 
-.panel__route-close {
-  align-self: flex-start;
-  color: var(--muted-strong);
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: none;
-}
+body:has(.auth-gate) [data-viewer-route-panel="targets"], body:has(.auth-gate) [data-viewer-route-panel="command"],
+body:has(.auth-gate) #viewer-targets-panel, body:has(.auth-gate) #viewer-details-panel,
+body:has(.auth-gate) [data-viewer-overlay="world-summary"], body:has(.auth-gate) .pixel-world-canvas__hotspot-tooltip { display: none !important; pointer-events: none; }
 
-.panel__route-close:hover,
-.panel__route-close:focus-visible {
-  color: var(--text);
-  text-decoration: underline;
-}
+.panel__route-close { align-self: flex-start; color: var(--muted-strong); font-size: 12px; font-weight: 700; text-decoration: none; }
+.panel__route-close:hover, .panel__route-close:focus-visible { color: var(--text); text-decoration: underline; }
 
 @media (min-width: 641px) {
   [data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area {

@@ -1,8 +1,9 @@
 import { Show } from "solid-js";
 import { tr } from "./viewer_i18n.js";
+import { localizeGameplayProseText } from "./viewer_gameplay_snapshot_i18n.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { JsonBlock, MetricCard, PanelSection } from "./viewer_ui_cards.jsx";
-import { RecoveryOptionComparisonPanel } from "./recovery_option_comparison_panel.jsx";
+import { RecoveryOptionComparisonPanel, formatRecoverySummaryForLocale } from "./recovery_option_comparison_panel.jsx";
 
 const PLACEHOLDER_SLOT_RE = /^(等待|待发布|待提交|待回执|待验证|未验证|恢复可行性未知|尚未|暂无|waiting\b|unverified\b|not published\b|not submitted\b|recovery feasibility unknown\b|unavailable\b|n\/a\b|-+$)/i;
 
@@ -14,6 +15,58 @@ const ATTRACTION_VERDICT_ZH = {
   attraction_watch: "吸引力持续观察",
   agency_weakened: "玩家能动性受阻",
 };
+
+const PROOF_TOKEN_ZH = {
+  available: "可用",
+  unavailable: "不可用",
+  unverified: "未验证",
+  verified: "已验证",
+  blocked: "受阻",
+  unknown: "待确认",
+  throughput_only: "仅产能扩充",
+  grind_only: "纯重复刷取",
+  recoverable_capability: "可恢复能力",
+  reusable_infrastructure: "可复用设施",
+  negotiable_position: "可议价优势",
+  supply_resilience: "补给韧性",
+  logistics_reach: "物流覆盖",
+  recipe_unlock: "配方解锁",
+  automation_delegation: "自动化委派",
+  "等待 leverage_class / anti-grind truth": "等待杠杆类型与反刷验证数据",
+  "grind_only 风险已触发": "纯重复刷取风险已触发",
+};
+
+function localizeSingleProofSegmentZh(rawSegment, locale) {
+  const trimmed = String(rawSegment || "").trim();
+  if (!trimmed) return rawSegment;
+  if (PROOF_TOKEN_ZH[trimmed]) return PROOF_TOKEN_ZH[trimmed];
+  const lower = trimmed.toLowerCase();
+  if (PROOF_TOKEN_ZH[lower]) return PROOF_TOKEN_ZH[lower];
+  const repeatMatch = trimmed.match(/^repeat=(\d+)$/i);
+  if (repeatMatch) return `重复 ${repeatMatch[1]} 次`;
+  return localizeGameplayProseText(trimmed, locale) || trimmed;
+}
+
+export function localizeProofFieldForDisplay(value, locale) {
+  if (typeof value !== "string" || !value.trim()) return value;
+  const isZh = String(locale || "").toLowerCase().startsWith("zh");
+  if (!isZh) return value;
+  const trimmed = value.trim();
+  if (PROOF_TOKEN_ZH[trimmed]) return PROOF_TOKEN_ZH[trimmed];
+  if (trimmed.includes(" -> ")) {
+    return trimmed
+      .split(" -> ")
+      .map((part) => localizeSingleProofSegmentZh(part, locale))
+      .join(" → ");
+  }
+  if (trimmed.includes(" · ")) {
+    return trimmed
+      .split(" · ")
+      .map((part) => localizeSingleProofSegmentZh(part, locale))
+      .join(" · ");
+  }
+  return localizeSingleProofSegmentZh(trimmed, locale);
+}
 
 export function isPublishedProofSlot(value) {
   if (!value) return false;
@@ -109,6 +162,8 @@ export function GameplayProofDisclosure(props) {
 export function AttractionAndProgressionProofSections(props) {
   const gameplay = () => props.gameplay;
   const locale = () => props.locale;
+  const continuation = () => gameplay()?.matureWorldContinuation;
+  const proofVal = (raw) => localizeProofFieldForDisplay(raw, locale());
 
   const attractionSlots = () => {
     const p = gameplay()?.attractionProof;
@@ -123,7 +178,7 @@ export function AttractionAndProgressionProofSections(props) {
     return countTruthy([p?.firstWinGoal, p?.playerAction, p?.worldChange, p?.antiGrind]);
   };
   const continuationSlots = () => {
-    const p = gameplay()?.matureWorldContinuation;
+    const p = continuation();
     const base = countTruthy([p?.dependencyStatus, p?.recoveryPath, gameplay()?.shareReplay?.snippet]);
     return base + (Array.isArray(p?.recoveryOptionComparisons) && p.recoveryOptionComparisons.length > 0 ? 1 : 0);
   };
@@ -135,7 +190,7 @@ export function AttractionAndProgressionProofSections(props) {
         locale={locale()}
         title={tr(locale(), "吸引力证明", "Attraction Proof")}
         eyebrow={tr(locale(), "首局 0–30 分钟体验", "First 0-30 Min Loop")}
-        meta={tr(locale(), "只从 canonical player_gameplay 派生首局吸引力证据；缺失项会显示为等待或未验证。", "Derives first-session attraction evidence only from canonical player_gameplay; missing signals stay waiting or unverified.")}
+        meta={tr(locale(), "只从权威玩法快照派生首局吸引力证据；缺失项会显示为等待或未验证。", "Derives first-session attraction evidence only from canonical player_gameplay; missing signals stay waiting or unverified.")}
         publishedCount={attractionSlots()}
         totalSlots={5}
       >
@@ -151,11 +206,11 @@ export function AttractionAndProgressionProofSections(props) {
           {gameplay()?.attractionProof?.summary || tr(locale(), "等待吸引力证据发布。", "Waiting for attraction proof.")}
         </div>
         <div class="summary-grid">
-          <MetricCard label={tr(locale(), "我造成了什么", "What I caused")} value={gameplay()?.attractionProof?.whatICaused || tr(locale(), "等待玩家导致的世界变化", "waiting for player-caused world change")} />
-          <MetricCard label={tr(locale(), "新选择", "New option")} value={gameplay()?.attractionProof?.newOption || tr(locale(), "等待新选择", "waiting for new option")} />
-          <MetricCard label={tr(locale(), "为什么继续", "Why continue")} value={gameplay()?.attractionProof?.whyContinue || tr(locale(), "等待下一分支", "waiting for next branch")} />
-          <MetricCard label={tr(locale(), "等待代价", "Waiting cost")} value={gameplay()?.attractionProof?.waitingCost || tr(locale(), "等待 / 未验证", "waiting/unverified")} />
-          <MetricCard label={tr(locale(), "恢复", "Recovery")} value={gameplay()?.attractionProof?.recovery || tr(locale(), "等待恢复路径", "waiting for recovery path")} />
+          <MetricCard label={tr(locale(), "我造成了什么", "What I caused")} value={proofVal(gameplay()?.attractionProof?.whatICaused) || tr(locale(), "等待玩家导致的世界变化", "waiting for player-caused world change")} />
+          <MetricCard label={tr(locale(), "新选择", "New option")} value={proofVal(gameplay()?.attractionProof?.newOption) || tr(locale(), "等待新选择", "waiting for new option")} />
+          <MetricCard label={tr(locale(), "为什么继续", "Why continue")} value={proofVal(gameplay()?.attractionProof?.whyContinue) || tr(locale(), "等待下一分支", "waiting for next branch")} />
+          <MetricCard label={tr(locale(), "等待代价", "Waiting cost")} value={proofVal(gameplay()?.attractionProof?.waitingCost) || tr(locale(), "等待 / 未验证", "waiting/unverified")} />
+          <MetricCard label={tr(locale(), "恢复", "Recovery")} value={formatRecoverySummaryForLocale(continuation(), gameplay()?.attractionProof?.recovery, locale()) || tr(locale(), "等待恢复路径", "waiting for recovery path")} />
         </div>
       </GameplayProofDisclosure>
 
@@ -164,7 +219,7 @@ export function AttractionAndProgressionProofSections(props) {
         locale={locale()}
         title={tr(locale(), "玩家能动性动词", "Agency Moves")}
         eyebrow={tr(locale(), "核心能动性 · 打断 / 重排 / 纠偏", "Interrupt · Reprioritize · Correct")}
-        meta={tr(locale(), "只展示已由玩法快照发布或可从现有状态推导的能动性入口，不在 viewer 里伪造新动作。", "Shows only agency entries published by the gameplay snapshot or derived from current state; the viewer does not invent new actions.")}
+        meta={tr(locale(), "只展示已由玩法快照发布或可从现有状态推导的能动性入口，不在观察器里伪造新动作。", "Shows only agency entries published by the gameplay snapshot or derived from current state; the viewer does not invent new actions.")}
         publishedCount={agencySlots()}
         totalSlots={4}
       >
@@ -172,10 +227,10 @@ export function AttractionAndProgressionProofSections(props) {
           {gameplay()?.agencyMoves?.summary || tr(locale(), "等待玩家能动性动词发布。", "Waiting for player agency moves.")}
         </div>
         <div class="summary-grid">
-          <MetricCard label={tr(locale(), "打断", "Interrupt")} value={gameplay()?.agencyMoves?.interrupt || tr(locale(), "未验证", "unverified")} />
-          <MetricCard label={tr(locale(), "重排", "Reprioritize")} value={gameplay()?.agencyMoves?.reprioritize || tr(locale(), "未验证", "unverified")} />
-          <MetricCard label={tr(locale(), "纠偏", "Correction")} value={gameplay()?.agencyMoves?.correction || tr(locale(), "等待替代意图", "waiting for replacement intent")} />
-          <MetricCard label={tr(locale(), "交接结果", "Handoff")} value={gameplay()?.agencyMoves?.handoff || tr(locale(), "等待新旧意图交接", "waiting for handoff")} />
+          <MetricCard label={tr(locale(), "打断", "Interrupt")} value={proofVal(gameplay()?.agencyMoves?.interrupt) || tr(locale(), "未验证", "unverified")} />
+          <MetricCard label={tr(locale(), "重排", "Reprioritize")} value={proofVal(gameplay()?.agencyMoves?.reprioritize) || tr(locale(), "未验证", "unverified")} />
+          <MetricCard label={tr(locale(), "纠偏", "Correction")} value={proofVal(gameplay()?.agencyMoves?.correction) || tr(locale(), "等待替代意图", "waiting for replacement intent")} />
+          <MetricCard label={tr(locale(), "交接结果", "Handoff")} value={proofVal(gameplay()?.agencyMoves?.handoff) || tr(locale(), "等待新旧意图交接", "waiting for handoff")} />
         </div>
       </GameplayProofDisclosure>
 
@@ -184,7 +239,7 @@ export function AttractionAndProgressionProofSections(props) {
         locale={locale()}
         title={tr(locale(), "首胜与反刷", "First Win & Anti-Grind")}
         eyebrow={tr(locale(), "首场工业破局与杠杆验证", "Small-Player First Industrial Win")}
-        meta={tr(locale(), "把玩家动作、世界变化和 leverage 类型放在一起，避免首胜只变成产量数字。", "Pairs player action, world change, and leverage class so the first win is not reduced to output volume.")}
+        meta={tr(locale(), "把玩家动作、世界变化和杠杆类型放在一起，避免首胜只变成产量数字。", "Pairs player action, world change, and leverage class so the first win is not reduced to output volume.")}
         publishedCount={progressionSlots()}
         totalSlots={4}
       >
@@ -192,10 +247,10 @@ export function AttractionAndProgressionProofSections(props) {
           {gameplay()?.progressionProof?.summary || tr(locale(), "等待首胜与反刷证据发布。", "Waiting for first-win and anti-grind evidence.")}
         </div>
         <div class="summary-grid">
-          <MetricCard label={tr(locale(), "首胜目标", "First Win")} value={gameplay()?.progressionProof?.firstWinGoal || tr(locale(), "待发布", "not published")} />
-          <MetricCard label={tr(locale(), "玩家动作", "Player Action")} value={gameplay()?.progressionProof?.playerAction || tr(locale(), "待提交", "not submitted")} />
-          <MetricCard label={tr(locale(), "世界变化", "World Change")} value={gameplay()?.progressionProof?.worldChange || tr(locale(), "待回执", "waiting for receipt")} />
-          <MetricCard label={tr(locale(), "反刷 leverage", "Anti-Grind Leverage")} value={gameplay()?.progressionProof?.antiGrind || tr(locale(), "待验证", "unverified")} detail={gameplay()?.progressionProof?.leverageVerdict} />
+          <MetricCard label={tr(locale(), "首胜目标", "First Win")} value={proofVal(gameplay()?.progressionProof?.firstWinGoal) || tr(locale(), "待发布", "not published")} />
+          <MetricCard label={tr(locale(), "玩家动作", "Player Action")} value={proofVal(gameplay()?.progressionProof?.playerAction) || tr(locale(), "待提交", "not submitted")} />
+          <MetricCard label={tr(locale(), "世界变化", "World Change")} value={proofVal(gameplay()?.progressionProof?.worldChange) || tr(locale(), "待回执", "waiting for receipt")} />
+          <MetricCard label={tr(locale(), "反刷杠杆", "Anti-Grind Leverage")} value={proofVal(gameplay()?.progressionProof?.antiGrind) || tr(locale(), "待验证", "unverified")} detail={proofVal(gameplay()?.progressionProof?.leverageVerdict)} />
         </div>
       </GameplayProofDisclosure>
 
@@ -209,14 +264,14 @@ export function AttractionAndProgressionProofSections(props) {
         totalSlots={3}
       >
         <div class="feedback-summary">
-          {gameplay()?.matureWorldContinuation?.summary || tr(locale(), "等待成熟世界承接证据发布。", "Waiting for mature-world continuation evidence.")}
+          {continuation()?.summary || tr(locale(), "等待成熟世界承接证据发布。", "Waiting for mature-world continuation evidence.")}
         </div>
         <div class="summary-grid">
-          <MetricCard label={tr(locale(), "依赖状态", "Dependency")} value={(() => { const d = gameplay()?.matureWorldContinuation?.dependencyStatus; return !d || d === "unverified" ? tr(locale(), "待验证", "unverified") : d; })()} />
-          <MetricCard label={tr(locale(), "恢复路径", "Recovery Path")} value={gameplay()?.matureWorldContinuation?.recoveryPath || tr(locale(), "等待运行时指引", "waiting for runtime guidance")} />
-          <MetricCard label={tr(locale(), "分享回放", "Share Replay")} value={gameplay()?.shareReplay?.snippet || tr(locale(), "等待可复盘片段", "waiting for replayable snippet")} detail={gameplay()?.shareReplay?.summary} />
+          <MetricCard label={tr(locale(), "依赖状态", "Dependency")} value={(() => { const d = continuation()?.dependencyStatus; return !d || d === "unverified" ? tr(locale(), "待验证", "unverified") : proofVal(d); })()} />
+          <MetricCard label={tr(locale(), "恢复路径", "Recovery Path")} value={formatRecoverySummaryForLocale(continuation(), continuation()?.recoveryPath, locale()) || tr(locale(), "等待运行时指引", "waiting for runtime guidance")} />
+          <MetricCard label={tr(locale(), "分享回放", "Share Replay")} value={proofVal(gameplay()?.shareReplay?.snippet) || tr(locale(), "等待可复盘片段", "waiting for replayable snippet")} detail={gameplay()?.shareReplay?.summary} />
         </div>
-        <RecoveryOptionComparisonPanel continuation={gameplay()?.matureWorldContinuation} locale={locale()} tr={tr} />
+        <RecoveryOptionComparisonPanel continuation={continuation()} locale={locale()} tr={tr} />
       </GameplayProofDisclosure>
     </>
   );

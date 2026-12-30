@@ -3,6 +3,7 @@ import { renderAccountEmailRecovery } from "./viewer_account_email_recovery.js";
 import { renderImportedKey } from "./viewer_imported_key.js";
 import { createFirstBind, firstBindNotice, renderProtection } from "./viewer_first_bind.js";
 import { accountCopy, formatAccountErrorNotice } from "./viewer_passkey_account_i18n.js";
+import { createPasskeyPromptGuard } from "./viewer_passkey_prompt_guard.js";
 const API = "/api/public/hosted-account/v2";
 
 export function decodePasskeyBytes(encoded) {
@@ -42,12 +43,15 @@ export function serializePasskey(credential) {
 }
 
 export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch,
-  credentials = globalThis.navigator?.credentials, localIdentity } = {}) {
+  credentials = globalThis.navigator?.credentials, localIdentity, passkeyPromptTimeoutMs } = {}) {
   let csrf = null;
   let importedSigner = null;
   let signerGeneration = 0;
   let recoveryOperation = null;
   let recoveryCancelOperation = null;
+  const { awaitPasskeyCredential, cancelActivePasskeyPrompt, onPasskeyPromptStateChange } = createPasskeyPromptGuard({
+    credentials, browserPasskeyOptions, passkeyPromptTimeoutMs,
+  });
   function clearRecoveryCache() { recoveryOperation = null; recoveryCancelOperation = null; }
   function clearImportedKey() { importedSigner = null; signerGeneration += 1; pendingActions.clear(); }
   const pendingCeremonies = new Map();
@@ -89,7 +93,7 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     const started = pending.started;
     if (!pending.response) {
       try {
-        const credential = await credentials[kind](browserPasskeyOptions(started.options));
+        const credential = await awaitPasskeyCredential(kind, started.options);
         if (!credential) throw new Error("passkey_cancelled");
         pending.response = serializePasskey(credential);
       } catch (error) {
@@ -260,6 +264,8 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     throw new Error("account_list_limit");
   }
   return {
+    cancelActivePasskeyPrompt,
+    onPasskeyPromptStateChange,
     clearImportedKey,
     clearRecoveryCache,
     firstBind: createFirstBind({ request, credentials, browserPasskeyOptions, serializePasskey, localIdentity }),
@@ -348,7 +354,7 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
         pendingCeremonies.set(key, pending);
       }
       if (!pending.response) {
-        const credential = await credentials.get(browserPasskeyOptions(started.options));
+        const credential = await awaitPasskeyCredential("get", started.options);
         if (!credential) throw new Error("passkey_cancelled");
         pending.response = serializePasskey(credential);
         pending.payload = { ceremony_id: started.ceremony_id, otp_id: started.otp_id, otp_code: code,
@@ -369,6 +375,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   gateLocale, locale, existingOnly = false, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
   let disposed = false;
   let busy = false;
+  let awaitingPasskeyPrompt = false;
   let generation = 0;
   let account = null;
   let capabilities = {};
@@ -394,6 +401,12 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let loginCredentialMissing = false;
   let importedKeyDisclosure = null;
   const emailRecoveryState = {};
+  const unsubscribePromptState = client.onPasskeyPromptStateChange?.((active) => {
+    const next = Boolean(active);
+    if (awaitingPasskeyPrompt === next) return;
+    awaitingPasskeyPrompt = next;
+    if (!disposed) render();
+  });
   const staleSessionGuidance = () => label(
     "上次登录已失效（检测到浏览器残留旧会话 Cookie，会话过期不代表账号已删除）。若服务端账号仍保留，可直接使用原通行密钥或已绑定密钥登录；若需创建新账号或清除残留会话，请点击「清理失效会话」。",
     "Previous sign-in expired (a residual session cookie was detected; session expiry does not mean your account was deleted). If your account is retained on the server, sign in with your linked passkey or key; to create a new account or clear the residual session, click 'Clear expired session'.",
@@ -589,8 +602,21 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         "Account signed in. Player eligibility and control session are requested when entering the world.",
       )
       : (staleSession ? staleCopy : signInCopy);
-    const status = element("p", notice || defaultCopy);
+    const promptWaitingCopy = (busy && awaitingPasskeyPrompt)
+      ? label(
+        "正在等待浏览器或设备确认通行密钥… 若未弹出系统验证窗口，可点击「取消通行密钥等待」改用其他方式。",
+        "Waiting for your browser or device to confirm the passkey… If no system prompt appeared, click 'Cancel passkey prompt' to choose another method.",
+      )
+      : null;
+    const status = element("p", promptWaitingCopy || notice || defaultCopy);
     status.setAttribute("role", "status"); root.append(status);
+    if (busy && awaitingPasskeyPrompt && typeof client.cancelActivePasskeyPrompt === "function") {
+      const cancelPromptButton = element("button", label("取消通行密钥等待", "Cancel passkey prompt"));
+      cancelPromptButton.type = "button";
+      cancelPromptButton.dataset.testid = "passkey-prompt-cancel";
+      cancelPromptButton.addEventListener("click", () => { client.cancelActivePasskeyPrompt("passkey_cancelled"); });
+      root.append(cancelPromptButton);
+    }
     if (!account && staleSession) {
       if (notice && !notice.includes("上次登录已失效") && !notice.includes("Previous sign-in expired")) {
         root.append(element("p", staleCopy));
@@ -892,6 +918,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     refresh,
     setLocale,
     dispose() {
+      unsubscribePromptState?.();
+      client.cancelActivePasskeyPrompt?.();
       importedKeyDisclosure?.__clearImportedKeyInputs?.();
       importedKeyDisclosure = null;
       custody.dispose();

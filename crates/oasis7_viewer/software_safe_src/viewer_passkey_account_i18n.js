@@ -196,8 +196,10 @@ export function formatAccountErrorNotice(error, stage = "账号请求", locale) 
   const STAGES_ZH = Object.fromEntries(Object.entries(STAGES_EN).map(([zhLabel, enLabel]) => [enLabel, zhLabel]));
   const rawStage = error.stage || endpoint || stage;
   const resolvedStage = en ? (STAGES_EN[rawStage] || rawStage) : (STAGES_ZH[rawStage] || rawStage);
+  const hasKnownMessage = registrationStale || Boolean(dict[code] || dict[error.name]);
+  const hasServerDiagnosticContext = Number.isInteger(error.status) || Boolean(safe(error.diagnostic_id));
   const details = [
-    safe(code),
+    (!hasKnownMessage || hasServerDiagnosticContext) ? safe(code) : null,
     Number.isInteger(error.status) ? `HTTP ${error.status}` : null,
     safe(error.diagnostic_id)
       ? (en ? `Diagnostic ID ${error.diagnostic_id}` : `诊断编号 ${error.diagnostic_id}`)

@@ -31,12 +31,16 @@ test("catches CJK character leaks in English copy slots across tr, localeText, p
 test("catches banned mixed-English developer jargon in Chinese copy slots and honors i18n-audit-allow", () => {
   const sample = [
     'const leaked = tr(locale(), "等待下一轮 committed 快照同步。", "Waiting for the next committed snapshot.");',
+    'const leakedProof = tr(locale(), "只从 canonical player_gameplay 派生证据。", "Derives evidence from canonical player_gameplay.");',
+    'const leakedLeverage = tr(locale(), "反刷 leverage", "Anti-Grind Leverage");',
     '// i18n-audit-allow: intentional test fixture',
     'const allowed = tr(locale(), "等待服务器 hello。", "Waiting for server hello.");',
   ].join("\n");
   const violations = auditViewerI18nSourceText("sample.js", sample);
-  assert.equal(violations.length, 1);
+  assert.equal(violations.length, 3);
   assert.match(violations[0], /\[zh-banned-jargon:committed-jargon\]/);
+  assert.match(violations[1], /\[zh-banned-jargon:canonical-player-gameplay-jargon\]/);
+  assert.match(violations[2], /\[zh-banned-jargon:mixed-leverage-jargon\]/);
 });
 
 test("catches non-diagnostic hardcoded English JSX badges and unlocalized key=value chips", () => {
