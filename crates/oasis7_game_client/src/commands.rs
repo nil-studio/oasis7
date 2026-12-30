@@ -201,7 +201,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     } else if args[0] == "--self-dir" {
         #[cfg(unix)]
         {
-            Client::open_self_owned(Path::new(&args[1]))?
+            crate::self_entry::open_self_owned_client(Path::new(&args[1]))?
         }
         #[cfg(not(unix))]
         {

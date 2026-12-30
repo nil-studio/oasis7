@@ -1,7 +1,7 @@
 //! Actual local service process, persisted world and authenticated client seam.
 #![cfg(all(unix, feature = "node-libp2p"))]
 use oasis7_client_api::world_service::WorldIdentity;
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     read_projection::WorldReadProjectionV1,
     remote_world_service::{RemoteWorldServiceReader, WorldServiceClientConfig},
 };
@@ -241,7 +241,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
                 })
                 .unwrap();
             let view = observer
-                .read_view(oasis7_game_client::ReadWorldViewRequest {
+                .read_view(oasis7_client_api::world_service::ReadWorldViewRequest {
                     contract_version: 1,
                     world: pins.world.clone(),
                     scope_id: "public".into(),

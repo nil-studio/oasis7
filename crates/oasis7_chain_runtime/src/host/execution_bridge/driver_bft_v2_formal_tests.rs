@@ -26,7 +26,7 @@ use oasis7_distfs::controlled_authority::formal::{
     *,
 };
 use oasis7_distfs::controlled_authority::replicated_protocol::{ClosedRecord, EndpointRole};
-use oasis7_game_client::{FormalBftReadClientConfigV2, FormalBftReadClientV2};
+use oasis7_game_client_formal::{FormalBftReadClientConfigV2, FormalBftReadClientV2};
 use oasis7_node::{BftBlockV2, BftCommitCertificateV2};
 use oasis7_node::{NodeExecutionCommitContext, NodeLocalExecutionContinuation};
 use oasis7_runtime::{

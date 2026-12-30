@@ -150,7 +150,7 @@ fn sample_action_payload_for_control(
 #[test]
 fn rejected_action_outcome_executor_aborted_terminates_and_clears_slot() {
     let snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     snapshot.validate().unwrap();

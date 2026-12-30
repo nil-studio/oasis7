@@ -1,7 +1,7 @@
 use super::*;
 use oasis7_agent_api::world_action::{Action, GeoPos, MaterialLedgerId, MaterialTransitPriority};
 use oasis7_client_api::world_service::{IntentOutcome, IntentResponse};
-use oasis7_game_client::device_client::{
+use oasis7_game_client_sdk::device_client::{
     BuildQuoteOutcome, Client, ContextTermination, OperationDisposition,
 };
 use serde_json::json;
@@ -104,7 +104,7 @@ impl NativeTaskHost for SdkNativeTaskHost {
     fn known_rejection_feedback(
         &self,
         operation: &str,
-    ) -> Result<Option<oasis7_game_client::AuthorizedFeedbackRecord>, String> {
+    ) -> Result<Option<oasis7_game_client_sdk::AuthorizedFeedbackRecord>, String> {
         self.client.known_stale_rejection(operation)
     }
     fn settle_exhausted_context(&self, operation: &str) -> Result<NativeTaskRecovery, String> {
@@ -142,12 +142,12 @@ impl NativeTaskHost for SdkNativeTaskHost {
     ) -> Result<
         Option<(
             NativeTaskContext,
-            oasis7_game_client::task_lifecycle::ObservationBaseline,
+            oasis7_game_client_sdk::task_lifecycle::ObservationBaseline,
         )>,
         String,
     > {
         let observed =
-            oasis7_game_client::task_lifecycle::read_lock_free_goal_snapshot(&self.client)?;
+            oasis7_game_client_sdk::task_lifecycle::read_lock_free_goal_snapshot(&self.client)?;
         if observed.baseline.fence != self.initial_fence()? {
             return Err("task fence differs from immutable native run binding".into());
         }
@@ -181,13 +181,13 @@ impl NativeTaskHost for SdkNativeTaskHost {
     fn acquire_write_context(
         &self,
         operation: &str,
-        baseline: Option<&oasis7_game_client::task_lifecycle::ObservationBaseline>,
+        baseline: Option<&oasis7_game_client_sdk::task_lifecycle::ObservationBaseline>,
     ) -> Result<NativeTaskPreparation, String> {
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
-        use oasis7_game_client::task_lifecycle::WriteContextAcquisition;
-        match oasis7_game_client::task_lifecycle::acquire_write_context_checked(
+        use oasis7_game_client_sdk::task_lifecycle::WriteContextAcquisition;
+        match oasis7_game_client_sdk::task_lifecycle::acquire_write_context_checked(
             &self.client,
             operation,
             baseline,
@@ -326,12 +326,12 @@ impl NativeTaskHost for SdkNativeTaskHost {
                     v.ticks,
                     &context.fence,
                     context.valid_until_tick,
-                    &oasis7_game_client::bounded_wait::BoundedWaitConfig {
+                    &oasis7_game_client_sdk::bounded_wait::BoundedWaitConfig {
                         valid_until_tick: (context.valid_until_tick != u64::MAX)
                             .then_some(context.valid_until_tick),
-                        ..oasis7_game_client::bounded_wait::BoundedWaitConfig::default()
+                        ..oasis7_game_client_sdk::bounded_wait::BoundedWaitConfig::default()
                     },
-                    &mut oasis7_game_client::bounded_wait::StdWaitClock::new(),
+                    &mut oasis7_game_client_sdk::bounded_wait::StdWaitClock::new(),
                     || self.current_control(),
                 )?;
                 serde_json::to_value(outcome).map_err(|_| "native wait encoding failed")?
@@ -472,17 +472,17 @@ fn execute_sdk_wait_with_clock<C, R>(
     ticks: u32,
     expected_fence: &GameTaskFenceV1,
     valid_until_tick: u64,
-    config: &oasis7_game_client::bounded_wait::BoundedWaitConfig,
+    config: &oasis7_game_client_sdk::bounded_wait::BoundedWaitConfig,
     clock: &mut C,
     mut read_control: R,
-) -> Result<oasis7_game_client::bounded_wait::BoundedWaitOutcome, String>
+) -> Result<oasis7_game_client_sdk::bounded_wait::BoundedWaitOutcome, String>
 where
-    C: oasis7_game_client::bounded_wait::WaitClock,
+    C: oasis7_game_client_sdk::bounded_wait::WaitClock,
     R: FnMut() -> Result<NativeTaskControl, String>,
 {
     let mut cfg = config.clone();
     cfg.valid_until_tick = Some(valid_until_tick);
-    oasis7_game_client::bounded_wait::run_bounded_wait_with_clock(
+    oasis7_game_client_sdk::bounded_wait::run_bounded_wait_with_clock(
         ticks,
         &cfg,
         Some(expected_fence),
@@ -490,7 +490,7 @@ where
         || {
             let current = read_control()?;
             let task_active = current.fence.task_status == GameTaskStatusV1::Active;
-            Ok(oasis7_game_client::bounded_wait::BoundedWaitSnapshot {
+            Ok(oasis7_game_client_sdk::bounded_wait::BoundedWaitSnapshot {
                 logical_tick: current.logical_tick,
                 fence: Some(current.fence),
                 task_active,
@@ -507,7 +507,7 @@ mod expiry_tests {
     #[test]
     fn sdk_wait_returns_structured_reached_false_on_stalled_world() {
         struct FakeClock(Duration);
-        impl oasis7_game_client::bounded_wait::WaitClock for FakeClock {
+        impl oasis7_game_client_sdk::bounded_wait::WaitClock for FakeClock {
             fn now_elapsed(&self) -> Duration {
                 self.0
             }
@@ -533,7 +533,7 @@ mod expiry_tests {
             executor_epoch: oasis7_agent_api::game::DecimalU64(1),
             executor_binding: None,
         };
-        let cfg = oasis7_game_client::bounded_wait::BoundedWaitConfig {
+        let cfg = oasis7_game_client_sdk::bounded_wait::BoundedWaitConfig {
             max_reads: 4,
             initial_backoff_ms: 50,
             max_backoff_ms: 200,
@@ -555,7 +555,7 @@ mod expiry_tests {
         assert_eq!(outcome.reads_used, 4);
         assert_eq!(
             outcome.stop_reason,
-            oasis7_game_client::bounded_wait::BoundedWaitStopReason::MaxReadsReached
+            oasis7_game_client_sdk::bounded_wait::BoundedWaitStopReason::MaxReadsReached
         );
     }
     #[test]

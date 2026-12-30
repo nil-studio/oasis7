@@ -101,7 +101,7 @@ fn action_case() {
 
     // Independently construct an otherwise valid QC/projection page to prove
     // the receiver also refuses to label raw-action evidence a safe light page.
-    let verifier = oasis7_game_client::FormalBftReadVerifierV3::new(
+    let verifier = oasis7_game_client_formal::FormalBftReadVerifierV3::new(
         h.anchor.clone(),
         h.target.clone(),
         exact.clone(),

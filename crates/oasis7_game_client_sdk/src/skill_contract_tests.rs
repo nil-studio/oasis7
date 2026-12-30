@@ -330,7 +330,7 @@ fn test_client(
 #[test]
 fn fixed_sequence_lock_free_observe_long_think_late_context_act_bounded_wait_and_drift_replan() {
     let base_snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     base_snapshot.validate().unwrap();

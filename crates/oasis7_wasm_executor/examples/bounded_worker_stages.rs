@@ -41,16 +41,13 @@ mod fixture_files;
     feature = "wasmtime"
 ))]
 mod linux {
-    use oasis7_wasm_abi::{module_raw_output::ModuleRawOutputSinkV1, *};
+    use oasis7_wasm_abi::*;
     use oasis7_wasm_executor::{bounded_worker::*, snapshot_global_wasm_executor_metrics};
     use std::{
         fs::File,
         io::{Read, Write},
         os::fd::{AsRawFd, FromRawFd, OwnedFd},
-        sync::{
-            Arc,
-            atomic::{AtomicBool, AtomicUsize, Ordering},
-        },
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
         time::Instant,
     };
 

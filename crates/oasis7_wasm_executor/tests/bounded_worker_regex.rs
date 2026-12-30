@@ -1,32 +1,16 @@
-use oasis7_wasm_abi::{CanonicalCborAllocator, CanonicalCborStreamError};
 use oasis7_wasm_executor::bounded_worker::*;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-#[derive(Debug)]
-struct Pool {
-    used: AtomicUsize,
-    max: usize,
-}
-#[derive(Debug)]
-struct Charge<'a> {
-    pool: &'a Pool,
-    n: usize,
-}
-impl Drop for Charge<'_> {
-    fn drop(&mut self) {
-        self.pool.used.fetch_sub(self.n, Ordering::AcqRel);
-    }
-}
-impl<'a> CanonicalCborAllocator for &'a Pool {
-    type Charge = Charge<'a>;
-    fn reserve(&self, n: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
-                used.checked_add(n).filter(|used| *used <= self.max)
-            })
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("regex test pool"))?;
-        Ok(Charge { pool: self, n })
-    }
-}
+use std::sync::atomic::{AtomicBool, Ordering};
+#[path = "baseline/fixture.rs"]
+mod fixture;
+#[path = "baseline/worker_exe_fixture.rs"]
+mod worker_exe_fixture;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+use fixture::Charge;
+use fixture::Pool;
 fn limits() -> WorkerLimitsV1 {
     WorkerLimitsV1 {
         address_space_bytes: 256 << 20,
@@ -37,10 +21,7 @@ fn limits() -> WorkerLimitsV1 {
 }
 #[test]
 fn cancelled_and_unsealed_are_not_false() {
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        max: 300 << 20,
-    };
+    let pool = Pool::new(300 << 20);
     let allocator = &pool;
     let stop = AtomicBool::new(false);
     let mut host = BoundedWorkerSandboxV1 {
@@ -79,18 +60,7 @@ fn cancelled_and_unsealed_are_not_false() {
     feature = "wasmtime"
 ))]
 fn sealed() -> std::fs::File {
-    use std::os::fd::{AsRawFd, FromRawFd};
-    unsafe extern "C" {
-        fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
-        fn fcntl(fd: i32, command: i32, ...) -> i32;
-    }
-    let fd = unsafe { memfd_create(c"regex-worker-fixture".as_ptr(), 3) };
-    assert!(fd >= 0);
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
-    let mut source = std::fs::File::open(env!("CARGO_BIN_EXE_oasis7-wasm-worker")).unwrap();
-    std::io::copy(&mut source, &mut file).unwrap();
-    assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
-    file
+    worker_exe_fixture::sealed_worker_memfd().0
 }
 #[test]
 #[cfg(all(
@@ -100,10 +70,7 @@ fn sealed() -> std::fs::File {
 ))]
 fn sealed_regex_batch_holds_charge_and_preserves_semantics() {
     let file = sealed();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        max: 300 << 20,
-    };
+    let pool = Pool::new(300 << 20);
     let allocator = &pool;
     let stop = AtomicBool::new(false);
     let mut host = BoundedWorkerSandboxV1 {
@@ -164,10 +131,7 @@ fn sealed_regex_batch_holds_charge_and_preserves_semantics() {
 ))]
 fn regex_wait_polls_callback_and_releases_after_join() {
     let file = sealed();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        max: 300 << 20,
-    };
+    let pool = Pool::new(300 << 20);
     let allocator = &pool;
     let stop = AtomicBool::new(false);
     let mut host = BoundedWorkerSandboxV1 {
@@ -196,10 +160,7 @@ fn regex_wait_polls_callback_and_releases_after_join() {
 ))]
 fn native_bound_regex_without_actual_verifier_never_falls_back() {
     let file = sealed();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        max: 300 << 20,
-    };
+    let pool = Pool::new(300 << 20);
     let allocator = &pool;
     let stop = AtomicBool::new(false);
     let mut host = BoundedWorkerSandboxV1 {
@@ -245,10 +206,7 @@ fn native_bound_regex_without_actual_verifier_never_falls_back() {
 ))]
 fn sealed_regex_v2_complete_original_diagnostic_and_v1_compatibility() {
     let file = sealed();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        max: 300 << 20,
-    };
+    let pool = Pool::new(300 << 20);
     let allocator = &pool;
     let stop = AtomicBool::new(false);
     let mut host = BoundedWorkerSandboxV1 {
@@ -378,10 +336,7 @@ fn sealed_regex_v2_complete_original_diagnostic_and_v1_compatibility() {
 ))]
 fn sealed_regex_v2_provider_cancel_keeps_its_cause_and_returns_charges() {
     let file = sealed();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        max: 300 << 20,
-    };
+    let pool = Pool::new(300 << 20);
     let allocator = &pool;
     let stop = AtomicBool::new(false);
     let mut host = BoundedWorkerSandboxV1 {

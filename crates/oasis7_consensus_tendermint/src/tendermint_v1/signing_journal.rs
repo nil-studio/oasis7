@@ -565,6 +565,8 @@ fn validate_static_binding(
         || journal.parent_commit_ref != schedule.parent_commit_ref()
         || journal.starting_priority != *schedule.starting_priority().priorities()
         || journal.local_validator_id.trim().is_empty()
+        || journal.local_validator_id != journal.local_validator_id.trim()
+        || journal.local_validator_id.chars().any(char::is_control)
         || journal.local_signing_public_key.len() != 64
         || !journal
             .local_signing_public_key

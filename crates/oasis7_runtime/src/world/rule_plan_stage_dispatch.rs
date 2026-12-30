@@ -202,9 +202,8 @@ pub(crate) fn resolve_rule_stage_plan(
             let mut last_stage: Option<RuleStageId> = None;
 
             for group_index in 0..plan.groups.len() {
-                let rule_kind =
+                let (rule_kind, stage) =
                     KnownRuleGroupKind::classify(&plan.groups[group_index], group_index)?;
-                let stage = rule_kind.stage();
                 if let Some(prev) = last_stage
                     && stage < prev
                 {

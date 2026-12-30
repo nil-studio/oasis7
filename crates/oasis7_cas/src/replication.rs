@@ -47,16 +47,16 @@ impl SingleWriterReplicationGuard {
         &mut self,
         record: &FileReplicationRecord,
     ) -> Result<(), WorldError> {
-        if record.world_id.trim().is_empty() {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: "replication record world_id cannot be empty".to_string(),
-            });
-        }
-        if record.writer_id.trim().is_empty() {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: "replication record writer_id cannot be empty".to_string(),
-            });
-        }
+        validate_replication_identity(
+            &record.world_id,
+            "replication record world_id cannot be empty",
+            "replication record world_id",
+        )?;
+        validate_replication_identity(
+            &record.writer_id,
+            "replication record writer_id cannot be empty",
+            "replication record writer_id",
+        )?;
         if record.sequence == 0 {
             return Err(WorldError::DistributedValidationFailed {
                 reason: "replication record sequence must be >= 1".to_string(),
@@ -137,16 +137,9 @@ pub fn build_replication_record_with_epoch(
     bytes: &[u8],
     updated_at_ms: i64,
 ) -> Result<FileReplicationRecord, WorldError> {
-    if world_id.trim().is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "world_id cannot be empty".to_string(),
-        });
-    }
-    if writer_id.trim().is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "writer_id cannot be empty".to_string(),
-        });
-    }
+    validate_replication_identity(world_id, "world_id cannot be empty", "world_id")?;
+    validate_replication_identity(writer_id, "writer_id cannot be empty", "writer_id")?;
+    crate::normalize_file_path(path)?;
     if writer_epoch == 0 {
         return Err(WorldError::DistributedValidationFailed {
             reason: "writer_epoch must be >= 1".to_string(),
@@ -199,6 +192,26 @@ pub(crate) fn build_replication_record(
     )
 }
 
+fn validate_replication_identity(
+    value: &str,
+    empty_reason: &str,
+    label: &str,
+) -> Result<(), WorldError> {
+    if value.trim().is_empty() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: empty_reason.to_string(),
+        });
+    }
+    if value != value.trim() || value.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "{label} cannot contain leading/trailing whitespace or control characters"
+            ),
+        });
+    }
+    Ok(())
+}
+
 pub fn apply_replication_record(
     store: &impl FileStore,
     guard: &mut SingleWriterReplicationGuard,
@@ -218,12 +231,30 @@ pub fn apply_replication_record(
         });
     }
 
+    let actual_size = bytes.len() as u64;
+    if actual_size != record.size_bytes {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "replication size_bytes mismatch: expected={}, got={}",
+                record.size_bytes, actual_size
+            ),
+        });
+    }
+
     let metadata = store.write_file(record.path.as_str(), bytes)?;
     if metadata.content_hash != record.content_hash {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!(
                 "replication write hash mismatch: expected={}, got={}",
                 record.content_hash, metadata.content_hash
+            ),
+        });
+    }
+    if metadata.size_bytes != record.size_bytes {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "replication write size_bytes mismatch: expected={}, got={}",
+                record.size_bytes, metadata.size_bytes
             ),
         });
     }
@@ -558,5 +589,59 @@ mod tests {
             WorldError::DistributedValidationFailed { reason } if reason.contains("forced write failure")
         ));
         assert_eq!(guard, original_guard);
+    }
+
+    #[test]
+    fn apply_replication_record_size_mismatch_does_not_mutate_guard() {
+        let store = AlwaysFailWriteStore;
+        let original_guard = SingleWriterReplicationGuard {
+            writer_id: Some("writer-a".to_string()),
+            writer_epoch: 2,
+            last_sequence: 4,
+        };
+        let mut guard = original_guard.clone();
+        let mut record =
+            build_replication_record_with_epoch("w1", "writer-a", 2, 5, "a/file.txt", b"good", 10)
+                .expect("record");
+        record.size_bytes = 999;
+
+        let err = apply_replication_record(&store, &mut guard, &record, b"good")
+            .expect_err("size_bytes mismatch must fail before store.write_file");
+        assert!(
+            matches!(
+                err,
+                WorldError::DistributedValidationFailed { ref reason }
+                    if reason.contains("replication size_bytes mismatch")
+            ),
+            "unexpected size mismatch error: {err:?}"
+        );
+        assert_eq!(guard, original_guard);
+    }
+
+    #[test]
+    fn apply_replication_record_rejects_control_chars_and_padded_ids() {
+        let store = AlwaysFailWriteStore;
+        let mut guard = SingleWriterReplicationGuard::new();
+        for bad in [" w1", "w1 ", "w1\n", "w\0x", "w\u{0007}1"] {
+            assert!(
+                build_replication_record_with_epoch(bad, "writer-a", 1, 1, "a/file.txt", b"x", 1)
+                    .is_err(),
+                "world_id {bad:?} should be rejected"
+            );
+            assert!(
+                build_replication_record_with_epoch("w1", bad, 1, 1, "a/file.txt", b"x", 1)
+                    .is_err(),
+                "writer_id {bad:?} should be rejected"
+            );
+            let mut raw =
+                build_replication_record_with_epoch("w1", "writer-a", 1, 1, "a/file.txt", b"x", 1)
+                    .expect("valid base record");
+            raw.writer_id = bad.to_string();
+            assert!(
+                apply_replication_record(&store, &mut guard, &raw, b"x").is_err(),
+                "apply writer_id {bad:?} should fail"
+            );
+        }
+        assert!(guard.writer_id.is_none());
     }
 }

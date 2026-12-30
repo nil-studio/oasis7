@@ -5,8 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
+oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
@@ -21,7 +24,6 @@ oasis7_custody_core = { path = "../oasis7_custody_core" }
 libc = "0.2"
 
 [dev-dependencies]
-oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_client_api = { path = "../oasis7_client_api" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 ed25519-dalek = "3"

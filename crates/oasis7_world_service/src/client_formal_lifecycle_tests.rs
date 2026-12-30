@@ -1,7 +1,7 @@
 //! Existing Service profile consumer of the real formal Game Client transport.
 use super::*;
 use crate::client::WorldServicePort;
-use oasis7_game_client::operation_lifecycle::*;
+use oasis7_game_client_sdk::operation_lifecycle::*;
 
 fn read_lookup(stream: &mut std::net::TcpStream) -> (String, FormalAuthenticatedLookupV1) {
     stream.set_nonblocking(false).unwrap();

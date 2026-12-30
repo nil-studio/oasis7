@@ -977,6 +977,18 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
     orphans = check_orphan_rust_files(repo_root)
     layering_violations = check_layering_guardrails(repo_root)
     test_tier_violations = check_test_tier_full_ratchet(repo_root)
+    antireg_violations: list[str] = []
+    antireg_mod = None
+    antireg_script = Path(__file__).resolve().parent / "check-rust-hygiene-antiregression.py"
+    if antireg_script.is_file():
+        import importlib.util as _antireg_util
+
+        ar_spec = _antireg_util.spec_from_file_location("oasis7_rh_antireg", antireg_script)
+        if ar_spec is not None and ar_spec.loader is not None:
+            antireg_mod = _antireg_util.module_from_spec(ar_spec)
+            ar_spec.loader.exec_module(antireg_mod)
+            antireg_violations.extend(antireg_mod.check_ordinary_harness_costs_parity(repo_root))
+            antireg_violations.extend(antireg_mod.check_ci_tests_feature_flags(repo_root))
     violations: list[str] = []
     deleted_doc_violations: list[str] = []
     if args.base and args.head:
@@ -1010,6 +1022,10 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
                     deleted_doc_violations.extend(
                         imp_mod.format_finding_line(f) for f in del_findings
                     )
+            if antireg_mod is not None:
+                antireg_violations.extend(
+                    antireg_mod.check_diff_test_hygiene(repo_root, args.base, args.head)
+                )
         except (RustHygieneError, ValueError, OSError) as exc:
             print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
             return 2
@@ -1058,7 +1074,11 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         print("check-rust-hygiene: FAIL: deleted repository path(s) still referenced in active documentation:", file=sys.stderr)
         for item in deleted_doc_violations:
             print(f"  - {item}", file=sys.stderr)
-    if orphans or layering_violations or test_tier_violations or violations or deleted_doc_violations:
+    if antireg_violations:
+        print("check-rust-hygiene: FAIL: anti-regression CI/test hygiene violation(s):", file=sys.stderr)
+        for item in antireg_violations:
+            print(f"  - {item}", file=sys.stderr)
+    if orphans or layering_violations or test_tier_violations or violations or deleted_doc_violations or antireg_violations:
         return 1
 
     print("check-rust-hygiene: OK (0 orphaned src/*.rs files)")

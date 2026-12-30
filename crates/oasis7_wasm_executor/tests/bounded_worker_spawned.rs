@@ -5,10 +5,7 @@
     feature = "wasmtime"
 ))]
 
-use oasis7_wasm_abi::{
-    CanonicalCborAllocator, CanonicalCborStreamError, ModuleCallErrorCode, ModuleCallFailure,
-    ModuleCallRequest, ModuleLimits, module_raw_output::ModuleRawOutputSinkV1,
-};
+use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallRequest, ModuleLimits};
 use oasis7_wasm_executor::bounded_worker::{
     BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1,
     SpawnedMeteredWorkerStartV1, SpawnedMeteredWorkerV1, WorkerExecutableV1,
@@ -16,87 +13,20 @@ use oasis7_wasm_executor::bounded_worker::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    fs::File,
-    os::fd::{AsRawFd, FromRawFd},
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 
-struct Pool {
-    used: AtomicUsize,
-    limit: usize,
-}
-
-struct Charge<'a>(&'a Pool, usize);
-
-impl Drop for Charge<'_> {
-    fn drop(&mut self) {
-        self.0.used.fetch_sub(self.1, Ordering::AcqRel);
-    }
-}
-
-struct Allocator<'a>(&'a Pool);
-
-impl<'a> CanonicalCborAllocator for Allocator<'a> {
-    type Charge = Charge<'a>;
-    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0
-            .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                n.checked_add(bytes).filter(|n| *n <= self.0.limit)
-            })
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("spawned worker pool"))?;
-        Ok(Charge(self.0, bytes))
-    }
-}
-
-#[derive(Default)]
-struct Sink {
-    bytes: Vec<u8>,
-    calls: usize,
-}
-
-impl ModuleRawOutputSinkV1 for Sink {
-    fn consume_output(&mut self, bytes: &[u8]) -> Result<(), ModuleCallFailure> {
-        self.calls += 1;
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
-    }
-}
-
-fn executable() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_oasis7-wasm-worker"))
-}
-
-fn sealed_fixture<'a>(allocator: &Allocator<'a>) -> (File, Charge<'a>) {
-    use std::io::Write;
-    unsafe extern "C" {
-        fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
-        fn fcntl(fd: i32, command: i32, ...) -> i32;
-    }
-    let mut source = File::open(executable()).unwrap();
-    let length = source.metadata().unwrap().len();
-    let charge = allocator
-        .reserve(usize::try_from(length).unwrap().checked_add(4096).unwrap())
-        .unwrap();
-    // SAFETY: fixed C string and Linux memfd flags with seal support.
-    let fd = unsafe { memfd_create(c"oasis7-spawned-fixture".as_ptr(), 3) };
-    assert!(fd >= 0);
-    // SAFETY: successful memfd_create transfers ownership of `fd`.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    assert_eq!(std::io::copy(&mut source, &mut file).unwrap(), length);
-    // SAFETY: apply all four memfd seals before executing.
-    assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
-    assert_bounded_worker_spawned_err(
-        &file.write_all(b"cannot mutate"),
-        "file.write_all(b\"cannot mutate\")",
-    );
-    (file, charge)
-}
+#[path = "baseline/fixture.rs"]
+mod fixture;
+#[path = "baseline/worker_exe_fixture.rs"]
+mod worker_exe_fixture;
+use fixture::{Allocator, Pool, Sink};
+use worker_exe_fixture::{charged_sealed_fixture as sealed_fixture, executable};
 
 fn build_request(trace: &str, out_byte: u8, loops: u32, max_gas: u64) -> ModuleCallRequest {
     let body = if loops == 0 {
@@ -160,10 +90,7 @@ fn expect_spawned<C>(start: SpawnedMeteredWorkerStartV1<C>) -> SpawnedMeteredWor
 
 #[test]
 fn concurrent_spawned_workers_match_serial_usage_and_release_pool_in_order() {
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: 2 << 30,
-    };
+    let pool = Pool::new(2 << 30);
     let alloc = Allocator(&pool);
     let (file, _bin_charge) = sealed_fixture(&alloc);
     let baseline = pool.used.load(Ordering::Acquire);
@@ -271,10 +198,7 @@ fn concurrent_spawned_workers_match_serial_usage_and_release_pool_in_order() {
 
 #[test]
 fn abort_drop_timeout_and_fixture_rejection_reap_children_and_free_reservations() {
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: 2 << 30,
-    };
+    let pool = Pool::new(2 << 30);
     let alloc = Allocator(&pool);
     let (file, _bin_charge) = sealed_fixture(&alloc);
     let baseline = pool.used.load(Ordering::Acquire);
@@ -374,10 +298,7 @@ fn abort_drop_timeout_and_fixture_rejection_reap_children_and_free_reservations(
 
 #[test]
 fn replay_mismatch_trap_long_vm_detail_saturation_and_tempdir_cleanup() {
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: 2 << 30,
-    };
+    let pool = Pool::new(2 << 30);
     let alloc = Allocator(&pool);
     let (file, _bin_charge) = sealed_fixture(&alloc);
     let baseline = pool.used.load(Ordering::Acquire);
@@ -545,20 +466,4 @@ fn replay_mismatch_trap_long_vm_detail_saturation_and_tempdir_cleanup() {
         .collect();
     assert!(leaked.is_empty(), "leaked worker tempdirs: {leaked:?}");
     assert_eq!(pool.used.load(Ordering::Acquire), baseline);
-}
-
-fn assert_bounded_worker_spawned_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

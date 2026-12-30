@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import vectors from "../../oasis7_game_client/src/operation_lifecycle_vectors.json";
+import vectors from "../../oasis7_game_client_sdk/src/operation_lifecycle_vectors.json";
 import { nextOperationAction, operationObservation, retainTerminalObservation } from "./browser_operation_lifecycle.js";
 describe("operation lifecycle shared contract", () => {
   it.each(vectors)("$name", ({ input, expected }) => expect(nextOperationAction(input)).toBe(expected));

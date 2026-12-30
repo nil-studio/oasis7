@@ -16,7 +16,9 @@ pub(crate) enum KnownRuleGroupKind {
     TransitLossV1,
 }
 
+#[derive(Clone, Copy)]
 struct GroupContract {
+    stage: RuleStageId,
     kind: KnownRuleGroupKind,
     group_id: &'static str,
     module_id: &'static str,
@@ -30,6 +32,7 @@ struct GroupContract {
 
 const CONTRACTS: &[GroupContract] = &[
     GroupContract {
+        stage: RuleStageId::PreFifo,
         kind: KnownRuleGroupKind::FactoryWearV1,
         group_id: wear::FACTORY_WEAR_V1_GROUP_ID,
         module_id: wear::FACTORY_WEAR_V1_MODULE_ID,
@@ -41,6 +44,7 @@ const CONTRACTS: &[GroupContract] = &[
         sink: wear::factory_wear_sink_descriptor_v1,
     },
     GroupContract {
+        stage: RuleStageId::PostFifoTransit,
         kind: KnownRuleGroupKind::TransitLossV1,
         group_id: transit::TRANSIT_LOSS_V1_GROUP_ID,
         module_id: transit::TRANSIT_LOSS_V1_MODULE_ID,
@@ -53,22 +57,32 @@ const CONTRACTS: &[GroupContract] = &[
     },
 ];
 
-// Resolve the closed identity before constructing an owned descriptor.
-// A duplicate identity must never silently route to the first registration.
+// Admission and both paged routes must agree, even if a new registration
+// collides in just one namespace. A stage can host multiple potential
+// registrations; the version policy still limits authority per active plan.
+fn checked_registry(contracts: &[GroupContract]) -> Option<&[GroupContract]> {
+    for (i, entry) in contracts.iter().enumerate() {
+        if contracts[..i].iter().any(|other| {
+            other.kind == entry.kind
+                || other.group_id == entry.group_id
+                || other.source_id == entry.source_id
+                || other.sink_id == entry.sink_id
+        }) {
+            return None;
+        }
+    }
+    Some(contracts)
+}
+
+// Only the built-in identities are immutable. Always verify the caller's
+// complete descriptor and column wiring against the selected entry.
 fn unique_contract(matches: impl Fn(&GroupContract) -> bool) -> Option<&'static GroupContract> {
-    let mut entries = CONTRACTS.iter().filter(|entry| matches(entry));
-    let contract = entries.next()?;
-    entries.next().is_none().then_some(contract)
+    static REGISTRY: std::sync::LazyLock<Option<&[GroupContract]>> =
+        std::sync::LazyLock::new(|| checked_registry(CONTRACTS));
+    (*REGISTRY)?.iter().find(|entry| matches(entry))
 }
 
 impl KnownRuleGroupKind {
-    pub(crate) const fn stage(self) -> RuleStageId {
-        match self {
-            Self::FactoryWearV1 => RuleStageId::PreFifo,
-            Self::TransitLossV1 => RuleStageId::PostFifoTransit,
-        }
-    }
-
     pub(in crate::world) fn for_source(source: &RuleDescriptorRefV1) -> Option<Self> {
         let contract = unique_contract(|c| c.source_id == source.id)?;
         ((contract.source)() == *source).then_some(contract.kind)
@@ -82,7 +96,7 @@ impl KnownRuleGroupKind {
     pub(super) fn classify(
         group: &RuleGroupV1,
         group_index: usize,
-    ) -> Result<Self, RuleStagePlanError> {
+    ) -> Result<(Self, RuleStageId), RuleStagePlanError> {
         let ([node], [sink]) = (group.nodes.as_slice(), group.sinks.as_slice()) else {
             return Err(RuleStagePlanError::InvalidGroupShape { group_index });
         };
@@ -100,7 +114,7 @@ impl KnownRuleGroupKind {
         {
             return Err(mismatch);
         }
-        Ok(contract.kind)
+        Ok((contract.kind, contract.stage))
     }
 }
 
@@ -109,8 +123,37 @@ mod registry_tests {
     use super::*;
 
     #[test]
+    fn conflicting_registration_blocks_admission_and_both_routes() {
+        let [first, second, ..] = CONTRACTS else {
+            panic!("expected wear and transit registrations");
+        };
+        for collision in [
+            GroupContract {
+                kind: first.kind,
+                ..*second
+            },
+            GroupContract {
+                group_id: first.group_id,
+                ..*second
+            },
+            GroupContract {
+                source_id: first.source_id,
+                ..*second
+            },
+            GroupContract {
+                sink_id: first.sink_id,
+                ..*second
+            },
+        ] {
+            for pair in [[*first, collision], [collision, *first]] {
+                assert!(checked_registry(&pair).is_none());
+            }
+        }
+    }
+
+    #[test]
     fn every_registration_has_one_route_in_each_direction() {
-        assert!(unique_contract(|_| true).is_none());
+        assert!(unique_contract(|_| false).is_none());
         for c in CONTRACTS {
             assert_eq!(
                 unique_contract(|x| x.group_id == c.group_id).map(|x| x.kind),

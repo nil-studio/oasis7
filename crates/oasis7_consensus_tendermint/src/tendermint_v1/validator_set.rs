@@ -58,6 +58,14 @@ impl BftValidatorSetV1 {
             {
                 return Err("BFT validator id must be nonempty and bounded".into());
             }
+            if validator.validator_id != validator.validator_id.trim()
+                || validator.validator_id.chars().any(char::is_control)
+            {
+                return Err(
+                    "BFT validator id cannot contain leading/trailing whitespace or control characters"
+                        .into(),
+                );
+            }
             if validator.voting_power == 0 {
                 return Err(format!(
                     "BFT validator {} voting power must be positive",
@@ -263,5 +271,31 @@ mod schedule_ruleset_tests {
         )
         .unwrap();
         assert!(set.validate_proposer(&current).is_ok());
+    }
+
+    #[test]
+    fn validator_set_v1_rejects_padded_or_control_char_validator_id() {
+        let scope = BftScopeV1 {
+            world_id: "w1".into(),
+            chain_id: "c1".into(),
+            genesis_hash: "ab".repeat(32),
+        };
+        let key = SigningKey::from_bytes(&[9u8; 32]);
+        let pubkey_hex = hex::encode(key.verifying_key().to_bytes());
+        for bad in [" v0", "v0 ", "v0\n", "v\0x", "v\u{0007}0"] {
+            let err = BftValidatorSetV1::new(
+                scope.clone(),
+                vec![BftValidatorV1 {
+                    validator_id: bad.into(),
+                    public_key_hex: pubkey_hex.clone(),
+                    voting_power: 1,
+                }],
+            )
+            .expect_err("padded or control-char validator_id must fail");
+            assert!(
+                err.contains("whitespace or control characters"),
+                "unexpected error for {bad:?}: {err}"
+            );
+        }
     }
 }

@@ -1,3 +1,6 @@
+// keep(dead_code): shared across example and bounded_worker integration test targets
+#![allow(dead_code)]
+
 use oasis7_wasm_abi::{module_raw_output::ModuleRawOutputSinkV1, *};
 use oasis7_wasm_executor::bounded_worker::WorkerLimitsV1;
 use std::sync::{
@@ -5,10 +8,20 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+#[derive(Debug)]
 pub(crate) struct Pool {
     pub(crate) used: AtomicUsize,
     pub(crate) limit: usize,
 }
+impl Pool {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            used: AtomicUsize::new(0),
+            limit,
+        }
+    }
+}
+#[derive(Debug)]
 pub(crate) struct Charge<'a> {
     pub(crate) pool: &'a Pool,
     pub(crate) bytes: usize,
@@ -24,18 +37,21 @@ pub(crate) struct Allocator<'a>(pub(crate) &'a Pool);
 impl<'a> CanonicalCborAllocator for Allocator<'a> {
     type Charge = Charge<'a>;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0
-            .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                n.checked_add(bytes).filter(|n| *n <= self.0.limit)
-            })
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("worker test pool"))?;
-        Ok(Charge {
-            pool: self.0,
-            bytes,
-        })
+        (&self.0).reserve(bytes)
     }
 }
+impl<'a> CanonicalCborAllocator for &'a Pool {
+    type Charge = Charge<'a>;
+    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
+        self.used
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                n.checked_add(bytes).filter(|n| *n <= self.limit)
+            })
+            .map_err(|_| CanonicalCborStreamError::ResourceLimited("worker test pool"))?;
+        Ok(Charge { pool: self, bytes })
+    }
+}
+#[derive(Default, Debug)]
 pub(crate) struct Sink {
     pub(crate) bytes: Vec<u8>,
     pub(crate) calls: usize,
@@ -54,7 +70,10 @@ pub(crate) fn request(loop_forever: bool) -> ModuleCallRequest {
     } else {
         "i32.const 16 i32.const 1"
     };
-    let wasm=wat::parse_str(format!(r#"(module (memory (export "memory") 1) (data (i32.const 16) "\a0") (func (export "alloc") (param i32) (result i32) i32.const 1024) (func (export "call") (param i32 i32) (result i32 i32) {body}))"#)).unwrap();
+    let wasm = wat::parse_str(format!(
+        r#"(module (memory (export "memory") 1) (data (i32.const 16) "\a0") (func (export "alloc") (param i32) (result i32) i32.const 1024) (func (export "call") (param i32 i32) (result i32 i32) {body}))"#
+    ))
+    .unwrap();
     ModuleCallRequest {
         module_id: "worker-fixture".into(),
         wasm_hash: Sha256::digest(&wasm)

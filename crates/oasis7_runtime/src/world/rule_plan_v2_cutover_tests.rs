@@ -31,11 +31,7 @@ impl ModuleSandbox for RejectingSandbox {
     }
 }
 
-#[test]
-fn v2_spec_admitted_by_plan_reader_and_resolves_dual_stage_plan() {
-    assert!(PlanReader::from_spec(&RULE_PLAN_V1_EXECUTION_SPEC).is_some());
-    assert!(PlanReader::from_spec(&RULE_PLAN_V2_EXECUTION_SPEC).is_some());
-
+fn dual_plan() -> oasis7_wasm_abi::rule_plan::RulePlanV1 {
     let batch = RuleBatchLimitsV1 {
         rows: 16,
         input_bytes: 4_096,
@@ -84,6 +80,14 @@ fn v2_spec_admitted_by_plan_reader_and_resolves_dual_stage_plan() {
         },
     ));
 
+    dual
+}
+
+#[test]
+fn v2_spec_admitted_by_plan_reader_and_resolves_dual_stage_plan() {
+    assert!(PlanReader::from_spec(&RULE_PLAN_V1_EXECUTION_SPEC).is_some());
+    assert!(PlanReader::from_spec(&RULE_PLAN_V2_EXECUTION_SPEC).is_some());
+    let dual = dual_plan();
     let resolve = |spec| {
         sd::resolve_rule_stage_plan(&dual, RuleStagePolicy::for_execution_spec(spec).unwrap())
     };
@@ -148,4 +152,49 @@ fn v2_carrier_manifest_fails_closed_without_verified_binding_and_unactivated_sta
     assert!(native_world.state.pending_material_transits.is_empty());
     let settled = &native_world.state.settled_logistics_transit_ids;
     assert!(settled.contains(&7));
+}
+
+#[test]
+fn product_validation_resume_only_starts_a_first_governed_budget() {
+    use super::resumed_post_fifo_ledger;
+    use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, PortError};
+    let calls = |calls| LogicalUsage {
+        calls,
+        ..Default::default()
+    };
+    let mut plan = dual_plan();
+    let policy = RuleStagePolicy::for_execution_spec(&RULE_PLAN_V2_EXECUTION_SPEC).unwrap();
+    let dual = sd::resolve_rule_stage_plan(&plan, policy).unwrap();
+    assert!(matches!(
+        resumed_post_fifo_ledger(dual, Some(calls(3))),
+        Err(WorldError::GovernancePolicyInvalid { .. })
+    ));
+    assert!(
+        resumed_post_fifo_ledger(sd::ResolvedRuleStagePlan::all_native(), None)
+            .unwrap()
+            .is_none()
+    );
+    let transit = plan.groups.pop().unwrap();
+    for spec in [&RULE_PLAN_V1_EXECUTION_SPEC, &RULE_PLAN_V2_EXECUTION_SPEC] {
+        let prefix_only =
+            sd::resolve_rule_stage_plan(&plan, RuleStagePolicy::for_execution_spec(spec).unwrap())
+                .unwrap();
+        assert!(
+            resumed_post_fifo_ledger(prefix_only, Some(calls(3)))
+                .unwrap()
+                .is_none()
+        );
+    }
+    plan.groups[0] = transit;
+    let tail_only = sd::resolve_rule_stage_plan(&plan, policy).unwrap();
+    assert!(resumed_post_fifo_ledger(tail_only, None).is_err());
+    let mut ledger = resumed_post_fifo_ledger(tail_only, Some(calls(3)))
+        .unwrap()
+        .unwrap();
+    let ticket = ledger.reserve(calls(2)).unwrap();
+    ledger.settle(ticket, calls(2)).unwrap();
+    assert_eq!(ledger.reserve(calls(2)), Err(PortError::Limit));
+    let ticket = ledger.reserve(calls(1)).unwrap();
+    ledger.settle(ticket, calls(1)).unwrap();
+    assert_eq!(ledger.accounting().used().calls, 3);
 }

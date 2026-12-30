@@ -122,7 +122,7 @@ impl Fixture {
             "session_key_file": private("session.key", 8),
         });
         std::fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
-        crate::commands::run(vec![
+        crate::orthogonal_native_cli::run_continue(&[
             "orthogonal-continue".into(),
             "--request".into(),
             path.to_str().unwrap().into(),

@@ -332,11 +332,11 @@ class ProductionGraph(unittest.TestCase):
         # feature selection, keeping the exceptions local to each test owner.
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         native = 'cfg(not(target_arch = "wasm32"))'
-        clients = {"oasis7_client_gateway", "oasis7_game_client"}
+        clients = {"oasis7_client_gateway", "oasis7_game_client", "oasis7_game_client_identity", "oasis7_game_client_sdk"}
         reviewed = {
-            "oasis7_chain_runtime": ("#11322", {(native, client) for client in clients}),
+            "oasis7_chain_runtime": ("#11322", {(native, "oasis7_client_gateway"), (native, "oasis7_game_client_sdk")}),
             "oasis7_runtime_host": ("#11321", set()),
-            "oasis7_world_service": ("#11320", {("", "oasis7_game_client")}),
+            "oasis7_world_service": ("#11320", {("", "oasis7_game_client_sdk")}),
         }
 
         def check(doc):
@@ -386,27 +386,27 @@ class ProductionGraph(unittest.TestCase):
                     check(doc)
 
         # Resolve a workspace alias before deciding whether it names a client.
-        inherited = dict(path="crates/oasis7_game_client", package="oasis7_game_client")
+        inherited = dict(path="crates/oasis7_game_client_sdk", package="oasis7_game_client_sdk")
         with mock.patch.dict(workspace["dependencies"], test_port=inherited):
-            with self.assertRaisesRegex(AssertionError, "#11320 oasis7_world_service -> oasis7_game_client"):
+            with self.assertRaisesRegex(AssertionError, "#11320 oasis7_world_service -> oasis7_game_client_sdk"):
                 check({"package": {"name": "oasis7_world_service"},
                        "dependencies": {"test_port": {"workspace": True}}})
 
         # A matching package name on a different path is not the reviewed
         # client, even for the same test owner and dependency kind.
-        client = "oasis7_game_client"
+        client = "oasis7_game_client_sdk"
         with mock.patch.dict(workspace["dependencies"], {client: inherited}):
             test = {"package": {"name": "oasis7_world_service"},
                     "dev-dependencies": {client: {"workspace": True}}}
             check(test)
-            inherited["path"] = "vendor/oasis7_game_client"
-            with self.assertRaisesRegex(AssertionError, "#11320 oasis7_world_service -> oasis7_game_client"):
+            inherited["path"] = "vendor/oasis7_game_client_sdk"
+            with self.assertRaisesRegex(AssertionError, "#11320 oasis7_world_service -> oasis7_game_client_sdk"):
                 check(test)
 
     def test_native_task_clients_follow_harness_feature_selection(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         harness = ecs.manifest(ecs.ROOT / "crates/oasis7_agent_harness/Cargo.toml")
-        clients = {"oasis7_client_api", "oasis7_game_client"}
+        clients = {"oasis7_client_api", "oasis7_game_client_sdk"}
         for requested in ([], ["default"], ["native-task-sdk"]):
             with self.subTest(requested=requested):
                 features, edges = ecs.enabled_edges(harness, workspace, requested)

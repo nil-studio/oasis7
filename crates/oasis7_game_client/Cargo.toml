@@ -10,6 +10,7 @@ oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_game_client_formal_verifier = { path = "../oasis7_game_client_formal_verifier" }
 oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
+oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 oasis7_client_api = { package = "oasis7_client_gateway", path = "../oasis7_client_gateway" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde_ignored = "0.1"
@@ -23,7 +24,6 @@ reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
 zeroize = "1"
 # This client uses the 0.10 API; the workspace intentionally provides 0.11.
 sha2 = "0.10"
-
 blake3 = "1"
 serde_cbor.workspace = true
 oasis7_proto = { path = "../oasis7_proto" }

@@ -1,7 +1,7 @@
 use oasis7_client_gateway::world_service::task_recipe_quote::{
     TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1,
 };
-use oasis7_game_client::TaskQuoteClient as _;
+use oasis7_game_client_sdk::TaskQuoteClient as _;
 use oasis7_world_service::{
     SignedReadRequest, WorldIdentity,
     authority::{request_digest, sign_read_request, sign_service_response},

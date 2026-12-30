@@ -130,13 +130,17 @@ fn assert_snapshot_reader_rejects_wrong_mode(native_reply: bool, provider_reader
     use oasis7_client_api::world_service::task_context::*;
     let (snapshot_bytes, request_bytes): (&[u8], &[u8]) = if native_reply {
         (
-            include_bytes!("../testdata/task-context/native-snapshot.json"),
-            include_bytes!("../testdata/task-context/native-snapshot-request.json"),
+            include_bytes!("../../oasis7_game_client/testdata/task-context/native-snapshot.json"),
+            include_bytes!(
+                "../../oasis7_game_client/testdata/task-context/native-snapshot-request.json"
+            ),
         )
     } else {
         (
-            include_bytes!("../testdata/task-context/provider-snapshot.json"),
-            include_bytes!("../testdata/task-context/provider-snapshot-request.json"),
+            include_bytes!("../../oasis7_game_client/testdata/task-context/provider-snapshot.json"),
+            include_bytes!(
+                "../../oasis7_game_client/testdata/task-context/provider-snapshot-request.json"
+            ),
         )
     };
     let snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(snapshot_bytes).unwrap();

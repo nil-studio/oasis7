@@ -129,6 +129,8 @@ pub fn validate_journal_local_identity(
     mismatch_key_msg: &'static str,
 ) -> Result<(), String> {
     if local_validator_id.trim().is_empty()
+        || local_validator_id != local_validator_id.trim()
+        || local_validator_id.chars().any(char::is_control)
         || local_validator_id.len() > 128
         || local_signing_public_key.len() != 64
         || !local_signing_public_key
@@ -311,5 +313,44 @@ mod tests {
             err.to_string()
                 .contains("fixture event count exceeds bound")
         );
+    }
+
+    #[test]
+    fn validate_journal_local_identity_rejects_padded_or_control_char_validator_id() {
+        use ed25519_dalek::SigningKey;
+        use oasis7_bft_protocol::v2::BftValidatorV2;
+
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let pubkey_hex = hex::encode(key.verifying_key().to_bytes());
+        let scope = BftScopeV2 {
+            world_id: "w-v2".into(),
+            chain_id: "c-v2".into(),
+            genesis_hash: "11".repeat(32),
+        };
+        let set = BftValidatorSetV2::new(
+            scope,
+            vec![BftValidatorV2 {
+                validator_id: "v1".into(),
+                public_key_hex: pubkey_hex.clone(),
+                voting_power: 1,
+            }],
+        )
+        .expect("valid v2 set");
+
+        validate_journal_local_identity(&set, "v1", &pubkey_hex, "bad id", "bad key", "mismatch")
+            .expect("clean local_validator_id valid");
+
+        for bad in [" v1", "v1 ", "v1\n", "v\0x", "v\u{0007}1"] {
+            let err = validate_journal_local_identity(
+                &set,
+                bad,
+                &pubkey_hex,
+                "bad id",
+                "bad key",
+                "mismatch",
+            )
+            .expect_err("padded or control-char local_validator_id must fail");
+            assert_eq!(err, "bad id");
+        }
     }
 }

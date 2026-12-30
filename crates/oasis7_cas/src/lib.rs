@@ -289,6 +289,11 @@ fn normalize_file_path(path: &str) -> Result<String, WorldError> {
             reason: "invalid file path: NUL byte not allowed".to_string(),
         });
     }
+    if path.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "invalid file path: control characters not allowed".to_string(),
+        });
+    }
     if path.contains('\\') {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!("invalid file path: backslash separator not allowed ({path})"),

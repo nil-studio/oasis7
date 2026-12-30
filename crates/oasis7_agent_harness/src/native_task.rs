@@ -131,7 +131,7 @@ pub trait NativeTaskHost: Send + Sync + 'static {
     fn known_rejection_feedback(
         &self,
         _operation: &str,
-    ) -> Result<Option<oasis7_game_client::AuthorizedFeedbackRecord>, String> {
+    ) -> Result<Option<oasis7_game_client_sdk::AuthorizedFeedbackRecord>, String> {
         Ok(None)
     }
     /// Settle only the original prepared context using the fixed public
@@ -157,7 +157,7 @@ pub trait NativeTaskHost: Send + Sync + 'static {
     ) -> Result<
         Option<(
             NativeTaskContext,
-            oasis7_game_client::task_lifecycle::ObservationBaseline,
+            oasis7_game_client_sdk::task_lifecycle::ObservationBaseline,
         )>,
         String,
     > {
@@ -175,7 +175,7 @@ pub trait NativeTaskHost: Send + Sync + 'static {
     fn acquire_write_context(
         &self,
         operation: &str,
-        _baseline: Option<&oasis7_game_client::task_lifecycle::ObservationBaseline>,
+        _baseline: Option<&oasis7_game_client_sdk::task_lifecycle::ObservationBaseline>,
     ) -> Result<NativeTaskPreparation, String> {
         self.prepare_observed(operation)
     }

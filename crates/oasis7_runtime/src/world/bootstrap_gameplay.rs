@@ -11,6 +11,47 @@ use super::World;
 const M5_BOOTSTRAP_WASM_MAX_MEM_BYTES: u64 = 64 * 1024 * 1024;
 const M5_BOOTSTRAP_WASM_MAX_GAS: u64 = 2_000_000;
 
+struct GameplayBootstrap {
+    module_id: &'static str,
+    name: &'static str,
+    kind: GameplayModuleKind,
+    min_players: u16,
+}
+
+// Preserve the published order for both artifact lookups and manifest changes.
+const M5_BOOTSTRAP: &[GameplayBootstrap] = &[
+    GameplayBootstrap {
+        module_id: M5_GAMEPLAY_WAR_MODULE_ID,
+        name: "M5GameplayWarCore",
+        kind: GameplayModuleKind::War,
+        min_players: 2,
+    },
+    GameplayBootstrap {
+        module_id: M5_GAMEPLAY_GOVERNANCE_MODULE_ID,
+        name: "M5GameplayGovernanceCouncil",
+        kind: GameplayModuleKind::Governance,
+        min_players: 2,
+    },
+    GameplayBootstrap {
+        module_id: M5_GAMEPLAY_CRISIS_MODULE_ID,
+        name: "M5GameplayCrisisCycle",
+        kind: GameplayModuleKind::Crisis,
+        min_players: 1,
+    },
+    GameplayBootstrap {
+        module_id: M5_GAMEPLAY_ECONOMIC_MODULE_ID,
+        name: "M5GameplayEconomicOverlay",
+        kind: GameplayModuleKind::Economic,
+        min_players: 1,
+    },
+    GameplayBootstrap {
+        module_id: M5_GAMEPLAY_META_MODULE_ID,
+        name: "M5GameplayMetaProgression",
+        kind: GameplayModuleKind::Meta,
+        min_players: 1,
+    },
+];
+
 impl World {
     pub fn install_m5_gameplay_bootstrap_modules(
         &mut self,
@@ -19,51 +60,10 @@ impl World {
         let actor = actor.into();
         let mut changes = ModuleChangeSet::default();
 
-        ensure_bootstrap_module(
-            self,
-            &mut changes,
-            M5_GAMEPLAY_WAR_MODULE_ID,
-            &self.load_builtin_wasm_artifact_for_module("m5", M5_GAMEPLAY_WAR_MODULE_ID)?,
-            M5_GAMEPLAY_MODULE_VERSION,
-            "m5",
-            m5_gameplay_war_manifest,
-        )?;
-        ensure_bootstrap_module(
-            self,
-            &mut changes,
-            M5_GAMEPLAY_GOVERNANCE_MODULE_ID,
-            &self.load_builtin_wasm_artifact_for_module("m5", M5_GAMEPLAY_GOVERNANCE_MODULE_ID)?,
-            M5_GAMEPLAY_MODULE_VERSION,
-            "m5",
-            m5_gameplay_governance_manifest,
-        )?;
-        ensure_bootstrap_module(
-            self,
-            &mut changes,
-            M5_GAMEPLAY_CRISIS_MODULE_ID,
-            &self.load_builtin_wasm_artifact_for_module("m5", M5_GAMEPLAY_CRISIS_MODULE_ID)?,
-            M5_GAMEPLAY_MODULE_VERSION,
-            "m5",
-            m5_gameplay_crisis_manifest,
-        )?;
-        ensure_bootstrap_module(
-            self,
-            &mut changes,
-            M5_GAMEPLAY_ECONOMIC_MODULE_ID,
-            &self.load_builtin_wasm_artifact_for_module("m5", M5_GAMEPLAY_ECONOMIC_MODULE_ID)?,
-            M5_GAMEPLAY_MODULE_VERSION,
-            "m5",
-            m5_gameplay_economic_manifest,
-        )?;
-        ensure_bootstrap_module(
-            self,
-            &mut changes,
-            M5_GAMEPLAY_META_MODULE_ID,
-            &self.load_builtin_wasm_artifact_for_module("m5", M5_GAMEPLAY_META_MODULE_ID)?,
-            M5_GAMEPLAY_MODULE_VERSION,
-            "m5",
-            m5_gameplay_meta_manifest,
-        )?;
+        for module in M5_BOOTSTRAP {
+            let artifact = self.load_builtin_wasm_artifact_for_module("m5", module.module_id)?;
+            ensure_bootstrap_module(self, &mut changes, module, &artifact)?;
+        }
 
         if changes.is_empty() {
             return Ok(());
@@ -103,12 +103,11 @@ impl World {
 fn ensure_bootstrap_module(
     world: &mut World,
     changes: &mut ModuleChangeSet,
-    module_id: &str,
+    module: &GameplayBootstrap,
     artifact: &[u8],
-    version: &str,
-    module_set: &str,
-    make_manifest: fn(String, ModuleArtifactIdentity) -> ModuleManifest,
 ) -> Result<(), WorldError> {
+    let module_id = module.module_id;
+    let version = M5_GAMEPLAY_MODULE_VERSION;
     if world
         .module_registry
         .active
@@ -123,8 +122,10 @@ fn ensure_bootstrap_module(
         let wasm_hash = util::sha256_hex(artifact);
         world.register_module_artifact(wasm_hash.clone(), artifact)?;
         let identity =
-            world.resolve_builtin_module_artifact_identity(module_set, module_id, &wasm_hash)?;
-        changes.register.push(make_manifest(wasm_hash, identity));
+            world.resolve_builtin_module_artifact_identity("m5", module_id, &wasm_hash)?;
+        changes
+            .register
+            .push(m5_gameplay_manifest(module, wasm_hash, identity));
     }
 
     changes.activate.push(ModuleActivation {
@@ -136,17 +137,13 @@ fn ensure_bootstrap_module(
 }
 
 fn m5_gameplay_manifest(
-    module_id: &str,
-    name: &str,
+    module: &GameplayBootstrap,
     wasm_hash: String,
     artifact_identity: ModuleArtifactIdentity,
-    kind: GameplayModuleKind,
-    min_players: u16,
-    max_players: Option<u16>,
 ) -> ModuleManifest {
     ModuleManifest {
-        module_id: module_id.to_string(),
-        name: name.to_string(),
+        module_id: module.module_id.to_string(),
+        name: module.name.to_string(),
         version: M5_GAMEPLAY_MODULE_VERSION.to_string(),
         kind: ModuleKind::Reducer,
         role: ModuleRole::Gameplay,
@@ -160,10 +157,10 @@ fn m5_gameplay_manifest(
             cap_slots: std::collections::BTreeMap::new(),
             policy_hooks: Vec::new(),
             gameplay: Some(GameplayContract {
-                kind,
+                kind: module.kind,
                 game_modes: vec!["sandbox".to_string(), "ranked".to_string()],
-                min_players,
-                max_players,
+                min_players: module.min_players,
+                max_players: None,
             }),
             declarations: Default::default(),
         },
@@ -194,77 +191,6 @@ fn m5_gameplay_manifest(
     }
 }
 
-fn m5_gameplay_war_manifest(
-    wasm_hash: String,
-    artifact_identity: ModuleArtifactIdentity,
-) -> ModuleManifest {
-    m5_gameplay_manifest(
-        M5_GAMEPLAY_WAR_MODULE_ID,
-        "M5GameplayWarCore",
-        wasm_hash,
-        artifact_identity,
-        GameplayModuleKind::War,
-        2,
-        None,
-    )
-}
-
-fn m5_gameplay_governance_manifest(
-    wasm_hash: String,
-    artifact_identity: ModuleArtifactIdentity,
-) -> ModuleManifest {
-    m5_gameplay_manifest(
-        M5_GAMEPLAY_GOVERNANCE_MODULE_ID,
-        "M5GameplayGovernanceCouncil",
-        wasm_hash,
-        artifact_identity,
-        GameplayModuleKind::Governance,
-        2,
-        None,
-    )
-}
-
-fn m5_gameplay_crisis_manifest(
-    wasm_hash: String,
-    artifact_identity: ModuleArtifactIdentity,
-) -> ModuleManifest {
-    m5_gameplay_manifest(
-        M5_GAMEPLAY_CRISIS_MODULE_ID,
-        "M5GameplayCrisisCycle",
-        wasm_hash,
-        artifact_identity,
-        GameplayModuleKind::Crisis,
-        1,
-        None,
-    )
-}
-
-fn m5_gameplay_economic_manifest(
-    wasm_hash: String,
-    artifact_identity: ModuleArtifactIdentity,
-) -> ModuleManifest {
-    m5_gameplay_manifest(
-        M5_GAMEPLAY_ECONOMIC_MODULE_ID,
-        "M5GameplayEconomicOverlay",
-        wasm_hash,
-        artifact_identity,
-        GameplayModuleKind::Economic,
-        1,
-        None,
-    )
-}
-
-fn m5_gameplay_meta_manifest(
-    wasm_hash: String,
-    artifact_identity: ModuleArtifactIdentity,
-) -> ModuleManifest {
-    m5_gameplay_manifest(
-        M5_GAMEPLAY_META_MODULE_ID,
-        "M5GameplayMetaProgression",
-        wasm_hash,
-        artifact_identity,
-        GameplayModuleKind::Meta,
-        1,
-        None,
-    )
-}
+#[cfg(test)]
+#[path = "../../tests/unit/builtin_gameplay_registry_tests.rs"]
+mod tests;
