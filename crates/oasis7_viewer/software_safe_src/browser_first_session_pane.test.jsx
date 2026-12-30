@@ -2,8 +2,8 @@ import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserFirstSessionPane } from "./browser_first_session_pane.jsx";
-import { boundedFirstProductionSelection } from "./browser_game_permit.js";
-import { firstSessionFacts } from "./browser_first_session_facts.js";
+import { boundedFirstProductionSelection, directBuildSelection } from "./browser_game_permit.js";
+import { firstSessionFacts, firstSessionWorkspaceState } from "./browser_first_session_facts.js";
 afterEach(cleanup);
 const fence = { agent_id: "agent", task_id: "task", task_revision: "1", active_goal_reference: { goal_ref: "goal" } };
 const selection = boundedFirstProductionSelection({ factory: "factory", recipe: "recipe.smelter.iron_ingot", batches: 1, maxElectricity: 8,
@@ -259,4 +259,401 @@ it("keeps formal manual only when formal native qualification is absent", async 
  await screen.findByRole("button", { name: "Submit this action myself" });
  expect(screen.queryByRole("combobox", { name: "Batch execution" })).toBeNull();
  expect(f.driver.start).not.toHaveBeenCalled();
+});
+
+describe("anchored ordinary first-factory workspace (#8374)", () => {
+ it("drives cold-entry claim -> build -> multi-input supply -> first-batch quote on one site/factory anchor without fake progress", async () => {
+  const claimRecord = {
+   agent_id: "agent", owner_binding: "owner", offer_id: "offer", slot_id: "slot", site_id: "site", factory_id: "factory",
+   location_id: "location", profile_id: "ordinary-industrial-starter-v1", profile_revision: 1,
+   recipe_id: "recipe.smelter.iron_ingot", materials: { iron_ore: 8, carbon_fuel: 2, maintenance_part: 2 },
+  };
+  const buildQuote = {
+   permitId: "build-preview-id",
+   confirmedFence: fence,
+   contextOperationId: "preview:build",
+   selection: directBuildSelection({
+    site: "site",
+    factory: "factory",
+    factoryKind: "factory.smelter.mk1",
+    maxElectricity: 8,
+    maxConsume: [{ kind: "iron_ore", amount: 2 }],
+   }, "agent"),
+  };
+  const batchQuote = {
+   permitId: "batch-preview-id",
+   confirmedFence: fence,
+   contextOperationId: "preview:batch",
+   selection,
+  };
+  const authorizations = [];
+  const observation = {
+   openPreviews: [],
+   owner: {
+    logical_tick: 5,
+    view: {
+     canonical_agent_owner: { agent_id: "agent" },
+     native_delegation_source_id: "source",
+     native_delegation_authorizations: authorizations,
+     ordinary_starter: {
+      eligible: true,
+      owner_binding: "owner",
+      claim: null,
+      offers: {
+       exhausted: {
+        offer: {
+         offer_id: "exhausted",
+         materials: claimRecord.materials,
+         slots: { stale_slot: { factory_id: "stale-factory", site_id: "stale-site", construction_electricity: 99 } },
+        },
+        available_slots: [],
+        blocker: "ordinary_starter_supply_unavailable",
+       },
+       offer: {
+        offer: {
+         offer_id: "offer",
+         materials: claimRecord.materials,
+         slots: { slot: { factory_id: "factory", site_id: "site", construction_electricity: 8 } },
+        },
+        available_slots: ["slot"],
+        blocker: null,
+       },
+      },
+     },
+    },
+   },
+   world: {
+    view: {
+     state: {
+      agents: { agent: { state: { resources: { amounts: { electricity: 24 } } } } },
+      material_ledgers: { "agent:agent": {}, "site:site": {} },
+      factories: {},
+      pending_factory_builds: {},
+      agent_location_authorities: { agent: { active: true, agent_id: "agent", location_id: "location" } },
+      factory_site_authorities: { site: { active: true, chunk_ready: true, site_id: "site", location_id: "location", owner_agent_id: "agent" } },
+      location_anchors: { location: { active: true, location_id: "location" } },
+     },
+    },
+   },
+  };
+  const [state, setState] = createSignal({ ready: true, phase: "ready", fence });
+  const driver = {
+   modelSource: "manual",
+   firstSessionView: vi.fn(async () => observation),
+   operationId: vi.fn((domain, payload) => `${domain}:${JSON.stringify(payload).length}`),
+   nextPreviewPermitId: vi.fn(async ({ kind }) => `${kind}-preview-id`),
+   endPreview: vi.fn(async ({ contextOperationId }) => {
+    observation.openPreviews = observation.openPreviews.filter((item) => item.contextOperationId !== contextOperationId);
+   }),
+   preview: vi.fn(async ({ permitId, kind }) => {
+    const quote = kind === "build" ? buildQuote : batchQuote;
+    observation.openPreviews = [{
+     permitId,
+     contextOperationId: quote.contextOperationId,
+     context: { valid_until_tick: 100 },
+     hasOriginal: false,
+     selection: quote.selection,
+    }];
+    return quote;
+   }),
+   nativeGrant: vi.fn(async ({ operation }) => {
+    if (operation.operation === "install") {
+     const limit = Number(operation.limit_units);
+     authorizations.push({
+      grant: {
+       grant_id: operation.grant_id,
+       source_id: "source",
+       agent_id: "agent",
+       object_id: operation.object_id,
+       action_kinds: operation.action_kinds,
+       revision: 1,
+       valid_from_tick: 0,
+       valid_until_tick: 100,
+       limit_units: limit,
+       revoked: false,
+      },
+      spent_units: 0,
+      remaining_units: limit,
+     });
+    }
+   }),
+   directAction: vi.fn(async ({ selection: chosen, contextOperationId }) => {
+    if (contextOperationId) {
+     observation.openPreviews = observation.openPreviews.filter((item) => item.contextOperationId !== contextOperationId);
+    }
+    if (chosen.kind === "direct_action" && chosen.action.type === "WorldRule") {
+     observation.owner.view.ordinary_starter.claim = { ...claimRecord };
+     observation.world.view.state.material_ledgers["agent:agent"] = { iron_ore: 8, carbon_fuel: 2, maintenance_part: 2 };
+    } else if (chosen.kind === "direct_build") {
+     observation.world.view.state.pending_factory_builds = { build_1: { factory_id: "factory" } };
+    } else if (chosen.kind === "direct_action" && chosen.action.type === "TransferMaterial") {
+     const { kind, amount, from_ledger: fromLedger, to_ledger: toLedger } = chosen.action.data;
+     observation.world.view.state.material_ledgers["agent:agent"][kind] -= amount;
+     observation.world.view.state.material_ledgers["site:site"][kind] =
+      (observation.world.view.state.material_ledgers["site:site"][kind] ?? 0) + amount;
+     const transferGrant = authorizations.find(({ grant }) =>
+      !grant.revoked && grant.object_id === `${fromLedger}->${toLedger}:${kind}` && grant.action_kinds.includes("TransferMaterial"));
+     if (transferGrant) {
+      transferGrant.spent_units += 1;
+      transferGrant.remaining_units -= 1;
+     }
+    } else if (chosen.kind === "first_production") {
+     setState((old) => ({ ...old, submissionState: "committed", agentDelegated: false, originalOperationId: "prod-op-1" }));
+    }
+   }),
+   starterClaim: vi.fn(async () => ({
+    type: "WorldRule",
+    data: { actor_id: "agent", request_id: "claim-req", command: { kind: "ordinary_starter", data: {} } },
+   })),
+   modelSession: null,
+   start: vi.fn(),
+  };
+
+  render(() => <BrowserFirstSessionPane locale="en" driver={() => driver} state={state} />);
+  const clickEnabled = async (role, name) => {
+   const control = await screen.findByRole(role, { name });
+   await waitFor(() => expect(control).toBeEnabled());
+   fireEvent.click(control);
+  };
+
+  // 1. Anchors automatically to the viable offer/site instead of the exhausted one; switching manually to exhausted reports another offer is available.
+  const anchor = await screen.findByTestId("first-session-workspace-anchor");
+  await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "claim_starter"));
+  expect(screen.getByTestId("first-session-anchor-target")).toHaveTextContent("Candidate site site · Planned smelter factory");
+  expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent("Claim right: Not authorized yet (needs 1)");
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("does not have starter-claim authority yet");
+
+  const offerSelect = screen.getByRole("combobox", { name: "Published offer" });
+  fireEvent.change(offerSelect, { target: { value: "exhausted" } });
+  expect(anchor).toHaveAttribute("data-workspace-stage", "claim_starter");
+  expect(screen.getByRole("combobox", { name: "Available site" }).options.length).toBe(0);
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("another published offer is still claimable");
+  expect(screen.getByTestId("first-session-next-commitment")).toHaveTextContent("Select another available published offer and site below");
+  await clickEnabled("button", "Read current resources and jobs");
+  await waitFor(() => expect(offerSelect.value).toBe("offer"));
+
+  // Authorize WorldRule claim grant, then confirm starter claim.
+  await clickEnabled("button", "Review claim authority");
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("commitment draft is staged");
+  await clickEnabled("checkbox", "I confirm this exact object, scope and action");
+  await clickEnabled("button", "Submit this player operation");
+  await waitFor(() => expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent("Claim right: Active (1/1)"));
+
+  await clickEnabled("button", "Review this claim");
+  await clickEnabled("checkbox", "I confirm this exact object, scope and action");
+  await clickEnabled("button", "Submit this player operation");
+
+  // 2. Transitions on the same anchor to build_smelter, stages a live build quote (with openPreviews lock), then build_admitted.
+  await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "build_smelter"));
+  expect(screen.getByTestId("first-session-anchor-target")).toHaveTextContent("Anchored site site · Smelter factory");
+  expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent("Build right: Not authorized yet (needs 8)");
+
+  await clickEnabled("button", "Review build authority and quote");
+  await clickEnabled("checkbox", "I confirm this exact object, scope and action");
+  await clickEnabled("button", "Submit this player operation");
+  await waitFor(() => expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent("Build right: Active (8/8)"));
+
+  await clickEnabled("button", "Review build authority and quote");
+  expect(await screen.findByText(/settled construction readies the facility and does not settle iron-ingot output/)).toBeVisible();
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("An authenticated quote is staged");
+  expect(screen.getByTestId("first-session-next-commitment")).toHaveTextContent("Verify full construction material and electricity limits below");
+  await clickEnabled("checkbox", "I confirm this quote and this player action");
+  await clickEnabled("button", "Submit this action myself");
+
+  await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "build_admitted"));
+  expect(screen.getByRole("button", { name: "Review build authority and quote" })).toBeDisabled();
+  expect(screen.queryByText(/First product settled/)).toBeNull();
+
+  // World settles smelter construction; factory input ledger starts empty while materials are held by Agent.
+  observation.world.view.state.pending_factory_builds = {};
+  observation.world.view.state.factories = {
+   factory: { factory_id: "factory", site_id: "site", builder_agent_id: "agent", site_location_id: "location", input_ledger: "site:site" },
+  };
+  await clickEnabled("button", "Read current resources and jobs");
+
+  // 3. Supply inputs: partial transfer (4 of 8 iron_ore) still auto-advances past the spent iron_ore grant to carbon_fuel and maintenance_part.
+  await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "supply_inputs"));
+  expect(screen.getByTestId("first-session-supply-gap")).toHaveTextContent("Iron ore, Carbon fuel, Maintenance part");
+  expect(screen.getByRole("combobox", { name: "Material to supply" }).value).toBe("iron_ore");
+  expect(screen.getByRole("spinbutton", { name: "Supply amount" }).value).toBe("8");
+
+  for (const [expectedKind, defaultAmount, sendAmount, remainingAfter] of [
+   ["iron_ore", "8", "4", "Carbon fuel, Maintenance part"],
+   ["carbon_fuel", "2", "2", "Maintenance part"],
+   ["maintenance_part", "2", "2", null],
+  ]) {
+   await waitFor(() => expect(screen.getByRole("combobox", { name: "Material to supply" }).value).toBe(expectedKind));
+   const spin = screen.getByRole("spinbutton", { name: "Supply amount" });
+   expect(spin.value).toBe(defaultAmount);
+   if (sendAmount !== defaultAmount) {
+    fireEvent.input(spin, { target: { value: sendAmount } });
+    expect(spin.value).toBe(sendAmount);
+   }
+   await clickEnabled("button", "Review material transfer");
+   await clickEnabled("checkbox", "I confirm this exact object, scope and action");
+   await clickEnabled("button", "Submit this player operation");
+   await waitFor(() => expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent(/Supply right.*Active/));
+
+   await clickEnabled("button", "Review material transfer");
+   await clickEnabled("checkbox", "I confirm this exact object, scope and action");
+   await clickEnabled("button", "Submit this player operation");
+
+   const railItems = () => Array.from(screen.getByTestId("first-session-progress-rail").querySelectorAll("li"));
+   if (remainingAfter) {
+    await waitFor(() => expect(screen.getByTestId("first-session-supply-gap")).toHaveTextContent(remainingAfter));
+    expect(railItems()[2]).toHaveAttribute("data-step-state", "current");
+    expect(railItems()[3]).toHaveAttribute("data-step-state", "upcoming");
+   } else {
+    await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "ready_first_batch"));
+    expect(railItems()[2]).toHaveAttribute("data-step-state", "done");
+    expect(railItems()[3]).toHaveAttribute("data-step-state", "current");
+   }
+  }
+
+  // 4. Preparation ready != settled output: staged batch quote routes to confirm_production_quote, and Confirmed receipt keeps Step 4 current.
+  expect(screen.getByTestId("first-session-anchor-badge")).toHaveTextContent("Factory ready (no product settled yet)");
+  await clickEnabled("button", "Review one-batch authority and full quote");
+  await clickEnabled("checkbox", "I confirm this exact object, scope and action");
+  await clickEnabled("button", "Submit this player operation");
+  await waitFor(() => expect(screen.getByTestId("first-session-rights-summary")).toHaveTextContent("Batch schedule right: Active (8/8)"));
+
+  await clickEnabled("button", "Review one-batch authority and full quote");
+  await waitFor(() => expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("An authenticated quote is staged"));
+  expect(screen.getByTestId("first-session-next-commitment")).toHaveTextContent("Verify full one-batch inputs");
+  await clickEnabled("checkbox", "I confirm this quote and this player action");
+  await clickEnabled("button", "Submit this action myself");
+
+  await waitFor(() => {
+   expect(screen.getByText(/Request result: Confirmed/)).toBeVisible();
+   expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("request confirmation is not product settlement");
+  });
+  expect(screen.queryByText(/First product settled by the world/)).toBeNull();
+  const postSubmitItems = Array.from(screen.getByTestId("first-session-progress-rail").querySelectorAll("li"));
+  expect(postSubmitItems[3]).toHaveAttribute("data-step-state", "current");
+  expect(driver.start).not.toHaveBeenCalled();
+ });
+
+ it("separates preparation modes, refreshes facts when moving from formal_bound to ready, and locks mutations on unknown originals", async () => {
+  const f = fixture({ claimed: false, built: false });
+  const fullWorld = f.observation.world;
+  f.setState({ ready: false, phase: "idle", fence });
+  const anchor = await screen.findByTestId("first-session-workspace-anchor");
+  await waitFor(() => expect(anchor).toHaveAttribute("data-preparation-mode", "true"));
+  expect(anchor).toHaveAttribute("data-workspace-stage", "executor_setup");
+  const idleSteps = Array.from(screen.getByTestId("first-session-progress-rail").querySelectorAll("li"));
+  expect(idleSteps.every((item) => item.getAttribute("data-step-state") !== "current")).toBe(true);
+
+  f.observation.world = null;
+  f.setState({ ready: false, phase: "formal_bound", formalNative: true, fence });
+  await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "formal_setup"));
+  expect(anchor).toHaveAttribute("data-preparation-mode", "true");
+  expect(screen.getByTestId("first-session-anchor-badge")).toHaveTextContent("Preparation only");
+  expect(screen.queryByTestId("first-session-ledger-strip")).toBeNull();
+  const formalSteps = Array.from(screen.getByTestId("first-session-progress-rail").querySelectorAll("li"));
+  expect(formalSteps.every((item) => item.getAttribute("data-step-state") !== "current")).toBe(true);
+
+  // Staging a grant in formal_bound updates workspace guidance; operation_unknown clears the draft and locks grant actions while keeping read-only refresh open.
+  const reviewClaimBtn = await screen.findByRole("button", { name: "Review claim authority" });
+  await waitFor(() => expect(reviewClaimBtn).toBeEnabled());
+  fireEvent.click(reviewClaimBtn);
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("commitment draft is staged");
+  f.driver.nativeGrant.mockRejectedValueOnce(Object.assign(new Error("operation_unknown"), { code: "operation_unknown" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "I confirm this exact object, scope and action" }));
+  fireEvent.click(screen.getByRole("button", { name: "Submit this player operation" }));
+
+  await waitFor(() => {
+   expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("original operation result is still unverified");
+   expect(screen.getByRole("button", { name: "Read current resources and jobs" })).toBeEnabled();
+  });
+  expect(screen.queryByRole("button", { name: "Submit this player operation" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Review claim authority" })).toBeDisabled();
+
+  // Transitioning from formal_bound -> ready on the same driver & fence clears errors/drafts and reloads full world facts.
+  f.observation.world = fullWorld;
+  f.setState({ ready: true, phase: "ready", fence });
+  await waitFor(() => expect(anchor).toHaveAttribute("data-workspace-stage", "claim_starter"));
+  expect(anchor).toHaveAttribute("data-preparation-mode", "false");
+  expect(screen.getByTestId("first-session-ledger-strip")).toHaveTextContent("Current electricity: 24");
+  expect(screen.getByRole("button", { name: "Review claim authority" })).toBeEnabled();
+ });
+
+ it("prioritizes no-eligible-site, empty-stock supply, expired condition check, and unknown original lockout without fake progress", async () => {
+  const f = fixture({ claimed: false, built: false });
+  const claimBtn = await screen.findByRole("button", { name: "Review claim authority" });
+  await waitFor(() => expect(claimBtn).toBeEnabled());
+  f.observation.owner.view.ordinary_starter.offers = {};
+  f.observation.owner.view.ordinary_starter.eligible = false;
+  f.observation.owner.view.ordinary_starter.blocker = "ordinary_starter_supply_unavailable";
+  fireEvent.click(screen.getByRole("button", { name: "Read current resources and jobs" }));
+
+  const anchor = screen.getByTestId("first-session-workspace-anchor");
+  await waitFor(() => {
+   expect(anchor).toHaveAttribute("data-workspace-stage", "no_eligible_site");
+   const blockedSteps = Array.from(screen.getByTestId("first-session-progress-rail").querySelectorAll("li"));
+   expect(blockedSteps.map((item) => item.getAttribute("data-step-state"))).toEqual([
+    "upcoming",
+    "upcoming",
+    "upcoming",
+    "upcoming",
+   ]);
+  });
+  expect(screen.getByTestId("first-session-primary-blocker")).toHaveTextContent("No eligible site or public starter supply");
+
+  // Built factory with empty input ledger AND empty personal ledger stays in supply_inputs (not ready_first_batch) and uses claim slot build power.
+  const emptySupplyObs = structuredClone(f.observation);
+  emptySupplyObs.owner.view.ordinary_starter = {
+   eligible: true,
+   owner_binding: "owner",
+   claim: {
+    agent_id: "agent", owner_binding: "owner", offer_id: "offer", slot_id: "slot", site_id: "site", factory_id: "factory",
+    location_id: "location", profile_id: "ordinary-industrial-starter-v1", profile_revision: 1,
+    recipe_id: "recipe.smelter.iron_ingot", materials: { iron_ore: 4 },
+   },
+   offers: {
+    other: { offer: { offer_id: "other", materials: { iron_ore: 4 }, slots: { s2: { factory_id: "f2", site_id: "s2", construction_electricity: 99 } } }, available_slots: ["s2"], blocker: null },
+    offer: { offer: { offer_id: "offer", materials: { iron_ore: 4 }, slots: { slot: { factory_id: "factory", site_id: "site", construction_electricity: 12 } } }, available_slots: [], blocker: null },
+   },
+  };
+  emptySupplyObs.world.view.state.material_ledgers = { "agent:agent": {}, "site:site": {} };
+  emptySupplyObs.world.view.state.factories = {
+   factory: { factory_id: "factory", site_id: "site", builder_agent_id: "agent", site_location_id: "location", input_ledger: "site:site" },
+  };
+  const emptySupplyFacts = firstSessionFacts(emptySupplyObs, "agent");
+  const emptySupplyWs = firstSessionWorkspaceState({
+   facts: emptySupplyFacts,
+   state: { ready: true, phase: "ready", fence },
+   offerId: "other",
+   slotId: "s2",
+  });
+  expect(emptySupplyWs.anchor.stage).toBe("supply_inputs");
+  expect(emptySupplyWs.anchor.requiredBuildPower).toBe(12);
+  expect(emptySupplyWs.blockerKind).toBe("factory_inputs_empty");
+
+  // Unknown original outranks open/expired condition check, which outranks supply gap.
+  const builtFacts = firstSessionFacts({
+   ...emptySupplyObs,
+   openPreviews: [{ permitId: "p1", contextOperationId: "preview:p1", context: { valid_until_tick: 2 }, hasOriginal: false }],
+   owner: { ...emptySupplyObs.owner, logical_tick: 10 },
+  }, "agent");
+  const expiredWs = firstSessionWorkspaceState({ facts: builtFacts, state: { ready: true, phase: "ready", fence } });
+  expect(expiredWs.blockerKind).toBe("condition_check_expired");
+  expect(expiredWs.nextKind).toBe("end_condition_check");
+
+  const unknownWs = firstSessionWorkspaceState({
+   facts: builtFacts,
+   state: { ready: true, phase: "paused", submissionState: "unknown", fence },
+  });
+  expect(unknownWs.blockerKind).toBe("unknown_or_pending_original");
+  expect(unknownWs.nextKind).toBe("lookup_original_readonly");
+ });
+
+ it("locks ready-mode quote and mutation buttons while submissionState is unknown", async () => {
+  const f = fixture();
+  const quoteBtn = await screen.findByRole("button", { name: "Review one-batch authority and full quote" });
+  await waitFor(() => expect(quoteBtn).toBeEnabled());
+  f.setState({ ready: true, phase: "paused", submissionState: "unknown", fence });
+  await waitFor(() => expect(quoteBtn).toBeDisabled());
+  expect(screen.getByRole("button", { name: "Review material transfer" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Read current resources and jobs" })).toBeEnabled();
+ });
 });
