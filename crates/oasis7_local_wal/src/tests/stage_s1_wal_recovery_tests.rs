@@ -1,30 +1,7 @@
 use crate::stage_s1::command_wal::*;
 use crate::stage_s1::crc32c::crc32c;
 
-struct TempDir(std::path::PathBuf);
-impl TempDir {
-    fn new(prefix: &str) -> Self {
-        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
-    }
-}
-impl std::ops::Deref for TempDir {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-impl AsRef<std::path::Path> for TempDir {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use oasis7_test_support::TestTempDir as TempDir;
 
 #[track_caller]
 fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {

@@ -260,28 +260,12 @@ mod tests {
     use crate::BlobStore;
     use std::collections::BTreeSet;
 
-    struct TempDir(std::path::PathBuf);
-    impl TempDir {
-        fn new(prefix: &str) -> Self {
-            static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Self(std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id())))
-        }
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-    }
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use oasis7_test_support::TestTempDir;
 
     #[test]
     fn archive_gc_prepays_scan_and_refuses_foreign_or_oversized_pins() {
-        let temp = TempDir::new("o7-archive-gc");
+        let temp = TestTempDir::new("o7-archive-gc");
         let root = temp.path();
-        fs::create_dir(root).unwrap();
         let store = LocalCasStore::new(root);
         let first = store.put_bytes(b"manifest").unwrap();
         let second = store.put_bytes(b"chunk").unwrap();

@@ -1,13 +1,15 @@
 use crate::stage_s1::command_wal::CommandWal;
+use oasis7_test_support::TestTempDir;
+
 #[test]
 fn wal_backend_matches_the_current_platform_durability_contract() {
-    let path = std::env::temp_dir().join(format!("o7-platform-wal-{}", std::process::id()));
+    let temp = TestTempDir::new("o7-platform-wal");
+    let path = temp.join("wal");
     assert!(!path.exists());
     match (cfg!(unix), CommandWal::create(&path, 0, 0)) {
         (true, Ok(wal)) => {
             assert!(path.join("wal_00000000000000000000.seg").is_file());
             drop(wal);
-            std::fs::remove_dir_all(path).unwrap();
         }
         (false, Err(error)) => {
             assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
@@ -23,8 +25,8 @@ fn wal_backend_matches_the_current_platform_durability_contract() {
 fn wal_segment_rotation_cleans_up_new_segment_when_directory_sync_fails() {
     use crate::stage_s1::command_wal::{SEGMENT_BYTES, WalFrame};
 
-    let path = std::env::temp_dir().join(format!("o7-wal-rotate-cleanup-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
+    let temp = TestTempDir::new("o7-wal-rotate-cleanup");
+    let path = temp.join("wal");
     let mut wal = CommandWal::create(&path, 0, 0).expect("create initial segment");
     wal.set_length_for_test(SEGMENT_BYTES);
     let frame = WalFrame {
@@ -52,7 +54,4 @@ fn wal_segment_rotation_cleans_up_new_segment_when_directory_sync_fails() {
     wal2.commit_with_sync_and_dir_sync(&frame, |_| Ok(()), |_| Ok(()))
         .expect("u64::MAX length rotates cleanly into segment 1");
     assert_eq!(wal2.segment_for_test(), 1);
-    drop(wal);
-    drop(wal2);
-    std::fs::remove_dir_all(&path).expect("cleanup");
 }

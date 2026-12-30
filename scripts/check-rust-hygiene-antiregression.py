@@ -934,7 +934,7 @@ def check_diff_test_hygiene(repo_root: Path, base: str, head: str) -> list[str]:
                             s_ln,
                             f"{rel_file}:{s_ln} | RUST_TEST_RAW_TEMP_DIR | "
                             "Avoid raw `std::env::temp_dir()` in tests (collision/leak risk); "
-                            "use an RAII temp-dir guard (`PID + AtomicU64 + Drop`) or `// keep(raw_temp_dir): <reason>`.",
+                            "use `oasis7_test_support::TestTempDir::new(\"<prefix>\")` or `// keep(raw_temp_dir): <reason>`.",
                         )
                     )
 
@@ -991,7 +991,7 @@ def check_diff_test_hygiene(repo_root: Path, base: str, head: str) -> list[str]:
                     s_ln,
                     f"{rel_file}:{s_ln} | RUST_TEST_TIGHT_POSITIVE_TIMEOUT | "
                     f"Sub-second positive test timeout ({ms}ms) is flake-prone on shared CI runners; "
-                    "use >= 5s (`Duration::from_secs(5)`) / deterministic latch, or annotate `// negative_timeout: <reason>`.",
+                    "use `oasis7_test_support::{TestLatch, StepGate, poll_until}` or >= 5s (`Duration::from_secs(5)`), or annotate `// negative_timeout: <reason>`.",
                 )
             )
 

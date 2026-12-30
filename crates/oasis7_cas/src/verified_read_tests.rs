@@ -313,19 +313,11 @@ fn sixteen_actual_read_and_upload_phases_share_exactly_eight_mib() {
     f.budget = MemoryBudget::new(INDEX_BYTES + (8 << 20), 0).unwrap();
     let scope = f.create().unwrap();
     f.publish(&scope, 0);
-    let (ready, received) = std::sync::mpsc::sync_channel(16);
-    let release = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+    let latch = oasis7_test_support::TestLatch::new("mixed_stream_release");
     let hold = || {
-        ready.send(()).unwrap();
-        let (lock, wake) = &release;
-        let (released, _) = wake
-            .wait_timeout_while(
-                lock.lock().unwrap(),
-                std::time::Duration::from_secs(30),
-                |released| !*released,
-            )
-            .unwrap();
-        assert!(*released, "bounded mixed-stream release");
+        latch
+            .try_arrive_and_wait(std::time::Duration::from_secs(30))
+            .expect("bounded mixed-stream release");
     };
     std::thread::scope(|threads| {
         for index in 0..16 {
@@ -356,18 +348,15 @@ fn sixteen_actual_read_and_upload_phases_share_exactly_eight_mib() {
                 }
             });
         }
-        for _ in 0..16 {
-            received
-                .recv_timeout(std::time::Duration::from_secs(30))
-                .unwrap();
-        }
+        latch
+            .try_wait_arrived(16, std::time::Duration::from_secs(30))
+            .expect("all 16 mixed-stream phases arrived");
         assert_eq!(f.budget.used(), INDEX_BYTES + (8 << 20));
         assert!(matches!(
             scope.stream_verified_asset(&reference(DATA), 0, |_| panic!("pool is full")),
             Err(Error::Backpressure)
         ));
-        *release.0.lock().unwrap() = true;
-        release.1.notify_all();
+        latch.release();
     });
     assert_eq!(f.budget.used(), INDEX_BYTES);
     assert_eq!(scope.core.state.lock().unwrap().leases, 0);
@@ -486,18 +475,11 @@ fn sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases() {
     let scope = f.create().unwrap();
     f.publish(&scope, 0);
     let (ready, received) = std::sync::mpsc::sync_channel(32);
-    let gates = (std::sync::Mutex::new(0), std::sync::Condvar::new());
-    let hold = |stage| {
+    let gate = oasis7_test_support::StepGate::new("caller_owned_stream_release");
+    let hold = |stage: u64| {
         ready.send(stage).unwrap();
-        let (released, _) = gates
-            .1
-            .wait_timeout_while(
-                gates.0.lock().unwrap(),
-                std::time::Duration::from_secs(30),
-                |released| *released < stage,
-            )
-            .unwrap();
-        assert!(*released >= stage, "bounded caller-owned stream release");
+        gate.try_wait_for_step(stage, std::time::Duration::from_secs(30))
+            .expect("bounded caller-owned stream release");
     };
     std::thread::scope(|threads| {
         for _ in 0..16 {
@@ -539,8 +521,7 @@ fn sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases() {
             assert_eq!(scope.core.state.lock().unwrap().publications, 0);
             assert_eq!(scope.expire(601), Err(Error::Backpressure));
             f.alive();
-            *gates.0.lock().unwrap() = stage;
-            gates.1.notify_all();
+            gate.advance_to(stage);
         }
     });
     assert_eq!(f.budget.used(), INDEX_BYTES);

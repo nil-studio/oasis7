@@ -1,25 +1,11 @@
-use std::{
-    fs,
-    path::PathBuf,
-    sync::atomic::{AtomicUsize, Ordering},
-};
+use oasis7_test_support::TestTempDir;
+use std::path::PathBuf;
 
-pub(super) struct Root(pub(super) PathBuf);
+pub(super) struct Root(pub(super) PathBuf, #[allow(dead_code)] TestTempDir);
 impl Root {
     pub(super) fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        Self(std::env::temp_dir().join(format!(
-            "o7-namespace-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        )))
-    }
-}
-impl Drop for Root {
-    fn drop(&mut self) {
-        if self.0.exists() {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
+        let guard = TestTempDir::new("o7-namespace");
+        Self(guard.join("namespace"), guard)
     }
 }
 
