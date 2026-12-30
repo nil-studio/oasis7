@@ -39,9 +39,9 @@ use crate::{
         },
         rule_plan_candidate::matches_manifest,
         rule_plan_stage_dispatch::{
-            KnownRuleGroupKind, OrdinaryRuleGroupTarget, PreparedRuleStagePlan, RuleStageId,
-            StageLogicalLedger, StageRuleAuthority, execute_ordinary_rule_plan_group,
-            resolve_binding_stage_authority,
+            KnownRuleGroupKind, OrdinaryRuleGroupTarget, PreparedRuleStagePlan,
+            ResolvedRuleStagePlan, RuleStageId, StageLogicalLedger, StageRuleAuthority,
+            execute_ordinary_rule_plan_group, resolve_binding_stage_authority,
         },
         rules::{
             factory_wear_rule_adapter::{FactoryWearDomainAdapter, StagedFactoryWearPrologue},
@@ -267,7 +267,44 @@ impl<C: FnMut() -> bool> SerialNodeRunner<WorldLogicalLedger>
     }
 }
 
+// A product validation intent proves the prefix ran but carries no settled
+// RulePlan usage. A first budget is safe only when the prefix was native.
+fn resumed_post_fifo_ledger(
+    stages: ResolvedRuleStagePlan,
+    limit: Option<LogicalUsage>,
+) -> Result<Option<StageLogicalLedger>, WorldError> {
+    if stages.authority_for(RuleStageId::PostFifoTransit) == StageRuleAuthority::Native {
+        return Ok(None);
+    }
+    if stages.authority_for(RuleStageId::PreFifo) != StageRuleAuthority::Native {
+        return Err(missing_tick_ledger());
+    }
+    Ok(Some(StageLogicalLedger::new(
+        limit.ok_or_else(missing_tick_ledger)?,
+    )))
+}
+
+fn missing_tick_ledger() -> WorldError {
+    WorldError::GovernancePolicyInvalid {
+        reason: "governed post-FIFO execution requires settled tick accounting".to_owned(),
+    }
+}
+
 impl World {
+    pub(super) fn resume_rule_tick_ledger(&self) -> Result<Option<StageLogicalLedger>, WorldError> {
+        // Keep the native and v1 validation order unchanged. The post-FIFO
+        // dispatch still resolves its authority after the economy callbacks.
+        let binding = self.active_rule_binding.as_deref();
+        let Some(ActiveRuleBinding::GovernedPlan(plan)) = binding else {
+            return Ok(None);
+        };
+        if plan.spec().phase != oasis7_wasm_abi::rule_plan::RULE_PLAN_PHASE_MULTI_STAGE_V2 {
+            return Ok(None);
+        }
+        let stages = resolve_binding_stage_authority(&self.manifest, binding)?;
+        resumed_post_fifo_ledger(stages, Some(plan.host_usage()))
+    }
+
     pub fn active_rule_binding(&self) -> Option<&ActiveRuleBinding> {
         self.active_rule_binding.as_deref()
     }
@@ -434,6 +471,7 @@ impl World {
                             .to_owned(),
                     });
                 };
+                let ledger = tick_ledger.ok_or_else(missing_tick_ledger)?;
                 let prepared = PreparedRuleStagePlan::new(plan)?;
                 let now = self.state.time;
                 let due_jobs_for_wear = self.collect_due_material_transits_for_wear(now);
@@ -443,14 +481,6 @@ impl World {
                     .values()
                     .filter(|job| job.ready_at <= now)
                     .count() as u64;
-                let mut fallback_ledger;
-                let ledger = match tick_ledger {
-                    Some(shared) => shared,
-                    None => {
-                        fallback_ledger = StageLogicalLedger::new(plan.host_usage());
-                        &mut fallback_ledger
-                    }
-                };
                 let (_, adapter) = execute_ordinary_rule_plan_group(
                     self,
                     &prepared,

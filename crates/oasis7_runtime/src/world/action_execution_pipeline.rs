@@ -377,7 +377,8 @@ impl World {
                     }
                     ledger
                 } else {
-                    None
+                    // Reject a lost governed prefix before due jobs or checkpoint callbacks.
+                    self.resume_rule_tick_ledger()?
                 };
                 let events = self.process_due_economy_jobs_with_modules(
                     sandbox,
