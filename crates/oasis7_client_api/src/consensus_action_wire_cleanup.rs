@@ -1,4 +1,4 @@
-//! Dark #8337: complete strict Cleanup V2 catalog root, not authority.
+//! Complete strict Cleanup V2 catalog root, not authority.
 use super::{
     ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
     runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
@@ -61,7 +61,7 @@ fn cleanup_root(
     })
 }
 
-/// Dark #8337: structurally decode the full original Cleanup V2 envelope.
+/// Structurally decode the full original Cleanup V2 envelope.
 /// Caller retains the charged raw allocation and supplies its continuous work
 /// and cancellation. Signature, request validation and World authority are
 /// separate obligations; this structural result does not establish them.
@@ -97,7 +97,7 @@ pub type NativeCatalogEnvelopeV1 = ConsensusActionPayloadEnvelope<
     >,
 >;
 
-/// Dark #8337: the three fully represented native catalog bodies share one
+/// The three fully represented native catalog bodies share one
 /// charged root. The classification is structural and grants no authority.
 /// No second decoding attempt is made on a malformed or unsupported body.
 fn native_catalog_root(
@@ -158,9 +158,8 @@ fn native_catalog_root(
     })
 }
 
-/// Dark #8337: fixed native catalog admission; integrate into actual Node/Host
-/// or retire. RuntimeAction, Cleanup V2 and direct legacy WorldServiceIntent are
-/// represented. Simulator remains outside this entry.
+/// Fixed native catalog admission. RuntimeAction, Cleanup V2 and direct legacy
+/// WorldServiceIntent are represented. Simulator remains outside this entry.
 pub fn decode_paid_native_catalog_v1(
     raw: &ReservedValue<Vec<u8>>,
     memory: &MemoryBudget,

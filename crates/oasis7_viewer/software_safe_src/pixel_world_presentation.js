@@ -178,6 +178,8 @@ export function pixelWorldSparseScenePresentation(data = {}, locale) {
   const agentCount = countValue(data.agentCount ?? data.agents);
   const width = worldBoundValue(data.worldBounds, "width_cm", "widthCm");
   const depth = worldBoundValue(data.worldBounds, "depth_cm", "depthCm");
+  const enAgentLabel = agentCount === 1 ? "1 agent" : `${agentCount} agents`;
+  const enLocationLabel = locationCount === 1 ? "1 location" : `${locationCount} locations`;
   return {
     routes: routeCount === 0
       ? localized(locale, "此快照没有已发布路线", "No published routes in this snapshot")
@@ -185,7 +187,7 @@ export function pixelWorldSparseScenePresentation(data = {}, locale) {
     terrain: terrainCount === 0
       ? localized(locale, "此快照没有已发布地形", "No published terrain in this snapshot")
       : localized(locale, `已发布地形：${terrainCount}`, `Published terrain: ${terrainCount}`),
-    entities: localized(locale, `已发布实体：${agentCount} 个 Agent · ${locationCount} 个地点`, `Published entities: ${agentCount} agents · ${locationCount} locations`),
+    entities: localized(locale, `已发布实体：${agentCount} 个 Agent · ${locationCount} 个地点`, `Published entities: ${enAgentLabel} · ${enLocationLabel}`),
     bounds: width != null && depth != null
       ? localized(locale, `已发布范围：${formatReadableSpanZh(width)} × ${formatReadableSpanZh(depth)}`, `Published bounds: ${width} × ${depth} cm`)
       : localized(locale, "范围未发布", "Published bounds unavailable"),

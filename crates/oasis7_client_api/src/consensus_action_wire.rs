@@ -152,20 +152,20 @@ pub fn validate_committed_payload_metadata_v1<B: ConsensusPayloadBodyViewV1>(
     Ok(())
 }
 
-// Dark #8337: native strict candidate; wire into the complete owner or retire.
+// Native strict runtime envelope decoder.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "consensus_action_wire_strict.rs"]
 mod runtime_envelope_strict_impl_v1;
 #[cfg(not(target_arch = "wasm32"))]
 pub use runtime_envelope_strict_impl_v1::decode_strict_runtime_envelope_v1;
-// Dark #8337: repository-restricted construction glue, not a consumer API.
+// Repository-restricted construction glue, not a consumer API.
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub mod trusted_runtime_envelope_seed_v1 {
     pub use super::runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;
 }
 
-// Dark #8337: full Cleanup V2 paid root; wire into actual catalog or retire.
+// Full Cleanup V2 paid root decoder.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "consensus_action_wire_cleanup.rs"]
 mod cleanup;

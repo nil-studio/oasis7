@@ -117,8 +117,14 @@ impl InstallationConfig {
         if self.signer_uid == 0 || self.signer_gid == 0 {
             return Err("signer UID and GID must be non-root".to_owned());
         }
-        if self.control_schema_version.is_empty() {
-            return Err("control_schema_version must not be empty".to_owned());
+        if self.control_schema_version.trim().is_empty()
+            || self.control_schema_version.trim() != self.control_schema_version
+            || self.control_schema_version.chars().any(char::is_control)
+        {
+            return Err(
+                "control_schema_version must be non-empty, trimmed, and free of control characters"
+                    .to_owned(),
+            );
         }
         validate_absolute_path(&self.store_dir)?;
         validate_absolute_path(&self.worker_executable)?;
@@ -251,8 +257,14 @@ impl BatchGrant {
         if self.not_before >= self.expires_at {
             return Err("grant validity interval is empty or reversed".to_owned());
         }
-        if self.approval_record_ref.trim().is_empty() {
-            return Err("approval_record_ref must not be empty".to_owned());
+        if self.approval_record_ref.trim().is_empty()
+            || self.approval_record_ref.trim() != self.approval_record_ref
+            || self.approval_record_ref.chars().any(char::is_control)
+        {
+            return Err(
+                "approval_record_ref must be non-empty, trimmed, and free of control characters"
+                    .to_owned(),
+            );
         }
         if self.items.is_empty() || self.items.len() > policy.limits.max_batch_items as usize {
             return Err("grant item count exceeds policy limits".to_owned());
@@ -414,6 +426,128 @@ mod tests {
             assert!(
                 validate_absolute_path_for_platform(invalid_win, true).is_err(),
                 "expected Windows path {invalid_win:?} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_fields_reject_whitespace_padding_and_control_characters() {
+        let base_install = InstallationConfig {
+            schema_version: INSTALLATION_SCHEMA.to_owned(),
+            installation_id: "install-01".to_owned(),
+            deployment_id: "deploy-01".to_owned(),
+            store_dir: "/var/lib/oasis7/store".to_owned(),
+            store_device_id: 1,
+            store_inode: 2,
+            signer_uid: 1001,
+            signer_gid: 1001,
+            callers: vec![CallerBinding {
+                uid: 1002,
+                work_dir: "/var/lib/oasis7/caller".to_owned(),
+                work_device_id: 1,
+                work_inode: 3,
+            }],
+            release_id: "release-01".to_owned(),
+            worker_executable: "/opt/oasis7/bin/worker".to_owned(),
+            worker_sha256: "aa".repeat(32),
+            control_schema_version: "control-v1".to_owned(),
+        };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        base_install
+            .validate()
+            .expect("clean control_schema_version is valid");
+
+        for bad in [
+            "",
+            "   ",
+            " control-v1",
+            "control-v1 ",
+            "control
+v1",
+            "control v1",
+        ] {
+            let mut cfg = base_install.clone();
+            cfg.control_schema_version = bad.to_owned();
+            let err = cfg
+                .validate()
+                .expect_err("non-canonical control_schema_version must fail");
+            assert_eq!(
+                err,
+                "control_schema_version must be non-empty, trimmed, and free of control characters"
+            );
+        }
+
+        let policy = Policy {
+            schema_version: POLICY_SCHEMA.to_owned(),
+            installation_id: "install-01".to_owned(),
+            deployment_id: "deploy-01".to_owned(),
+            policy_revision: "rev-01".to_owned(),
+            enabled_purposes: vec!["file_ed25519_v1".to_owned()],
+            key_bindings: vec![KeyBinding {
+                purpose: "file_ed25519_v1".to_owned(),
+                signer_id: "signer-01".to_owned(),
+                public_key_sha256: "bb".repeat(32),
+                protocol_authorities: vec!["auth-01".to_owned()],
+                provider_ids: vec![],
+                deployment_ids: vec!["deploy-01".to_owned()],
+                network_ids: vec!["net-01".to_owned()],
+            }],
+            limits: PolicyLimits {
+                max_batch_items: 4,
+                max_distinct_requests_per_item: 4,
+                max_payload_bytes: 4096,
+            },
+        };
+        let base_grant = BatchGrant {
+            schema_version: GRANT_SCHEMA.to_owned(),
+            grant_id: "grant-01".to_owned(),
+            installation_id: "install-01".to_owned(),
+            deployment_id: "deploy-01".to_owned(),
+            caller_uid: 1002,
+            network_id: "net-01".to_owned(),
+            task_uid: "task-01".to_owned(),
+            source_head_oid: "cc".repeat(20),
+            policy_revision: "rev-01".to_owned(),
+            not_before: 1_000,
+            expires_at: 2_000,
+            approval_record_ref: "approval-01".to_owned(),
+            items: vec![GrantItem {
+                purpose: "file_ed25519_v1".to_owned(),
+                provider_id: ExplicitNull(None),
+                signer_id: "signer-01".to_owned(),
+                public_key_sha256: "bb".repeat(32),
+                operation_key: "dd".repeat(32),
+                payload_sha256: "ee".repeat(32),
+                protocol_bindings: RollbackProtocolContext {
+                    authority_id: "auth-01".to_owned(),
+                    rollback_ticket: "ticket-01".to_owned(),
+                    receipt_id: "receipt-01".to_owned(),
+                    nonce: "nonce-01".to_owned(),
+                },
+                max_distinct_requests: 1,
+            }],
+        };
+        base_grant
+            .validate(&base_install, &policy)
+            .expect("clean approval_record_ref is valid");
+
+        for bad in [
+            "",
+            "   ",
+            " approval-01",
+            "approval-01 ",
+            "approval
+01",
+            "approval",
+        ] {
+            let mut grant = base_grant.clone();
+            grant.approval_record_ref = bad.to_owned();
+            let err = grant
+                .validate(&base_install, &policy)
+                .expect_err("non-canonical approval_record_ref must fail");
+            assert_eq!(
+                err,
+                "approval_record_ref must be non-empty, trimmed, and free of control characters"
             );
         }
     }

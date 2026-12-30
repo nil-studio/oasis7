@@ -12,7 +12,6 @@ oasis7_client_api = { path = "../oasis7_client_api" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
-oasis7_proto = { path = "../oasis7_proto" }
 serde.workspace = true
 serde_json.workspace = true
 serde_cbor.workspace = true
@@ -25,10 +24,6 @@ blake3 = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[dev-dependencies]
-rcgen = "0.13.2"
-rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 
 [lints]
 workspace = true

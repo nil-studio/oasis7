@@ -1,4 +1,4 @@
-//! Dark #8337: typed Main Token proof verification with admitted work.
+//! Typed Main Token proof verification with admitted work.
 //! Node retains its controller-slot/allowlist policy and execution authority.
 use super::*;
 use oasis7_wasm_abi::{CanonicalCborStreamError as WorkError, CapabilityCanonicalWorkV1};

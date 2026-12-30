@@ -64,7 +64,7 @@ fn held_memory_follows_queue_codec_event_and_caller_without_legacy_escape() {
         drop(receiver.next().await);
         assert_eq!(pool.used(), [0, 0]);
         drop(receiver);
-        assert_memory_hold_err(&queue.try_send(command()), "queue.try_send(command())");
+        crate::assert_nonempty_err(&queue.try_send(command()), "queue.try_send(command())");
         assert_eq!(pool.used(), [0, 0]);
 
         let protocol = StreamProtocol::new("/test/held");
@@ -92,7 +92,7 @@ fn held_memory_follows_queue_codec_event_and_caller_without_legacy_escape() {
         let response = caller.recv().unwrap();
         assert_eq!(response.as_slice().len(), 64 * 1024);
         assert_eq!(pool.used(), USED);
-        assert_memory_hold_err(&response.into_unheld(), "response.into_unheld()");
+        crate::assert_nonempty_err(&response.into_unheld(), "response.into_unheld()");
         assert_eq!(pool.used(), [0, 0]);
         drop(unrelated);
     });
@@ -105,7 +105,7 @@ fn held_stream_errors_partial_timeout_and_half_close_keep_original_owner() {
         let protocol = StreamProtocol::new("/test/held");
         let mut codec = RequestCodec::default();
         let mut partial = super::tests::PartialWriter::default();
-        assert_memory_hold_err(
+        crate::assert_nonempty_err(
             &codec
                 .write_request(
                     &protocol,
@@ -139,7 +139,7 @@ fn held_stream_errors_partial_timeout_and_half_close_keep_original_owner() {
                 )
                 .now_or_never();
             if fail {
-                assert_memory_hold_err(&result.unwrap(), "result.unwrap()");
+                crate::assert_nonempty_err(&result.unwrap(), "result.unwrap()");
             } else {
                 assert!(result.is_none());
             }
@@ -149,7 +149,7 @@ fn held_stream_errors_partial_timeout_and_half_close_keep_original_owner() {
         }
         let mut codec = RequestCodec::default();
         let mut writer = Cursor::new(Vec::new());
-        assert_memory_hold_err(
+        crate::assert_nonempty_err(
             &codec
                 .write_request(&protocol, &mut writer, request(&pool, Instant::now()))
                 .await,
@@ -193,7 +193,7 @@ fn held_pinned_codec_bounds_oversize_and_malformed_allocations_before_release() 
                 outbound_memory: Some(pool.rpc().unwrap()),
                 ..Default::default()
             };
-            assert_memory_hold_err(
+            crate::assert_nonempty_err(
                 &codec
                     .read_response(&protocol, &mut Cursor::new(bytes))
                     .await,
@@ -237,20 +237,4 @@ fn held_pinned_codec_bounds_oversize_and_malformed_allocations_before_release() 
             128 * 1024
         );
     });
-}
-
-fn assert_memory_hold_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

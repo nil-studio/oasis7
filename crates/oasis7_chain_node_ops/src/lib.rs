@@ -11,7 +11,13 @@ pub struct FeedbackSubmitSigner {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use local_server_error::LocalServerError;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use signer_derivation::{
+    derive_node_consensus_signer_keypair, derive_node_libp2p_identity_keypair_config,
+};
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn now_unix_ms() -> u64 {
     SystemTime::now()
@@ -19,44 +25,6 @@ pub fn now_unix_ms() -> u64 {
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
 }
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_executable_image as executable_image;
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_node_types::{
-    NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy, NodePosConfig,
-    NodeReplicationConfig, NodeRole, PosConsensusStatus, PosValidator,
-};
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_runtime::{
-    NodeAssetBalance, NodeRewardMintRecord, ReleaseSecurityPolicy, RewardAssetConfig,
-};
-#[cfg(not(target_arch = "wasm32"))]
-pub use serde::Serialize;
-#[cfg(not(target_arch = "wasm32"))]
-pub use signer_derivation::{
-    build_feedback_submit_signer, build_validator_signer_public_keys,
-    derive_node_consensus_signer_keypair, derive_node_libp2p_identity_keypair_config,
-};
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::collections::BTreeMap;
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::io::{Read, Write};
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::net::{TcpListener, TcpStream, UdpSocket};
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::path::{Path, PathBuf};
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::sync::{Arc, Mutex};
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::thread;
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-#[cfg(not(target_arch = "wasm32"))]
-pub use tracing::{Level, error, info};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bft_read4_successor_cut_adapter;

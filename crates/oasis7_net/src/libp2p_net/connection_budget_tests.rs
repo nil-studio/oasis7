@@ -56,18 +56,18 @@ fn opposite_pending_lanes_share_capacity_and_authentication_preserves_occupancy(
     let inbound = AttemptKey::Inbound(incoming);
     let outbound = AttemptKey::Outbound(outgoing, address.clone());
     let inbound_permit = budget.reserve(inbound.clone(), None).unwrap();
-    assert_connection_budget_err(
+    crate::assert_nonempty_err(
         &budget.reserve(AttemptKey::Inbound(other), None),
         "budget.reserve(AttemptKey::Inbound(other), None)",
     );
     let outbound_permit = budget.reserve(outbound.clone(), Some(peer)).unwrap();
-    assert_connection_budget_err(
+    crate::assert_nonempty_err(
         &budget.reserve(AttemptKey::Outbound(other, address), None),
         "budget .reserve(AttemptKey::Outbound(other, address), None)",
     );
     assert_eq!(occupancy(&budget, peer), (2, [1, 1], 1));
 
-    assert_connection_budget_err(
+    crate::assert_nonempty_err(
         &budget.authorize_inbound(incoming, peer),
         "budget.authorize_inbound(incoming, peer)",
     );
@@ -78,7 +78,7 @@ fn opposite_pending_lanes_share_capacity_and_authentication_preserves_occupancy(
     assert_eq!(occupancy(&budget, peer), (1, [1, 0], 1));
     admission.establish().unwrap();
     assert_eq!(occupancy(&budget, peer), (1, [0, 0], 1));
-    assert_connection_budget_err(
+    crate::assert_nonempty_err(
         &budget.reserve(outbound.clone(), Some(peer)),
         "budget.reserve(outbound.clone(), Some(peer))",
     );
@@ -93,7 +93,7 @@ fn opposite_pending_lanes_share_capacity_and_authentication_preserves_occupancy(
     let last_outbound = budget.reserve(outbound, None).unwrap();
     assert_eq!(occupancy(&budget, peer), (3, [0, 1], 1));
     // The pending and inbound caps still have room, but the overall cap is full.
-    assert_connection_budget_err(
+    crate::assert_nonempty_err(
         &budget.reserve(replacement.clone(), None),
         "budget.reserve(replacement.clone(), None)",
     );
@@ -581,22 +581,6 @@ async fn dial_relay_circuit(
     assert_eq!(occupancy(source_budget, destination_peer), (2, [0, 0], 1));
     assert_eq!(occupancy(destination_budget, source_peer), (2, [0, 0], 1));
     connection
-}
-
-fn assert_connection_budget_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }
 
 #[path = "connection_budget_window_and_deadline_tests.rs"]

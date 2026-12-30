@@ -66,7 +66,7 @@ fn shared_reader_keeps_generation_write_mode_rejection() {
     fs::write(&path, b"metadata").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).unwrap();
     let memory = memory();
-    assert_selected_read_err(
+    crate::assert_nonempty_err(
         &read_metadata(&path, 1024, &memory, &mut work(), &mut || false),
         "read_metadata(&path, 1024, &memory, &mut work(), &mut || false)",
     );
@@ -160,7 +160,7 @@ fn actual_raw_pack_and_physical_overlay_consume_while_root_is_pinned() {
             &mut w,
             &mut || false,
             |selected, w, stop| {
-                assert_selected_read_err(
+                crate::assert_nonempty_err(
                     &pin(&f.0, true),
                     "actual shared pin must outlive callback",
                 );
@@ -202,7 +202,7 @@ fn actual_generation_member_and_late_overlay_match_original_payload() {
                         f.0.clone()
                     }
                 );
-                assert_selected_read_err(&pin(&f.0, true), "pin(&f.0, true)");
+                crate::assert_nonempty_err(&pin(&f.0, true), "pin(&f.0, true)");
                 consume(path, &value.0, &memory, w, stop)
             },
         )
@@ -282,7 +282,7 @@ fn fresh_current_manifest_and_catalog_corruption_are_errors_not_overlay() {
         };
         fs::write(path, b"corrupt metadata").unwrap();
         let mut called = false;
-        assert_selected_read_err(
+        crate::assert_nonempty_err(
             &with_selected_path_bounded_v1(
                 &f.0.join(&value.0),
                 &value.0,
@@ -322,7 +322,7 @@ fn continuous_budget_cancel_and_memory_failure_never_enter_consumer() {
         }
         let mut called = false;
         let mut observations = 0;
-        assert_selected_read_err(
+        crate::assert_nonempty_err(
             &with_selected_path_bounded_v1(
                 &f.0.join(&value.0),
                 &value.0,
@@ -357,7 +357,7 @@ fn continuous_budget_cancel_and_memory_failure_never_enter_consumer() {
     let spent = initial - w.remaining_read_bytes;
     assert!(spent > 0);
     w.remaining_read_bytes = spent - 1;
-    assert_selected_read_err(
+    crate::assert_nonempty_err(
         &with_selected_path_bounded_v1(
             &f.0.join(&value.0),
             &value.0,
@@ -401,20 +401,4 @@ fn catalog_corruption_target_ignores_staging_directory_regardless_of_order() {
         unique_catalog_corruption_target(entries.into_iter()),
         catalog
     );
-}
-
-fn assert_selected_read_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

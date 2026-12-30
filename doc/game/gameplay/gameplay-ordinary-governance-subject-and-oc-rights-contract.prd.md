@@ -71,7 +71,7 @@
 服务凭据、额度、消费或失败不得影响普通治理资格、控制人聚合、权重、事项快照或已确认结果；反向地，游戏内资源、资格和治理 receipt 不自动铸造、转让或赎回 OC。缺服务 authority 时保留原外部/游戏内事实并如实报告未知或独立替代路径，不产生治理副作用。
 
 <a id="oc-coordination-escrow-non-governance"></a>
-### 4.3 非氪金玩家协作托管白名单与治理权零穿透（目标设计，当前实现状态：未实现）
+### 4.3 非氪金玩家协作托管白名单与治理权零穿透（当前实现状态：规则门控已实现待实机验证，见 `#11110` / `#11368`）
 
 在严守 §4.1 外部资产与游戏内权利分离的前提下，流动 `liquid OC` 可用于玩家间三类非氪金协作托管（详见 [OC 双向隔离系统设计 §6.3](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-coordination-whitelist)）：**勘探/四碎块配货结果悬赏（`OutcomeBountyEscrowV1`）**、**空间风暴互助准备金（`StormMutualAidEscrowV1`）**与**零特权公共微仓/星区编年史冠名赞助（`CommemorativeSponsorshipV1`）**。玩家在决策面上必须能一眼区分“协作履约托管”与“普通治理事项锁定”：
 

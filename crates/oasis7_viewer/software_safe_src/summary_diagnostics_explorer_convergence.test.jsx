@@ -240,4 +240,64 @@ describe("Round 37 World Summary, Runtime Diagnostics & Spatial Explorer converg
     expect(panelsCss).toMatch(/\[data-viewer-overlay="world-hud"\]\s*>\s*\.pixel-world-exploration-disclosure\s*\{\s*top:\s*120px;/);
     expect(panelsCss).toMatch(/#viewer-gameplay-details,\s*#viewer-diagnostics-panel\s*\{\s*scroll-margin-top:\s*56px;/);
   });
+
+  it("localizes Chinese attraction, progression, and recovery assessment display strings and pluralizes English published entities", async () => {
+    const { pixelWorldSparseScenePresentation } = await import("./pixel_world_presentation.js");
+    expect(pixelWorldSparseScenePresentation({ agents: 1, locations: 1 }, "en").entities)
+      .toBe("Published entities: 1 agent · 1 location");
+    expect(pixelWorldSparseScenePresentation({ agents: 2, locations: 0 }, "en").entities)
+      .toBe("Published entities: 2 agents · 0 locations");
+    expect(pixelWorldSparseScenePresentation({ agents: 1, locations: 1 }, "zh").entities)
+      .toBe("已发布实体：1 个 Agent · 1 个地点");
+
+    const liveSmokeGameplay = {
+      attractionProof: {
+        verdict: "progression_pass_but_attraction_weak",
+        whatICaused: "等待玩家导致的世界变化",
+        newOption: "throughput_only",
+        whyContinue: "Advance 1-2 more times and watch whether the line stays stable, stalls, or recovers into repeatable output.",
+        waitingCost: "repeat=1 · grind_only",
+        recovery: "Repair: unknown · Select an owned Agent to inspect personal capability. / Rebuild: unknown · Select an owned Agent to inspect personal capability.",
+      },
+      agencyMoves: {
+        interrupt: "available",
+        reprioritize: "unavailable",
+        correction: null,
+        handoff: null,
+      },
+      progressionProof: {
+        firstWinGoal: null,
+        playerAction: null,
+        worldChange: null,
+        antiGrind: "throughput_only · repeat=1 · grind_only",
+        leverageVerdict: "throughput_only",
+      },
+      matureWorldContinuation: {
+        dependencyStatus: "unverified",
+        recoveryAssessments: [
+          { kind: "repair", status: "unknown", reasonCode: "spectator_has_no_personal_capability" },
+          { kind: "rebuild", status: "blocked", reasonCode: "canonical_recipe_admission_rejected" },
+        ],
+        recoveryOptions: "Repair: unknown · Select an owned Agent to inspect personal capability. / Rebuild: blocked · Current rules or resources block this recipe run.",
+        recoveryPath: "Repair: unknown · Select an owned Agent to inspect personal capability. / Rebuild: blocked · Current rules or resources block this recipe run.",
+        recoveryOptionComparisons: [],
+      },
+    };
+
+    const view = render(() => (
+      <AttractionAndProgressionProofSections gameplay={liveSmokeGameplay} locale="zh" />
+    ));
+
+    const text = view.container.textContent;
+    expect(text).toContain("只从权威玩法快照派生首局吸引力证据");
+    expect(text).toContain("反刷杠杆");
+    expect(text).toContain("仅产能扩充");
+    expect(text).toContain("再推进 1–2 步，观察产线是保持稳定、发生停滞还是恢复为可持续产出。");
+    expect(text).toContain("重复 1 次 · 纯重复刷取");
+    expect(text).toContain("修复：待确认 · 请先选中归属你的 Agent 以核查个人恢复能力。");
+    expect(text).toContain("重建：受阻 · 当前规则或资源条件阻碍该配方排产。");
+    expect(text).not.toContain("canonical player_gameplay");
+    expect(text).not.toContain("Select an owned Agent to inspect personal capability.");
+    expect(text).not.toContain("Advance 1-2 more times");
+  });
 });

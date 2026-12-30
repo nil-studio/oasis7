@@ -45,7 +45,7 @@ impl TaskCleanupSubmitV2 {
             &self.original.signature_hex,
         )
     }
-    /// Dark #8337: same shape and strict signature checks as the original
+    /// Same shape and strict signature checks as the original
     /// entry, with continuous caller work and charged refusals/scratch.
     /// No current World authority or execution admission is established.
     pub fn verify_owner_signature_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonicalWorkV1>(
