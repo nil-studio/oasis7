@@ -180,6 +180,10 @@ RS
 cat >crates/oasis7_builtin_wasm_modules/m4_recipe_demo/src/lib.rs <<'RS'
 include!("../../_templates/m4_recipe_module_template.rs");
 RS
+mkdir -p crates/oasis7_builtin_wasm_modules/decision_demo/src
+cat >crates/oasis7_builtin_wasm_modules/decision_demo/src/lib.rs <<'RS'
+include!("../../_templates/business_decision_v1.rs");
+RS
 git add crates/oasis7_builtin_wasm_modules
 OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/wasm-templates-ok.out"
 grep -q "structural slice files=0, include targets=0" "$tmp_dir/wasm-templates-ok.out"
@@ -187,6 +191,7 @@ grep -q "check-rust-file-size: OK" "$tmp_dir/wasm-templates-ok.out"
 
 cat >crates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs <<'RS'
 include!("../../_templates/unapproved_helper.rs");
+include!("../../_templates/business_decision_v1_extra.rs");
 RS
 git add crates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs
 if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/wasm-unapproved.out" 2>&1; then
@@ -194,10 +199,12 @@ if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/was
   exit 1
 fi
 grep -q $'include_target\tcrates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs\t../../_templates/unapproved_helper.rs' "$tmp_dir/wasm-unapproved.out"
+grep -q $'include_target\tcrates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs\t../../_templates/business_decision_v1_extra.rs' "$tmp_dir/wasm-unapproved.out"
 git reset -q --hard HEAD
 
 cat >crates/demo/src/lib.rs <<'RS'
 include!("../../_templates/m4_factory_module_template.rs");
+include!("../../_templates/business_decision_v1.rs");
 RS
 git add crates/demo/src/lib.rs
 if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/non-wasm-caller.out" 2>&1; then
@@ -205,6 +212,7 @@ if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/non
   exit 1
 fi
 grep -q $'include_target\tcrates/demo/src/lib.rs\t../../_templates/m4_factory_module_template.rs' "$tmp_dir/non-wasm-caller.out"
+grep -q $'include_target\tcrates/demo/src/lib.rs\t../../_templates/business_decision_v1.rs' "$tmp_dir/non-wasm-caller.out"
 
 git reset -q --hard HEAD
 
