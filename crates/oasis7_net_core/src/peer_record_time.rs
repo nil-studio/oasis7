@@ -128,6 +128,9 @@ impl DiscoveryClock {
 
     #[doc(hidden)]
     pub fn seed_persisted_floor(&self, floor_ms: i64) -> Result<(), WorldError> {
+        if floor_ms <= 0 {
+            return Err(invalid("persisted time floor must be positive"));
+        }
         let mut state = self.0.lock().map_err(|_| invalid("clock lock poisoned"))?;
         state.wall_highwater = Some(state.wall_highwater.map_or(floor_ms, |p| p.max(floor_ms)));
         Ok(())
@@ -516,5 +519,21 @@ mod tests {
                 .is_err(),
             "original signed expiry is never refreshed by retransmission"
         );
+    }
+    #[test]
+    fn seed_persisted_floor_rejects_non_positive_values_without_mutating_highwater() {
+        let clock = DiscoveryClock::default();
+        for bad in [0, -1, i64::MIN] {
+            assert!(clock.seed_persisted_floor(bad).is_err());
+        }
+        assert_eq!(clock.0.lock().expect("lock").wall_highwater, None);
+
+        clock.seed_persisted_floor(1_000).expect("positive floor");
+        assert!(clock.seed_persisted_floor(0).is_err());
+        assert_eq!(clock.0.lock().expect("lock").wall_highwater, Some(1_000));
+
+        let start = Instant::now();
+        assert!(clock.observe(999, start).is_err());
+        assert_eq!(clock.observe(1_000, start).expect("at floor"), 1_000);
     }
 }

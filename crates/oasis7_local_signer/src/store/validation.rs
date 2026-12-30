@@ -277,7 +277,7 @@ pub(crate) fn read_control_bytes(
         || metadata.uid() != owner_uid
         || metadata.gid() != owner_gid
         || metadata.nlink() != 1
-        || metadata.permissions().mode() & 0o777 != 0o640
+        || metadata.permissions().mode() & 0o7777 != 0o640
     {
         return Err(SignerError::InstallationDrift);
     }
@@ -382,4 +382,57 @@ pub(super) fn unix_time_ms() -> Result<u64, SignerError> {
         .duration_since(UNIX_EPOCH)
         .map_err(|_| SignerError::CryptoOrBindingInvalid)?;
     u64::try_from(duration.as_millis()).map_err(|_| SignerError::CryptoOrBindingInvalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_control_bytes_rejects_special_mode_bits() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let control_path = dir.path().join("grant.json");
+        fs::write(&control_path, b"{}").expect("write control");
+        let meta = fs::symlink_metadata(&control_path).expect("metadata");
+        let (owner_uid, owner_gid) = (meta.uid(), meta.gid());
+
+        fs::set_permissions(&control_path, fs::Permissions::from_mode(0o0640)).expect("chmod 0640");
+        assert_eq!(
+            read_control_bytes(&control_path, owner_uid, owner_gid).expect("exact 0640"),
+            b"{}".to_vec()
+        );
+
+        let mut tested_special = 0usize;
+        for candidate_mode in [0o1640, 0o2640, 0o4640] {
+            if fs::set_permissions(&control_path, fs::Permissions::from_mode(candidate_mode))
+                .is_ok()
+            {
+                let applied = fs::symlink_metadata(&control_path)
+                    .expect("stat after chmod")
+                    .permissions()
+                    .mode()
+                    & 0o7777;
+                if applied & 0o7000 != 0 {
+                    tested_special += 1;
+                    assert!(
+                        matches!(
+                            read_control_bytes(&control_path, owner_uid, owner_gid),
+                            Err(SignerError::InstallationDrift)
+                        ),
+                        "special mode {applied:#o} must trigger InstallationDrift"
+                    );
+                }
+            }
+        }
+        assert!(
+            tested_special >= 1,
+            "at least one special bit mode must apply"
+        );
+
+        fs::set_permissions(&control_path, fs::Permissions::from_mode(0o0640)).expect("restore");
+        assert_eq!(
+            read_control_bytes(&control_path, owner_uid, owner_gid).expect("restored 0640"),
+            b"{}".to_vec()
+        );
+    }
 }
