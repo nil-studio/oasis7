@@ -898,7 +898,6 @@ impl WorldState {
         Ok(())
     }
 
-    // dark: #11199
     pub fn resolve_bound_starter_owner_account_id(
         &self,
         agent_id: &str,

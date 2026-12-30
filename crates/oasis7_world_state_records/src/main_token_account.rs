@@ -9,7 +9,6 @@ pub const MAIN_TOKEN_MULTISIG_ACCOUNT_PREFIX: &str = "msig.";
 pub const MAIN_TOKEN_ED25519_PUBLIC_KEY_HEX_LEN: usize = 64;
 pub const MAIN_TOKEN_SCOPED_ACCOUNT_SUFFIX_MAX_LEN: usize = 128;
 
-// dark: #11199
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTokenAccountIdKind<'a> {
     PublicKey(&'a str),
@@ -17,7 +16,6 @@ pub enum MainTokenAccountIdKind<'a> {
     Multisig(&'a str),
 }
 
-// dark: #11199
 pub fn validate_canonical_ed25519_public_key_hex(raw_public_key_hex: &str) -> Result<&str, String> {
     if raw_public_key_hex.trim() != raw_public_key_hex {
         return Err(
@@ -42,7 +40,6 @@ pub fn validate_canonical_ed25519_public_key_hex(raw_public_key_hex: &str) -> Re
     Ok(raw_public_key_hex)
 }
 
-// dark: #11199
 pub fn normalize_ed25519_public_key_hex(raw_public_key_hex: &str) -> Result<String, String> {
     let trimmed = raw_public_key_hex.trim();
     if trimmed.len() != MAIN_TOKEN_ED25519_PUBLIC_KEY_HEX_LEN {
@@ -57,7 +54,6 @@ pub fn normalize_ed25519_public_key_hex(raw_public_key_hex: &str) -> Result<Stri
     Ok(trimmed.to_ascii_lowercase())
 }
 
-// dark: #11199
 pub fn canonical_main_token_user_account_id_from_public_key(
     raw_public_key_hex: &str,
 ) -> Result<String, String> {
@@ -65,7 +61,6 @@ pub fn canonical_main_token_user_account_id_from_public_key(
     Ok(format!("{MAIN_TOKEN_NODE_ACCOUNT_PREFIX}{normalized}"))
 }
 
-// dark: #11199
 pub fn parse_canonical_main_token_user_account_pubkey(account_id: &str) -> Result<&str, String> {
     if account_id.trim() != account_id {
         return Err(format!(
@@ -105,7 +100,6 @@ fn validate_scoped_system_account_suffix<'a>(
     Ok(suffix)
 }
 
-// dark: #11199
 pub fn classify_canonical_main_token_account_id(
     account_id: &str,
 ) -> Result<MainTokenAccountIdKind<'_>, String> {
@@ -155,7 +149,6 @@ pub fn classify_canonical_main_token_account_id(
     ))
 }
 
-// dark: #11199
 pub fn validate_canonical_main_token_account_id(account_id: &str) -> Result<&str, String> {
     classify_canonical_main_token_account_id(account_id)?;
     Ok(account_id)
