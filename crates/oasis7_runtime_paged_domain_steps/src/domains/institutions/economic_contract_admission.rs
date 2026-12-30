@@ -13,9 +13,9 @@ const MAX_TAX_BPS: u16 = 10_000;
 const PAIR_COOLDOWN: u64 = 5;
 pub const REWARD_WINDOW: u64 = 20;
 const REWARD_CAP: i64 = 24;
-pub const SERVICE_UNAVAILABLE: &str =
-    "service contracts unavailable: collateral/evidence/remedy not implemented";
-pub const SUCCESS_REQUIRED: &str = "atomic exchange settlement requires success=true";
+pub use oasis7_world_state::world::economic_contract_publication::exchange::{
+    SERVICE_UNAVAILABLE, SUCCESS_REQUIRED,
+};
 pub const SC32_PILOT_CUTOVER_OPEN_FROZEN: &str = "sc32_pilot_cutover_active: native OpenEconomicContract frozen; use governed SC-32 institution instance";
 
 #[derive(Clone, Copy)]
