@@ -426,7 +426,7 @@ export function TargetsPanel(props) {
         {(action) => (
           <CalloutCard
             title={tr(locale(), "认领第一个 Agent", "Claim Your First Agent")}
-            badge={firstAgentClaimWaiting() ? "waiting" : "ready"}
+            badge={firstAgentClaimWaiting() ? tr(locale(), "等待同步", "Waiting") : tr(locale(), "可认领", "Ready")}
             badgeClass={firstAgentClaimWaiting() ? "badge badge--accent" : "badge badge--good"}
             variant={firstAgentClaimWaiting() ? "warn" : null}
           >
@@ -651,6 +651,8 @@ export function TargetsPanel(props) {
       </Show>
       <TargetsBeaconsCrisesSection
         locale={locale}
+        filterKey={filterKey}
+        scopeKey={scopeKey}
         activeCategory={activeCategory}
         hasBeacons={hasPublishedBeacons}
         hasCrises={hasPublishedCrises}
@@ -867,21 +869,22 @@ export function TargetsPanel(props) {
                 </EmptyState>
               )}
             >
-              <For each={displayedModules()}>
-                {(mod) => {
-                  const pos = () => mod.pos || mod.anchor?.data?.pos;
+              <TargetListWindow items={displayedModules()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="facility">
+                {(modEntry) => {
+                  const mod = () => modEntry();
+                  const pos = () => mod().pos || mod().anchor?.data?.pos;
                   const coords = () => formatEntityPositionTag(pos());
-                  const readableName = () => pixelWorldReadableModuleLabel(mod, mod.id, core.isLocaleZh(locale()));
+                  const readableName = () => pixelWorldReadableModuleLabel(mod(), mod().id, core.isLocaleZh(locale()));
                   const kindCopy = () => (core.isLocaleZh(locale())
-                    ? (MODULE_KIND_LABELS_ZH[mod.kind] || mod.kind || "设施")
-                    : formatEnglishFacilityKindLabel(mod.kind));
-                  const isSmelter = () => mod.active_smelter_hearth === true
-                    || mod.kind === "factory"
-                    || String(mod.factory_kind || "").toLowerCase().includes("smelter");
+                    ? (MODULE_KIND_LABELS_ZH[mod().kind] || mod().kind || "设施")
+                    : formatEnglishFacilityKindLabel(mod().kind));
+                  const isSmelter = () => mod().active_smelter_hearth === true
+                    || mod().kind === "factory"
+                    || String(mod().factory_kind || "").toLowerCase().includes("smelter");
                   const hubMeta = () => {
                     const p = pos();
                     const locs = lists().locations || [];
-                    const explicitId = mod.location_id || mod.anchor?.data?.location_id || "";
+                    const explicitId = mod().location_id || mod().anchor?.data?.location_id || "";
                     let best = explicitId ? locs.find((l) => l.id === explicitId) : null;
                     let bestCm = best?.pos && p ? Math.hypot(Number(best.pos.x_cm) - Number(p.x_cm), Number(best.pos.y_cm) - Number(p.y_cm)) : Infinity;
                     if (!best && p) {
@@ -898,19 +901,19 @@ export function TargetsPanel(props) {
                   };
                   return (
                     <SelectableActionCard
-                      testId={`viewer-select-module-${mod.id}`}
+                      testId={`viewer-select-module-${mod().id}`}
                       selectKind="module_visual"
-                      selectId={mod.id}
-                      selected={isSelectedTarget("module_visual", mod.id)}
+                      selectId={mod().id}
+                      selected={isSelectedTarget("module_visual", mod().id)}
                       title={readableName()}
                       coords={coords()}
                       selectedLabel={tr(locale(), "已选中", "Selected")}
                       quickActionLabel={tr(locale(), "核查 →", "Inspect →")}
-                      onSelect={() => core.applySelection({ kind: "module_visual", id: mod.id })}
+                      onSelect={() => core.applySelection({ kind: "module_visual", id: mod().id })}
                       onOpenSelected={() => focusViewerPanel("viewer-details-panel")}
                     >
                       <div class="badge-row">
-                        <span class={readableName() !== mod.id ? "entity-id sr-only" : "entity-id"}>{mod.id}</span>
+                        <span class={readableName() !== mod().id ? "entity-id sr-only" : "entity-id"}>{mod().id}</span>
                         <Badge class="badge badge--accent">{kindCopy()}</Badge>
                         <Show when={isSmelter()}>
                           <Badge class="badge badge--good">{tr(locale(), "🔥 热态冶炼中", "Active Smelter")}</Badge>
@@ -922,7 +925,7 @@ export function TargetsPanel(props) {
                     </SelectableActionCard>
                   );
                 }}
-              </For>
+              </TargetListWindow>
             </Show>
           </div>
         </div>

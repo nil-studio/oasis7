@@ -104,8 +104,28 @@ export function BrowserCanonicalEntry(props) {
         {participantStateLabel()}
       </span>
     </div>
-    <p>{tr("先登录账号，再核对本世界的玩家身份。新账号通过正式参与者入口获取独立 participant:<id>，已有账号恢复原归属绑定。", "Sign in, then verify your player identity in this world. New accounts obtain an independent participant:<id> through canonical participant entry, and returning accounts recover their existing binding.")}</p>
-    <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
+    <p>{tr("先登录账号，再核对本世界的玩家身份。新账号通过正式参与者入口分配独立玩家身份，已有账号恢复原归属绑定。", "Sign in, then verify your player identity in this world. New accounts receive a dedicated player identity through canonical participant entry, and returning accounts recover their existing binding.")}</p>
+    <div class="toolbar">
+      <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
+      <Show when={!binding() && !busy()}>
+        <button
+          type="button"
+          data-testid="canonical-entry-open-account-menu"
+          onClick={() => {
+            if (typeof document === "undefined") return;
+            const menu = document.querySelector("details.entry-menu");
+            if (menu) {
+              menu.open = true;
+              const accountDetails = menu.querySelector("details");
+              if (accountDetails) accountDetails.open = true;
+              (menu.querySelector("button, input, summary") || menu)?.focus?.();
+            }
+          }}
+        >
+          {tr("打开账号入口", "Open Account Entry")}
+        </button>
+      </Show>
+    </div>
     <Show when={!binding() && !busy() && !error()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
     <Show keyed when={binding()}>{verified =>
