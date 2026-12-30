@@ -82,12 +82,13 @@ export function createBrowserModelStore({ accountId, storage,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     refresh() { const result = safe(read()); emit(); return result; },
     save(key, expectedRevision) {
-      if (typeof key !== "string" || !key.trim() || key.length > 8192 || /[\r\n]/.test(key)) {
+      const trimmed = typeof key === "string" ? key.trim() : "";
+      if (!trimmed || trimmed.length > 8192 || /[\r\n]/.test(trimmed)) {
         return Promise.reject(new BrowserModelStoreError("invalid_key"));
       }
       return locked((r) => {
         check(r, expectedRevision);
-        r.key = key.trim(); r.stopped = false; r.revision += 1;
+        r.key = trimmed; r.stopped = false; r.revision += 1;
         return publish(r);
       });
     },

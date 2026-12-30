@@ -3,8 +3,11 @@ import { createBrowserModelSession } from "./browser_model_session.js";
 import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 import { BoundedProgress } from "./surfaces/bounded_progress.jsx";
 
+let byokInputSeq = 0;
+
 export function BrowserModelConnectionPanel(props) {
   ensureModelConnectionStyles();
+  const inputId = `byok-api-key-input-${++byokInputSeq}`;
   const read = (value) => typeof value === "function" ? value() : value;
   const zh = () => String(read(props.locale) || "en").startsWith("zh");
   const tr = (cn, en) => zh() ? cn : en;
@@ -14,6 +17,8 @@ export function BrowserModelConnectionPanel(props) {
   const [consent, setConsent] = createSignal(false);
   const [probeConsent, setProbeConsent] = createSignal(false);
   const [keyClearedOnFailure, setKeyClearedOnFailure] = createSignal(false);
+  const [showKey, setShowKey] = createSignal(false);
+  const [confirmForget, setConfirmForget] = createSignal(false);
   let session, previousAccount, unsubscribe, input, alive = true, context = 0;
   // Readiness must come from the compiled Game Client integration, never URL,
   // world metadata, model output or a page-global injected executor.
@@ -36,6 +41,7 @@ export function BrowserModelConnectionPanel(props) {
     const expected = ++context;
     if (input) input.value = "";
     setConsent(false); setProbeConsent(false); setError(""); setBusy(false); setKeyClearedOnFailure(false);
+    setShowKey(false); setConfirmForget(false);
     unsubscribe?.();
     const old = session; session = null;
     if (old && !props.session) {
@@ -88,7 +94,8 @@ export function BrowserModelConnectionPanel(props) {
       <form onSubmit={(event) => {
         event.preventDefault();
         if (!consent() || busy()) return;
-        let key = input.value; input.value = "";
+        let key = input.value.trim(); input.value = "";
+        setShowKey(false);
         setKeyClearedOnFailure(false);
         void act(async (active) => {
           try {
@@ -102,7 +109,21 @@ export function BrowserModelConnectionPanel(props) {
           }
         });
       }}>
-        <label>{tr("推理 API Key", "Inference API key")}<input ref={input} type="password" autocomplete="off" spellcheck={false} disabled={busy()} onInput={() => setKeyClearedOnFailure(false)} /></label>
+        <div class="field">
+          <div class="model-connection-panel__actions">
+            <label for={inputId}>{tr("推理 API Key", "Inference API key")}</label>
+            <button
+              type="button"
+              data-testid="byok-toggle-key-visibility"
+              aria-pressed={showKey() ? "true" : "false"}
+              disabled={busy()}
+              onClick={() => setShowKey((v) => !v)}
+            >
+              {showKey() ? tr("隐藏密钥", "Hide key") : tr("显示密钥", "Show key")}
+            </button>
+          </div>
+          <input id={inputId} ref={input} type={showKey() ? "text" : "password"} autocomplete="off" spellcheck={false} disabled={busy()} onInput={() => setKeyClearedOnFailure(false)} />
+        </div>
         <Show when={keyClearedOnFailure()}>
           <p class="model-connection-panel__hint" data-testid="byok-key-cleared-note" role="status">
             {tr("出于安全保护，提交失败后输入框中的密钥已自动清空，未写入本地存储；请核对后重新输入。", "For security, the typed API key was cleared from the input field after the failed attempt and was not stored; re-enter your API key to try again.")}
@@ -128,10 +149,35 @@ export function BrowserModelConnectionPanel(props) {
         <BoundedProgress class="model-connection-panel__meter" testId="byok-shared-tokens-meter" value={snapshot()?.tokensReserved ?? 0} max={131072} ariaLabel={tr("共享总令牌预留进度", "Shared tokens budget progress")} />
       </div>
       <label class="model-connection-panel__check"><input type="checkbox" checked={probeConsent()} onChange={(event) => setProbeConsent(event.currentTarget.checked)} disabled={busy() || !snapshot()?.hasKey} />{tr("同意一次两请求的有限付费工具检查，不写游戏世界。", "Consent to one bounded, two-request, billable tool check; no world writes.")}</label>
+      <Show when={!snapshot()?.hasKey || !probeConsent()}>
+        <p class="model-connection-panel__hint" data-testid="byok-probe-hint">
+          {!snapshot()?.hasKey
+            ? tr("请先在上方保存密钥，再勾选付费检查同意项进行连接测试。", "Save an API key above first, then check the billable probe consent box to test connectivity.")
+            : tr("请先勾选上方有限付费检查同意项，再点击测试连接。", "Check the bounded billable tool-check consent box above to enable Test connection.")}
+        </p>
+      </Show>
       <div class="model-connection-panel__actions">
         <button type="button" disabled={busy() || !probeConsent() || !snapshot()?.hasKey} onClick={() => void act((active) => active.probe(snapshot().revision))}>{tr("测试连接", "Test connection")}</button>
         <button type="button" disabled={!session} onClick={stopDecisions}>{tr("停止新决策", "Stop new decisions")}</button>
-        <button type="button" disabled={busy() || !session} onClick={() => void act(async (active) => { props.onStop?.(); await active.forget(); })}>{tr("断开并忘记", "Disconnect and forget")}</button>
+        <Show
+          when={confirmForget()}
+          fallback={<button type="button" disabled={busy() || !session} onClick={() => setConfirmForget(true)}>{tr("断开并忘记", "Disconnect and forget")}</button>}
+        >
+          <button
+            type="button"
+            data-testid="byok-confirm-forget-connection"
+            disabled={busy() || !session}
+            onClick={() => {
+              setConfirmForget(false);
+              void act(async (active) => { props.onStop?.(); await active.forget(); });
+            }}
+          >
+            {tr("确认断开并清除", "Confirm forget")}
+          </button>
+          <button type="button" data-testid="byok-cancel-forget-connection" disabled={busy()} onClick={() => setConfirmForget(false)}>
+            {tr("取消", "Cancel")}
+          </button>
+        </Show>
       </div>
       <p>{tr("停止保留 Key；忘记删除本站保存的 Key。两者不撤销供应商 Key，不保证已发请求退款，也不取消已受理的世界作业。", "Stop retains the key; Forget removes it from site data. Neither revokes the provider key, guarantees refunds for sent requests, nor cancels accepted world jobs.")}</p>
     </Show>

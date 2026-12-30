@@ -18,7 +18,12 @@ import { classifyAgentChassisRole, formatAgentChassisRoleLabel } from "./pixel_w
 import { dispatchStagePanToTarget } from "./viewer_command_tactical_cards.jsx";
 import { deriveSettledLandmarkStampBits, SETTLED_LANDMARK_STAMP_BITS } from "./pixel_world_settled_landmark_stamps.js";
 import { describeSiteBeaconSummary, describeSpatialCrisisSummary } from "./pixel_world_beacons_crises.js";
-import { formatBilingualResourceToken, formatEnglishFacilityKindLabel } from "./pixel_world_bilingual_labels.js";
+import { formatEnglishFacilityKindLabel } from "./pixel_world_bilingual_labels.js";
+import {
+  formatLocalizedTargetResources,
+  formatReadableCardResources,
+} from "./target_resource_format.js";
+export { formatLocalizedTargetResources, formatReadableCardResources };
 import { TargetsBeaconsCrisesSection } from "./targets_beacons_crises_section.jsx";
 import {
   gameplayActionButtonBusyAttrs,
@@ -27,28 +32,6 @@ import {
   gameplayActionDisabledReason,
   gameplayActionDisplayLabel,
 } from "./viewer_gameplay_action_helpers.js";
-
-const TARGET_RESOURCE_LABELS_ZH = {
-  electricity: "电力",
-  repair_kit: "维修组件",
-  iron_ingot: "精炼铁锭",
-  iron_ore: "铁矿石",
-  iron: "铁材",
-  water_ice: "水冰",
-  water: "水资源",
-  alloy_plate: "合金板",
-  alloy: "合金",
-  carbon_fuel: "碳燃料",
-  rare_earth_oxide: "稀土氧化物",
-  sulfide_ore: "硫化物矿",
-  copper_wire: "铜导线",
-  data: "数据单元",
-  slag: "冶炼炉渣",
-  smelter_slag: "冶炼炉渣",
-  structural_frame: "结构框架",
-  polymer_resin: "聚合物树脂",
-  ore: "原矿",
-};
 
 const MODULE_KIND_LABELS_ZH = {
   factory: "工业厂房",
@@ -59,58 +42,6 @@ const MODULE_KIND_LABELS_ZH = {
 };
 
 function uiLocale() { return core.state.uiLocale; }
-
-function unwrapResourceAmountsRecord(resources) {
-  if (!resources || typeof resources !== "object" || Array.isArray(resources)) {
-    return null;
-  }
-  const keys = Object.keys(resources);
-  if (
-    keys.length === 1
-    && keys[0] === "amounts"
-    && resources.amounts
-    && typeof resources.amounts === "object"
-    && !Array.isArray(resources.amounts)
-  ) {
-    return resources.amounts;
-  }
-  return resources;
-}
-
-export function formatLocalizedTargetResources(resources, locale, fallbackRenderer) {
-  const normalized = unwrapResourceAmountsRecord(resources);
-  if (!core.isLocaleZh(locale)) {
-    return typeof fallbackRenderer === "function" ? fallbackRenderer(normalized) : "-";
-  }
-  const entries = normalized ? Object.entries(normalized) : [];
-  const nonZero = entries.filter(([, value]) => value !== null && value !== undefined);
-  if (!nonZero.length) return "暂无库存";
-  return nonZero
-    .map(([kind, value]) => {
-      const label = TARGET_RESOURCE_LABELS_ZH[kind] || kind;
-      if (value && typeof value === "object") return `${label} ${JSON.stringify(value)}`;
-      return `${label} ×${value}`;
-    })
-    .join(" · ");
-}
-
-export function formatReadableCardResources(resources, locale, fallbackRenderer) {
-  if (core.isLocaleZh(locale)) {
-    return formatLocalizedTargetResources(resources, locale, fallbackRenderer);
-  }
-  const normalized = unwrapResourceAmountsRecord(resources);
-  const entries = normalized ? Object.entries(normalized) : [];
-  const nonZero = entries.filter(([, value]) => value !== null && value !== undefined);
-  if (!nonZero.length) {
-    const fallback = typeof fallbackRenderer === "function" ? fallbackRenderer(normalized) : "";
-    return !fallback || fallback === "-" ? "No resources reported" : fallback;
-  }
-  return nonZero
-    .map(([kind, value]) => (value && typeof value === "object"
-      ? `${formatBilingualResourceToken(kind, NaN, false)} ${JSON.stringify(value)}`
-      : formatBilingualResourceToken(kind, value, false, false)))
-    .join(" · ");
-}
 
 function formatEntityPositionTag(pos) {
   if (!pos || typeof pos !== "object") return "";
@@ -352,6 +283,7 @@ export function TargetsPanel(props) {
                     class="route-handoff-btn targets-callsign-toggle-btn"
                     data-testid="targets-toggle-callsign-editor"
                     aria-expanded={callsignEditorOpen() ? "true" : "false"}
+                    aria-controls={callsignEditorOpen() ? "targets-callsign-editor-drawer" : undefined}
                     onClick={() => setCallsignEditorOpen((v) => !v)}
                   >
                     {callsignEditorOpen() ? tr(locale(), "收起代号", "Hide Callsign") : tr(locale(), "✎ 代号", "✎ Callsign")}
@@ -382,7 +314,7 @@ export function TargetsPanel(props) {
               </button>
             </div>
             <Show when={core.state.selectedKind === "agent" && isMyAgentSelected() && callsignEditorOpen()}>
-              <div class="target-lock-bar__callsign-drawer">
+              <div id="targets-callsign-editor-drawer" class="target-lock-bar__callsign-drawer">
                 <AgentCallsignEditor
                   core={core}
                   agentId={core.state.selectedId}
@@ -607,6 +539,8 @@ export function TargetsPanel(props) {
                   type="button"
                   class="targets-depot-overview__more-btn"
                   data-testid="targets-depot-overview-expand"
+                  aria-expanded={showAllDepots() ? "true" : "false"}
+                  aria-controls="targets-depot-overview-grid"
                   onClick={() => setShowAllDepots((v) => !v)}
                 >
                   {showAllDepots()
@@ -615,7 +549,7 @@ export function TargetsPanel(props) {
                 </button>
               </Show>
             </div>
-            <div class="targets-depot-overview__grid">
+            <div id="targets-depot-overview-grid" class="targets-depot-overview__grid">
               <For each={visibleDepots()}>
                 {(item) => (
                   <button
