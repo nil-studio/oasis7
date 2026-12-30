@@ -317,17 +317,7 @@ pub use local_server::run_local_server;
 pub(crate) use oasis7_chain_node_ops::world_writer_lock;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_chain_node_ops::bft_read4_successor_cut_adapter;
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_chain_node_ops::bft_successor_rotation_adapter;
-#[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_chain_node_ops::incremental_cognition_history_store;
-
-#[cfg(unix)]
-pub use oasis7_chain_node_ops::issuer_evidence_server;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_chain_node_ops::stage_s1_snapshot_source;
 
 #[cfg(all(target_os = "linux", feature = "node-libp2p"))]
 // dark: #8601 connects private pre-CAS classification to Runtime batch admission.

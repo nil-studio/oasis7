@@ -39,7 +39,6 @@ use metadata::{atomic_replace_private_json, read_private_json};
 mod poll;
 #[path = "self_entry_trust_pin.rs"]
 mod trust_pin;
-pub use trust_pin::pin_or_verify_trust;
 #[cfg(test)]
 pub(crate) use trust_pin::pin_or_verify_trust_with_test_loopback;
 use trust_pin::{
@@ -51,10 +50,6 @@ mod starter_grant;
 pub(crate) use starter_grant::{
     SELF_STARTER_GRANT_HELP, run_self_starter_grant_command,
     run_self_starter_grant_command_with_dir,
-};
-pub use starter_grant::{
-    SelfGrantRequest, SelfStarterClaimRequest, build_ordinary_starter_claim_action,
-    enrich_ordinary_starter_slots, self_grant, self_starter_claim, self_starter_status,
 };
 #[cfg(test)]
 #[path = "self_entry_tests.rs"]
