@@ -643,3 +643,36 @@ fn file_audit_store_rejects_world_id_containing_nul_byte() {
     };
     assert!(reason.contains("invalid path segment"));
 }
+
+#[test]
+fn membership_ed25519_signature_parser_and_verifier_reject_weak_public_key() {
+    let mut weak_key_bytes = [0_u8; 32];
+    weak_key_bytes[0] = 1;
+    let weak_sig = format!(
+        "ed25519:v1:{}:{}",
+        hex::encode(weak_key_bytes),
+        "00".repeat(64)
+    );
+
+    let parse_err = crate::membership::core::parse_ed25519_signature(&weak_sig)
+        .expect_err("weak membership ed25519 public key must be rejected");
+    assert!(matches!(
+        parse_err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason == "membership signature public key is weak"
+    ));
+
+    let (private_key_hex, public_key_hex) = ed25519_keypair_hex(19);
+    let signer = MembershipDirectorySigner::ed25519(&private_key_hex, &public_key_hex)
+        .expect("valid ed25519 signer");
+    let mut snapshot = sample_snapshot();
+    snapshot.signature = Some(weak_sig);
+    let snap_err = signer
+        .verify_snapshot(&snapshot)
+        .expect_err("weak snapshot signature key must fail verification");
+    assert!(matches!(
+        snap_err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason.contains("membership snapshot signature is not valid ed25519:v1")
+    ));
+}

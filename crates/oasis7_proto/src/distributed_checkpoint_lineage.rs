@@ -271,8 +271,15 @@ impl CheckpointLineageEnvelopeV1 {
                     vote.validator_id
                 )
             })?;
-            VerifyingKey::from_bytes(&public_key_bytes)
-                .map_err(|err| format!("decode checkpoint lineage verifier: {err}"))?
+            let verifying_key = VerifyingKey::from_bytes(&public_key_bytes)
+                .map_err(|err| format!("decode checkpoint lineage verifier: {err}"))?;
+            if verifying_key.is_weak() {
+                return Err(format!(
+                    "checkpoint lineage signer {} public key is weak",
+                    vote.validator_id
+                ));
+            }
+            verifying_key
                 .verify(payload.as_slice(), &signature)
                 .map_err(|err| {
                     format!(
@@ -431,5 +438,58 @@ mod tests {
         envelope
             .validate_contract()
             .expect("valid checkpoint height <= head must pass contract check");
+    }
+
+    #[test]
+    fn verify_votes_rejects_weak_ed25519_validator_public_key() {
+        let mut weak_key_bytes = [0_u8; 32];
+        weak_key_bytes[0] = 1;
+        let weak_key_hex = hex::encode(weak_key_bytes);
+
+        let mut envelope = CheckpointLineageEnvelopeV1 {
+            schema_version: CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1,
+            claim_boundary: CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1.to_string(),
+            world_id: "world".to_string(),
+            checkpoint: CheckpointLineageCheckpointV1 {
+                height: 2,
+                block_hash: "c-block".to_string(),
+                state_root: "c-state".to_string(),
+                execution_block_hash: "c-execution".to_string(),
+                execution_state_root: "c-execution-state".to_string(),
+                descriptor_digest: "descriptor".to_string(),
+                manifest_size: 3,
+            },
+            head: CheckpointLineageHeadV1 {
+                height: 4,
+                block_hash: "h-block".to_string(),
+                state_root: "h-state".to_string(),
+                execution_block_hash: "h-execution".to_string(),
+                execution_state_root: "h-execution-state".to_string(),
+            },
+            validator_set_hash: "set".to_string(),
+            total_stake: 100,
+            required_stake: 67,
+            round_id: "round".to_string(),
+            votes: vec![],
+        };
+        let payload =
+            checkpoint_lineage_vote_signing_payload(&envelope).expect("vote signing payload");
+        let evidence_hash = blake3::hash(payload.as_slice()).to_hex().to_string();
+        envelope.votes.push(CheckpointLineageVoteV1 {
+            validator_id: "val-weak".to_string(),
+            signature_scheme: "ed25519".to_string(),
+            signature_evidence_hash: evidence_hash,
+            signature_hex: "00".repeat(64),
+        });
+
+        let validators = vec![CheckpointLineageValidatorV1 {
+            validator_id: "val-weak".to_string(),
+            stake_weight: 100,
+            public_key_hex: weak_key_hex,
+        }];
+        let err = envelope
+            .verify_votes(&validators)
+            .expect_err("weak validator public key must fail closed");
+        assert_eq!(err, "checkpoint lineage signer val-weak public key is weak");
     }
 }

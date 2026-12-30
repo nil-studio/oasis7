@@ -343,7 +343,7 @@ impl MembershipDirectorySigner {
     }
 }
 
-fn parse_ed25519_signature(signature: &str) -> Result<(&str, &str), WorldError> {
+pub(crate) fn parse_ed25519_signature(signature: &str) -> Result<(&str, &str), WorldError> {
     if !signature.starts_with(ED25519_SIGNATURE_V1_PREFIX) {
         return Err(WorldError::DistributedValidationFailed {
             reason: "membership signature must use ed25519:v1 format".to_string(),
@@ -363,13 +363,18 @@ fn parse_ed25519_signature(signature: &str) -> Result<(&str, &str), WorldError> 
                 .to_string(),
         });
     }
-    let _ = VerifyingKey::from_bytes(&decode_hex_array::<32>(
+    let verifying_key = VerifyingKey::from_bytes(&decode_hex_array::<32>(
         public_key_hex,
         "membership signature public key",
     )?)
     .map_err(|_| WorldError::DistributedValidationFailed {
         reason: "membership signature public key is invalid".to_string(),
     })?;
+    if verifying_key.is_weak() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "membership signature public key is weak".to_string(),
+        });
+    }
     Ok((public_key_hex, signature_hex))
 }
 

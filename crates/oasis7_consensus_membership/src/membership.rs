@@ -1,7 +1,7 @@
 // Distributed membership directory broadcast and sync helpers.
 
 #[path = "membership_core.rs"]
-mod core;
+pub(crate) mod core;
 #[path = "membership_recovery_support.rs"]
 mod recovery_support;
 
