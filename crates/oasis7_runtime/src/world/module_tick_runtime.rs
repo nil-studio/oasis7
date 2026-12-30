@@ -459,17 +459,44 @@ pub(super) fn module_has_tick_subscription_with_work<E>(
     manifest: &ModuleManifest,
     work: &mut impl FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<bool, E> {
-    let mut subscriptions = manifest.subscriptions.iter();
-    loop {
-        work(1, 0)?;
-        let Some(subscription) = subscriptions.next() else {
-            return Ok(false);
-        };
-        work(
+    scan_tick_subscriptions(manifest, |step| match step {
+        SubscriptionRead::Advance => work(1, 0),
+        SubscriptionRead::Inspect => work(
             3,
             (std::mem::size_of::<Option<ModuleSubscriptionStage>>() + std::mem::size_of::<usize>())
                 as u64,
-        )?;
+        ),
+    })
+}
+
+// Scheduling meters the iterator, including the final missed advance.
+// Gameplay admission meters only rows actually inspected.
+enum SubscriptionRead {
+    Advance,
+    Inspect,
+}
+
+pub(super) fn module_has_tick_subscription_with_visit<E>(
+    manifest: &ModuleManifest,
+    mut visit: impl FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    scan_tick_subscriptions(manifest, |step| match step {
+        SubscriptionRead::Advance => Ok(()),
+        SubscriptionRead::Inspect => visit(),
+    })
+}
+
+fn scan_tick_subscriptions<E>(
+    manifest: &ModuleManifest,
+    mut charge: impl FnMut(SubscriptionRead) -> Result<(), E>,
+) -> Result<bool, E> {
+    let mut subscriptions = manifest.subscriptions.iter();
+    loop {
+        charge(SubscriptionRead::Advance)?;
+        let Some(subscription) = subscriptions.next() else {
+            return Ok(false);
+        };
+        charge(SubscriptionRead::Inspect)?;
         if subscription.resolved_stage() == ModuleSubscriptionStage::Tick {
             return Ok(true);
         }

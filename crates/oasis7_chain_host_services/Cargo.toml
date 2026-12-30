@@ -46,7 +46,7 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 
 [target.'cfg(unix)'.dev-dependencies]
 rcgen = "0.13.2"

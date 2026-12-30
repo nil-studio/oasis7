@@ -8,8 +8,10 @@ use oasis7_client_api::world_service::{
 };
 use oasis7_client_api::world_service_wire::WorldServicePayloadV1;
 use oasis7_client_storage::identity_store::OwnerControlStore;
-use oasis7_game_client::{device_client::Client, operation_store::ClientStateKind};
+use oasis7_client_storage::operation_store::ClientStateKind;
+use oasis7_game_client_formal::WorldServiceClientError;
 use oasis7_game_client_identity::identity_client::{ParticipantClient, ParticipantClientConfig};
+use oasis7_game_client_sdk::device_client::Client;
 use serde_json::{Value, json};
 use std::{
     io::Read,
@@ -247,11 +249,11 @@ fn recover_original(
         // transport diagnostics remain private. Never resubmit or re-sign here.
         response = Some(client.lookup_typed(original).map_err(|error| {
             let category = match error {
-                oasis7_game_client::WorldServiceClientError::Configuration(_) => "configuration",
-                oasis7_game_client::WorldServiceClientError::Transport(_) => "transport",
-                oasis7_game_client::WorldServiceClientError::Assurance(_) => "assurance",
-                oasis7_game_client::WorldServiceClientError::Rejected { .. } => "http_rejected",
-                oasis7_game_client::WorldServiceClientError::Cooldown { .. } => "cooldown",
+                WorldServiceClientError::Configuration(_) => "configuration",
+                WorldServiceClientError::Transport(_) => "transport",
+                WorldServiceClientError::Assurance(_) => "assurance",
+                WorldServiceClientError::Rejected { .. } => "http_rejected",
+                WorldServiceClientError::Cooldown { .. } => "cooldown",
             };
             format!("{phase} query {category}; retain original operation")
         })?);

@@ -7,7 +7,7 @@ use super::header_certificate_v3_tests::header_read_private_tests::{
 use super::prefix_ledger_tests::{actual_prefix, open_prefix};
 use super::*;
 use oasis7_client_api::world_service::FormalBftReadTargetV3;
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     FormalBftReadClientConfigV3, FormalBftReadClientV3, WorldServiceClientError,
 };
 use std::{net::SocketAddr, time::Duration};

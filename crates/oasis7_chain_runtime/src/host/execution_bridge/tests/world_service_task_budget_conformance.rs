@@ -5,7 +5,8 @@ use oasis7_agent_harness::{
     ModelProviderTrace, ModelProviderTurn, ModelProviderUsage, NativeTaskHost, NativeTaskRunConfig,
     NativeTaskRunner, NativeTaskStopReason, SdkNativeTaskHost,
 };
-use oasis7_game_client::{device_client::Client, operation_store::ClientStateKind};
+use oasis7_client_storage::operation_store::ClientStateKind;
+use oasis7_game_client_sdk::device_client::Client;
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::atomic::AtomicUsize};
 struct ReadOnlyProvider(Arc<AtomicUsize>);

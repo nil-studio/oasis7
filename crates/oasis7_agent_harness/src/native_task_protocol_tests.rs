@@ -2,8 +2,8 @@ use super::*;
 
 // FakeHost is the trusted boundary in these runner tests. SDK signed-history
 // matching is tested separately; an arbitrary provider JSON is never promoted.
-fn stale_feedback() -> oasis7_game_client::AuthorizedFeedbackRecord {
-    oasis7_game_client::AuthorizedFeedbackRecord {
+fn stale_feedback() -> oasis7_game_client_sdk::AuthorizedFeedbackRecord {
+    oasis7_game_client_sdk::AuthorizedFeedbackRecord {
         feedback: oasis7_agent_api::FeedbackEnvelopeV1 {
             feedback_id: "runtime-feedback-one".into(),
             feedback_seq: 1,

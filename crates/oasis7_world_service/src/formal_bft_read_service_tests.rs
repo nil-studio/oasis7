@@ -337,7 +337,7 @@ fn fixture() -> Fixture {
 }
 
 fn signed_request(
-    verifier: &oasis7_game_client::FormalBftReadVerifierV2,
+    verifier: &oasis7_game_client_formal::FormalBftReadVerifierV2,
     scope_id: &str,
 ) -> oasis7_client_api::world_service::SignedReadRequest<FormalBftReadRequestV2> {
     let request = verifier.request(scope_id, [91; 32]).unwrap();
@@ -347,7 +347,7 @@ fn signed_request(
 #[test]
 fn exact_bft_publication_roundtrips_through_signed_request_and_client_verifier() {
     let fixture = fixture();
-    let verifier = oasis7_game_client::FormalBftReadVerifierV2::new(
+    let verifier = oasis7_game_client_formal::FormalBftReadVerifierV2::new(
         fixture.anchor.clone(),
         fixture.target.clone(),
         fixture.exact_target.clone(),
@@ -373,7 +373,7 @@ fn exact_bft_publication_roundtrips_through_signed_request_and_client_verifier()
 #[test]
 fn bft_client_rejects_projection_audience_detached_from_signed_scope() {
     let fixture = fixture();
-    let verifier = oasis7_game_client::FormalBftReadVerifierV2::new(
+    let verifier = oasis7_game_client_formal::FormalBftReadVerifierV2::new(
         fixture.anchor.clone(),
         fixture.target.clone(),
         fixture.exact_target.clone(),
@@ -391,7 +391,7 @@ fn bft_client_rejects_projection_audience_detached_from_signed_scope() {
 #[test]
 fn private_bft_read_rejects_current_authorization_world_from_another_chain() {
     let fixture = fixture();
-    let verifier = oasis7_game_client::FormalBftReadVerifierV2::new(
+    let verifier = oasis7_game_client_formal::FormalBftReadVerifierV2::new(
         fixture.anchor.clone(),
         fixture.target.clone(),
         fixture.exact_target.clone(),

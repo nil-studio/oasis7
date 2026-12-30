@@ -70,7 +70,7 @@ fn actual_sdk_abort_committed_outcome_is_not_a_committed_action() {
     let client = Arc::new(Client::open(&config).unwrap());
     let original = client
         .cache_intent(
-            oasis7_game_client::operation_store::ClientStateKind::Outcome,
+            oasis7_game_client_sdk::operation_store::ClientStateKind::Outcome,
             "slot",
             payload,
         )

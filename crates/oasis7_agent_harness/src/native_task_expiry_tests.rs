@@ -213,7 +213,7 @@ fn stop_during_committed_expiry_cleanup_preserves_receipt_without_entering_next_
 fn lock_free_observation_survives_over_16_ticks_and_replans_on_drift() {
     use oasis7_agent_api::game::DecimalU64;
     use oasis7_client_api::world_service::{CommitRef, ExecutionBinding, WorldIdentity};
-    use oasis7_game_client::task_lifecycle::ObservationBaseline;
+    use oasis7_game_client_sdk::task_lifecycle::ObservationBaseline;
     use std::sync::atomic::{AtomicBool, AtomicU64};
 
     struct LateAcquisitionHost {

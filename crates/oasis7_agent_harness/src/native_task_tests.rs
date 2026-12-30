@@ -19,7 +19,7 @@ struct State {
     recover: BTreeMap<String, NativeTaskRecovery>,
     events: Vec<String>,
     settlement: Option<NativeTaskRecovery>,
-    known_feedback: BTreeMap<String, oasis7_game_client::AuthorizedFeedbackRecord>,
+    known_feedback: BTreeMap<String, oasis7_game_client_sdk::AuthorizedFeedbackRecord>,
     effects: std::collections::VecDeque<NativeTaskRecovery>,
     read_results: std::collections::VecDeque<Result<Value, &'static str>>,
     prepare_error: Option<String>,
@@ -102,7 +102,7 @@ impl NativeTaskHost for FakeHost {
     fn known_rejection_feedback(
         &self,
         op: &str,
-    ) -> Result<Option<oasis7_game_client::AuthorizedFeedbackRecord>, String> {
+    ) -> Result<Option<oasis7_game_client_sdk::AuthorizedFeedbackRecord>, String> {
         Ok(self.state.lock().unwrap().known_feedback.get(op).cloned())
     }
     fn settle_exhausted_context(&self, op: &str) -> Result<NativeTaskRecovery, String> {

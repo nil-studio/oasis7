@@ -114,7 +114,7 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
         .verify_view(&view, &read.request, &read.subject_public_key)
         .unwrap();
     let cursor =
-        oasis7_game_client::formal_business::VerifiedFormalChangesCursorV1::from_verified_view(
+        oasis7_game_client_formal_verifier::formal_business::VerifiedFormalChangesCursorV1::from_verified_view(
             &verified,
             &view,
             &read.request,

@@ -5,10 +5,8 @@ use oasis7_agent_harness::{
     NativeTaskPreparation, NativeTaskRecovery, NativeTaskRunConfig, NativeTaskRunner,
     NativeTaskStopReason, SdkNativeTaskHost,
 };
-use oasis7_game_client::{
-    device_client::{Client, OperationDisposition},
-    operation_store::ClientStateKind,
-};
+use oasis7_client_storage::operation_store::ClientStateKind;
+use oasis7_game_client_sdk::device_client::{Client, OperationDisposition};
 use std::sync::{atomic::AtomicUsize, mpsc};
 
 type Original = SubmitIntentRequest<WorldServicePayloadV1>;
