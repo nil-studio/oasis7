@@ -1,6 +1,8 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "guest_source_inputs_tests.rs"]
+mod guest_source_inputs_tests;
 #[path = "workspace_inputs_tests.rs"]
 mod workspace_inputs_tests;
 
@@ -287,103 +289,6 @@ fn fixed_binary_encoding_vector() {
 }
 
 #[test]
-fn all_22_real_wrapper_declarations_track_only_their_template() {
-    let f = Fixture::new();
-    fs::remove_dir_all(f.0.join("module")).unwrap();
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let modules = repository.join("crates/oasis7_builtin_wasm_modules");
-    let mut wrappers = Vec::new();
-    for dir in fs::read_dir(&modules).unwrap() {
-        let dir = dir.unwrap().path();
-        let manifest = dir.join("Cargo.toml");
-        let Ok(text) = fs::read_to_string(&manifest) else {
-            continue;
-        };
-        let Some((_, declaration)) = text.split_once("[package.metadata.oasis7_source_inputs]")
-        else {
-            continue;
-        };
-        let rel = dir.strip_prefix(repository).unwrap();
-        let name = dir.file_name().unwrap().to_str().unwrap();
-        f.write(&format!("{}/Cargo.toml",rel.display()),&format!("[package]\nname=\"{name}\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[package.metadata.oasis7_source_inputs]{declaration}"));
-        let source = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
-        f.write(&format!("{}/src/lib.rs", rel.display()), &source);
-        let literal = source
-            .lines()
-            .find(|line| line.starts_with("include!("))
-            .unwrap()
-            .split('"')
-            .nth(1)
-            .unwrap();
-        let template = dir
-            .join("src")
-            .join(literal)
-            .canonicalize()
-            .unwrap()
-            .strip_prefix(repository)
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_string();
-        wrappers.push((rel.to_path_buf(), template));
-    }
-    assert_eq!(wrappers.len(), 22);
-    f.write(
-        "unrelated/Cargo.toml",
-        "[package]\nname=\"unrelated\"\nversion=\"0.1.0\"\n",
-    );
-    f.write("unrelated/src/lib.rs", "pub fn value(){}");
-    f.write(
-        "Cargo.toml",
-        &format!(
-            "[workspace]\nresolver=\"2\"\nmembers=[{},\"unrelated\"]\n",
-            wrappers
-                .iter()
-                .map(|(p, _)| format!("{:?}", p.to_str().unwrap()))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    );
-    let templates = wrappers
-        .iter()
-        .map(|(_, v)| v.clone())
-        .collect::<BTreeSet<_>>();
-    assert_eq!(templates.len(), 3);
-    for template in &templates {
-        f.write(
-            template,
-            &fs::read_to_string(repository.join(template)).unwrap(),
-        );
-    }
-    let hash = |p: &Path| {
-        compute_source_hash(&f.0.join(p).join("Cargo.toml"), DEFAULT_WASM_TARGET).unwrap()
-    };
-    let before = wrappers.iter().map(|(p, _)| hash(p)).collect::<Vec<_>>();
-    let unrelated = hash(Path::new("unrelated"));
-    for template in templates {
-        let source = fs::read_to_string(f.0.join(&template)).unwrap();
-        f.write(
-            &template,
-            &format!("{source}\n// one changed template input\n"),
-        );
-        for ((path, dependency), old) in wrappers.iter().zip(&before) {
-            assert_eq!(
-                hash(path) != *old,
-                *dependency == template,
-                "{}",
-                path.display()
-            );
-        }
-        assert_eq!(unrelated, hash(Path::new("unrelated")));
-        f.write(&template, &source);
-    }
-}
-
-#[test]
 fn data_with_rs_suffix_is_not_parsed_as_rust_and_macro_inputs_are_rejected() {
     let f = Fixture::new();
     f.write("module/src/lib.rs", "pub const DATA:&[u8]=include_bytes!(\"data.rs\"); pub const TEXT:&str=include_str!(\"text.rs\");");
@@ -413,48 +318,6 @@ fn data_with_rs_suffix_is_not_parsed_as_rust_and_macro_inputs_are_rejected() {
             "hidden build input must reject: {source}"
         );
     }
-}
-
-#[test]
-fn actual_repository_wrapper_closures_support_the_real_local_dependency_lane() {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let mut count = 0;
-    for dir in fs::read_dir(repository.join("crates/oasis7_builtin_wasm_modules")).unwrap() {
-        let dir = dir.unwrap().path();
-        if !fs::read_to_string(dir.join("Cargo.toml"))
-            .is_ok_and(|text| text.contains("[package.metadata.oasis7_source_inputs]"))
-        {
-            continue;
-        }
-        let evidence = compute_source_inputs(&dir.join("Cargo.toml"), DEFAULT_WASM_TARGET).unwrap();
-        assert!(
-            evidence
-                .source_inputs
-                .iter()
-                .all(|input| !matches!(input.path.as_str(), "Cargo.toml" | "Cargo.lock")),
-            "the standalone wrapper must not inherit unrelated root Cargo inputs"
-        );
-        assert!(
-            evidence
-                .source_inputs
-                .iter()
-                .any(|r| r.path == "crates/oasis7_wasm_sdk/src/lib.rs")
-        );
-        assert_eq!(
-            evidence
-                .source_inputs
-                .iter()
-                .filter(|r| r.path.contains("/_templates/"))
-                .count(),
-            1
-        );
-        count += 1;
-    }
-    assert_eq!(count, 22);
 }
 
 #[cfg(unix)]

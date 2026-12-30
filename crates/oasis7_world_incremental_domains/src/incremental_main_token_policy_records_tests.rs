@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-#[allow(clippy::useless_conversion)]
+#[allow(clippy::needless_update, clippy::useless_conversion)]
 fn config_projection_is_shared_and_preserves_original_domains() {
     let config = MainTokenConfig {
         symbol: " Ω ".into(),
@@ -27,6 +27,7 @@ fn config_projection_is_shared_and_preserves_original_domains() {
             slash_burn_bps: 11,
             module_fee_burn_bps: 12,
         },
+        ..MainTokenConfig::default()
     };
     let update = MainTokenScheduledPolicyUpdate {
         proposal_id: u64::MAX,

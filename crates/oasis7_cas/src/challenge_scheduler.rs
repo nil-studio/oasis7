@@ -1,3 +1,7 @@
+use crate::challenge::{
+    classify_receipt_failure_reason, classify_world_error_failure_reason, failure_reason_key,
+    increment_failure_reason, validate_storage_challenge_probe_config,
+};
 use std::collections::BTreeMap;
 
 use oasis7_proto::distributed::StorageChallengeFailureReason;
@@ -5,8 +9,7 @@ use oasis7_proto::world_error::WorldError;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    LocalCasStore, STORAGE_CHALLENGE_PROOF_KIND_CHUNK_HASH_V1, StorageChallenge,
-    StorageChallengeProbeConfig, StorageChallengeProbeReport, StorageChallengeReceipt,
+    LocalCasStore, StorageChallengeProbeConfig, StorageChallengeProbeReport,
     StorageChallengeRequest, storage_challenge_receipt_to_proof_semantics,
     verify_storage_challenge_receipt,
 };
@@ -94,7 +97,7 @@ impl LocalCasStore {
         state: &mut StorageChallengeProbeCursorState,
         policy: &StorageChallengeAdaptivePolicy,
     ) -> Result<StorageChallengeProbeReport, WorldError> {
-        validate_probe_config(config)?;
+        validate_storage_challenge_probe_config(config)?;
         validate_adaptive_policy(policy)?;
         validate_non_empty(world_id, "world_id")?;
         validate_non_empty(node_id, "node_id")?;
@@ -166,9 +169,9 @@ impl LocalCasStore {
                 Ok(challenge) => challenge,
                 Err(err) => {
                     report.failed_checks = report.failed_checks.saturating_add(1);
-                    increment_reason(
+                    increment_failure_reason(
                         &mut report.failure_reasons,
-                        failure_reason_key(classify_world_error_reason(&err)),
+                        failure_reason_key(classify_world_error_failure_reason(&err)),
                     );
                     continue;
                 }
@@ -178,9 +181,9 @@ impl LocalCasStore {
                 Ok(receipt) => receipt,
                 Err(err) => {
                     report.failed_checks = report.failed_checks.saturating_add(1);
-                    increment_reason(
+                    increment_failure_reason(
                         &mut report.failure_reasons,
-                        failure_reason_key(classify_world_error_reason(&err)),
+                        failure_reason_key(classify_world_error_failure_reason(&err)),
                     );
                     continue;
                 }
@@ -199,9 +202,9 @@ impl LocalCasStore {
                 }
                 Err(_) => {
                     report.failed_checks = report.failed_checks.saturating_add(1);
-                    increment_reason(
+                    increment_failure_reason(
                         &mut report.failure_reasons,
-                        failure_reason_key(classify_receipt_reason(
+                        failure_reason_key(classify_receipt_failure_reason(
                             &challenge,
                             &receipt,
                             config.allowed_clock_skew_ms,
@@ -214,30 +217,6 @@ impl LocalCasStore {
         advance_probe_cursor_state(state, &report, hashes.len(), observed_at_unix_ms, policy);
         Ok(report)
     }
-}
-
-fn validate_probe_config(config: &StorageChallengeProbeConfig) -> Result<(), WorldError> {
-    if config.max_sample_bytes == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "probe max_sample_bytes must be >= 1".to_string(),
-        });
-    }
-    if config.challenges_per_tick == 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "probe challenges_per_tick must be >= 1".to_string(),
-        });
-    }
-    if config.challenge_ttl_ms <= 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "probe challenge_ttl_ms must be > 0".to_string(),
-        });
-    }
-    if config.allowed_clock_skew_ms < 0 {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "probe allowed_clock_skew_ms must be >= 0".to_string(),
-        });
-    }
-    Ok(())
 }
 
 fn validate_adaptive_policy(policy: &StorageChallengeAdaptivePolicy) -> Result<(), WorldError> {
@@ -447,84 +426,6 @@ fn backoff_multiplier_for_reason(
             policy.backoff_multiplier_signature_invalid
         }
         StorageChallengeFailureReason::Unknown => policy.backoff_multiplier_unknown,
-    }
-}
-
-fn increment_reason(map: &mut BTreeMap<String, u64>, key: &str) {
-    let entry = map.entry(key.to_string()).or_insert(0);
-    *entry = entry.saturating_add(1);
-}
-
-fn classify_world_error_reason(error: &WorldError) -> StorageChallengeFailureReason {
-    match error {
-        WorldError::NetworkFailure { source, .. } => classify_world_error_reason(source),
-        WorldError::BlobNotFound { .. } => StorageChallengeFailureReason::MissingSample,
-        WorldError::BlobHashMismatch { .. } | WorldError::BlobHashInvalid { .. } => {
-            StorageChallengeFailureReason::HashMismatch
-        }
-        WorldError::Io(_) => StorageChallengeFailureReason::ReadIoError,
-        WorldError::DistributedValidationFailed { reason } => {
-            let lower = reason.to_ascii_lowercase();
-            if lower.contains("timeout") || lower.contains("window") {
-                StorageChallengeFailureReason::Timeout
-            } else if lower.contains("hash") {
-                StorageChallengeFailureReason::HashMismatch
-            } else if lower.contains("sample") || lower.contains("missing") {
-                StorageChallengeFailureReason::MissingSample
-            } else if lower.contains("signature") || lower.contains("proof") {
-                StorageChallengeFailureReason::SignatureInvalid
-            } else {
-                StorageChallengeFailureReason::Unknown
-            }
-        }
-        WorldError::SignatureKeyInvalid => StorageChallengeFailureReason::SignatureInvalid,
-        WorldError::NetworkProtocolUnavailable { .. }
-        | WorldError::NetworkRequestFailed { .. }
-        | WorldError::Serde(_) => StorageChallengeFailureReason::Unknown,
-    }
-}
-
-fn classify_receipt_reason(
-    challenge: &StorageChallenge,
-    receipt: &StorageChallengeReceipt,
-    allowed_clock_skew_ms: i64,
-) -> StorageChallengeFailureReason {
-    if let Some(reason) = receipt.failure_reason {
-        return reason;
-    }
-    if receipt.proof_kind != STORAGE_CHALLENGE_PROOF_KIND_CHUNK_HASH_V1 {
-        return StorageChallengeFailureReason::SignatureInvalid;
-    }
-    if challenge.sample_offset != receipt.sample_offset
-        || challenge.sample_size_bytes != receipt.sample_size_bytes
-    {
-        return StorageChallengeFailureReason::MissingSample;
-    }
-    if challenge.content_hash != receipt.content_hash
-        || challenge.expected_sample_hash != receipt.sample_hash
-    {
-        return StorageChallengeFailureReason::HashMismatch;
-    }
-    let min_time = challenge
-        .issued_at_unix_ms
-        .saturating_sub(allowed_clock_skew_ms);
-    let max_time = challenge
-        .expires_at_unix_ms
-        .saturating_add(allowed_clock_skew_ms);
-    if receipt.responded_at_unix_ms < min_time || receipt.responded_at_unix_ms > max_time {
-        return StorageChallengeFailureReason::Timeout;
-    }
-    StorageChallengeFailureReason::Unknown
-}
-
-fn failure_reason_key(reason: StorageChallengeFailureReason) -> &'static str {
-    match reason {
-        StorageChallengeFailureReason::MissingSample => "MISSING_SAMPLE",
-        StorageChallengeFailureReason::HashMismatch => "HASH_MISMATCH",
-        StorageChallengeFailureReason::Timeout => "TIMEOUT",
-        StorageChallengeFailureReason::ReadIoError => "READ_IO_ERROR",
-        StorageChallengeFailureReason::SignatureInvalid => "SIGNATURE_INVALID",
-        StorageChallengeFailureReason::Unknown => "UNKNOWN",
     }
 }
 

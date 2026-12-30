@@ -38,15 +38,13 @@ pub fn visit_main_token_config_v1<'a, E>(
     value: &'a MainTokenConfig,
     mut emit: impl FnMut(MainTokenConfigColumnV1, MemberPayloadRefV1<'a>) -> Result<(), E>,
 ) -> Result<(), E> {
-    let MainTokenConfig {
-        symbol,
-        decimals,
-        initial_supply,
-        max_supply,
-        inflation_policy,
-        issuance_split,
-        burn_policy,
-    } = value;
+    let symbol = &value.symbol;
+    let decimals = &value.decimals;
+    let initial_supply = &value.initial_supply;
+    let max_supply = &value.max_supply;
+    let inflation_policy = &value.inflation_policy;
+    let issuance_split = &value.issuance_split;
+    let burn_policy = &value.burn_policy;
     let MainTokenInflationPolicy {
         base_rate_bps,
         min_rate_bps,
