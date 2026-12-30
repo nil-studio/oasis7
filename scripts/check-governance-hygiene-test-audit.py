@@ -90,6 +90,25 @@ BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 POLICY_EXCLUDED_PREFIXES = ("third_party/", "vendor/", "target/")
 
 
+
+_ANTIREG_CACHE: Any = None
+
+
+def _load_antireg_helpers() -> Any:
+    global _ANTIREG_CACHE
+    if _ANTIREG_CACHE is None:
+        import importlib.util as _ilu
+
+        ar_path = Path(__file__).resolve().parent / "check-rust-hygiene-antiregression.py"
+        spec = _ilu.spec_from_file_location("oasis7_test_audit_antireg", ar_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Unable to load {ar_path}")
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _ANTIREG_CACHE = mod
+    return _ANTIREG_CACHE
+
+
 class TestAuditError(RuntimeError):
     """Raised on invalid repository paths, git revisions, unreadable objects, or malformed pilot specs."""
 
@@ -368,6 +387,9 @@ def scan_test_value_clues(
 
     zero_assertion_candidates: list[dict[str, Any]] = []
     fake_self_playtest_candidates: list[dict[str, Any]] = []
+    weak_is_err_candidates: list[dict[str, Any]] = []
+    weak_is_err_by_crate: dict[str, int] = {}
+    antireg = _load_antireg_helpers()
     protected_wire_compat_count = 0
     protected_safety_regression_count = 0
     scanned_test_fn_count = 0
@@ -408,6 +430,20 @@ def scan_test_value_clues(
         file_has_proptest = bool(PROPTEST_BLOCK_RE.search(cleaned))
         crate_name = _crate_name_from_rel_path(rel)
         file_has_client_surface = bool(CLIENT_SURFACE_RE.search(cleaned))
+        masked_src, line_comments = antireg._mask_rust_source_preserve_offsets(raw_src)
+        masked_lines = masked_src.splitlines()
+        nl_offsets = [m.start() for m in re.finditer(r"\n", masked_src)]
+        file_weak_lines: list[int] = []
+        for w_start, w_end in antireg._find_weak_is_err_assertions(masked_src):
+            s_ln = antireg._offset_to_line(nl_offsets, w_start)
+            e_ln = antireg._offset_to_line(nl_offsets, max(w_start, w_end - 1))
+            if touched_lines_map is not None:
+                ch_set = touched_lines_map.get(rel, set())
+                if not any(ln in ch_set for ln in range(s_ln, e_ln + 1)):
+                    continue
+            dirs = antireg._candidate_directive_comments(masked_lines, line_comments, s_ln, e_ln)
+            if not antireg._has_valid_any_err_keep(dirs):
+                file_weak_lines.append(s_ln)
 
         for fn_info in _parse_test_functions(cleaned):
             if touched_lines_map is not None:
@@ -452,6 +488,25 @@ def scan_test_value_clues(
                     }
                 )
 
+            for w_ln in file_weak_lines:
+                if fn_info["line"] <= w_ln <= fn_info["end_line"]:
+                    weak_is_err_candidates.append(
+                        {
+                            "path": rel,
+                            "line": w_ln,
+                            "crate": crate_name,
+                            "test_name": fn_name,
+                            "rule_id": "TEST_WEAK_IS_ERR_ASSERTION_CLUE",
+                            "protected_safety_regression": is_safety_net,
+                            "review_hint": (
+                                "Prefer `matches!(res, Err(ExpectedVariant { .. }))` or exact error code check "
+                                "over bare `.is_err()`, or document opaque error with `// keep(any_err): <reason>`."
+                            ),
+                        }
+                    )
+                    if crate_name:
+                        weak_is_err_by_crate[crate_name] = weak_is_err_by_crate.get(crate_name, 0) + 1
+
             if SELF_PLAYTEST_CLAIM_RE.search(full_label):
                 if INTERNAL_BYPASS_RE.search(fn_info["body"]) and not file_has_client_surface:
                     fake_self_playtest_candidates.append(
@@ -481,6 +536,8 @@ def scan_test_value_clues(
         "protected_safety_or_incident_regressions": protected_safety_regression_count,
         "zero_assertion_candidates": zero_assertion_candidates,
         "fake_self_playtest_candidates": fake_self_playtest_candidates,
+        "weak_is_err_candidates": weak_is_err_candidates,
+        "weak_is_err_by_crate": dict(sorted(weak_is_err_by_crate.items())),
     }
     if unreadable_files:
         first_rel = unreadable_files[0]
@@ -789,6 +846,7 @@ def _render_text(report: dict[str, Any]) -> str:
             f"Protected safety regressions  : {clues['protected_safety_or_incident_regressions']}",
             f"Zero-assertion clues          : {len(clues['zero_assertion_candidates'])}",
             f"Fake self_playtest clues      : {len(clues['fake_self_playtest_candidates'])}",
+            f"Weak .is_err() clues          : {len(clues.get('weak_is_err_candidates', []))}",
         ]
     )
     for rel in clues.get("unreadable_files", [])[:20]:

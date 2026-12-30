@@ -989,6 +989,8 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
             ar_spec.loader.exec_module(antireg_mod)
             antireg_violations.extend(antireg_mod.check_ordinary_harness_costs_parity(repo_root))
             antireg_violations.extend(antireg_mod.check_ci_tests_feature_flags(repo_root))
+            if hasattr(antireg_mod, 'check_workspace_test_tier_full_ledger'):
+                antireg_violations.extend(antireg_mod.check_workspace_test_tier_full_ledger(repo_root))
     violations: list[str] = []
     deleted_doc_violations: list[str] = []
     if args.base and args.head:

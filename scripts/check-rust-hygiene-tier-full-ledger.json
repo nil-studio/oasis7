@@ -1,0 +1,1941 @@
+{
+  "schema_version": 1,
+  "description": "Monotonic ratchet ledger of legacy `#[cfg(...feature = \"test_tier_full\"...)]` sites (#11492). New files and sites above `max_unannotated_sites` must carry inline `// tier_full(<io|docker|wasm_fixture|slow|subprocess|network>): <reason>`.",
+  "files": {
+    "crates/oasis7_chain_runtime/src/host/agent_claim_api.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/development_runtime.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/devlocal_participant_cli.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 1,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v2_formal_prefix_ledger_tests.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 2,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_formal.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_formal_node.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_cli_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_echo_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_fairness_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_fetch_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_membership_rotation_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_membership_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_network_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 6,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_pending_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_construction.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Wasm guest module compilation or Wasmtime runtime execution suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_replicated_input.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/formal_durable_set_arm.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/formal_writer_control.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/controlled_live.rs": {
+      "category": "network",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_startup_reconcile_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 6,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/mod.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 15,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service.rs": {
+      "category": "io",
+      "max_unannotated_sites": 12,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_logistics_playtest.rs": {
+      "category": "io",
+      "max_unannotated_sites": 9,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_native_prefix_recovery.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_playtest.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_production_playtest.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_starter_chain_playtest.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_world_rule_identity.rs": {
+      "category": "network",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/world_service_cleanup_v2.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/execution_bridge/world_service_read.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_business_history_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 9,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_history.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_history_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_owner_attempt.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_rule_roles.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_service_http.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/formal_live_service_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 6,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/gameplay_submit_api.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/gameplay_submit_api_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 11,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/governance_registry.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 5,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/governance_registry_bootstrap_and_tier_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 8,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/governance_registry_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 5,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/local_provider_setup.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/main_token_submit_api.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_full_sync_failover_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_full_sync_operation_budgeted_unit_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 7,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_full_sync_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_observer.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_lifecycle/package_failed_start_tests.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 3,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_lifecycle/package_preimage.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_operations/migration_and_status_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 5,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_operations/protected_handoff.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_operations/provider.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 1,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/node_operations/tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 9,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_network_tier_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_observability_readiness_publication_lifecycle_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_chain_proof_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_gate_policy_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 10,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/preview_world_init_provider_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 4,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/preview_world_init_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 14,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/runtime_authority.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 5,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/src/host/runtime_authority_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 19,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/status_payload_chain_proof.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/status_payload_validator_provider.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/src/host/world_service_api.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/tests/host_cli_and_peer_record/oasis7_chain_runtime_replication_and_reachability_tests.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 20,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_runtime/tests/host_cli_and_peer_record/oasis7_chain_runtime_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 8,
+      "reason": "Wasm guest module compilation or Wasmtime runtime execution suite"
+    },
+    "crates/oasis7_chain_runtime/tests/host_cli_and_peer_record/peer_record_receiver_tests.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 8,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_runtime/tests/incremental_cognition_history_original.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_runtime/tests/support/cognition_history_index.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_runtime/tests/support/cognition_history_v2_signed.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/runtime_bridge.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 5,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/domains/industrial/factory_build_admission.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/domains/industrial/staged_writes.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/domains/institutions/governance_membership.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/domains/institutions/staged_governance.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/lib.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 5,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/m1_builtin_wasm_artifact.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/m4_builtin_wasm_artifact.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/m5_builtin_wasm_artifact.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/service_admission/game_task.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/service_admission/game_task/tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 19,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/service_admission/game_task/tests/executor.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/service_admission/game_task/tests/prefix_lease.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 15,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/agent_cognition_commit_marker_work.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/agent_cognition_runtime_hardening.rs": {
+      "category": "io",
+      "max_unannotated_sites": 5,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/tests/agent_cognition_runtime_hardening_commit_and_quota_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 11,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/tests/agent_cognition_runtime_hardening_followup.rs": {
+      "category": "io",
+      "max_unannotated_sites": 7,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/tests/agent_cognition_runtime_hardening_followup_replay_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/tests/agent_delegation/batch_stack.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 6,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/agent_delegation/world_rule_budget.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/batch_duration_and_durability.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/body.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 6,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/builtin_wasm_materializer.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/economy_bootstrap.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/economy_module_validation/product_validation_delivery.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 11,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/economy_module_validation_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 9,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/gameplay_bootstrap.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/gameplay_protocol.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/gameplay_protocol_core.rs": {
+      "category": "io",
+      "max_unannotated_sites": 6,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/tests/gameplay_protocol_core_governance_and_war_lifecycle.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/gameplay_protocol_regressions.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/gameplay_protocol_sandbox.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/governance_tail_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/mod.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 83,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/power_bootstrap_release_manifest_full.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/power_movement_settlement.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/reward_asset_core.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 9,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/tests/rules.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/tests/rules_enforcement.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 14,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/action_execution_pipeline.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/action_preview_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/activation_evidence.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/agent_intent_terminal.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 11,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/authoritative_recovery_generation.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/bootstrap_power.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_command_stage.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_event_route.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_module_charge.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_module_event.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_module_raw.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_module_rule_input.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_module_target.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_rule_fee.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/capability_authorization_rule_phase.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/control_prepare.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/data_permission_admission.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/effect_birth.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/effect_event_replay.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/effect_event_stage.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/event_processing.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 2,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_runtime/src/world/event_processing/collect_data_command.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 1,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_runtime/src/world/factory_wear_rule_adapter.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/formal_retention.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/formal_retention_cold_tick_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/formal_retention_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 14,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/governance_bft_parent.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/governance_history_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 12,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/governance_internal.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/governance_manifest_publications.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/governed_rule_plan_binding.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_action_fixed_physical_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_agent_event_original_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_artifact_config.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_artifact_config_physical_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/incremental_artifact_content_physical_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/incremental_module_fee_accounts.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_module_fee_boundary_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_module_instance_physical_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/incremental_projection.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/incremental_step_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/mod.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 20,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/module_marketplace_transaction_regressions.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/module_runtime.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 6,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/module_runtime_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 8,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_actions.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 7,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_command.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_command_indexed_input.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_command_json.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_command_replay_modules.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_command_sandbox.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_effects.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_effects_receipt.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_replay.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_action_outcome.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_actor_dispatch.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_agents.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_alliance_membership.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_claim_due.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_claims.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_core_actions.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_data_permissions.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_direct_estate_deposit.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_factory_depreciation.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_factory_wear_shadow_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_gameplay_alliance.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_gameplay_meta.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_gameplay_proposal.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_gameplay_votes.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_gameplay_war.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_materials.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_failure.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_instance_prepare.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_instance_publication.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_read_map.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_read_view.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_registry.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_module_selection.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_native_admission_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_native_build_fifo.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_native_emergency_and_starter_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_native_tail_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_organization_custody.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_policy_input.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_product_validation.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_proposal_prepare.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_resource_transfer.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_rule_frame.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_rule_plan.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_rule_plan_bench_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_rule_plan_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_rule_settlement.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_stage_s1_authority.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_starter_claims.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_threat_heatmap.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paged_tick_war_declaration.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_cognition_continuation_writes_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_cognition_expiry_fields.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_cognition_expiry_fields_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_cognition_persisted_wakes.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_cognition_persisted_wakes_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 4,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_cognition_scheduler_writes_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_rule_budget_scope.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world/paid_rule_call_budget.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/paid_rule_terminal_budget.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/provider_terminal_authority.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/rule_plan_candidate.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/snapshot.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/src/world/spatial_beacon_conflict_runtime.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/stage_s1_paid_gameplay_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/step_staged_driver.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/step_staged_shared.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world/tick_consensus_chain.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world_rules.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world_rules/recipe_substitution/tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world_rules/tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 5,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world_rules/tests/industrial_control_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 11,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world_rules/tests/industrial_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 22,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/src/world_rules/tests/supply_adapter_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 5,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/src/world_rules/tests/supply_tests.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 3,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime/tests/incremental_diplomacy_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 9,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/incremental_factory_authority_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 9,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/incremental_full_scales.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/incremental_main_token_policy_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 9,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/incremental_reward_budget_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/module_release_sla_triad.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_agent_authority_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_agent_subtree.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_cognition_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 7,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_factory_record_closure.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_factory_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_fixed_economy_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_governance_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_logistics_records.rs": {
+      "category": "io",
+      "max_unannotated_sites": 4,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_material_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_module_marketplace_physical.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_runtime_artifact_resources.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_runtime_capability_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_runtime_effect_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/incremental_runtime_scheduler_controls.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/module_input_cbor.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/module_lifecycle.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 7,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/module_state.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 4,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/module_store.rs": {
+      "category": "io",
+      "max_unannotated_sites": 4,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/tests/suites/module_subscription_filters.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/suites/pr_fast_runtime/modules/registry.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_agent_authority_oracle.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_agent_authority_pages.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_agent_authority_points.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_agent_authority_put.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_agent_subtree_scaling.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_diplomacy_cold_delta.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_factory_authority_points.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_factory_authority_put.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_factory_overlay.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_fixed_economy_operations.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_governance_pages.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_governance_points.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_governance_put.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_main_token_policy_current_grant.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_main_token_policy_operations.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_material_boundaries.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_material_current_profile.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_material_points.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_module_marketplace_bid_membership_physical.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_reward_budget_operations.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_reward_budget_oracle.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_reward_budget_scaling.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_artifact_resources_change_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_artifact_resources_empty_set_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_artifact_resources_qualification.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_artifact_resources_qualification_overlay_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_artifact_resources_readmission_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_capability_operations.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_capability_scaling.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_effect_pages.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime/tests/support/incremental_runtime_scheduler_operations.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime/tests/wasm_executor.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 1,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_runtime_agent_host/src/agent_execution/async_agent_runner/continuation.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_agent_host/src/tests/mod.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 8,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/game_read_api.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/lib.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/protocol.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/agent_service_worker_cleanup.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/control_plane/provider_action.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/control_state.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/gameplay_feedback_runtime.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/gameplay_feedback_scope.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 4,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_async.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_cognition.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_cognition_service.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_lineage_checkpoint_io.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_lineage_publication_gate.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_lineage_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 3,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_metadata_probe.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_scheduler_checkpoint.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_service_admission.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_service_wake_handoff_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 11,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 15,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/mapping.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/mapping_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 21,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/module_visual_driver.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/player_snapshot.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/power_sale_quote.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/response_outbox.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/schedule_recipe_quote.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/session_policy.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/social_quote.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 36,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/tests/auth_actions.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 5,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/tests/auth_actions_background_and_rebind_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 6,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/tests/authoritative.rs": {
+      "category": "io",
+      "max_unannotated_sites": 6,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/tests/periodic_connection_lifecycle.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/world_feed.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/world_service_link.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/viewer/runtime_live/world_view_source.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/src/world_view_spatial_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 10,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_live_integration.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_fairness.rs": {
+      "category": "network",
+      "max_unannotated_sites": 4,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_fresh.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_hosted.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_memory_recovery.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_stream_boundaries.rs": {
+      "category": "network",
+      "max_unannotated_sites": 10,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_stream_budget_diagnostics.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 3,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_runtime_host/tests/viewer_qa_conformance/qa_conformance/application_stream_cleanup.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_simulator/tests/oasis7_init_demo.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 9,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_world_incremental/src/incremental_domain_event_proof_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 6,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/src/incremental_owner_closure_family_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 6,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/incremental_world_suite.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 25,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_balances.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_number_maps.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_effects.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_lineages.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_organization_pages.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_organization_records.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 9,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_organization_root_closure.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 3,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_shipments.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_supply_genesis.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_supply_pages.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_rule_supply_roots.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_text_maps.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/suites/incremental_world_u64.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_incremental/tests/support/incremental_overlay_suite_support.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_world_incremental/tests/support/incremental_world_rules_fixture.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_world_service/src/client.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 2,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_world_service/src/consensus_action_payload.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_service/src/formal_bft_read_service.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_service/src/lib.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/agent_service_record.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/governance.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/governance_bootstrap_finality_rotation_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 7,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/governance_finality_rotation_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 4,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/spatial_beacon_conflict.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/capability_backpressure.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/colocated_handoff.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/industry_transition/factory_build_start.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/industry_transition/material_replay.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/industry_transition/recipe_start.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/mining_power_progression.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/module_instance_transition.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/module_instance_transition/action_fee_plan.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/state/tick_projection.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/subsurface_discovery.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world/agent_claim_terminal_replay.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world_rules/ordinary_starter/tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 11,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world_rules/organization/organization_atomic_settlement.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world_rules/organization/organization_availability.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world_rules/organization/organization_cases.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_world_state/src/world_rules/organization/organization_deposit.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    }
+  }
+}

@@ -491,5 +491,40 @@ class TestValueCluesAndMutationPilotTests(unittest.TestCase):
             self.assertEqual(completed_summary["preflight_commands"], {})
 
 
+
+    def test_weak_is_err_clue_and_per_crate_aggregation_respects_keep_comment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            f = root / "crates" / "oasis7_consensus" / "src" / "vote_tests.rs"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(
+                """#[test]
+fn weak_consensus_reject() {
+    let res: Result<(), &'static str> = Err("bad_vote");
+    assert!(res.is_err());
+}
+
+#[test]
+fn weak_negated_is_ok_reject() {
+    let res: Result<(), &'static str> = Err("bad_qc");
+    assert!(!res.is_ok());
+}
+
+#[test]
+fn documented_opaque_err() {
+    let res: Result<(), ()> = Err(());
+    // keep(any_err): external library returns opaque unit error type
+    assert!(res.is_err());
+}
+""",
+                encoding="utf-8",
+            )
+            clues = test_audit.scan_test_value_clues(root)
+            self.assertEqual(len(clues["weak_is_err_candidates"]), 2, clues["weak_is_err_candidates"])
+            self.assertEqual(clues["weak_is_err_candidates"][0]["rule_id"], "TEST_WEAK_IS_ERR_ASSERTION_CLUE")
+            self.assertEqual(clues["weak_is_err_candidates"][0]["test_name"], "weak_consensus_reject")
+            self.assertEqual(clues["weak_is_err_by_crate"], {"oasis7_consensus": 2})
+
+
 if __name__ == "__main__":
     unittest.main()
