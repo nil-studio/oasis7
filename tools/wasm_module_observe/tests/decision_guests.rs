@@ -338,6 +338,55 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "latest_activity": null
             },
             "expected": "open_dormancy"
+        },
+        "data.collection": {
+            "action": {
+                "electricity_cost": 8,
+                "data_amount": 1,
+                "reads": [
+                    {
+                        "collector": true
+                    },
+                    {
+                        "unbuilt_lease": false
+                    },
+                    {
+                        "electricity": 7
+                    }
+                ]
+            },
+            "expected": {
+                "kind": "insufficient",
+                "requested": 8,
+                "available": 7
+            }
+        },
+        "data.permission": {
+            "action": {
+                "op": "revoke",
+                "owner": "owner",
+                "grantee": "peer",
+                "exists": [
+                    true,
+                    true
+                ],
+                "comparison_paid": true
+            },
+            "expected": {
+                "kind": "revoke"
+            }
+        },
+        "agent.interface_expansion": {
+            "action": {
+                "kind": "expand",
+                "slots": 127,
+                "level": 65535
+            },
+            "expected": {
+                "kind": "expanded",
+                "slots": 128,
+                "level": 65535
+            }
         }
     });
     serde_json::from_value(cases).unwrap()
