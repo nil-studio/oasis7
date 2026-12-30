@@ -279,8 +279,7 @@ impl Probe {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         let (path, body) = read_request(&mut stream);
-                        if matches!(fault, Fault::ContextExpired)
-                            && path == TASK_CONTEXT_READ_PATH
+                        if matches!(fault, Fault::ContextExpired) && path == TASK_CONTEXT_READ_PATH
                         {
                             reads.fetch_add(1, Ordering::SeqCst);
                             let bytes = br#"{"error":"context_expired"}"#;
