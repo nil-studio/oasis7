@@ -1,33 +1,15 @@
 //! L3 headless Agent execution, cognition continuation, harness authority, and hosted provider reconciliation host.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::agent;
+pub(crate) use oasis7_provider_decision::{
+    agent, agent_api_compat, decision_provider, llm_decision_field_identity, llm_request_budget,
+    provider_json_admission, provider_loopback_http, provider_material_capture,
+};
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use oasis7_runtime_world_host::install_runtime_capabilities;
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::agent_api_compat;
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::decision_provider;
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::llm_decision_field_identity;
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::llm_prompt_profile;
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::llm_request_budget;
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::provider_json_admission;
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::provider_loopback_http;
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_provider_decision::provider_material_capture;
-#[allow(unused_imports)]
 pub(crate) use oasis7_runtime_world_host::simulator_archive;
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-pub(crate) use oasis7_runtime_world_host::{install_runtime_capabilities, world};
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
+pub(crate) use oasis7_runtime_world_host::world;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cognition_policy;

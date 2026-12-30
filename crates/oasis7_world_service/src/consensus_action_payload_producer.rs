@@ -1,4 +1,4 @@
-//! Dark #8337: replacement canonical producer for the concrete envelope.
+//! Canonical paid producer for the concrete envelope.
 use super::ConsensusActionPayloadEnvelope;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{
@@ -68,7 +68,7 @@ fn encode(
     Ok(())
 }
 
-/// Dark #8337: encode a borrowed, stable typed envelope into one paid original.
+/// Encode a borrowed, stable typed envelope into one paid original.
 /// The caller retains the source's allocation, IO and authority obligations.
 /// Both passes use the same finite work and cancellation; no output grows
 /// beyond its pre-admitted physical capacity and no original is rewritten.
@@ -82,7 +82,7 @@ pub fn encode_paid_canonical_consensus_payload_v1(
     encode_stable(envelope, memory, work, cancelled, maximum)
 }
 
-// #8337 Use the shared wire declaration with borrowed service slots. The
+// Use the shared wire declaration with borrowed service slots. The
 // Simulator slots cannot occur in either constructor and need no owned DTO.
 type BorrowedServiceBody<'a> = oasis7_client_api::consensus_action_wire::ConsensusActionPayloadBody<
     (),
@@ -107,7 +107,7 @@ fn encode_service_body(
     encode_stable(&envelope, memory, work, cancelled, maximum)
 }
 
-/// Dark #8337. Encode a new direct service original without a Runtime JSON
+/// Encode a new direct service original without a Runtime JSON
 /// projection. The caller retains the source and all signature, deadline and
 /// admission obligations. Never use this to rewrite an existing wire record.
 pub fn encode_paid_direct_intent_v1(
@@ -126,7 +126,7 @@ pub fn encode_paid_direct_intent_v1(
     )
 }
 
-/// Dark #8337. Borrow Cleanup V2 inside the V1 catalog. This structural
+/// Borrow Cleanup V2 inside the V1 catalog. This structural
 /// encoder does not perform or replace owner signature and profile checks.
 pub fn encode_paid_direct_cleanup_v2(
     request: &crate::task_cleanup_v2::TaskCleanupSubmitV2,
@@ -247,7 +247,7 @@ pub fn convert_paid_runtime_intent_v1(
     convert_runtime_intent(source, memory, work, cancelled, maximum)
 }
 
-/// Dark #8337: convert a nested Runtime intent directly from the complete
+/// Convert a nested Runtime intent directly from the complete
 /// catalog. Direct service requests are already typed and must be borrowed.
 pub fn convert_paid_catalog_runtime_intent_v1(
     source: &PaidValue<ConsensusActionPayloadEnvelope>,
