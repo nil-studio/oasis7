@@ -20,8 +20,10 @@ pub enum Input {
         notice: bool,
         remedy: bool,
     },
-    Evidence {
+    Catalogue {
         has_sources: bool,
+    },
+    Watermark {
         started: bool,
         paused: bool,
         complete_through: u64,
@@ -58,6 +60,7 @@ pub enum Decision {
     FinalizeUnknown,
     CheckAvailability,
     ReadClockAndCase,
+    ReadCatalogue,
     EvidenceComplete,
     OpenDormancy,
     PublishNotice,
@@ -90,15 +93,17 @@ pub fn decide(input: Input) -> Decision {
                 Skip
             };
         }
-        Input::Evidence {
-            has_sources,
+        Input::Catalogue { has_sources } => {
+            return if has_sources { EvidenceComplete } else { Skip };
+        }
+        Input::Watermark {
             started,
             paused,
             complete_through,
             now,
         } => {
-            return if has_sources && started && !paused && complete_through >= now {
-                EvidenceComplete
+            return if started && !paused && complete_through >= now {
+                ReadCatalogue
             } else {
                 Skip
             };
@@ -160,13 +165,20 @@ mod tests {
 
     #[test]
     fn evidence_and_idle_clock_boundaries() {
-        for (paused, expected) in [(true, Skip), (false, EvidenceComplete)] {
-            let input = Input::Evidence {
-                has_sources: true,
-                started: true,
+        for (has_sources, expected) in [(true, EvidenceComplete), (false, Skip)] {
+            assert_eq!(decide(Input::Catalogue { has_sources }), expected);
+        }
+        for (started, paused, now, expected) in [
+            (false, false, 10, Skip),
+            (true, true, 10, Skip),
+            (true, false, 11, Skip),
+            (true, false, 10, ReadCatalogue),
+        ] {
+            let input = Input::Watermark {
+                started,
                 paused,
                 complete_through: 10,
-                now: 10,
+                now,
             };
             assert_eq!(decide(input), expected);
         }

@@ -1,5 +1,5 @@
-//! Independent gates at the original read points. A stage refusal must not
-//! cause the host to fetch a factory or tags that it would never have read.
+//! Keep factory and tag pre-read charges before stage admission. Only the
+//! subsequent paid comparisons short-circuit after a denial or first match.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -18,6 +18,14 @@ pub enum Input {
         current: Stage,
         gate: String,
     },
+    /// The metered path supplies one paid preference, then each paid
+    /// factory tag in source order. No lookahead or full-list reservation.
+    TagStep {
+        preferred: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        installed: Option<String>,
+    },
+    /// For callers which have already acquired both complete arrays.
     Tags {
         preferred: Vec<String>,
         factory: Vec<String>,
@@ -29,6 +37,10 @@ pub enum Input {
 pub enum Decision {
     Allow,
     Deny,
+    ReadInstalled,
+    NextPreferred,
+    NextInstalled,
+    InvalidPrefix,
 }
 
 fn normalized(value: &str) -> String {
@@ -44,6 +56,19 @@ pub fn decide(input: Input) -> Decision {
             // permissive for existing recipe versions.
             _ => true,
         },
+        Input::TagStep {
+            preferred,
+            installed,
+        } => {
+            let want = preferred.trim();
+            return match installed {
+                None if want.is_empty() => Decision::NextPreferred,
+                None => Decision::ReadInstalled,
+                Some(_) if want.is_empty() => Decision::InvalidPrefix,
+                Some(have) if want.eq_ignore_ascii_case(have.trim()) => Decision::Allow,
+                Some(_) => Decision::NextInstalled,
+            };
+        }
         Input::Tags { preferred, factory } => {
             if preferred.is_empty() {
                 return Decision::Allow;
@@ -90,6 +115,21 @@ mod tests {
         for gate in ["", "bootstrap", "next"] {
             assert_eq!(stage(Bootstrap, gate), Allow);
         }
+    }
+
+    #[test]
+    fn paid_comparisons_skip_blank_preferences_and_stop_at_first_match() {
+        let step = |want: &str, have: Option<&str>| {
+            decide(Input::TagStep {
+                preferred: want.into(),
+                installed: have.map(String::from),
+            })
+        };
+        assert_eq!(step(" ", None), Decision::NextPreferred);
+        assert_eq!(step(" ", Some("x")), Decision::InvalidPrefix);
+        assert_eq!(step(" Al ", None), Decision::ReadInstalled);
+        assert_eq!(step(" Al ", Some("Fe")), Decision::NextInstalled);
+        assert_eq!(step(" Al ", Some("AL ")), Allow);
     }
 
     fn tags(preferred: &[&str], factory: &[&str]) -> Decision {
