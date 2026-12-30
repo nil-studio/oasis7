@@ -8,8 +8,7 @@ updates:
   - package-ecosystem: cargo
     directories:
       - "/"
-      - "/crates/oasis7_builtin_wasm_modules/m*"
-      - "/crates/oasis7_builtin_wasm_modules/local_test_provider"
+      - "/crates/oasis7_builtin_wasm_modules/*"
       - "/docker/wasm-builder"
     schedule:
       interval: cron
