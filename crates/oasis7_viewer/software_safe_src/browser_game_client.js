@@ -301,14 +301,15 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
  async function lookupSettled(original) {
   // Submission admission is never substituted for an original lookup result.
   // Retry only the authenticated read-only lookup while non-terminal; never resubmit the mutation.
-  const maxPending = formalOnly ? 0 : Math.max(0, Math.trunc(pendingLookupAttempts));
+  const maxPending = formalOnly || !Number.isFinite(pendingLookupAttempts) ? 0 : Math.min(60, Math.max(0, Math.trunc(pendingLookupAttempts)));
+  const pollDelay = Number.isFinite(pendingLookupDelayMs) ? Math.max(0, Math.trunc(pendingLookupDelayMs)) : 0;
   let checked;
   for (let attempt = 0, pending = 0; ; attempt++) {
    try {
     checked = await lookup(original);
     if (terminal(checked.state) || pending >= maxPending || !["pending", "accepted", "submitted"].includes(checked.state)) break;
     pending += 1;
-    await waitLookupDelay(pendingLookupDelayMs);
+    await waitLookupDelay(pollDelay);
     if (signal?.aborted) fail("stopped");
    } catch (error) {
     if (!formalOnly || attempt >= 2 || signal?.aborted || error.code !== "participant_request_failed") throw error;

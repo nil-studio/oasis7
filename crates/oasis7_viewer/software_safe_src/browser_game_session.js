@@ -39,7 +39,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   const listeners = new Set();
   let status = { phase: "unprepared", ready: false, code: null, fence: null };
   let codec, client, recovery, runner, credential, credentialRevision, runGeneration, operationController;
-  let preparing = false, starting = null, disposed = false, generation = 0;
+  let preparing = false, recovering = false, starting = null, disposed = false, generation = 0;
   let playerPermit = null, formalModelPermit = null, recoveryTarget = null;
   let lastWall = now();
   const notify = () => { for (const listener of listeners) listener(); };
@@ -86,7 +86,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   }
   function stop(code = "stopped") {
     const stoppedGeneration = ++generation;
-    operationController?.abort(); preparing = false; starting = null; runGeneration = null; playerPermit = null; formalModelPermit = null; recoveryTarget = null;
+    operationController?.abort(); preparing = false; recovering = false; starting = null; runGeneration = null; playerPermit = null; formalModelPermit = null; recoveryTarget = null;
     runner?.stop(code); credential = null; credentialRevision = undefined;
     void modelSession?.stop().catch(() => {
       if (generation === stoppedGeneration && !disposed) publish({ code: "storage_write_failed" });
@@ -105,7 +105,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     lastWall = current;
   }, 1000);
   async function prepare({ takeover = false, inspectOnly = false, confirmedFence } = {}) {
-    if (preparing || starting === generation || runner?.state().phase === "running") fail("already_running");
+    if (preparing || recovering || starting === generation || runner?.state().phase === "running") fail("already_running");
     if (!inspectOnly && !confirmedFence) fail("run_confirmation_required");
     lastWall = now(); assertCurrent();
     operationController?.abort();
@@ -368,18 +368,24 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     },
     async recover() {
       assertCurrent();
-      if (preparing || starting === generation || runner?.state().phase === "running") fail("already_running");
+      if (preparing || recovering || starting === generation || runner?.state().phase === "running") fail("already_running");
       if (client && recovery && !operationController?.signal.aborted) {
         const expected = generation, controller = operationController, originalClient = client, originalRecovery = recovery;
-        await originalClient.recover(); check(expected, controller);
-        const unknown = await originalRecovery.hasUnresolved(); check(expected, controller);
-        publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, goal: null });
-        return !unknown;
+        recovering = true;
+        try {
+          await originalClient.recover(); check(expected, controller);
+          const unknown = await originalRecovery.hasUnresolved(); check(expected, controller);
+          publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, goal: null });
+          return !unknown;
+        } finally { if (expected === generation) recovering = false; }
       }
       if (!recoveryTarget || !codec) fail("task_scope_required");
       const target = recoveryTarget;
+      operationController?.abort();
+      client = null; recovery = null; runner = null;
       const controller = new AbortController(); operationController = controller;
       const expected = ++generation;
+      recovering = true;
       try {
         const participant = participantFactory({ config, codec, ownerSigner, accountId, agentId, signal: controller.signal });
         await participant.prepare(); check(expected, controller);
@@ -395,7 +401,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       } catch (error) {
         controller.abort();
         throw error;
-      }
+      } finally { if (expected === generation) recovering = false; }
     },
     async forget() { stop(); return modelSession?.forget?.(); },
     async logout() { stop(); return modelSession?.logout(); },
