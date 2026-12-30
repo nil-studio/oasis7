@@ -52,14 +52,23 @@ export function applyPixelWorldMarkerClearance(canvasRoot) {
   const canvas = canvasRoot.getBoundingClientRect();
   const bounds = { left: Math.max(0, canvas.left), top: Math.max(0, canvas.top), right: Math.min(window.innerWidth, canvas.right), bottom: Math.min(window.innerHeight, canvas.bottom) };
   const positions = new Map();
+  const placedMarkers = [];
   for (const marker of markers) {
     const rect = visibleRect(marker);
     if (!rect) continue;
+    const isHotspot = marker.classList.contains('pixel-world-hotspot');
+    const obstacles = isHotspot ? [...hudPanels, ...placedMarkers] : hudPanels;
     const key = marker.dataset.agentId ? `agent:${marker.dataset.agentId}` : marker;
-    const offset = positions.get(key) || pixelWorldMarkerClearance(rect, hudPanels, bounds, fallbacks.get(marker));
+    const offset = positions.get(key) || pixelWorldMarkerClearance(rect, obstacles, bounds, fallbacks.get(marker));
     marker.style.translate = `${offset.x}px ${offset.y}px`;
     marker.dataset.clearanceOffset = `${Math.round(offset.x)},${Math.round(offset.y)}`;
     positions.set(key, offset);
+    placedMarkers.push({
+      left: rect.left + offset.x,
+      right: rect.right + offset.x,
+      top: rect.top + offset.y,
+      bottom: rect.bottom + offset.y,
+    });
   }
 }
 

@@ -297,7 +297,7 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     view.unmount();
   });
 
-  it("P5 & P6: reconciles despawned selections while preserving dirty drafts, prevents marker clearance cascade drift, filters 2D tooltip bands, and scales probe CSS coordinates", () => {
+  it("P5 & P6: reconciles despawned selections while preserving dirty drafts, separates overlapping hotspots while avoiding entity cascade drift, filters 2D tooltip bands, and scales probe CSS coordinates", () => {
     const state = {
       snapshot: {
         model: {
@@ -340,20 +340,28 @@ describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotsp
     expect(state.selectedKind).toBeNull();
     expect(state.selectedObject).toBeNull();
 
-    // P6a: Dense co-located markers clear fixed HUD panels without cascading away from each other
+    // P6a: Dense co-located entities avoid cascade drift while overlapping hotspots separate cleanly for pointer access
     const root = document.createElement("div");
     const m1 = document.createElement("button");
     m1.className = "pixel-world-entity";
     const m2 = document.createElement("button");
     m2.className = "pixel-world-entity";
-    root.append(m1, m2);
+    const h1 = document.createElement("button");
+    h1.className = "pixel-world-hotspot";
+    const h2 = document.createElement("button");
+    h2.className = "pixel-world-hotspot";
+    root.append(m1, m2, h1, h2);
     document.body.appendChild(root);
     root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 });
     m1.getBoundingClientRect = () => ({ left: 200, top: 200, right: 244, bottom: 244, width: 44, height: 44 });
     m2.getBoundingClientRect = () => ({ left: 200, top: 200, right: 244, bottom: 244, width: 44, height: 44 });
+    h1.getBoundingClientRect = () => ({ left: 400, top: 200, right: 444, bottom: 244, width: 44, height: 44 });
+    h2.getBoundingClientRect = () => ({ left: 400, top: 200, right: 444, bottom: 244, width: 44, height: 44 });
     applyPixelWorldMarkerClearance(root);
     expect(m1.dataset.clearanceOffset).toBe("0,0");
     expect(m2.dataset.clearanceOffset).toBe("0,0");
+    expect(h1.dataset.clearanceOffset).toBe("0,0");
+    expect(h2.dataset.clearanceOffset).not.toBe("0,0");
     root.remove();
 
     // P6b: 2D horizontalSpan ignores side obstacle at left=[500..760] when tooltip spans left=[20..340]
