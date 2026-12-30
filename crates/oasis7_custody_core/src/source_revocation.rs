@@ -338,6 +338,9 @@ pub struct SignedSourceRevocationCheckpointV1 {
 impl SignedSourceRevocationCheckpointV1 {
     pub fn digest(&self) -> Result<String, InvalidSourceRevocation> {
         self.checkpoint.validate()?;
+        if !bounded(&self.signature) {
+            return Err(InvalidSourceRevocation);
+        }
         canonical(
             "oasis7.custody.signed-source-revocation-checkpoint.v1",
             self,
@@ -578,6 +581,58 @@ mod tests {
             "sess\x7f",
         ] {
             assert!(!super::bounded(bad), "unexpectedly accepted {bad:?}");
+        }
+    }
+
+    #[test]
+    fn signed_checkpoint_digest_rejects_unbounded_or_blank_signatures() {
+        let registry =
+            participant_registry_digest("identity:test", DecimalU64(3), &["a".into(), "b".into()])
+                .unwrap();
+        let checkpoint = SourceRevocationCheckpointV1 {
+            version: 1,
+            key_id: "native".into(),
+            identity_namespace: "identity:test".into(),
+            environment: "test".into(),
+            identity_instance_epoch: DecimalU64(3),
+            manager_account_id: "a".into(),
+            owner_audience: "owner".into(),
+            participant_registry_digest: registry,
+            first_event_id: "first".into(),
+            first_event_digest: "a".repeat(64),
+            previous_checkpoint_digest: checkpoint_seed(),
+            latest_event_digest: "b".repeat(64),
+            watermark: DecimalU64(1),
+            chain_digest: checkpoint_chain(&checkpoint_seed(), DecimalU64(1), &"b".repeat(64))
+                .unwrap(),
+            observed_at: DecimalU64(10),
+            state: SourceCheckpointStateV1::PermanentFence,
+        };
+        assert!(
+            SignedSourceRevocationCheckpointV1 {
+                checkpoint: checkpoint.clone(),
+                signature: "sig-ok".into(),
+            }
+            .digest()
+            .is_ok()
+        );
+        let oversized = "s".repeat(257);
+        for bad_sig in [
+            "",
+            "   ",
+            "sig
+injected",
+            oversized.as_str(),
+        ] {
+            assert!(
+                SignedSourceRevocationCheckpointV1 {
+                    checkpoint: checkpoint.clone(),
+                    signature: bad_sig.into(),
+                }
+                .digest()
+                .is_err(),
+                "bad signature {bad_sig:?} must be rejected"
+            );
         }
     }
 }
