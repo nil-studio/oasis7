@@ -114,6 +114,7 @@ mod canonical_producer_tests;
 #[path = "consensus_action_payload_power_plant_tests.rs"]
 mod power_plant_tests;
 
+// tier_full(slow): 389-LOC legacy scheduler corpus across dual consensus envelopes (>= 300 LOC compile-budgeted suite)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "consensus_action_payload_scheduler_tests.rs"]
 mod scheduler_tests;

@@ -407,10 +407,11 @@ fn decimal_integers(value: Value) -> Value {
     }
 }
 
+// tier_full(slow): Full game-read HTTP handler & golden fixture conformance matrix (>= 300 LOC compile-budgeted suite)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "game_read_api_tests.rs"]
 mod tests;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "game_read_api_subsurface_tests.rs"]
 mod subsurface_tests;

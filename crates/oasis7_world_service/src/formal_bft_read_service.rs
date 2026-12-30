@@ -601,6 +601,7 @@ pub(crate) fn to_wire_inclusion(inclusion: ProjectionInclusionV1) -> FormalProje
     }
 }
 
+// tier_full(slow): Formal BFT read-service proof verification & multi-epoch replay suite (>= 300 LOC)
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_bft_read_service_tests.rs"]
 mod tests;

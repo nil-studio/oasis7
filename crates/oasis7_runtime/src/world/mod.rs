@@ -887,7 +887,7 @@ mod participant_devlocal_tests;
 mod participant_devlocal;
 pub use participant_devlocal::DevLocalParticipantAuthority;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod persistence_fixture_identity_tests;
 
 pub use oasis7_runtime_paged_plan::world::incremental_action_original;

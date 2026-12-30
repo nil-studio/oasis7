@@ -784,7 +784,7 @@
     },
     "crates/oasis7_runtime/src/world/mod.rs": {
       "category": "wasm_fixture",
-      "max_unannotated_sites": 20,
+      "max_unannotated_sites": 19,
       "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
     },
     "crates/oasis7_runtime/src/world/module_marketplace_transaction_regressions.rs": {
@@ -1477,11 +1477,6 @@
       "max_unannotated_sites": 8,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_runtime_host/src/game_read_api.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
     "crates/oasis7_runtime_host/src/lib.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
@@ -1576,11 +1571,6 @@
       "category": "io",
       "max_unannotated_sites": 15,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_runtime_host/src/viewer/runtime_live/mapping.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 3,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
     "crates/oasis7_runtime_host/src/viewer/runtime_live/mapping_tests.rs": {
       "category": "slow",
@@ -1806,26 +1796,6 @@
       "category": "io",
       "max_unannotated_sites": 2,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_world_service/src/client.rs": {
-      "category": "subprocess",
-      "max_unannotated_sites": 2,
-      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
-    },
-    "crates/oasis7_world_service/src/consensus_action_payload.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_world_service/src/formal_bft_read_service.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_world_service/src/lib.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
     "crates/oasis7_world_state/src/agent_service_record.rs": {
       "category": "slow",

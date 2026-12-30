@@ -1,6 +1,6 @@
 # `world-simulator/viewer` 热点子域入口
 
-更新时间: 2026-12-29
+更新时间: 2026-12-30
 
 ## 从这里开始
 - 想直接操作 UI/UE 设计目标：有权限时打开[私有评审预览](https://oasis7-uiue-review-5527.chirpy-perch-3196.chatgpt.site)，或按[仓库原型与走查方法](viewer-page-module-design-2026-06-18.design.md#uiux-interactive-prototype)在本机打开。进入与指导、Prompt 恢复、首局生产共用一套界面，可切换中英文、长文和指定缺译情境。预览地址可以更新，用其 [source.json](https://oasis7-uiue-review-5527.chirpy-perch-3196.chatgpt.site/source.json) 核对源提交和资源哈希；实际浏览器记录归 [#5527](https://github.com/nil-studio/oasis7/issues/5527) 及对应 PR。原生 IME、辅助技术和生产功能另验。
@@ -39,10 +39,10 @@
 - 治理前快照（`scripts/doc-inventory-report.sh`，2026-04-17）:
   - `doc/world-simulator/viewer/`: 296 份 Markdown
   - `doc/world-simulator/`: 549 份 Markdown
-- 当前复算（`scripts/doc-inventory-report.sh`，2026-12-29）:
+- 当前复算（`scripts/doc-inventory-report.sh`，2026-12-30）:
   - `doc/world-simulator/viewer/`: 48 份 Markdown
   - `doc/world-simulator/`: 113 份 Markdown
-- 当前子域属于仓库最高密度热点路径；治理目标是持续压缩首读路径，并在证据链完整时删除不再承载当前入口语义的旧专题。
+- 当前子域已降至 `normal` 密度区间（低于 `SUBDIR_ALERT=80`，不再是仓库最高密度目录）；治理目标是持续压缩首读路径，并在证据链完整时删除不再承载当前入口语义的旧专题。
 
 ## 首读主题簇
 
