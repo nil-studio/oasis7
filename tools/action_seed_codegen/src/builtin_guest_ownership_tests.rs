@@ -123,6 +123,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/paged_tick_contract_expiry.rs",
     ),
     (
+        "data.collection",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_runtime/src/world/event_processing/collect_data_command.rs",
+    ),
+    (
+        "data.permission",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/data_permission_admission.rs",
+    ),
+    (
+        "agent.interface_expansion",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime/src/world/body/body_expansion.rs",
+    ),
+    (
         "agent.claim_due",
         "0.1.0",
         "starter_claims",
