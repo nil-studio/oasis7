@@ -3,6 +3,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 fn fixture(limit: u64) -> (Config, Scope) {
     let mut entropy = [0; 16];
     getrandom::fill(&mut entropy).unwrap();
+    // keep(raw_temp_dir): tests own and remove a canonical private Unix socket directory.
     let root = std::env::temp_dir()
         .canonicalize()
         .unwrap()
