@@ -88,10 +88,7 @@ fn measure_child(input_bytes: usize, index: usize) {
         .unwrap()
         .checked_add(4096)
         .unwrap();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: fee.checked_add(600 << 20).unwrap(),
-    };
+    let pool = Pool::new(fee.checked_add(600 << 20).unwrap());
     let allocator = Allocator(&pool);
     let charge = allocator.reserve(fee).unwrap();
     let sealed = sealed_fixture(&source);

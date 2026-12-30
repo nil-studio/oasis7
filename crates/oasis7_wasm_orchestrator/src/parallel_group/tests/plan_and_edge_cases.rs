@@ -95,21 +95,8 @@ fn post_wait_one_cancellation_neither_leaks_reservation_nor_masks_captured_vm_tr
         descriptor: &group.sinks[0].adapter,
         columns: &term_cols,
     }];
-    let term_limits = TerminalGroupLimits {
-        max_rows: 1,
-        max_terminals: 1,
-        max_columns: 3,
-        live_bytes: 512,
-    };
-    let cap = LogicalUsage {
-        calls: 8,
-        fuel: 200,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let term_limits = default_term_limits(1);
+    let cap = test_budget_cap(8, 200);
 
     // Case 1: Node A already trapped (`PortError::Refused`) before post-delivery cancellation fires.
     // `settle` MUST surface `PortError::Refused` without masking it behind `Cancelled`, and clean up B.
@@ -710,21 +697,8 @@ fn deferred_admit_failed_on_later_node_surfaces_after_earlier_node_settles_clean
         descriptor: &group.sinks[0].adapter,
         columns: &term_cols,
     }];
-    let term_limits = TerminalGroupLimits {
-        max_rows: 1,
-        max_terminals: 1,
-        max_columns: 3,
-        live_bytes: 512,
-    };
-    let cap = LogicalUsage {
-        calls: 8,
-        fuel: 100,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let term_limits = default_term_limits(1);
+    let cap = test_budget_cap(8, 100);
 
     let mut ledger = DualLedger::new(cap);
     let mut source = PowerSource(Some(vec![vec![10], vec![3], vec![6], vec![5]]));
@@ -733,21 +707,18 @@ fn deferred_admit_failed_on_later_node_surfaces_after_earlier_node_settles_clean
     let mut sink = PowerSink::default();
 
     assert_eq!(
-        fx.compiled.stage_parallel_group(
+        stage_parallel!(
+            fx.compiled,
             0,
             group_inputs(&wnodes, &specs, 1, arena_bytes),
-            ParallelStage {
-                binding: BINDING,
-                sites: &sites,
-                source: &mut source,
-                parallel: ParallelLimits { max_in_flight: 4 },
-                runner: &mut runner,
-                terminals: &terminals,
-                limits: term_limits,
-                sink: &mut sink,
-            },
-            &mut ledger,
-            &mut Running,
+            &sites,
+            &mut source,
+            4,
+            &mut runner,
+            &terminals,
+            term_limits,
+            &mut sink,
+            &mut ledger
         ),
         Err(PortError::Limit)
     );

@@ -6,8 +6,8 @@
 ))]
 
 use oasis7_wasm_abi::{
-    CanonicalCborAllocator, CanonicalCborStreamError, ModuleCallErrorCode, ModuleCallFailure,
-    ModuleCallRequest, ModuleLimits, module_raw_output::ModuleRawOutputSinkV1,
+    ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleLimits,
+    module_raw_output::ModuleRawOutputSinkV1,
 };
 use oasis7_wasm_executor::bounded_worker::{
     BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1, WorkerExecutableV1,
@@ -16,11 +16,9 @@ use oasis7_wasm_executor::bounded_worker::{
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
-    os::fd::{AsRawFd, FromRawFd},
-    path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -31,42 +29,12 @@ fn expect_failure(outcome: MeteredWorkerOutcomeV1) -> MeteredWorkerFailureV1 {
     }
 }
 
-struct Pool {
-    used: AtomicUsize,
-    limit: usize,
-}
-struct Charge<'a>(&'a Pool, usize);
-impl Drop for Charge<'_> {
-    fn drop(&mut self) {
-        self.0.used.fetch_sub(self.1, Ordering::AcqRel);
-    }
-}
-struct Allocator<'a>(&'a Pool);
-impl<'a> CanonicalCborAllocator for Allocator<'a> {
-    type Charge = Charge<'a>;
-    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0
-            .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                n.checked_add(bytes).filter(|n| *n <= self.0.limit)
-            })
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("usage fixture pool"))?;
-        Ok(Charge(self.0, bytes))
-    }
-}
-
-#[derive(Default)]
-struct Sink {
-    bytes: Vec<u8>,
-    calls: usize,
-}
-impl ModuleRawOutputSinkV1 for Sink {
-    fn consume_output(&mut self, bytes: &[u8]) -> Result<(), ModuleCallFailure> {
-        self.calls += 1;
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
-    }
-}
+#[path = "baseline/fixture.rs"]
+mod fixture;
+#[path = "baseline/worker_exe_fixture.rs"]
+mod worker_exe_fixture;
+use fixture::{Allocator, Pool, Sink};
+use worker_exe_fixture::{charged_sealed_fixture as sealed_fixture, executable};
 
 struct RejectSink {
     calls: usize,
@@ -78,36 +46,6 @@ impl ModuleRawOutputSinkV1 for RejectSink {
         self.calls += 1;
         Err(self.failure.clone())
     }
-}
-
-fn executable() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_oasis7-wasm-worker"))
-}
-
-fn sealed_fixture<'a>(allocator: &Allocator<'a>) -> (File, Charge<'a>) {
-    use std::io::Write;
-    unsafe extern "C" {
-        fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
-        fn fcntl(fd: i32, command: i32, ...) -> i32;
-    }
-    let mut source = File::open(executable()).unwrap();
-    let length = source.metadata().unwrap().len();
-    let charge = allocator
-        .reserve(usize::try_from(length).unwrap().checked_add(4096).unwrap())
-        .unwrap();
-    // SAFETY: fixed C string and Linux memfd flags, identical to the existing worker fixture.
-    let fd = unsafe { memfd_create(c"oasis7-usage-fixture".as_ptr(), 3) };
-    assert!(fd >= 0);
-    // SAFETY: successful memfd_create transfers ownership.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    assert_eq!(std::io::copy(&mut source, &mut file).unwrap(), length);
-    // SAFETY: owned FD; require all four seals.
-    assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
-    assert_bounded_worker_usage_err(
-        &file.write_all(b"cannot mutate"),
-        "file.write_all(b\"cannot mutate\")",
-    );
-    (file, charge)
 }
 
 fn request(infinite: bool) -> ModuleCallRequest {
@@ -153,10 +91,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         .unwrap()
         .checked_add(4096)
         .unwrap();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: executable_fee.checked_add(600 << 20).unwrap(),
-    };
+    let pool = Pool::new(executable_fee.checked_add(600 << 20).unwrap());
     let allocator = Allocator(&pool);
     let (file, charge) = sealed_fixture(&allocator);
     let reserved = pool.used.load(Ordering::Acquire);
@@ -587,10 +522,7 @@ fn replay_request_checks_native_bytes_before_resolving_the_executable() {
     // This file cannot be executed as a sealed worker. Its refusal is reached
     // only if the request matches, independently of the child's implementation.
     let unsealed = File::open(executable()).unwrap();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: 600 << 20,
-    };
+    let pool = Pool::new(600 << 20);
     let allocator = Allocator(&pool);
     let stop = AtomicBool::new(false);
     let mut comparison = 0;
@@ -663,10 +595,7 @@ fn replay_request_checks_native_bytes_before_resolving_the_executable() {
 
 #[test]
 fn replay_request_requires_the_original_trace_before_guest_delivery() {
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: 1024 << 20,
-    };
+    let pool = Pool::new(1024 << 20);
     let allocator = Allocator(&pool);
     let (file, charge) = sealed_fixture(&allocator);
     let baseline = pool.used.load(Ordering::Acquire);
@@ -718,10 +647,7 @@ fn first_usage_rechecks_cancellation_after_the_last_request_charge() {
     let req = request(false);
     // An unsealed file makes executable resolution observable without spawning.
     let unsealed = File::open(executable()).unwrap();
-    let pool = Pool {
-        used: AtomicUsize::new(0),
-        limit: 600 << 20,
-    };
+    let pool = Pool::new(600 << 20);
     let allocator = Allocator(&pool);
     let mut baseline = Vec::new();
     for case in ["control", "stop", "callback", "callback_stop"] {
@@ -784,220 +710,5 @@ fn first_usage_rechecks_cancellation_after_the_last_request_charge() {
     }
 }
 
-mod native_replay_precheck {
-    use super::*;
-    use oasis7_wasm_executor::bounded_worker::NativeReplayRequestErrorV1 as Error;
-
-    fn wire(req: &ModuleCallRequest, descriptor: &[u8]) -> (u64, [u8; 32]) {
-        #[derive(serde::Serialize)]
-        struct Bound<'a> {
-            request: &'a ModuleCallRequest,
-            descriptor: &'a [u8],
-        }
-        let bytes = serde_cbor::to_vec(&Bound {
-            request: req,
-            descriptor,
-        })
-        .unwrap();
-        (bytes.len() as u64, Sha256::digest(&bytes).into())
-    }
-
-    #[test]
-    fn native_precheck_matches_the_dispatch_writer_without_resolving_the_image() {
-        let req = request(false);
-        let (length, expected) = wire(&req, b"original");
-        let file = File::open(executable()).unwrap();
-        let pool = Pool {
-            used: AtomicUsize::new(0),
-            limit: 600 << 20,
-        };
-        let mut worker = BoundedWorkerSandboxV1 {
-            executable: WorkerExecutableV1::NativeBoundSealedFd {
-                file: &file,
-                descriptor: b"original",
-            },
-            allocator: &Allocator(&pool),
-            limits: replay_limits(),
-            cancelled: &AtomicBool::new(false),
-        };
-        let mut checked = Vec::new();
-        worker
-            .check_native_replay_request_v1(&req, expected, &mut || false, &mut |v, b| {
-                checked.push((v, b));
-                true
-            })
-            .unwrap();
-        assert_eq!(pool.used.load(Ordering::Acquire), 0);
-        assert_eq!(checked.last(), Some(&(1, 32)));
-        assert_eq!(
-            checked.iter().map(|&(_, bytes)| bytes).sum::<u64>(),
-            2 * length + 32
-        );
-
-        // An unsealed file reaches image resolution only after the real
-        // writer has encoded, hashed and compared the same request.
-        let mut charges = Vec::new();
-        let mut sink = Sink::default();
-        let failure = expect_failure(worker.call_to_replayed_usage_v1(
-            &req,
-            expected,
-            &mut sink,
-            &mut || false,
-            &mut |v, b| {
-                charges.push((v, b));
-                true
-            },
-        ));
-        let WorkerExecutionErrorV1::Host(error) = failure.cause else {
-            panic!("expected host refusal")
-        };
-        assert_eq!(
-            error.legacy_failure().detail,
-            "worker executable kernel seals"
-        );
-        assert!(charges.ends_with(&checked));
-        assert_eq!(sink.calls, 0);
-        assert_eq!(pool.used.load(Ordering::Acquire), 0);
-    }
-
-    #[test]
-    fn native_precheck_distinguishes_wire_limits_and_substitutions() {
-        let mut req = request(false);
-        let (length, expected) = wire(&req, b"original");
-        let file = File::open(executable()).unwrap();
-        let mut worker = BoundedWorkerSandboxV1 {
-            executable: WorkerExecutableV1::NativeBoundSealedFd {
-                file: &file,
-                descriptor: b"original",
-            },
-            allocator: &(),
-            limits: WorkerLimitsV1 {
-                max_request_bytes: length,
-                ..replay_limits()
-            },
-            cancelled: &AtomicBool::new(false),
-        };
-        let check = |w: &BoundedWorkerSandboxV1<'_, ()>, r: &ModuleCallRequest, hash| {
-            w.check_native_replay_request_v1(r, hash, &mut || false, &mut |_, _| true)
-        };
-        let logical = Sha256::digest(serde_cbor::to_vec(&req).unwrap()).into();
-        assert_eq!(check(&worker, &req, expected), Ok(()));
-        assert_eq!(check(&worker, &req, logical), Err(Error::DigestMismatch));
-        req.input.push(0);
-        let (second_length, second_hash) = wire(&req, b"original");
-        assert_eq!(second_length, length + 1);
-        assert_eq!(
-            check(&worker, &req, second_hash),
-            Err(Error::RequestTooLarge)
-        );
-        worker.limits.max_request_bytes = second_length;
-        assert_eq!(check(&worker, &req, second_hash), Ok(()));
-        assert_eq!(check(&worker, &req, expected), Err(Error::DigestMismatch));
-        worker.executable = WorkerExecutableV1::NativeBoundSealedFd {
-            file: &file,
-            descriptor: b"replaced",
-        };
-        assert_eq!(
-            check(&worker, &req, second_hash),
-            Err(Error::DigestMismatch)
-        );
-
-        let oversized = vec![1; (1 << 20) + 1];
-        for descriptor in [&[][..], oversized.as_slice()] {
-            worker.executable = WorkerExecutableV1::NativeBoundSealedFd {
-                file: &file,
-                descriptor,
-            };
-            assert_eq!(
-                check(&worker, &req, second_hash),
-                Err(Error::InvalidDescriptorLength)
-            );
-        }
-        for executable in [
-            WorkerExecutableV1::SealedFd(&file),
-            WorkerExecutableV1::FixturePath(executable()),
-        ] {
-            worker.executable = executable;
-            assert_eq!(
-                check(&worker, &req, second_hash),
-                Err(Error::NotNativeBound)
-            );
-        }
-    }
-
-    #[test]
-    fn native_precheck_stops_at_encoding_digest_and_final_comparison() {
-        let req = request(false);
-        let (_, expected) = wire(&req, b"original");
-        let file = File::open(executable()).unwrap();
-        let stop = AtomicBool::new(false);
-        let worker = BoundedWorkerSandboxV1 {
-            executable: WorkerExecutableV1::NativeBoundSealedFd {
-                file: &file,
-                descriptor: b"original",
-            },
-            allocator: &(),
-            limits: replay_limits(),
-            cancelled: &stop,
-        };
-        let mut total = 0;
-        worker
-            .check_native_replay_request_v1(&req, expected, &mut || false, &mut |_, _| {
-                total += 1;
-                true
-            })
-            .unwrap();
-        assert!(total > 4);
-        for at in [1, 2, total - 2, total - 1, total] {
-            for mode in ["work", "stop", "cancel", "set_during_poll"] {
-                stop.store(false, Ordering::Release);
-                let armed = std::cell::Cell::new(false);
-                let mut calls = 0;
-                let result = worker.check_native_replay_request_v1(
-                    &req,
-                    [0; 32],
-                    &mut || {
-                        if armed.get() && mode == "set_during_poll" {
-                            stop.store(true, Ordering::Release)
-                        }
-                        armed.get() && mode == "cancel"
-                    },
-                    &mut |_, _| {
-                        calls += 1;
-                        if calls == at {
-                            armed.set(true);
-                            if mode == "stop" {
-                                stop.store(true, Ordering::Release)
-                            }
-                            return mode != "work";
-                        }
-                        true
-                    },
-                );
-                assert_eq!(calls, at);
-                let error = if mode == "work" {
-                    Error::WorkRefused
-                } else {
-                    Error::Cancelled
-                };
-                assert_eq!(result, Err(error), "{mode} at {at}");
-            }
-        }
-    }
-}
-
-fn assert_bounded_worker_usage_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+#[path = "baseline/native_replay_precheck.rs"]
+mod native_replay_precheck;
