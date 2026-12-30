@@ -200,8 +200,7 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
                 None,
                 true,
             )
-            .err()
-            .expect("self-entry overlapping delegated directory must fail closed");
+            .expect_err("self-entry overlapping delegated directory must fail closed");
             assert!(
                 err.contains("overlaps a standalone or delegated vault/config directory"),
                 "unexpected error: {err}"
