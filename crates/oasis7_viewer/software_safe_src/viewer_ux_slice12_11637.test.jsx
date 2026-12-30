@@ -21,7 +21,7 @@ describe("Slice UX-12 (#11637): Stage-to-Command Execution Loop, Focus Command I
     core.state.lastPromptFeedback = null;
   });
 
-  it("X1 & X2: isolates per-agent drafts & feedback in Focus Command Surface, disables empty send, surfaces sync send errors, and offers 1-click bound-agent unlock CTA", () => {
+  it("X1 & X2: isolates per-agent drafts & feedback in Focus Command Surface, preserves restored draft across pre-send failures, and offers 1-click bound-agent unlock CTA", () => {
     const [activeSel, setActiveSel] = createSignal({ kind: "agent", id: "agent-a" });
     core.state.auth = {
       playerId: "player-1",
@@ -100,9 +100,33 @@ describe("Slice UX-12 (#11637): Stage-to-Command Execution Loop, Focus Command I
     expect(view.container.textContent).not.toContain("Code: chat_timeout");
     expect(textarea).toHaveAttribute("aria-describedby", "focus-chat-disabled-reason");
 
+    // Simulate core clearing shared draft on target switch; returning to agent-a restores cached draft
+    core.state.chatDraft = { agentId: "agent-b", message: "", dirty: false };
     const switchBoundBtn = view.getByTestId("focus-switch-bound-agent");
     fireEvent.click(switchBoundBtn);
     expect(activeSel()).toEqual({ kind: "agent", id: "agent-a" });
+    expect(textarea.value).toBe("Hold northern ridge");
+
+    // Enqueued async send preserves restored draft if pre-send registration/signing fails before onAfterSend
+    sendSpy.mockImplementationOnce(() => {
+      core.state.lastChatFeedback = { id: 102, agentId: "agent-a", stage: "registering" };
+      return { ok: true, feedback: { id: 102, agentId: "agent-a", stage: "registering" } };
+    });
+    fireEvent.click(sendBtn);
+    expect(core.state.chatDraft.message).toBe("Hold northern ridge");
+    core.state.lastChatFeedback = { id: 102, agentId: "agent-a", stage: "error", reason: "signing failed" };
+    core.requestRender();
+    expect(textarea.value).toBe("Hold northern ridge");
+
+    // Once onAfterSend transmits ("sent") and clears shared draft, cached per-agent draft clears too
+    sendSpy.mockImplementationOnce(() => {
+      core.state.lastChatFeedback = { id: 103, agentId: "agent-a", stage: "sent" };
+      core.state.chatDraft.message = "";
+      core.state.chatDraft.dirty = false;
+      return { ok: true, feedback: { id: 103, agentId: "agent-a", stage: "sent" } };
+    });
+    fireEvent.click(sendBtn);
+    expect(textarea.value).toBe("");
 
     authSpy.mockRestore();
     inFlightSpy.mockRestore();
@@ -187,6 +211,15 @@ describe("Slice UX-12 (#11637): Stage-to-Command Execution Loop, Focus Command I
     const applySpy = vi.spyOn(core, "applySelection").mockImplementation(() => ({ kind: "location", id: "loc-1" }));
 
     // X5: FacilityTacticalCard custom onSelectTarget does NOT double-call core.applySelection
+    core.state.snapshot = {
+      model: {
+        locations: {
+          "loc-1": { id: "loc-1", name: "Alpha Hub", pos: { x_cm: 1200, y_cm: 1200 } },
+        },
+        agents: {},
+      },
+      player_gameplay: {},
+    };
     const customSelect = vi.fn();
     const tacView = render(() => (
       <FacilityTacticalCard
@@ -216,9 +249,9 @@ describe("Slice UX-12 (#11637): Stage-to-Command Execution Loop, Focus Command I
         onClearFilter={() => {}}
       />
     ));
-    fireEvent.click(bcView.getByTestId("viewer-select-crisis-crisis-1").querySelector("button"));
+    fireEvent.click(bcView.getByTestId("viewer-select-crisis-crisis-1"));
     expect(panEvents.at(-1)).toEqual({ kind: "spatial_crisis", id: "crisis-1" });
-    fireEvent.click(bcView.getByTestId("viewer-select-beacon-beacon-1").querySelector("button"));
+    fireEvent.click(bcView.getByTestId("viewer-select-beacon-beacon-1"));
     expect(panEvents.at(-1)).toEqual({ kind: "site_beacon", id: "beacon-1" });
     bcView.unmount();
 

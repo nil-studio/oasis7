@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel, hasActiveSafeAlternativeState } from "./safe_alternative_panel.jsx";
@@ -123,6 +123,27 @@ export function PixelWorldFocusCommandSurface(props) {
   const [focusGuardrails, setFocusGuardrails] = createSignal(null);
   const [localSendError, setLocalSendError] = createSignal("");
   const perAgentDrafts = new Map();
+  const pendingDraftSendIds = new Map();
+  const reconcilePendingDraftSends = () => {
+    const fb = core.state.lastChatFeedback;
+    if (!fb) return;
+    const fbOwner = fb.agentId || fb.targetAgentId || null;
+    if (!fbOwner || !pendingDraftSendIds.has(fbOwner)) return;
+    const expectedId = pendingDraftSendIds.get(fbOwner);
+    if (expectedId !== null && fb.id !== undefined && fb.id !== expectedId) return;
+    if (fb.stage === "sent" || fb.stage === "acked") {
+      pendingDraftSendIds.delete(fbOwner);
+      perAgentDrafts.delete(fbOwner);
+      setDraftRevision((n) => n + 1);
+    } else if (fb.stage === "error" || fb.stage === "rejected" || fb.stage === "expired") {
+      pendingDraftSendIds.delete(fbOwner);
+    }
+  };
+  const unsubRenderHook = core.subscribeRenderHook?.(() => {
+    reconcilePendingDraftSends();
+    setSelectionRevision((n) => n + 1);
+  });
+  if (typeof unsubRenderHook === "function") onCleanup(unsubRenderHook);
   const visibleAgents = () => {
     selectionRevision();
     const rawAgents = core.entityCollections?.().agents
@@ -151,6 +172,10 @@ export function PixelWorldFocusCommandSurface(props) {
     const cur = agentId();
     if (prevTargetAgent !== undefined && cur !== prevTargetAgent) {
       setLocalSendError("");
+      if (cur && perAgentDrafts.has(cur) && (!core.state.chatDraft?.message || core.state.chatDraft?.agentId !== cur)) {
+        core.updateChatDraftIntent({ agentId: cur, message: perAgentDrafts.get(cur) });
+        setDraftRevision((n) => n + 1);
+      }
     }
     prevTargetAgent = cur;
   });
@@ -289,12 +314,20 @@ export function PixelWorldFocusCommandSurface(props) {
     const message = chatDraftMessage();
     if (!message.trim()) return;
     setLocalSendError("");
+    if (curId) {
+      perAgentDrafts.set(curId, message);
+      core.updateChatDraftIntent({ agentId: curId, message });
+    }
     const result = core.sendAgentChat(curId, message);
     if (result && result.ok === false) {
       setLocalSendError(String(result.reason || tr(locale(), "消息发送失败，请稍后重试。", "Message send failed; try again.")));
       return;
     }
-    if (curId) perAgentDrafts.delete(curId);
+    if (curId) {
+      const fbId = result?.feedback?.id ?? core.state.lastChatFeedback?.id ?? null;
+      pendingDraftSendIds.set(curId, fbId);
+      reconcilePendingDraftSends();
+    }
     setDraftRevision((n) => n + 1);
   };
   const composerDescribedBy = () => {
