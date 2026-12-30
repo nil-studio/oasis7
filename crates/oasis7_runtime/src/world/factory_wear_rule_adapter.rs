@@ -15,15 +15,13 @@
 
 use std::collections::BTreeMap;
 
+pub(crate) use super::scalar_rule_group::ScalarNodeConfig as FactoryWearPlanNodeConfig;
+use super::scalar_rule_group::ScalarRule;
 use oasis7_wasm_abi::{
     ModuleSandbox,
-    rule_plan::{
-        RuleBatchLimitsV1, RuleDescriptorRefV1, RuleGroupV1, RuleHashV1, RuleInputRefV1,
-        RuleNodeV1, RulePlanLimitsV1, RulePlanV1, RuleSinkV1,
-    },
+    rule_plan::{RuleDescriptorRefV1, RuleGroupV1, RulePlanV1},
 };
 use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort, SourcePort};
-use sha2::{Digest, Sha256};
 
 use crate::{DomainEvent, World, WorldError, WorldEvent, WorldEventBody, WorldTime};
 
@@ -44,51 +42,31 @@ pub(crate) const FACTORY_SLOTS_MAX_U64: u64 = 65_535;
 const FACTORY_DURABILITY_PPM_BASE_I64: i64 = 1_000_000;
 const FACTORY_DEPRECIATION_REASON: &str = "depreciation_tick";
 
-fn descriptor_hash_v1(domain_tag: &str, id: &str, version: &str) -> RuleHashV1 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"oasis7/rule-descriptor/v1\0");
-    hasher.update(domain_tag.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(id.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(version.as_bytes());
-    hasher.finalize().into()
-}
+pub(in crate::world) const RULE: ScalarRule = ScalarRule {
+    group_id: FACTORY_WEAR_V1_GROUP_ID,
+    module_id: FACTORY_WEAR_V1_MODULE_ID,
+    node_id: FACTORY_WEAR_V1_NODE_ID,
+    interface_version: FACTORY_WEAR_V1_INTERFACE_VERSION,
+    descriptor_version: FACTORY_WEAR_V1_DESCRIPTOR_VERSION,
+    columns: FACTORY_WEAR_SOURCE_COLUMNS,
+    source_id: FACTORY_WEAR_V1_SOURCE_ID,
+    source_layout: "source:[built_at:u64,current_ppm:0..=1000000,maintenance:0..=i64::MAX,slots:1..=65535,jobs:0..=i64::MAX]",
+    schema_id: FACTORY_WEAR_V1_NODE_SCHEMA_ID,
+    node_layout: "node:[built_at,current_ppm,maintenance,slots,jobs]->[loss_ppm]",
+    sink_id: FACTORY_WEAR_V1_SINK_ID,
+    sink_layout: "sink:[loss_ppm:0..=1000000]",
+};
 
 pub(crate) fn factory_wear_source_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: FACTORY_WEAR_V1_SOURCE_ID.to_owned(),
-        version: FACTORY_WEAR_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: descriptor_hash_v1(
-            "source:[built_at:u64,current_ppm:0..=1000000,maintenance:0..=i64::MAX,slots:1..=65535,jobs:0..=i64::MAX]",
-            FACTORY_WEAR_V1_SOURCE_ID,
-            FACTORY_WEAR_V1_DESCRIPTOR_VERSION,
-        ),
-    }
+    RULE.source()
 }
 
 pub(crate) fn factory_wear_sink_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: FACTORY_WEAR_V1_SINK_ID.to_owned(),
-        version: FACTORY_WEAR_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: descriptor_hash_v1(
-            "sink:[loss_ppm:0..=1000000]",
-            FACTORY_WEAR_V1_SINK_ID,
-            FACTORY_WEAR_V1_DESCRIPTOR_VERSION,
-        ),
-    }
+    RULE.sink()
 }
 
 pub(crate) fn factory_wear_node_schema_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: FACTORY_WEAR_V1_NODE_SCHEMA_ID.to_owned(),
-        version: FACTORY_WEAR_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: descriptor_hash_v1(
-            "node:[built_at,current_ppm,maintenance,slots,jobs]->[loss_ppm]",
-            FACTORY_WEAR_V1_NODE_SCHEMA_ID,
-            FACTORY_WEAR_V1_DESCRIPTOR_VERSION,
-        ),
-    }
+    RULE.schema()
 }
 
 /// Source column inclusive `(min, max)` bounds for `[built_at, current_ppm, maintenance, slots, jobs]`.
@@ -134,52 +112,9 @@ pub(crate) fn compute_factory_wear_v1_loss_ppm(
     Ok((raw_loss as u64).min(current_ppm))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FactoryWearPlanNodeConfig {
-    pub system_id: String,
-    pub instance_id: String,
-    pub module_version: String,
-    pub module_manifest_hash: RuleHashV1,
-    pub wasm_hash: RuleHashV1,
-    pub metering_schedule_hash: RuleHashV1,
-    pub max_rows: u64,
-    pub batch_limits: RuleBatchLimitsV1,
-    pub plan_limits: RulePlanLimitsV1,
-}
-
 /// Construct the canonical 1-group, 1-node, 1-sink `RulePlanV1` for `factory-wear` v1.
 pub(crate) fn build_factory_wear_v1_rule_plan(cfg: FactoryWearPlanNodeConfig) -> RulePlanV1 {
-    let source = factory_wear_source_descriptor_v1();
-    let sink = factory_wear_sink_descriptor_v1();
-    let schema = factory_wear_node_schema_descriptor_v1();
-    RulePlanV1 {
-        limits: cfg.plan_limits,
-        groups: vec![RuleGroupV1 {
-            group_id: FACTORY_WEAR_V1_GROUP_ID.to_owned(),
-            source,
-            max_rows: cfg.max_rows,
-            nodes: vec![RuleNodeV1 {
-                node_id: FACTORY_WEAR_V1_NODE_ID.to_owned(),
-                system_id: cfg.system_id,
-                instance_id: cfg.instance_id,
-                module_id: FACTORY_WEAR_V1_MODULE_ID.to_owned(),
-                module_version: cfg.module_version,
-                module_manifest_hash: cfg.module_manifest_hash,
-                wasm_hash: cfg.wasm_hash,
-                interface_version: FACTORY_WEAR_V1_INTERFACE_VERSION.to_owned(),
-                metering_schedule_hash: cfg.metering_schedule_hash,
-                schema,
-                inputs: (0..FACTORY_WEAR_SOURCE_COLUMNS as u64)
-                    .map(RuleInputRefV1::Source)
-                    .collect(),
-                batch_limits: cfg.batch_limits,
-            }],
-            sinks: vec![RuleSinkV1 {
-                adapter: sink,
-                inputs: vec![RuleInputRefV1::EarlierNode { node: 0, column: 0 }],
-            }],
-        }],
-    }
+    RULE.plan(cfg)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

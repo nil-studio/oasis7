@@ -2,11 +2,12 @@
 //! Only canonical one-node, one-output groups are eligible. This does not grant
 //! execution authority or replace the legacy v1 exclusivity check.
 
-use oasis7_wasm_abi::rule_plan::{RuleDescriptorRefV1, RuleGroupV1, RuleInputRefV1};
+use oasis7_wasm_abi::rule_plan::{RuleDescriptorRefV1, RuleGroupV1};
 
 use super::{RuleStageId, RuleStagePlanError};
 use crate::world::rules::{
-    factory_wear_rule_adapter as wear, transit_loss_rule_adapter as transit,
+    factory_wear_rule_adapter as wear, scalar_rule_group::ScalarRule,
+    transit_loss_rule_adapter as transit,
 };
 
 /// Closed registry of recognized governed business rule groups and their fixed stages.
@@ -20,40 +21,19 @@ pub(crate) enum KnownRuleGroupKind {
 struct GroupContract {
     stage: RuleStageId,
     kind: KnownRuleGroupKind,
-    group_id: &'static str,
-    module_id: &'static str,
-    columns: usize,
-    source_id: &'static str,
-    sink_id: &'static str,
-    source: fn() -> RuleDescriptorRefV1,
-    schema: fn() -> RuleDescriptorRefV1,
-    sink: fn() -> RuleDescriptorRefV1,
+    rule: ScalarRule,
 }
 
 const CONTRACTS: &[GroupContract] = &[
     GroupContract {
         stage: RuleStageId::PreFifo,
         kind: KnownRuleGroupKind::FactoryWearV1,
-        group_id: wear::FACTORY_WEAR_V1_GROUP_ID,
-        module_id: wear::FACTORY_WEAR_V1_MODULE_ID,
-        columns: wear::FACTORY_WEAR_SOURCE_COLUMNS,
-        source_id: wear::FACTORY_WEAR_V1_SOURCE_ID,
-        sink_id: wear::FACTORY_WEAR_V1_SINK_ID,
-        source: wear::factory_wear_source_descriptor_v1,
-        schema: wear::factory_wear_node_schema_descriptor_v1,
-        sink: wear::factory_wear_sink_descriptor_v1,
+        rule: wear::RULE,
     },
     GroupContract {
         stage: RuleStageId::PostFifoTransit,
         kind: KnownRuleGroupKind::TransitLossV1,
-        group_id: transit::TRANSIT_LOSS_V1_GROUP_ID,
-        module_id: transit::TRANSIT_LOSS_V1_MODULE_ID,
-        columns: transit::TRANSIT_LOSS_SOURCE_COLUMNS,
-        source_id: transit::TRANSIT_LOSS_V1_SOURCE_ID,
-        sink_id: transit::TRANSIT_LOSS_V1_SINK_ID,
-        source: transit::transit_loss_source_descriptor_v1,
-        schema: transit::transit_loss_node_schema_descriptor_v1,
-        sink: transit::transit_loss_sink_descriptor_v1,
+        rule: transit::RULE,
     },
 ];
 
@@ -64,9 +44,9 @@ fn checked_registry(contracts: &[GroupContract]) -> Option<&[GroupContract]> {
     for (i, entry) in contracts.iter().enumerate() {
         if contracts[..i].iter().any(|other| {
             other.kind == entry.kind
-                || other.group_id == entry.group_id
-                || other.source_id == entry.source_id
-                || other.sink_id == entry.sink_id
+                || other.rule.group_id == entry.rule.group_id
+                || other.rule.source_id == entry.rule.source_id
+                || other.rule.sink_id == entry.rule.sink_id
         }) {
             return None;
         }
@@ -84,13 +64,13 @@ fn unique_contract(matches: impl Fn(&GroupContract) -> bool) -> Option<&'static 
 
 impl KnownRuleGroupKind {
     pub(in crate::world) fn for_source(source: &RuleDescriptorRefV1) -> Option<Self> {
-        let contract = unique_contract(|c| c.source_id == source.id)?;
-        ((contract.source)() == *source).then_some(contract.kind)
+        let contract = unique_contract(|c| c.rule.source_id == source.id)?;
+        (contract.rule.source() == *source).then_some(contract.kind)
     }
 
     pub(in crate::world) fn for_sink(sink: &RuleDescriptorRefV1) -> Option<Self> {
-        let contract = unique_contract(|c| c.sink_id == sink.id)?;
-        ((contract.sink)() == *sink).then_some(contract.kind)
+        let contract = unique_contract(|c| c.rule.sink_id == sink.id)?;
+        (contract.rule.sink() == *sink).then_some(contract.kind)
     }
 
     pub(super) fn classify(
@@ -101,16 +81,16 @@ impl KnownRuleGroupKind {
             return Err(RuleStagePlanError::InvalidGroupShape { group_index });
         };
         let mismatch = RuleStagePlanError::UnknownOrMismatchedGroup { group_index };
-        let Some(contract) = unique_contract(|c| c.group_id == group.group_id) else {
+        let Some(contract) = unique_contract(|c| c.rule.group_id == group.group_id) else {
             return Err(mismatch);
         };
-        let inputs = (0..contract.columns as u64).map(RuleInputRefV1::Source);
-        if group.source != (contract.source)()
-            || sink.adapter != (contract.sink)()
-            || node.module_id != contract.module_id
-            || node.schema != (contract.schema)()
+        let inputs = contract.rule.inputs();
+        if group.source != contract.rule.source()
+            || sink.adapter != contract.rule.sink()
+            || node.module_id != contract.rule.module_id
+            || node.schema != contract.rule.schema()
             || !node.inputs.iter().cloned().eq(inputs)
-            || sink.inputs.as_slice() != [RuleInputRefV1::EarlierNode { node: 0, column: 0 }]
+            || sink.inputs.as_slice() != [ScalarRule::OUTPUT]
         {
             return Err(mismatch);
         }
@@ -133,15 +113,24 @@ mod registry_tests {
                 ..*second
             },
             GroupContract {
-                group_id: first.group_id,
+                rule: ScalarRule {
+                    group_id: first.rule.group_id,
+                    ..second.rule
+                },
                 ..*second
             },
             GroupContract {
-                source_id: first.source_id,
+                rule: ScalarRule {
+                    source_id: first.rule.source_id,
+                    ..second.rule
+                },
                 ..*second
             },
             GroupContract {
-                sink_id: first.sink_id,
+                rule: ScalarRule {
+                    sink_id: first.rule.sink_id,
+                    ..second.rule
+                },
                 ..*second
             },
         ] {
@@ -156,15 +145,18 @@ mod registry_tests {
         assert!(unique_contract(|_| false).is_none());
         for c in CONTRACTS {
             assert_eq!(
-                unique_contract(|x| x.group_id == c.group_id).map(|x| x.kind),
+                unique_contract(|x| x.rule.group_id == c.rule.group_id).map(|x| x.kind),
                 Some(c.kind)
             );
             assert_eq!(
-                unique_contract(|x| x.kind == c.kind).map(|x| x.group_id),
-                Some(c.group_id)
+                unique_contract(|x| x.kind == c.kind).map(|x| x.rule.group_id),
+                Some(c.rule.group_id)
             );
-            assert_eq!(KnownRuleGroupKind::for_source(&(c.source)()), Some(c.kind));
-            assert_eq!(KnownRuleGroupKind::for_sink(&(c.sink)()), Some(c.kind));
+            assert_eq!(
+                KnownRuleGroupKind::for_source(&c.rule.source()),
+                Some(c.kind)
+            );
+            assert_eq!(KnownRuleGroupKind::for_sink(&c.rule.sink()), Some(c.kind));
         }
     }
 }
