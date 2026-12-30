@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "self_entry_coexistence_tests.rs"]
+mod coexistence_tests;
 #[path = "self_entry_goal_tests.rs"]
 mod goal_tests;
 #[path = "self_entry_reopen_tests.rs"]
@@ -418,14 +420,25 @@ fn seed_self_owned_dir_with_proxy(
             soft_constraints: vec![],
         },
     };
-    let immutable = cold_entry::ImmutablePlan {
-        plan,
-        operations: (0..10)
-            .map(|_| cold_entry::random_operation().unwrap())
-            .collect(),
-    };
+    let mut operations: Vec<String> = (0..10)
+        .map(|_| cold_entry::random_operation().unwrap())
+        .collect();
+    operations[2] = state.participant_operation_id.clone();
+    let immutable = cold_entry::ImmutablePlan { plan, operations };
     orchestration
         .put_original(cold_entry::SCOPE, cold_entry::PLAN, "plan", &immutable)
+        .unwrap();
+    orchestration
+        .put_original(
+            cold_entry::SCOPE,
+            cold_entry::PLAN,
+            "initialized-keys",
+            &json!({
+                "identity": identity_pk,
+                "owner": owner_pk,
+                "executor": executor_pk,
+            }),
+        )
         .unwrap();
     atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &state).unwrap();
 

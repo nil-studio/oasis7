@@ -737,3 +737,6 @@ fn owner_signed_invalid_receipt_blocks_cold_entry_without_submitting_or_replacin
     );
     server.join().unwrap();
 }
+
+#[path = "participant_readonly_recovery_tests.rs"]
+mod readonly_recovery;

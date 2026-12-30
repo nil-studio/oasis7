@@ -325,7 +325,7 @@ producer 先固定一次当前已授权读取范围和一致 view，再生成全
 <a id="claim-confirmation-revalidation"></a>
 ### 6.7 显式确认、来源漂移与一次取得
 
-Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [AC-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-001)。Prepare/比较/查询只生成原决策输入。确认继续使用正式原请求及目标 ID，不从候选文本导出身份、授权或价格；接收端绑定其实际 world、当前主体、目标和所确认的条款，按原请求协议保留签名/nonce/原件，不另造业务 receipt。
+Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [AC-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-001)。Prepare/比较/查询只生成原决策输入。确认继续使用正式原请求及目标 ID，不从候选文本导出身份、授权或价格；接收端绑定其实际 world/`chain_id`、当前主体、规范所有者账户 `owner_account_id`（`oc:pk:<64-lowercase-hex>`）、目标和所确认的条款，在 `/v1/chain/agent-claim/{submit,release}`、节点共识准入与 runtime（Hot 及 Paged Tick）统一校验 `ocagentclaimauth:v1:` / `ocagentclaimreleaseauth:v1:` Ed25519 签名与 `mtctrl:<owner_account_id>` 单调 `nonce > 0`（`#11199`），不另造业务 receipt。
 
 1. 先选择真实入口 profile，核当前 principal→claimer→target、session/owner/source/identity 和原用途读写权限。`ClaimAgent` 的 [industrial acquisition guard](../../../crates/oasis7_runtime/src/world_rules/industrial.rs) 对已绑定或已有 claim 的主体限制额外非制造取得，制造 actor 不可递归取得；候选可见、primary 已绑定或有余额都不能旁路它。制造交付/后继合法 claim 依各自原来源，首次注册仍不产生经济 claim。
 2. 在同一可发布 parent/staged view 重验目标未被他人认领、原 policy/费用/资金 provenance、[取得情境来源](#claim-purpose-source)、当前去重容量、真实可用资金及相关预留。来源撤销/更正、目标变化、相关条款漂移或资金不足，撤下旧确认并返回当前 blocker/重新读取；不得自动换候选、降费、补省略来源或重领支持。若本入口只重算当前费用而不能绑定此前确认条款，则它尚不满足本确认合同，不能用 accepted 响应代签。

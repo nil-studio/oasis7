@@ -1,3 +1,4 @@
+import { resolveKeyboardPanDelta } from "./pixel_world_camera_gesture.js";
 import { tr } from "./viewer_i18n.js";
 import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
 import { notifyPixelWorldSpatialInspectionChanged, registerPixelWorldSpatialInspection } from "./pixel_world_spatial_inspection.jsx";
@@ -44,6 +45,7 @@ function PixelWorldHostHotspotLayer(props) {
     <PixelWorldHotspot locale={props.locale()} hotspot={hotspot()}
       style={pixelWorldHotspotStyle(hotspot(), visualState().worldBounds, index, props.cameraState?.(), props.stageSize?.())}
       rendererProjection={props.rendererProjection?.()}
+      activeLegendFilter={props.activeLegendFilter}
       explanationOpen={props.activeHotspotId ? props.activeHotspotId() === hotspot().id : undefined}
       glyphSize={pixelWorldHotspotGlyphSize(hotspot())}
       onHover={props.onHover}
@@ -193,6 +195,12 @@ export function PixelWorldCanvasRenderer(props) {
     ) {
       return;
     }
+    const panDelta = typeof props.onPanBy === "function" ? resolveKeyboardPanDelta(event) : null;
+    if (panDelta) {
+      event.preventDefault();
+      props.onPanBy(panDelta.dx, panDelta.dy, stageSize());
+      return;
+    }
     if ((event.key === "+" || event.key === "=") && props.onZoomIn && zoomPercent() < maxZoomPercent()) {
       event.preventDefault();
       props.onZoomIn();
@@ -266,7 +274,7 @@ export function PixelWorldCanvasRenderer(props) {
         class="pixel-world-canvas__surface"
         tabIndex="0"
         role="img"
-        aria-keyshortcuts="+ = - _ 0 f F [ ] Escape"
+        aria-keyshortcuts={typeof props.onPanBy === "function" ? "ArrowUp ArrowDown ArrowLeft ArrowRight w a s d + = - _ 0 f F [ ] Escape" : "+ = - _ 0 f F [ ] Escape"}
         aria-label={tr(props.locale(), "世界 Canvas 概览", "World canvas overview")}
         aria-describedby="pixel-world-canvas-accessible-summary"
         width="960"
@@ -284,12 +292,13 @@ export function PixelWorldCanvasRenderer(props) {
       </div>
       <div class="pixel-world-canvas__overlay">
         <Show when={props.rendererProjection?.()} fallback={<>
-          <PixelWorldCanvasAgentHitTargets locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} onSelect={props.onSelect} onHover={props.onHover} />
-          <PixelWorldHostVisualLayer enabled={props.visualOverlayEnabled} locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} onSelect={props.onSelect} onHover={props.onHover} />
+          <PixelWorldCanvasAgentHitTargets locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} cameraState={props.cameraState} stageSize={stageSize} activeLegendFilter={props.legendFilter} onSelect={props.onSelect} onHover={props.onHover} />
+          <PixelWorldHostVisualLayer enabled={props.visualOverlayEnabled} locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} cameraState={props.cameraState} stageSize={stageSize} activeLegendFilter={props.legendFilter} onSelect={props.onSelect} onHover={props.onHover} />
         </>}>
           <PixelWorldRendererTargets locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} stageSize={stageSize} rendererSize={rendererSize} onSelect={props.onSelect} onZoomInspectSelection={props.onZoomInspectSelection} onHover={props.onHover} />
         </Show>
         <PixelWorldHostHotspotLayer locale={props.locale} renderState={props.renderState} cameraState={props.cameraState}
+          activeLegendFilter={props.legendFilter}
           activeHotspotId={() => activeHotspot()?.id || null}
           rendererProjection={props.rendererProjection} stageSize={() => props.rendererProjection?.() ? stageSize() : undefined}
           onHover={props.onHover} onHotspotInspect={(selection) => { setHoverDismissed(false); setInspectedHotspot(selection); }}

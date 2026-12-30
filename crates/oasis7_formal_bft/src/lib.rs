@@ -26,8 +26,7 @@ pub use formal_handoff::{
     VerifiedBftHandoffTargetV1, VerifiedFormalBftPrefixV1, verify_formal_bft_handoff_v1,
 };
 pub use header_certificate::{
-    BFT_FORMAL_HEADER_CERTIFICATE_MAX_BYTES_V3, BftHeaderHeightScheduleV3,
-    FormalBftCertifiedHeaderV3, VerifiedBftHeaderCertificateV3,
+    BftHeaderHeightScheduleV3, FormalBftCertifiedHeaderV3, VerifiedBftHeaderCertificateV3,
     verify_formal_bft_header_certificate_v3,
 };
 pub use header_handoff::{

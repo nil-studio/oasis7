@@ -14,7 +14,7 @@ use super::{
     verified_commit::{BftCommitFields, BftHeightProposerScheduleV2},
 };
 
-pub const BFT_FORMAL_HEADER_CERTIFICATE_MAX_BYTES_V3: usize = 3 * 1024 * 1024;
+const BFT_FORMAL_HEADER_CERTIFICATE_MAX_BYTES_V3: usize = 3 * 1024 * 1024;
 
 /// Only the wire-3 qualified handoff and verified wire-3 successors construct
 /// this capability. No public V2 schedule or engineering-genesis conversion.

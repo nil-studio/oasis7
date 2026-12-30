@@ -474,7 +474,7 @@ pub fn summarize_node_storage_challenge_stats(
     Ok(per_node.into_values().collect())
 }
 
-fn validate_storage_challenge_probe_config(
+pub(crate) fn validate_storage_challenge_probe_config(
     config: &StorageChallengeProbeConfig,
 ) -> Result<(), WorldError> {
     if config.max_sample_bytes == 0 {
@@ -621,12 +621,12 @@ fn deterministic_probe_start_index(
     (seed as usize) % candidate_len
 }
 
-fn increment_failure_reason(map: &mut BTreeMap<String, u64>, reason_key: &str) {
+pub(crate) fn increment_failure_reason(map: &mut BTreeMap<String, u64>, reason_key: &str) {
     let entry = map.entry(reason_key.to_string()).or_insert(0);
     *entry = entry.saturating_add(1);
 }
 
-fn classify_receipt_failure_reason(
+pub(crate) fn classify_receipt_failure_reason(
     challenge: &StorageChallenge,
     receipt: &StorageChallengeReceipt,
     allowed_clock_skew_ms: i64,
@@ -659,7 +659,9 @@ fn classify_receipt_failure_reason(
     StorageChallengeFailureReason::Unknown
 }
 
-fn classify_world_error_failure_reason(error: &WorldError) -> StorageChallengeFailureReason {
+pub(crate) fn classify_world_error_failure_reason(
+    error: &WorldError,
+) -> StorageChallengeFailureReason {
     match error {
         WorldError::NetworkFailure { source, .. } => classify_world_error_failure_reason(source),
         WorldError::BlobNotFound { .. } => StorageChallengeFailureReason::MissingSample,
@@ -688,7 +690,7 @@ fn classify_world_error_failure_reason(error: &WorldError) -> StorageChallengeFa
     }
 }
 
-fn failure_reason_key(reason: StorageChallengeFailureReason) -> &'static str {
+pub(crate) fn failure_reason_key(reason: StorageChallengeFailureReason) -> &'static str {
     match reason {
         StorageChallengeFailureReason::MissingSample => "MISSING_SAMPLE",
         StorageChallengeFailureReason::HashMismatch => "HASH_MISMATCH",

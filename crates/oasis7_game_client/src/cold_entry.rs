@@ -66,10 +66,10 @@ pub(crate) struct ImmutablePlan {
     pub(crate) operations: Vec<String>,
 }
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
-struct Keys {
-    identity: String,
-    owner: String,
-    executor: String,
+pub(crate) struct Keys {
+    pub(crate) identity: String,
+    pub(crate) owner: String,
+    pub(crate) executor: String,
 }
 impl ColdEntryPlan {
     fn validate(&self) -> Result<(), String> {

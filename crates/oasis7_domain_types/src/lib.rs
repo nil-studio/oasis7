@@ -18,11 +18,6 @@ pub mod world_resource;
 
 pub use geometry::GeoPos;
 pub use ledger::MaterialLedgerId;
-pub use world_entity::{
-    DEFAULT_AGENT_HEIGHT_CM, ModuleVisualAnchor, ModuleVisualEntity, RobotBodySpec,
-};
-pub use world_geometry::{
-    CHUNK_SIZE_X_CM, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM, ChunkBounds, ChunkCoord, chunk_bounds,
-    chunk_coord_of, chunk_coords, chunk_grid_dims, chunk_seed,
-};
+pub use world_entity::RobotBodySpec;
+pub use world_geometry::ChunkCoord;
 pub use world_resource::ResourceKind;

@@ -16,6 +16,9 @@ use oasis7_world_state::world::economic_contract_publication::AtomicContractExpi
 const CRISIS_AUTO_INTERVAL_TICKS: u64 = 8;
 const CRISIS_DEFAULT_DURATION_TICKS: u64 = 6;
 const CRISIS_TIMEOUT_PENALTY_PER_SEVERITY: i64 = 10;
+#[path = "council_quote.rs"]
+mod council_quote;
+
 const GAMEPLAY_LIFECYCLE_EMIT_KIND: &str = "gameplay.lifecycle.directives";
 
 #[derive(Debug, Deserialize)]

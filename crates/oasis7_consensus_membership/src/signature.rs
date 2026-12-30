@@ -190,6 +190,11 @@ fn verify_signature_value<T: Serialize>(value: &T, signature: &str) -> Result<St
             reason: "ed25519 public key is invalid".to_string(),
         }
     })?;
+    if verifying_key.is_weak() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "ed25519 public key is weak".to_string(),
+        });
+    }
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
         .verify(payload.as_slice(), &signature)
@@ -372,5 +377,41 @@ mod tests {
 
         let signer_public_key = Ed25519SignatureSigner::verify_action(&action).expect("verify");
         assert_eq!(signer_public_key, signer.public_key_hex());
+    }
+
+    #[test]
+    fn ed25519_verify_rejects_weak_public_key_for_action_and_head() {
+        let mut weak_key_bytes = [0_u8; 32];
+        weak_key_bytes[0] = 1;
+        assert!(
+            VerifyingKey::from_bytes(&weak_key_bytes)
+                .expect("identity point decodes")
+                .is_weak()
+        );
+        let weak_sig = format!(
+            "{ED25519_SIGNATURE_V1_PREFIX}{}:{}",
+            hex::encode(weak_key_bytes),
+            "00".repeat(64)
+        );
+
+        let mut action = demo_action();
+        action.signature = weak_sig.clone();
+        let err = Ed25519SignatureSigner::verify_action(&action)
+            .expect_err("weak action signer key must fail closed");
+        assert!(matches!(
+            err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason == "ed25519 public key is weak"
+        ));
+
+        let mut head = demo_head();
+        head.signature = weak_sig;
+        let head_err = Ed25519SignatureSigner::verify_head(&head)
+            .expect_err("weak head signer key must fail closed");
+        assert!(matches!(
+            head_err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason == "ed25519 public key is weak"
+        ));
     }
 }

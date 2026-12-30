@@ -203,15 +203,19 @@ impl AdminStore {
             None,
         )
     }
-    pub fn key_list(&self) -> Result<Vec<KeyInfo>, SignerError> {
-        self.ensure_root_admin()?;
-        let _lock = self.acquire_lock()?;
+    fn acquire_committed_lock(&self) -> Result<crate::local_fs::CustodyLock, SignerError> {
+        let lock = self.acquire_lock()?;
         if self
             .read_maintenance()?
             .is_some_and(|r| r.phase != "committed")
         {
             return Err(SignerError::RecoveryRequired);
-        };
+        }
+        Ok(lock)
+    }
+    pub fn key_list(&self) -> Result<Vec<KeyInfo>, SignerError> {
+        self.ensure_root_admin()?;
+        let _lock = self.acquire_committed_lock()?;
         let mut c = self.catalog()?;
         for e in fs::read_dir(self.root.join("keys"))? {
             let e = e?;
@@ -261,13 +265,7 @@ impl AdminStore {
         if name.is_empty() || name.len() > 128 || !supported_purpose(purpose) {
             return Err(invalid("invalid managed key metadata"));
         }
-        let _lock = self.acquire_lock()?;
-        if self
-            .read_maintenance()?
-            .is_some_and(|r| r.phase != "committed")
-        {
-            return Err(SignerError::RecoveryRequired);
-        }
+        let _lock = self.acquire_committed_lock()?;
         reject_catalog_id(self, id)?;
         let dir = self.root.join("keys").join(id);
         if fs::symlink_metadata(&dir).is_ok() {
@@ -394,13 +392,7 @@ impl AdminStore {
             return Err(invalid("invalid managed key metadata"));
         }
         {
-            let _lock = self.acquire_lock()?;
-            if self
-                .read_maintenance()?
-                .is_some_and(|r| r.phase != "committed")
-            {
-                return Err(SignerError::RecoveryRequired);
-            }
+            let _lock = self.acquire_committed_lock()?;
             reject_catalog_id(self, new)?;
             if fs::symlink_metadata(self.root.join("keys").join(new)).is_ok() {
                 return Err(SignerError::IdConflict);
@@ -425,13 +417,7 @@ impl AdminStore {
     }
     pub fn key_events(&self) -> Result<Vec<KeyEvent>, SignerError> {
         self.ensure_root_admin()?;
-        let _lock = self.acquire_lock()?;
-        if self
-            .read_maintenance()?
-            .is_some_and(|r| r.phase != "committed")
-        {
-            return Err(SignerError::RecoveryRequired);
-        };
+        let _lock = self.acquire_committed_lock()?;
         Ok(self.catalog()?.events)
     }
     pub fn recover_management(
@@ -498,13 +484,7 @@ impl AdminStore {
     }
     pub fn control_inventory(&self) -> Result<serde_json::Value, SignerError> {
         self.ensure_root_admin()?;
-        let _lock = self.acquire_lock()?;
-        if self
-            .read_maintenance()?
-            .is_some_and(|r| r.phase != "committed")
-        {
-            return Err(SignerError::RecoveryRequired);
-        }
+        let _lock = self.acquire_committed_lock()?;
         let policy = match fs::symlink_metadata(self.root.join(crate::store::POLICY_FILE)) {
             Ok(_) => Some(read_control::<crate::types::Policy>(
                 &self.root.join(crate::store::POLICY_FILE),
@@ -554,13 +534,7 @@ impl AdminStore {
     }
     pub fn signing_audit(&self) -> Result<Vec<serde_json::Value>, SignerError> {
         self.ensure_root_admin()?;
-        let _lock = self.acquire_lock()?;
-        if self
-            .read_maintenance()?
-            .is_some_and(|r| r.phase != "committed")
-        {
-            return Err(SignerError::RecoveryRequired);
-        }
+        let _lock = self.acquire_committed_lock()?;
         let mut out = Vec::new();
         for e in fs::read_dir(self.root.join("state/records"))? {
             if out.len() >= 4096 {
@@ -598,13 +572,7 @@ impl AdminStore {
     pub fn key_export(&self, id: &str, password: &[u8]) -> Result<Vec<u8>, SignerError> {
         self.ensure_root_admin()?;
         self.validate_signer_id(id)?;
-        let _lock = self.acquire_lock()?;
-        if self
-            .read_maintenance()?
-            .is_some_and(|r| r.phase != "committed")
-        {
-            return Err(SignerError::RecoveryRequired);
-        };
+        let _lock = self.acquire_committed_lock()?;
         let k = self
             .catalog()?
             .keys
@@ -663,13 +631,7 @@ impl AdminStore {
         if hex::encode(public) != transfer.key.public_key_hex {
             return Err(SignerError::CryptoOrBindingInvalid);
         }
-        let _lock = self.acquire_lock()?;
-        if self
-            .read_maintenance()?
-            .is_some_and(|r| r.phase != "committed")
-        {
-            return Err(SignerError::RecoveryRequired);
-        };
+        let _lock = self.acquire_committed_lock()?;
         reject_catalog_id(self, id)?;
         let dir = self.root.join("keys").join(id);
         if fs::symlink_metadata(&dir).is_ok() {

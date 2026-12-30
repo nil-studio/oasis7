@@ -63,31 +63,63 @@ impl World {
         let current_tallies = vote_state.map_or(&empty, |state| &state.tallies);
         let current_total = vote_state.map(|state| state.total_weight).unwrap_or(0);
         let previous_ballot = vote_state.and_then(|state| state.votes_by_agent.get(actor_id));
-        let (projected_tallies, projected_total) = project_vote(
-            current_tallies.clone(),
-            current_total,
-            previous_ballot.map(|ballot| (ballot.option.as_str(), ballot.weight)),
-            option,
-            weight,
-        );
         let current_option_weight = current_tallies.get(option).copied().unwrap_or(0);
-        let projected_option_weight = projected_tallies.get(option).copied().unwrap_or(0);
+        let previous_weight = previous_ballot.map_or(0, |b| u64::from(b.weight));
+        let projected_total = current_total
+            .saturating_sub(previous_weight)
+            .saturating_add(u64::from(weight));
+        let outcomes = self.council_vote_outcomes(
+            crate::DomainEvent::GovernanceVoteCast {
+                voter_agent_id: actor_id.into(),
+                proposal_key: proposal_key.into(),
+                option: option.into(),
+                weight,
+            },
+            proposal.closes_at,
+            [current_total, projected_total],
+        )?;
+        let (likely_outcome_before_action, likely_outcome_after_action, projected_option_weight) =
+            if let Some([before, after]) = outcomes {
+                // Only display arithmetic stays here. The guest selects the winner
+                // and decides quorum and threshold for both snapshots.
+                let label = |passed| if passed { "passed" } else { "rejected" };
+                let replaced = if previous_ballot.is_some_and(|b| b.option == option) {
+                    previous_weight
+                } else {
+                    0
+                };
+                (
+                    label(before),
+                    label(after),
+                    current_option_weight
+                        .saturating_sub(replaced)
+                        .saturating_add(u64::from(weight)),
+                )
+            } else {
+                let (projected, total) = project_vote(
+                    current_tallies.clone(),
+                    current_total,
+                    previous_ballot.map(|ballot| (ballot.option.as_str(), ballot.weight)),
+                    option,
+                    weight,
+                );
+                let native = |tallies: &BTreeMap<String, u64>, total| {
+                    likely_outcome(
+                        tallies,
+                        total,
+                        option,
+                        proposal.quorum_weight,
+                        proposal.pass_threshold_bps,
+                    )
+                };
+                (
+                    native(current_tallies, current_total),
+                    native(&projected, total),
+                    projected.get(option).copied().unwrap_or(0),
+                )
+            };
         let current_pass_bps = pass_bps(current_option_weight, current_total);
         let projected_pass_bps = pass_bps(projected_option_weight, projected_total);
-        let likely_outcome_before_action = likely_outcome(
-            current_tallies,
-            current_total,
-            option,
-            proposal.quorum_weight,
-            proposal.pass_threshold_bps,
-        );
-        let likely_outcome_after_action = likely_outcome(
-            &projected_tallies,
-            projected_total,
-            option,
-            proposal.quorum_weight,
-            proposal.pass_threshold_bps,
-        );
         let vote_swing_potential = previous_ballot
             .map(|ballot| ballot.weight.abs_diff(weight))
             .unwrap_or(weight);

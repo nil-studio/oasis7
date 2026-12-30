@@ -129,9 +129,14 @@ fn new_policy(old: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSyncIssuerPol
     VerifiedFullSyncIssuerPolicyV3::verify(&signed, &trust, old).unwrap()
 }
 
-fn current_v2_state(policy: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSyncIssuerStateV2 {
-    let state =
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
+fn commit_v2_operation(
+    policy: &VerifiedFullSyncIssuerPolicyV2,
+    state: &VerifiedFullSyncIssuerStateV2,
+    operation: FullSyncIssuerOperationV2,
+    expected_target_generation: u64,
+    (request_id, command_nonce): (String, String),
+    query_nonce: [u8; 32],
+) -> VerifiedFullSyncIssuerStateV2 {
     let target = state_sync_target(5);
     let command = SignedFullSyncIssuerCommandV2::sign(
         FullSyncIssuerCommandBodyV2 {
@@ -143,14 +148,11 @@ fn current_v2_state(policy: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSync
             signer_generation: policy.body().signer_generation,
             transition: None,
             target,
-            operation: FullSyncIssuerOperationV2::Issue {
-                not_before_unix_ms: 1_000,
-                expires_unix_ms: 10_000,
-            },
+            operation,
             expected_head: state.anchor().clone(),
-            expected_target_generation: 0,
-            request_id: hash(40),
-            command_nonce: hash(41),
+            expected_target_generation,
+            request_id,
+            command_nonce,
         },
         &key(2),
     )
@@ -160,7 +162,7 @@ fn current_v2_state(policy: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSync
     let query = SignedFullSyncIssuerQueryV2::sign(
         policy,
         record.previous_anchor.clone(),
-        [42; 32],
+        query_nonce,
         &key(3),
     )
     .unwrap();
@@ -175,6 +177,22 @@ fn current_v2_state(policy: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSync
     .unwrap();
     let receipt = SignedFullSyncIssuerReceiptV2::sign(observation, &record, &key(4)).unwrap();
     prepared.commit(receipt).unwrap().state().clone()
+}
+
+fn current_v2_state(policy: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSyncIssuerStateV2 {
+    let state =
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
+    commit_v2_operation(
+        policy,
+        &state,
+        FullSyncIssuerOperationV2::Issue {
+            not_before_unix_ms: 1_000,
+            expires_unix_ms: 10_000,
+        },
+        0,
+        (hash(40), hash(41)),
+        [42; 32],
+    )
 }
 
 fn capacity_bytes(domain: u8, sequence: u64) -> [u8; 32] {
@@ -197,7 +215,6 @@ fn v2_capacity_history_triplet(
 ) {
     let mut state =
         VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
-    let target = state_sync_target(5);
     let mut v2_1022 = None;
     let mut v2_1023 = None;
     for sequence in 1..=1_024u64 {
@@ -212,45 +229,14 @@ fn v2_capacity_history_triplet(
                 expires_unix_ms: 1_000_000,
             }
         };
-        let command = SignedFullSyncIssuerCommandV2::sign(
-            FullSyncIssuerCommandBodyV2 {
-                schema_version: 2,
-                world: policy.body().world.clone(),
-                authority_epoch: policy.body().authority_epoch,
-                scope_digest: policy.scope_digest().into(),
-                policy_digest: policy.policy_digest().into(),
-                signer_generation: policy.body().signer_generation,
-                transition: None,
-                target: target.clone(),
-                operation,
-                expected_head: state.anchor().clone(),
-                expected_target_generation: sequence - 1,
-                request_id: capacity_id(70, sequence),
-                command_nonce: capacity_id(71, sequence),
-            },
-            &key(2),
-        )
-        .unwrap();
-        let prepared = state.prepare(command).unwrap();
-        let record = prepared.record().unwrap().clone();
-        let query = SignedFullSyncIssuerQueryV2::sign(
+        state = commit_v2_operation(
             policy,
-            record.previous_anchor.clone(),
+            &state,
+            operation,
+            sequence - 1,
+            (capacity_id(70, sequence), capacity_id(71, sequence)),
             capacity_bytes(72, sequence),
-            &key(3),
-        )
-        .unwrap();
-        let observation = SignedFullSyncIssuerObservationV2::sign(
-            FullSyncIssuerObservationBodyV2 {
-                schema_version: 2,
-                query,
-                current_anchor: record.previous_anchor.clone(),
-            },
-            &key(4),
-        )
-        .unwrap();
-        let receipt = SignedFullSyncIssuerReceiptV2::sign(observation, &record, &key(4)).unwrap();
-        state = prepared.commit(receipt).unwrap().state().clone();
+        );
         if sequence == 1_022 {
             v2_1022 = Some(state.clone());
         } else if sequence == 1_023 {
@@ -258,69 +244,6 @@ fn v2_capacity_history_triplet(
         }
     }
     (v2_1022.unwrap(), v2_1023.unwrap(), state)
-}
-
-#[allow(dead_code)]
-fn v2_state_with_capacity_history(
-    policy: &VerifiedFullSyncIssuerPolicyV2,
-    count: u64,
-) -> VerifiedFullSyncIssuerStateV2 {
-    let mut state =
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
-    let target = state_sync_target(5);
-    for sequence in 1..=count {
-        let operation = if sequence == 1 {
-            FullSyncIssuerOperationV2::Issue {
-                not_before_unix_ms: 1_000,
-                expires_unix_ms: 1_000_000,
-            }
-        } else {
-            FullSyncIssuerOperationV2::Replace {
-                not_before_unix_ms: 1_000,
-                expires_unix_ms: 1_000_000,
-            }
-        };
-        let command = SignedFullSyncIssuerCommandV2::sign(
-            FullSyncIssuerCommandBodyV2 {
-                schema_version: 2,
-                world: policy.body().world.clone(),
-                authority_epoch: policy.body().authority_epoch,
-                scope_digest: policy.scope_digest().into(),
-                policy_digest: policy.policy_digest().into(),
-                signer_generation: policy.body().signer_generation,
-                transition: None,
-                target: target.clone(),
-                operation,
-                expected_head: state.anchor().clone(),
-                expected_target_generation: sequence - 1,
-                request_id: capacity_id(70, sequence),
-                command_nonce: capacity_id(71, sequence),
-            },
-            &key(2),
-        )
-        .unwrap();
-        let prepared = state.prepare(command).unwrap();
-        let record = prepared.record().unwrap().clone();
-        let query = SignedFullSyncIssuerQueryV2::sign(
-            policy,
-            record.previous_anchor.clone(),
-            capacity_bytes(72, sequence),
-            &key(3),
-        )
-        .unwrap();
-        let observation = SignedFullSyncIssuerObservationV2::sign(
-            FullSyncIssuerObservationBodyV2 {
-                schema_version: 2,
-                query,
-                current_anchor: record.previous_anchor.clone(),
-            },
-            &key(4),
-        )
-        .unwrap();
-        let receipt = SignedFullSyncIssuerReceiptV2::sign(observation, &record, &key(4)).unwrap();
-        state = prepared.commit(receipt).unwrap().state().clone();
-    }
-    state
 }
 
 fn v2_observation(

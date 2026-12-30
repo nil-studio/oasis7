@@ -114,8 +114,13 @@ pub(super) fn validate_signed_request_timestamps(
             ),
         });
     }
-    let clock_drift = now_ms.saturating_sub(timestamp_ms).abs();
-    if clock_drift > max_clock_skew_ms {
+    if max_clock_skew_ms < 0 {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("invalid max_clock_skew_ms: {max_clock_skew_ms}"),
+        });
+    }
+    let clock_drift = now_ms.abs_diff(timestamp_ms);
+    if clock_drift > max_clock_skew_ms as u64 {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!(
                 "signed request clock skew too large: timestamp_ms={} now_ms={} max_clock_skew_ms={}",
@@ -143,6 +148,11 @@ pub(super) fn verify_signed_request(
             reason: format!("invalid feedback public key bytes: {err}"),
         }
     })?;
+    if verifying_key.is_weak() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "weak feedback Ed25519 public key".to_string(),
+        });
+    }
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
         .verify(payload_bytes.as_slice(), &signature)
