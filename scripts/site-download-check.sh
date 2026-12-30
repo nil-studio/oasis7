@@ -138,4 +138,5 @@ done
 node "${REPO_ROOT}/scripts/tests/site-release-candidate.test.cjs"
 node "${REPO_ROOT}/scripts/tests/site-release-candidate-ux-slice3.test.cjs"
 node "${REPO_ROOT}/scripts/tests/site-release-candidate-ux-slice6.test.cjs"
+node "${REPO_ROOT}/scripts/tests/site-release-candidate-ux-slice9.test.cjs"
 echo "ok: site download entry and candidate-bound assets are present"
