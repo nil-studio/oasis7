@@ -78,6 +78,11 @@ impl QuorumConsensus {
             if trimmed.is_empty() {
                 continue;
             }
+            if trimmed.chars().any(char::is_control) {
+                return Err(WorldError::DistributedValidationFailed {
+                    reason: "consensus validator_id cannot contain control characters".to_string(),
+                });
+            }
             validators.insert(trimmed.to_string());
         }
         if validators.is_empty() {
@@ -201,6 +206,11 @@ impl QuorumConsensus {
                         reason: "validator_id cannot be empty".to_string(),
                     });
                 }
+                if validator_id.chars().any(char::is_control) {
+                    return Err(WorldError::DistributedValidationFailed {
+                        reason: "validator_id cannot contain control characters".to_string(),
+                    });
+                }
                 if self.validators.contains(validator_id) {
                     return Ok(ConsensusMembershipChangeResult {
                         applied: false,
@@ -224,6 +234,11 @@ impl QuorumConsensus {
                 if validator_id.is_empty() {
                     return Err(WorldError::DistributedValidationFailed {
                         reason: "validator_id cannot be empty".to_string(),
+                    });
+                }
+                if validator_id.chars().any(char::is_control) {
+                    return Err(WorldError::DistributedValidationFailed {
+                        reason: "validator_id cannot contain control characters".to_string(),
                     });
                 }
                 if !self.validators.contains(validator_id) {
@@ -287,6 +302,11 @@ impl QuorumConsensus {
         proposer_id: impl Into<String>,
         proposed_at_ms: i64,
     ) -> Result<ConsensusDecision, WorldError> {
+        validate_strict_quorum_token(
+            &head.world_id,
+            "consensus record world_id cannot be empty",
+            "consensus record world_id",
+        )?;
         let proposer_id = proposer_id.into();
         self.ensure_validator(&proposer_id)?;
 
@@ -419,15 +439,25 @@ impl QuorumConsensus {
     fn restore_records(&mut self, records: Vec<HeadConsensusRecord>) -> Result<(), WorldError> {
         let mut restored: BTreeMap<(String, u64), HeadConsensusRecord> = BTreeMap::new();
         for mut record in records {
-            if record.head.world_id.trim().is_empty() {
-                return Err(WorldError::DistributedValidationFailed {
-                    reason: "consensus record world_id cannot be empty".to_string(),
-                });
-            }
+            validate_strict_quorum_token(
+                &record.head.world_id,
+                "consensus record world_id cannot be empty",
+                "consensus record world_id",
+            )?;
             if record.proposer_id.trim().is_empty() {
                 return Err(WorldError::DistributedValidationFailed {
                     reason: format!(
                         "consensus record proposer cannot be empty for {}@{}",
+                        record.head.world_id, record.head.height
+                    ),
+                });
+            }
+            if record.proposer_id != record.proposer_id.trim()
+                || record.proposer_id.chars().any(char::is_control)
+            {
+                return Err(WorldError::DistributedValidationFailed {
+                    reason: format!(
+                        "consensus record proposer contains whitespace padding or control characters for {}@{}",
                         record.head.world_id, record.head.height
                     ),
                 });
@@ -560,7 +590,10 @@ impl QuorumConsensus {
         world_id: &str,
         height: u64,
     ) -> Result<(), WorldError> {
-        if validator_id.trim().is_empty() {
+        if validator_id.trim().is_empty()
+            || validator_id != validator_id.trim()
+            || validator_id.chars().any(char::is_control)
+        {
             return Err(WorldError::DistributedValidationFailed {
                 reason: format!("invalid vote validator key in {world_id}@{height}"),
             });
@@ -753,6 +786,26 @@ fn decision_from_record(record: &HeadConsensusRecord) -> ConsensusDecision {
 
 fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
     write_json_to_path(value, path)
+}
+
+fn validate_strict_quorum_token(
+    value: &str,
+    empty_reason: &str,
+    label: &str,
+) -> Result<(), WorldError> {
+    if value.trim().is_empty() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: empty_reason.to_string(),
+        });
+    }
+    if value != value.trim() || value.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "{label} cannot contain leading/trailing whitespace or control characters"
+            ),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

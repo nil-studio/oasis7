@@ -476,3 +476,74 @@ fn load_snapshot_rejects_unknown_validator_vote_payload_mismatch() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn quorum_rejects_control_chars_and_padded_world_or_proposer_or_vote_ids() {
+    assert!(
+        QuorumConsensus::new(ConsensusConfig {
+            validators: vec![
+                "seq\n1".to_string(),
+                "seq-2".to_string(),
+                "seq-3".to_string()
+            ],
+            quorum_threshold: 2,
+            max_records_per_world: 8,
+        })
+        .is_err()
+    );
+
+    let mut consensus = QuorumConsensus::new(ConsensusConfig {
+        validators: vec![
+            "seq-1".to_string(),
+            "seq-2".to_string(),
+            "seq-3".to_string(),
+        ],
+        quorum_threshold: 2,
+        max_records_per_world: 8,
+    })
+    .expect("consensus");
+
+    for bad_world in [" w1", "w1 ", "w1\n", "w\0x"] {
+        let mut head = sample_head(1, "b1");
+        head.world_id = bad_world.to_string();
+        assert!(
+            consensus.propose_head(&head, "seq-1", 100).is_err(),
+            "propose_head must reject world_id {bad_world:?}"
+        );
+    }
+
+    for (bad_world, bad_proposer, bad_voter) in [
+        (" w1", "seq-1", "seq-1"),
+        ("w1\n", "seq-1", "seq-1"),
+        ("w1", " seq-1 ", "seq-1"),
+        ("w1", "seq\0x", "seq-1"),
+        ("w1", "seq-1", " seq-1 "),
+        ("w1", "seq-1", "seq\n1"),
+    ] {
+        let mut head = sample_head(2, "b2");
+        head.world_id = bad_world.to_string();
+        let mut votes = BTreeMap::new();
+        votes.insert(
+            bad_voter.to_string(),
+            ConsensusVote {
+                validator_id: bad_voter.to_string(),
+                approve: true,
+                reason: None,
+                voted_at_ms: 100,
+            },
+        );
+        let record = HeadConsensusRecord {
+            head,
+            proposer_id: bad_proposer.to_string(),
+            proposed_at_ms: 100,
+            quorum_threshold: 2,
+            validator_count: 3,
+            status: ConsensusStatus::Pending,
+            votes,
+        };
+        assert!(
+            consensus.import_records(vec![record]).is_err(),
+            "import_records must reject ({bad_world:?}, {bad_proposer:?}, {bad_voter:?})"
+        );
+    }
+}

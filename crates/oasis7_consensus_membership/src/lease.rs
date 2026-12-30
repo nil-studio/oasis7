@@ -53,6 +53,13 @@ impl LeaseManager {
     }
 
     pub fn try_acquire(&mut self, holder_id: &str, now_ms: i64, ttl_ms: i64) -> LeaseDecision {
+        if let Err(reason) = validate_lease_token(holder_id, "holder_id") {
+            return LeaseDecision {
+                granted: false,
+                lease: self.lease.clone(),
+                reason: Some(reason),
+            };
+        }
         if ttl_ms <= 0 {
             return LeaseDecision {
                 granted: false,
@@ -201,11 +208,11 @@ impl ScopedLeaseManager {
         now_ms: i64,
         ttl_ms: i64,
     ) -> LeaseDecision {
-        if scope.trim().is_empty() {
+        if let Err(reason) = validate_lease_token(scope, "scope") {
             return LeaseDecision {
                 granted: false,
                 lease: None,
-                reason: Some("scope cannot be empty".to_string()),
+                reason: Some(reason),
             };
         }
         if let Some(manager) = self.leases.get_mut(scope) {
@@ -306,6 +313,18 @@ fn checked_lease_expiry(now_ms: i64, ttl_ms: i64) -> Result<i64, String> {
 fn lease_id_for(holder_id: &str, now_ms: i64, term: u64) -> String {
     let payload = format!("{holder_id}:{now_ms}:{term}");
     blake3_hex(payload.as_bytes())
+}
+
+fn validate_lease_token(value: &str, label: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(format!("{label} cannot be empty"));
+    }
+    if value != value.trim() || value.chars().any(char::is_control) {
+        return Err(format!(
+            "{label} cannot contain leading/trailing whitespace or control characters"
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -469,5 +488,33 @@ mod tests {
         );
         assert_eq!(scoped.scope_count(), 0);
         assert!(scoped.current("bad-ttl").is_none());
+    }
+
+    #[test]
+    fn lease_managers_reject_empty_padded_or_control_char_identities() {
+        let mut mgr = LeaseManager::new();
+        for bad in [
+            "",
+            "   ",
+            " seq-1",
+            "seq-1 ",
+            "seq-1\n",
+            "seq\0x",
+            "seq\u{0007}1",
+        ] {
+            let decision = mgr.try_acquire(bad, 100, 50);
+            assert!(!decision.granted, "holder_id {bad:?} must be rejected");
+            assert!(mgr.current().is_none());
+        }
+        let ok = mgr.try_acquire("seq-1", 100, 50);
+        assert!(ok.granted);
+        assert_eq!(ok.lease.expect("lease").term, 1);
+
+        let mut scoped = ScopedLeaseManager::new();
+        for bad in ["", "   ", " zone-a", "zone-a ", "zone-a\n", "zone\0a"] {
+            assert!(!scoped.try_acquire(bad, "seq-1", 100, 50).granted);
+            assert!(!scoped.try_acquire("zone-a", bad, 100, 50).granted);
+        }
+        assert_eq!(scoped.scope_count(), 0);
     }
 }
