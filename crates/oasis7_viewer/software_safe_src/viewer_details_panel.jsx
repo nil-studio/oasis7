@@ -226,7 +226,7 @@ export function DetailsPanel(props) {
               }}
             </For>
             <Show when={visibleAgents().length > 4}>
-              <button type="button" class="pixel-world-focus-agent-pill" data-testid="details-agent-switcher-expand" onClick={() => setShowAllAgentPills((v) => !v)}>
+              <button type="button" class="pixel-world-focus-agent-pill" data-testid="details-agent-switcher-expand" aria-expanded={showAllAgentPills() ? "true" : "false"} onClick={() => setShowAllAgentPills((v) => !v)}>
                 {showAllAgentPills() ? tr(locale(), "收起", "Less") : `+${visibleAgents().length - displayedAgentPills().length}`}
               </button>
             </Show>

@@ -13,11 +13,12 @@ export function BrowserByokSurface(props) {
   const read = (value) => typeof value === "function" ? value() : value;
   const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
   const [driver, setDriver] = createSignal(null), [state, setState] = createSignal(null);
-  const [error, setError] = createSignal(""), [confirm, setConfirm] = createSignal(false), [runConsent, setRunConsent] = createSignal(false);
+  const [error, setError] = createSignal(null), [confirm, setConfirm] = createSignal(false), [runConsent, setRunConsent] = createSignal(false);
   const [entry, setEntry] = createSignal(null), [entryState, setEntryState] = createSignal(null);
   const [entryBusy, setEntryBusy] = createSignal(false), [goal, setGoal] = createSignal("");
   const [entryConsent, setEntryConsent] = createSignal(false), [projectionPending, setProjectionPending] = createSignal(false);
   const [sourceChoice, setSourceChoice] = createSignal(null);
+  const [confirmForgetKey, setConfirmForgetKey] = createSignal(false);
   let contextKey, entryKey, entryIdentityKey, entryController, previousAccount, previousModelLogout, unsubscribe, alive = true, entryGeneration = 0;
   const config = () => read(props.config);
   const byokEnabled = () => config()?.byokEnabled === true;
@@ -30,7 +31,7 @@ export function BrowserByokSurface(props) {
     if (!["manual", "device", "byok"].includes(source) || (source === "byok" && !byokEnabled()) || source === modelSource()) return;
     // Stop before changing context. A new driver starts unprepared; only explicit lookup inspects retained originals.
     driver()?.stop();
-    setConfirm(false); setRunConsent(false); setSourceChoice(source);
+    setConfirm(false); setRunConsent(false); setConfirmForgetKey(false); setSourceChoice(source);
   };
   const goalBytes = () => new TextEncoder().encode(goal().trim()).byteLength;
   const entryLabel = () => ({
@@ -71,14 +72,17 @@ export function BrowserByokSurface(props) {
       pending: tr("原件结果待确认；仅只读核对，不自动重发。", "The original result is pending. Use read-only lookup; it is not automatically resubmitted."),
     })[detail.category] || reason(detail.code);
     const operationLabel = ({ entry_inspect: tr("核对账号入口", "Inspect account entry"), entry_lookup: tr("核对入口原件", "Look up entry originals"), entry_prepare: tr("准备账号入口", "Prepare account entry"), protocol_load: tr("加载客户端协议", "Load client protocol"), game_session: tr("浏览器执行会话", "Browser execution session"), executor_inspect: tr("核对当前任务", "Inspect current task"), executor_prepare: tr("登记执行身份", "Register executor"), executor_start: tr("启动 Agent", "Start Agent"), executor_recover: tr("核对执行原件", "Look up execution originals"), executor_forget: tr("忘记本机 Key", "Forget local key") })[operation] || tr("游戏客户端操作", "Game Client operation");
-    return `${detail.code === "operation_unknown" ? `${reason(detail.code)} ` : ""}${guidance} [${operationLabel}: ${detail.stage}; code=${detail.code}; category=${detail.category}${detail.httpStatus ? `; HTTP=${detail.httpStatus}` : ""}${detail.serverCode ? `; server=${detail.serverCode}` : ""}${detail.causeCode ? `; cause=${detail.causeCode}` : ""}]`;
+    return {
+      guidance: `${detail.code === "operation_unknown" ? `${reason(detail.code)} ` : ""}${guidance}`,
+      technical: `[${operationLabel}: ${detail.stage}; code=${detail.code}; category=${detail.category}${detail.httpStatus ? `; HTTP=${detail.httpStatus}` : ""}${detail.serverCode ? `; server=${detail.serverCode}` : ""}${detail.causeCode ? `; cause=${detail.causeCode}` : ""}]`,
+    };
   };
   const showFailure = (failure, operation) => setError(diagnosticMessage(failure, operation));
   function refresh() {
     const previousPhase = state()?.phase;
     const value = driver()?.snapshot(); setState(value || null);
     if (value?.code && !["original_action_committed", "original_action_rejected", "original_action_expired"].includes(value.code)) showFailure(value, "game_session");
-    else if (value?.code === null && previousPhase !== value?.phase && ["inspected", "ready"].includes(value?.phase)) setError("");
+    else if (value?.code === null && previousPhase !== value?.phase && ["inspected", "ready"].includes(value?.phase)) setError(null);
   }
   const ownerKey = (owner) => owner?.identityId || owner?.publicKey || "";
   const trustKey = (trusted) => JSON.stringify(trusted || null);
@@ -96,13 +100,13 @@ export function BrowserByokSurface(props) {
     }
     setEntryState(value);
     if (value?.state === "unsent" && value.goal) { setGoal(value.goal); setEntryConsent(false); }
-    if (value?.code) showFailure(value, operation); else setError("");
+    if (value?.code) showFailure(value, operation); else setError(null);
     if (value?.state === "ready" && value.agentId) setProjectionPending(props.onCanonicalAgent?.(value.agentId) === false);
   };
   function openEntry({ accountId, owner, trusted }, resetGoal = false) {
     entryKey = `${entryIdentityKey}:${++entryGeneration}`;
     entryController?.abort(); entry()?.dispose?.(); setEntry(null); setEntryState(null);
-    setSourceChoice(null); setEntryConsent(false); if (resetGoal) setGoal(props.firstSession ? tr("了解材料、电力和授权，建成第一座冶炼厂，完成一批铁锭生产，再由我决定下一步。", "Understand materials, electricity and authority; build my first smelter, complete one iron-ingot batch, then let me choose the next step.") : ""); setProjectionPending(false); setError("");
+    setSourceChoice(null); setEntryConsent(false); if (resetGoal) setGoal(props.firstSession ? tr("了解材料、电力和授权，建成第一座冶炼厂，完成一批铁锭生产，再由我决定下一步。", "Understand materials, electricity and authority; build my first smelter, complete one iron-ingot batch, then let me choose the next step.") : ""); setProjectionPending(false); setError(null);
     if (!accountId || !owner || !trusted) { setEntryBusy(false); return; }
     const captured = entryKey, controller = new AbortController(); entryController = controller; setEntryBusy(true);
     void (async () => {
@@ -122,7 +126,7 @@ export function BrowserByokSurface(props) {
   function stopEntry() {
     entryKey = `stopped:${++entryGeneration}`;
     entryController?.abort(); entry()?.dispose?.(); setEntry(null); setEntryBusy(false);
-    setEntryConsent(false); setConfirm(false); setRunConsent(false); setProjectionPending(false);
+    setEntryConsent(false); setConfirm(false); setRunConsent(false); setConfirmForgetKey(false); setProjectionPending(false);
     driver()?.stop(); setEntryState({ state: "stopped" });
   }
   const resumeEntryReadOnly = () => openEntry({ accountId: read(props.accountId), owner: read(props.ownerSigner), trusted: config() });
@@ -140,7 +144,7 @@ export function BrowserByokSurface(props) {
     const source = modelSource();
     const key = `${entryState()?.state}:${entryKey}:${canonicalAgent || ""}:${selectedAgent || ""}:${source}`;
     if (key === contextKey) return;
-    contextKey = key; unsubscribe?.(); setConfirm(false); setRunConsent(false);
+    contextKey = key; unsubscribe?.(); setConfirm(false); setRunConsent(false); setConfirmForgetKey(false);
     const old = driver();
     if (old) old.dispose();
     if (previousAccount !== accountId) {
@@ -169,7 +173,7 @@ export function BrowserByokSurface(props) {
   });
   const createTask = async () => {
     if (entryBusy() || !entry() || !entryState()?.formalTask) return;
-    const captured = entryKey, approved = entryState(); setEntryBusy(true); setError("");
+    const captured = entryKey, approved = entryState(); setEntryBusy(true); setError(null);
     try { acceptEntry(await entry().createTask({ approved, consent: true }), captured, "entry_prepare"); }
     catch (failure) {
       if (alive && captured === entryKey) { setEntryState({ state: "failed", formalTask: true }); showFailure(failure, "entry_prepare"); }
@@ -179,7 +183,7 @@ export function BrowserByokSurface(props) {
     const approved = entryState();
     if (!approved?.formalGoal || !entryConsent() || entryBusy() || !entry() || !goal().trim() || goalContentBytes(goal()) > 4096) return;
     const captured = entryKey;
-    setEntryBusy(true); setEntryConsent(false); setError("");
+    setEntryBusy(true); setEntryConsent(false); setError(null);
     try { acceptEntry(await entry().publishFirstGoal({ approved, goal: goal().trim(), consent: true }), captured, "entry_prepare"); }
     catch (failure) {
       if (alive && captured === entryKey) {
@@ -189,7 +193,7 @@ export function BrowserByokSurface(props) {
   };
   const prepareEntry = async (continuation = false) => {
     if (!entryConsent() || entryBusy() || !entry() || goalBytes() > 8192) return;
-    const captured = entryKey, ownerEntry = entry(); setEntryBusy(true); setEntryConsent(false); setError("");
+    const captured = entryKey, ownerEntry = entry(); setEntryBusy(true); setEntryConsent(false); setError(null);
     try { acceptEntry(await (continuation ? ownerEntry.continueOriginal({ goal: goal().trim(), consent: true }) : ownerEntry.prepare({ goal: goal().trim(), consent: true })), captured, "entry_prepare"); }
     catch (failure) { if (alive && captured === entryKey) showFailure(failure, "entry_prepare"); }
     finally { if (alive && captured === entryKey) setEntryBusy(false); }
@@ -200,7 +204,7 @@ export function BrowserByokSurface(props) {
       ? model.source === "device" && model.phase === "ready" && !model.stopped : model.hasKey === true);
   };
   const act = async (action, operation = "game_session") => {
-    const captured = contextKey, current = driver(); setError(""); setRunConsent(false);
+    const captured = contextKey, current = driver(); setError(null); setRunConsent(false);
     let failure;
     try { await action(current); } catch (error) { failure = error; }
     finally { if (alive && captured === contextKey) { refresh(); if (failure) showFailure(failure, operation); } }
@@ -211,7 +215,7 @@ export function BrowserByokSurface(props) {
       <Show when={read(props.accountId) && read(props.ownerSigner)} fallback={<p role="status">{tr("先登录并恢复本机玩家身份，才能准备游戏任务。", "Sign in and restore your browser owner identity before preparing a game task.")}</p>}>
         <p>{tr("先核对本账号的游戏权限。首次登记才创建玩家和 Agent；已有绑定由世界核对并复用，身份不符时停止。不会自动登记执行方或启动模型。", "Verify this account's game permissions. First registration creates the player and Agent; the world reuses an existing binding and rejects a different owner. This does not register an executor or start a model.")}</p>
         <p role="status">{tr("账号入口状态", "Account entry state")}: {entryBusy() ? tr("只读核对或处理原件中", "Checking entry or original operation") : entryLabel()}</p>
-        <button type="button" onClick={stopEntry}>{tr("停止入口准备", "Stop entry preparation")}</button>
+        <button type="button" disabled={(!entry() && !entryBusy()) || entryState()?.state === "stopped"} onClick={stopEntry}>{tr("停止入口准备", "Stop entry preparation")}</button>
         <Show when={entryState()?.state === "stopped"}><p role="status">{tr("已取消后续入口写入。已经发送的原件仍可能生效；重新打开后仅只读核对，不自动重发或继续准备。", "Further entry writes are cancelled. Already submitted originals may still commit. Reopen with read-only inspection; preparation is never automatically resumed or resubmitted.")}</p><button type="button" onClick={resumeEntryReadOnly}>{tr("重新打开并只读核对入口原件", "Reopen and inspect entry originals")}</button></Show>
         <Show when={entryState()?.agentId}><p>{tr("实际绑定 Agent", "Canonical Agent")}: {entryState()?.agentId} · Task={entryState()?.taskId || "—"}</p></Show>
         <Show when={projectionPending()}><p role="status">{tr("世界已确认实际 Agent，Viewer 投影仍待同步；以下操作使用上方正式绑定。", "The world confirmed the canonical Agent; the Viewer projection is still syncing. Operations below use the confirmed binding above.")}</p></Show>
@@ -240,6 +244,17 @@ export function BrowserByokSurface(props) {
             <p role="status">{tr("目标按 UTF-8 字节计量", "Goal size in UTF-8 bytes")}: {goalBytes()} / 8192</p>
             <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy() || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state)} onChange={(event) => setEntryConsent(event.currentTarget.checked)} />{tr("确认使用当前本机玩家身份登记或核对本账号原绑定，仅为缺失任务或目标使用上述目标；已有任务目标保持原状，原绑定不符时停止，不替换 Agent。", "Confirm registration or verification of this account's binding with the current browser owner identity and use this goal only for a missing Task or goal. Preserve an existing task goal. Stop on an owner mismatch; never replace the Agent.")}</label>
             <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending", "unsent"].includes(entryState()?.state)} onClick={() => void prepareEntry()}>{tr("准备玩家、Agent 与任务", "Prepare player, Agent and Task")}</button>
+            <Show when={entryState()?.state !== "unsent" && (entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state))}>
+              <p class="model-connection-panel__hint" data-testid="byok-prepare-entry-hint">
+                {["failed", "owner_mismatch", "pending"].includes(entryState()?.state)
+                  ? tr("当前入口存在未确认或冲突状态，请先只读核对账号入口原件。", "Entry has an unconfirmed or mismatched state; inspect account entry originals first.")
+                  : !goal().trim()
+                    ? tr("请先填写上方任务目标，并勾选身份与目标确认项。", "Enter a task goal above and check the identity confirmation box first.")
+                    : goalBytes() > 8192
+                      ? tr("任务目标超出 8192 字节上限，请精简后再继续。", "Task goal exceeds the 8192-byte limit; shorten it before continuing.")
+                      : tr("请勾选上方身份与目标确认项后再准备入口。", "Check the identity and goal confirmation box above to enable preparation.")}
+              </p>
+            </Show>
             <Show when={entryState()?.state === "unsent"}>
               <p role="status">{tr("可靠本机记录证明此原件尚未进入发送边界。确认当前身份和目标后，可继续发送同一原件；只读核对不会发送。可能已发送的原件仍只能查询。", "A durable local record confirms this original has not reached the send boundary. Confirm the current identity and goal to continue with the same original. Read-only lookup never sends it; possibly sent originals remain lookup-only.")}</p>
               <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192} onClick={() => void prepareEntry(true)}>{tr("继续发送保留的原件", "Continue sending the retained original")}</button>
@@ -262,7 +277,17 @@ export function BrowserByokSurface(props) {
         </label>
         <p>{tr("切换先停止旧执行，本机保留原任务与请求。请只读核对原件并重新确认；不会自动重发或改用其他模型。", "Switching stops the previous executor. The task and originals are retained. Inspect originals and confirm again; no resubmission or automatic model fallback.")}</p>
         <p>{tr("实际执行入口：当前浏览器。模型 Key 不授予游戏权限；下面的执行身份登记仅复用上方已确认的玩家/Agent/Task，不创建新的 Agent。", "Execution location: this browser. A model key grants no game authority. Executor registration below reuses the confirmed player, Agent and Task above; it creates no Agent.")}</p>
-        <Show when={state()?.fence}>{(fence) => <p role="status">{`world=${fence().world_id} · owner=${fence().owner_binding} · Agent=${fence().agent_id} · Task=${fence().task_id} · goal=${fence().active_goal_reference?.goal_ref || "—"} · executor=${fence().executor_binding?.executor_public_key || "—"}`}<br />{state()?.goal}</p>}</Show>
+        <Show when={state()?.fence}>
+          {(fence) => (
+            <div role="status" data-testid="byok-verified-task-summary">
+              <Show when={state()?.goal}><p>{state()?.goal}</p></Show>
+              <details class="diagnostic" data-testid="byok-fence-diagnostics">
+                <summary>{tr("已核对任务围栏摘要", "Verified task fence summary")}</summary>
+                <code>{`world=${fence().world_id} · owner=${fence().owner_binding} · Agent=${fence().agent_id} · Task=${fence().task_id} · goal=${fence().active_goal_reference?.goal_ref || "—"} · executor=${fence().executor_binding?.executor_public_key || "—"}`}</code>
+              </details>
+            </div>
+          )}
+        </Show>
         <button type="button" disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
         <Show when={!entryState()?.formalInspection || entryState()?.state === "formal_executor_setup"}>
         <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{entryState()?.formalInspection ? tr("确认任务并首次登记本机执行身份，不接管其他设备。", "Confirm this task and register this browser without replacing another executor.") : tr("确认核对既有任务并授权此浏览器执行身份；若已有其他执行方，明确同意切换。", "Confirm the existing task and authorize this browser executor; explicitly switch if another executor is bound.")}</label>
@@ -280,17 +305,43 @@ export function BrowserByokSurface(props) {
         </Show>
         <Show when={modelSource() !== "manual" && !props.firstSession && !entryState()?.formalInspection}>
         <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{modelSource() === "device" ? tr("确认上述实际 Agent、任务和目标；仅使用已安装模型的设备资源。每轮最多 8 次、131072 UTF-8 字节预留、120 秒。", "Confirm the actual Agent, Task and goal. Use only installed on-device model resources: at most 8 calls, 131072 reserved UTF-8 bytes and 120 seconds per run.") : tr("确认上述实际 Agent、任务和目标；开始后供应商账户计费。检查与执行共享本站账号最多 8 次调用、131072 token；每次执行输出最多 512 token，本轮 120 秒。", "Confirm the actual Agent, Task and goal above. Starting charges your provider account. Checks and execution share an account limit of 8 calls and 131072 reserved tokens. Each execution call allows 512 output tokens; this run lasts 120 seconds.")}</label>
+        <Show when={state()?.phase !== "running" && (!state()?.ready || !modelReady() || !runConsent())}>
+          <p class="model-connection-panel__hint" data-testid="byok-start-agent-hint">
+            {!state()?.ready
+              ? tr("请先只读核对当前任务并完成本机执行身份登记。", "Inspect the current task and register this browser executor first.")
+              : !modelReady()
+                ? tr("请先在模型连接面板保存密钥并通过一次连接测试（或检查设备本地模型就绪）。", "Save an API key and pass one connectivity check (or verify on-device model readiness) first.")
+                : tr("请勾选上方计费与预算确认项后再启动。", "Check the billing and run-limit confirmation box above to enable starting.")}
+          </p>
+        </Show>
         <div class="model-connection-panel__actions">
           <button type="button" disabled={!runConsent() || !state()?.ready || !modelReady() || state()?.phase === "running"} onClick={() => void act((session) => session.start({ modelConfirmed: true }), "executor_start")}>{tr("确认开始 Agent", "Confirm Agent start")}</button>
         </div></Show>
         <div class="model-connection-panel__actions">
           <button type="button" onClick={() => driver()?.stop()}>{tr("停止新决策", "Stop new decisions")}</button>
           <button type="button" disabled={["unprepared", "stopped", "running", "preparing"].includes(state()?.phase)} onClick={() => void act((session) => session.recover(), "executor_recover")}>{tr("只读核对原件", "Look up original operations")}</button>
-          <Show when={modelSource() === "byok" && byokEnabled()}><button type="button" onClick={() => void act((session) => session.forget(), "executor_forget")}>{tr("忘记本机 Key", "Forget local key")}</button></Show>
+          <Show when={modelSource() === "byok" && byokEnabled()}>
+            <Show
+              when={confirmForgetKey()}
+              fallback={<button type="button" onClick={() => setConfirmForgetKey(true)}>{tr("忘记本机 Key", "Forget local key")}</button>}
+            >
+              <button type="button" data-testid="byok-confirm-forget-local-key" onClick={() => { setConfirmForgetKey(false); void act((session) => session.forget(), "executor_forget"); }}>{tr("确认清除本机密钥", "Confirm forget key")}</button>
+              <button type="button" data-testid="byok-cancel-forget-local-key" onClick={() => setConfirmForgetKey(false)}>{tr("取消", "Cancel")}</button>
+            </Show>
+          </Show>
         </div>
         <p role="status">{tr("运行状态", "Execution state")}: {state()?.phase || "—"}</p>
       </Show>
     </Show>
-    <Show when={error()}><p role="alert">{error()}</p></Show>
+    <Show when={error()}>
+      {(err) => (
+        <div role="alert" data-testid="byok-surface-alert">
+          <p data-testid="byok-alert-guidance">{err().guidance}</p>
+          <small class="feedback-detail" data-testid="byok-alert-diagnostics">
+            <code>{err().technical}</code>
+          </small>
+        </div>
+      )}
+    </Show>
   </section>;
 }

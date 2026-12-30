@@ -9,12 +9,7 @@ import { PasskeyAccountSurface, hostedAccountGateCopy } from "./viewer_passkey_a
 import { keepFocusInDialog } from "./viewer_modal_focus.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 import {
-  gameplayActionButtonBusyAttrs,
-  gameplayActionButtonClass,
-  gameplayActionButtonDisabled,
   gameplayActionDisabledReason,
-  gameplayActionDisplayLabel,
-  gameplayActionTestId,
 } from "./viewer_gameplay_action_helpers.js";
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
 import { ensureSafeAlternativeStyles } from "./safe_alternative_styles.js";
@@ -205,13 +200,39 @@ export function EmptyEntityRecoveryCard(props) {
 
 export function ViewerEntryMenu(props) {
   ensureSafeAlternativeStyles();
-  const { observeViewerStateRevision, buildViewerEntryUrls } = props;
+  const { buildViewerEntryUrls } = props;
   const locale = () => uiLocale();
   const viewerEntryUrls = () => buildViewerEntryUrls(locale());
+  let detailsRef;
+  let summaryRef;
+
+  onMount(() => {
+    if (typeof document === "undefined") return;
+    const handlePointerDown = (event) => {
+      if (!detailsRef?.open) return;
+      const targetNode = event.target;
+      if (targetNode instanceof Node && !detailsRef.contains(targetNode)) {
+        detailsRef.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    onCleanup(() => document.removeEventListener("pointerdown", handlePointerDown));
+  });
 
   return (
-    <details class="entry-menu">
-      <summary class="entry-menu__toggle">{tr(locale(), "入口", "Entry")}</summary>
+    <details
+      class="entry-menu"
+      ref={detailsRef}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && detailsRef?.open) {
+          event.preventDefault();
+          event.stopPropagation();
+          detailsRef.open = false;
+          summaryRef?.focus?.();
+        }
+      }}
+    >
+      <summary class="entry-menu__toggle" ref={summaryRef}>{tr(locale(), "入口", "Entry")}</summary>
       <div class="entry-menu__panel stack">
         <div>
           <div class="panel__title panel__title--spaced">

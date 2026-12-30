@@ -30,12 +30,53 @@ const formatMaterialKind = (kind, t) => {
 
 const format = (rows, t) => rows?.map(row => formatMaterialKind(row.kind, t) + " × " + String(row.amount)).join(", ") || "—";
 
+const formatMarketQuote = (rows, t) => (rows || []).map((entry) => {
+  if (!entry || typeof entry !== "object") return String(entry ?? "");
+  const kindLabel = entry.kind ? formatMaterialKind(entry.kind, t) : t("市场报价", "Market");
+  if (
+    entry.requested_amount !== undefined
+    || entry.local_available_amount !== undefined
+    || entry.local_deficit_amount !== undefined
+    || entry.effective_cost_index_ppm !== undefined
+  ) {
+    const parts = [kindLabel];
+    if (entry.requested_amount != null) parts.push(`${t("需求", "Req")} ${entry.requested_amount}`);
+    if (entry.local_available_amount != null) parts.push(`${t("本仓", "Local")} ${entry.local_available_amount}`);
+    if (entry.world_available_amount != null) parts.push(`${t("全网", "World")} ${entry.world_available_amount}`);
+    if (Number(entry.local_deficit_amount) > 0) parts.push(`${t("缺口", "Deficit")} ${entry.local_deficit_amount}`);
+    if (Number(entry.transit_loss_bps) > 0) parts.push(`${t("损耗", "Transit")} ${(Number(entry.transit_loss_bps) / 100).toFixed(2)}%`);
+    if (Number(entry.governance_tax_bps) > 0) parts.push(`${t("税率", "Tax")} ${(Number(entry.governance_tax_bps) / 100).toFixed(2)}%`);
+    if (entry.effective_cost_index_ppm != null) parts.push(`${t("成本系数", "Cost idx")} ${(Number(entry.effective_cost_index_ppm) / 1_000_000).toFixed(2)}x`);
+    return parts.join(" · ");
+  }
+  const amount = entry.amount != null ? ` × ${entry.amount}` : "";
+  const price = entry.unit_price ?? entry.price ?? entry.cost ?? entry.oc_amount;
+  const side = entry.side === "buy" ? t("采购", "Buy") : entry.side === "sell" ? t("售出", "Sell") : "";
+  const head = [side, `${kindLabel}${amount}`.trim()].filter(Boolean).join(" ");
+  if (price != null) return `${head} @ ${price}`;
+  const extra = Object.entries(entry).filter(([k]) => k !== "kind").map(([k, v]) => `${k}: ${v}`).join(" · ");
+  return [head, extra].filter(Boolean).join(" · ");
+}).filter(Boolean).join("; ");
+
+const formatHandoverPreview = (raw, t) => {
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && parsed.handover_id && parsed.device_fingerprint) {
+      const fp = String(parsed.device_fingerprint);
+      const shortFp = fp.length > 16 ? `${fp.slice(0, 8)}…${fp.slice(-6)}` : fp;
+      return `${t("交接单号", "Handover")}: ${parsed.handover_id} · ${t("设备指纹", "Device")}: ${shortFp}`;
+    }
+  } catch { /* fallback */ }
+  return raw;
+};
+
 export function DeviceControlPanel(props) {
   const t = props.t;
   const controller = new AbortController();
   const [state, setState] = createSignal();
   const [busy, setBusy] = createSignal(false);
   const [viewing, setViewing] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
   let mapToggle;
   const showMap = () => {
     if (viewing()) {
@@ -208,13 +249,34 @@ export function DeviceControlPanel(props) {
           <Show when={preview()} fallback={<>
             <Show when={!data().current}>
               <small>{t("请先绑定账号。新设备请在正式登录后 5 分钟内确认接手。", "Link your account first. Confirm on the new device within five minutes of signing in.")}</small>
-              <button onClick={() => act(async () => setTarget(JSON.stringify(await run({ kind: "target" }))))}>
+              <button onClick={() => act(async () => { setCopied(false); setTarget(JSON.stringify(await run({ kind: "target" }))); })}>
                 {t("生成本机交接码", "Prepare this device")}
               </button>
               <Show when={target()}>
                 <label>{t("仅发给原设备核对", "Share only with the original device")}
                   <textarea readOnly value={target()} onFocus={e => e.currentTarget.select()} />
                 </label>
+                <button
+                  type="button"
+                  data-testid="device-copy-handover-code"
+                  onClick={() => {
+                    const writeText = globalThis.navigator?.clipboard?.writeText;
+                    if (typeof writeText !== "function") {
+                      setCopied(false);
+                      setNotice(t("当前环境不支持自动复制，请手动全选复制上方交接码。", "Automatic copy is unavailable; select and copy the handover code manually."));
+                      return;
+                    }
+                    void Promise.resolve(writeText.call(globalThis.navigator.clipboard, target()))
+                      .then(() => { if (active()) setCopied(true); })
+                      .catch(() => {
+                        if (!active()) return;
+                        setCopied(false);
+                        setNotice(t("复制未完成，请手动全选复制上方交接码。", "Copy failed; select and copy the handover code manually."));
+                      });
+                  }}
+                >
+                  {copied() ? t("已复制交接码", "Code copied") : t("复制交接码", "Copy code")}
+                </button>
                 <Show when={data().control.offer} fallback={<small>{t("角色已保留，等待原设备授权。", "Player saved. Awaiting approval on the original device.")}</small>}>
                   <button onClick={() => prepare({ kind: "accept" })}>{t("核对接手范围", "Review transfer")}</button>
                 </Show>
@@ -262,7 +324,7 @@ export function DeviceControlPanel(props) {
               <p>{terms().task_id} · {formatBatchLimit(terms().remaining_batches ?? terms().max_batches)} · {t("截至时刻", "through Tick")} {terms().valid_until_tick ?? terms().valid_until}</p>}
             </Show>
             <Show when={action()?.grant?.approval?.single}>
-              <small>{code()}</small>
+              <small data-testid="device-handover-preview">{formatHandoverPreview(code(), t)}</small>
             </Show>
             <Show when={action()?.revoke}><small>{action().revoke.grant_id}</small></Show>
             <Show when={action()?.handover}>
@@ -272,7 +334,7 @@ export function DeviceControlPanel(props) {
               <p>{preview().request.factory_id} · {t("耗电", "Power")} {q().power} · {formatTickDuration(q().duration)}</p>
               <p>{format(q().consume, t)} → {format(q().produce, t)}</p>
               <Show when={q().byproducts?.length}><small>{t("副产物", "Byproducts")} · {format(q().byproducts, t)}</small></Show>
-              <Show when={q().market?.length}><small>{JSON.stringify(q().market)}</small></Show>
+              <Show when={q().market?.length}><small data-testid="device-market-quote">{t("市场参考", "Market")} · {formatMarketQuote(q().market, t)}</small></Show>
             </>}</Show>
             <button onClick={confirm}>{confirmText()}</button>
             <button onClick={() => setPreview()}>{t("取消", "Cancel")}</button>
