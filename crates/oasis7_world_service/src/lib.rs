@@ -13,9 +13,7 @@ pub mod client;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod consensus_action_payload;
 pub mod correlation;
-pub use oasis7_runtime::cognition_disposition::{
-    AuthenticatedCognitionDisposition, ValidatedStaleCognitionRejection,
-};
+pub use oasis7_runtime::cognition_disposition::AuthenticatedCognitionDisposition;
 pub mod formal_bft_header_read_service;
 pub mod formal_bft_prefix_read_service;
 pub mod formal_bft_read_service;
