@@ -396,7 +396,7 @@ fn run_protected_runtime_fixture(
     };
     let release = oasis7_runtime::ReleaseSecurityPolicy::production_hardened();
     let (_policy_material, executable_digest, execution_policy_digest) = match &shipping_executable {
-        Some(path) => crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::test_execution_policy_material(path, &release)?,
+        Some(path) => oasis7_chain_execution_bridge::execution_bridge::formal_initial::test_execution_policy_material(path, &release)?,
         None => formal_package::execution_policy_material(&release)?,
     };
     if executable_digest.trim().is_empty() {
@@ -440,19 +440,20 @@ fn run_protected_runtime_fixture(
     definition.replica.instance.storage_fingerprint =
         directory_fingerprint(&rdir).map_err(|error| error.to_string())?;
     let state_root = blake3_hex(&serde_cbor::to_vec(&world.snapshot()).map_err(|e| e.to_string())?);
-    let bootstrap = crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialNodeBootstrapV1 {
-        height: world.state().time,
-        consensus_block_hash: fixtures::h(81),
-        execution_block_hash: fixtures::h(82),
-        execution_state_root: state_root,
-    };
+    let bootstrap =
+        oasis7_chain_execution_bridge::execution_bridge::formal_initial::InitialNodeBootstrapV1 {
+            height: world.state().time,
+            consensus_block_hash: fixtures::h(81),
+            execution_block_hash: fixtures::h(82),
+            execution_state_root: state_root,
+        };
     let closure = if let Some(executable) = &shipping_executable {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::from_existing_world_for_test_executable(&world, &identity, &release, bootstrap, executable)?
+        oasis7_chain_execution_bridge::execution_bridge::formal_initial::InitialWorldClosure::from_existing_world_for_test_executable(&world, &identity, &release, bootstrap, executable)?
     } else if genesis_mode {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::
+        oasis7_chain_execution_bridge::execution_bridge::formal_initial::InitialWorldClosure::
             from_genesis_world_with_node_bootstrap(&world, &identity, &release, bootstrap)?
     } else {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::
+        oasis7_chain_execution_bridge::execution_bridge::formal_initial::InitialWorldClosure::
             from_existing_world_with_node_bootstrap(&world, &identity, &release, bootstrap)?
     };
     let body = closure.activation_body(definition, recovery.clone())?;

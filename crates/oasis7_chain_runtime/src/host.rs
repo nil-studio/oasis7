@@ -48,10 +48,6 @@ pub(crate) use crate::feedback_submit_api::{
     ChainFeedbackSubmitResponse, FeedbackSubmitSigner, build_feedback_create_request,
     extract_http_json_body, parse_feedback_submit_request, write_feedback_submit_error,
 };
-#[cfg(all(test, unix))]
-pub(crate) use crate::formal_bft_read_cli::{
-    run_until_shutdown as run_formal_bft_read_cli_until_shutdown, tests::install_handoff_for_test,
-};
 pub(crate) use crate::p2p_status::{
     applied_runtime_user_mode_label, build_live_node_network_policy_recommendation,
     build_node_network_policy,

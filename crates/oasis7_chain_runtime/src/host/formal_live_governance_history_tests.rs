@@ -1,6 +1,6 @@
 //! Real signed profile-v2 archives consumed through the production exact resolver.
 use super::*;
-use crate::execution_bridge_real_tests::real_execution_bridge::governance_authorization_tests as governance;
+use crate::formal_live_governance_test_fixture as governance;
 use crate::formal_live_service::FormalLiveHistoryResolver;
 use crate::formal_read_fixtures as fixtures;
 use oasis7_distfs::controlled_authority::formal::business_index::BusinessIndexNodeReader;

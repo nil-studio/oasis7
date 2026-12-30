@@ -74,6 +74,15 @@
         "elapsed_ms": 2833
       },
       {
+        "package": "oasis7_chain_execution_bridge",
+        "target_kind": "lib",
+        "target_name": "oasis7_chain_execution_bridge",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 170000
+      },
+      {
         "package": "oasis7_chain_host_services",
         "target_kind": "lib",
         "target_name": "oasis7_chain_host_services",
@@ -102,21 +111,21 @@
       },
       {
         "package": "oasis7_chain_runtime",
-        "target_kind": "test",
-        "target_name": "host_cli_and_peer_record",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 8500
-      },
-      {
-        "package": "oasis7_chain_runtime",
         "target_kind": "lib",
         "target_name": "oasis7_chain_runtime",
         "variant": "required",
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 339785
+      },
+      {
+        "package": "oasis7_chain_runtime",
+        "target_kind": "test",
+        "target_name": "host_cli_and_peer_record",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8500
       },
       {
         "package": "oasis7_chain_runtime",
@@ -371,6 +380,15 @@
         "elapsed_ms": 42
       },
       {
+        "package": "oasis7_game_client_dev_test",
+        "target_kind": "lib",
+        "target_name": "oasis7_game_client_dev_test",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8500
+      },
+      {
         "package": "oasis7_game_client_formal",
         "target_kind": "lib",
         "target_name": "oasis7_game_client_formal",
@@ -396,15 +414,6 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 6500
-      },
-      {
-        "package": "oasis7_game_client_dev_test",
-        "target_kind": "lib",
-        "target_name": "oasis7_game_client_dev_test",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 8500
       },
       {
         "package": "oasis7_game_client_sdk",

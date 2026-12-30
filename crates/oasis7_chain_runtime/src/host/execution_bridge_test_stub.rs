@@ -1,8 +1,8 @@
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::controlled_live;
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::formal_package;
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::world_service_read;
+pub(crate) use oasis7_chain_execution_bridge::execution_bridge::controlled_live;
+pub(crate) use oasis7_chain_execution_bridge::execution_bridge::formal_package;
+pub(crate) use oasis7_chain_execution_bridge::execution_bridge::world_service_read;
 #[cfg(unix)]
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::{
+pub(crate) use oasis7_chain_execution_bridge::execution_bridge::{
     formal_durable_set_arm, formal_node_hook, formal_writer,
 };
 use std::path::Path;
@@ -11,8 +11,8 @@ use oasis7_node::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExe
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::{ReleaseSecurityPolicy, World as RuntimeWorld};
 
-pub use super::execution_bridge_real_tests::real_execution_bridge::ExecutionCheckpointStatusEvidence;
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::driver_observability::{
+pub use oasis7_chain_execution_bridge::execution_bridge::ExecutionCheckpointStatusEvidence;
+pub(crate) use oasis7_chain_execution_bridge::execution_bridge::driver_observability::{
     ExecutionBridgeCommitTimingSnapshot, record_execution_bridge_module_tick_routing_metrics,
     reset_execution_bridge_commit_timing_for_tests, snapshot_execution_bridge_commit_timing,
     snapshot_execution_bridge_module_tick_routing_metrics,
@@ -21,7 +21,7 @@ pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::driver
 pub(crate) fn load_latest_execution_checkpoint_status_evidence(
     execution_records_dir: &Path,
 ) -> Result<Option<ExecutionCheckpointStatusEvidence>, String> {
-    super::execution_bridge_real_tests::real_execution_bridge::load_latest_execution_checkpoint_status_evidence(
+    oasis7_chain_execution_bridge::execution_bridge::load_latest_execution_checkpoint_status_evidence(
         execution_records_dir,
     )
 }

@@ -2,9 +2,9 @@
 //! All execution writes go to a caller-owned, initially absent scratch directory.
 #[cfg(not(test))]
 use super::execution_bridge as bridge;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-use super::execution_bridge_real_tests::real_execution_bridge as bridge;
 use ed25519_dalek::{Signature, VerifyingKey};
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+use oasis7_chain_execution_bridge::execution_bridge as bridge;
 use oasis7_node::{NodeConsensusAction, NodeExecutionCommitContext, NodeExecutionHook};
 use oasis7_runtime::{LocalCasStore, ReleaseSecurityPolicy, blake3_hex};
 use oasis7_world_service::CommitRef;

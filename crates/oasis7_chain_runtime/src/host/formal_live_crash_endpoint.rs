@@ -17,7 +17,7 @@ impl CrashBoundaryFormalEndpoint {
 }
 impl FormalDurabilityEndpoint for CrashBoundaryFormalEndpoint {
     fn release_published_closure(&mut self, digest: &str) -> Result<(), FormalError> {
-        use crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary as boundary;
+        use oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary as boundary;
         let phase = std::env::var("OASIS7_FORMAL_TEST_CRASH_PHASE").unwrap_or_default();
         if self.role == EndpointRole::Replica
             && matches!(
@@ -72,7 +72,7 @@ impl FormalDurabilityEndpoint for CrashBoundaryFormalEndpoint {
         oasis7_distfs::controlled_authority::formal::coordinator::FormalPublishedClosureReceiptV1,
         FormalError,
     > {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::forbid_release_reverification(digest).map_err(FormalError::Invalid)?;
+        oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::forbid_release_reverification(digest).map_err(FormalError::Invalid)?;
         self.inner.verify_published_closure(request, digest)
     }
     fn install_recovery_frozen(
@@ -107,7 +107,7 @@ impl FormalDurabilityEndpoint for CrashBoundaryFormalEndpoint {
     ) -> Result<FormalPrepareReceiptV1, FormalError> {
         let receipt = self.inner.prepare(candidate)?;
         if self.role == EndpointRole::Replica {
-            crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::stop_after("replica_prepared")
+            oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::stop_after("replica_prepared")
                 .map_err(FormalError::Invalid)?;
         }
         Ok(receipt)
@@ -132,7 +132,7 @@ impl FormalDurabilityEndpoint for CrashBoundaryFormalEndpoint {
     ) -> Result<FormalHeadRefV1, FormalError> {
         let head = self.inner.publish_qualified(proof)?;
         if self.role == EndpointRole::Primary {
-            crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::stop_after("primary_published")
+            oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::stop_after("primary_published")
                 .map_err(FormalError::Invalid)?;
         }
         Ok(head)

@@ -394,7 +394,7 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
     )?;
     drop(case.runtime);
     if let Some((_, _, block_hash)) = &saved_original {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::reset_execution_attempts(block_hash);
+        oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::reset_execution_attempts(block_hash);
     }
     let mut reopened = FormalLiveRuntime::open_with_native_history(&case.runtime_config)?;
     // Observe the first natural recovery publication through a finite barrier.
@@ -534,7 +534,7 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         return Err("C06 recovery changed the already committed original result".into());
     }
     if let Some((position, record_id, _)) = &saved_original {
-        let attempts = crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::execution_attempts();
+        let attempts = oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::execution_attempts();
         if committed.position != *position
             || committed.execution_block_hash != *record_id
             || attempts != 0

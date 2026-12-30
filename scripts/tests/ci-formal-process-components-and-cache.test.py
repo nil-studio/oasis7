@@ -66,7 +66,7 @@ class Coverage(unittest.TestCase):
         suites = artifacts.resolve_suites(self.config, self.binaries)
         cases = [(e['binary'], e['name']) for entries in suites.values() for e in entries if 'binary' in e]
         self.assertEqual(len(cases), len(set(cases)))
-        self.assertEqual(sum(e.get('ignored', False) for entries in suites.values() for e in entries), 29)
+        self.assertEqual(sum(e.get('ignored', False) for entries in suites.values() for e in entries), 30)
         self.assertEqual(sum('script' in e for entries in suites.values() for e in entries), 1)
 
     def test_formal_shell_cases_use_migrated_test_paths(self):
@@ -144,8 +144,8 @@ class Coverage(unittest.TestCase):
         scope = json.loads((HERE / 'ci-required-scope.json').read_text())
         deferred = scope['formal_deferred_ordinary_cases']
         self.assertEqual(scope['formal_full_profiles_only_version'], 1)
-        self.assertEqual(set(deferred), {'runtime-tests'})
-        self.assertEqual(len(deferred['runtime-tests']), 3)
+        self.assertEqual(set(deferred), {'execution-bridge-tests'})
+        self.assertEqual(len(deferred['execution-bridge-tests']), 3)
         suites = artifacts.resolve_suites(self.config, self.binaries)
         shards = artifacts.resolve_shards(self.config, suites)
         for binary, names in deferred.items():
@@ -186,7 +186,7 @@ class Coverage(unittest.TestCase):
                 suites = artifacts.resolve_suites(artifacts.formal_configuration(), binaries)
                 self.assertIn(old, suites['world-history'])
                 self.assertIn(added, suites['runtime-protocol'])
-                self.assertEqual(sum(entry.get('ignored', False) for cases in suites.values() for entry in cases), 30)
+                self.assertEqual(sum(entry.get('ignored', False) for cases in suites.values() for entry in cases), 31)
 
     def test_candidate_cannot_relabel_formal_case_or_move_it_to_an_unplanned_shard(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -245,7 +245,7 @@ class FormalBuildComponents(unittest.TestCase):
         required = ['test_tier_required']
         formal = ['test_tier_required', 'ci_formal_required_features']
         original = [
-            ('formal-required', ['test', '-p', 'oasis7_chain_entry', '-p', 'oasis7_chain_runtime',
+            ('formal-required', ['test', '-p', 'oasis7_chain_entry', '-p', 'oasis7_chain_runtime', '-p', 'oasis7_chain_execution_bridge',
                 '--lib', '--bins', '--features', ','.join(formal), '--no-run'], formal),
             ('runtime', ['build', '-p', 'oasis7_chain_entry', '--bin', 'oasis7_chain_runtime',
                 '--features', 'test_tier_required'], required),

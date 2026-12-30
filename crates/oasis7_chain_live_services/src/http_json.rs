@@ -250,6 +250,233 @@ pub fn write_json_response(
     Ok(())
 }
 
+
+pub mod formal_http_wire {
+    use serde::de::DeserializeOwned;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::{Duration, Instant};
+
+    pub const MAX_REQUEST_BODY: usize = 256 * 1024;
+    const MAX_HTTP_HEADER: usize = 8 * 1024;
+    const MAX_HTTP_REPLY: usize = 8 * 1024 * 1024;
+    const HTTP_CONNECTION_TIMEOUT: Duration = Duration::from_secs(2);
+
+    pub fn parse_strict<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
+        if body.is_empty() || body.len() > MAX_REQUEST_BODY {
+            return Err("request body is empty or exceeds the 256 KiB bound".into());
+        }
+        let mut decoder = serde_json::Deserializer::from_slice(body);
+        let mut ignored = false;
+        let request =
+            serde_ignored::deserialize(&mut decoder, super::mark_ignored_field(&mut ignored))
+                .map_err(|_| "invalid JSON request".to_owned())?;
+        decoder
+            .end()
+            .map_err(|_| "invalid trailing JSON request data".to_owned())?;
+        if ignored {
+            return Err("unsupported request field".into());
+        }
+        Ok(request)
+    }
+
+    pub fn read_http_request(
+        stream: &mut TcpStream,
+        deadline: Instant,
+    ) -> Result<(String, String, Vec<u8>), String> {
+        let mut bytes = Vec::with_capacity(4096);
+        let mut chunk = [0u8; 4096];
+        loop {
+            let count = read_before_deadline(stream, &mut chunk, deadline)
+                .map_err(|error| format!("HTTP read: {error}"))?;
+            if count == 0 {
+                return Err("HTTP request ended before complete headers/body".into());
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+            let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") else {
+                if bytes.len() > MAX_HTTP_HEADER {
+                    return Err("HTTP headers exceed bound".into());
+                }
+                continue;
+            };
+            if header_end > MAX_HTTP_HEADER {
+                return Err("HTTP headers exceed bound".into());
+            }
+            let (method, path, content_length) = parse_http_headers(&bytes[..header_end])?;
+            if content_length > MAX_REQUEST_BODY {
+                return Err("HTTP body exceeds bound".into());
+            }
+            let body_start = header_end + 4;
+            let total = body_start
+                .checked_add(content_length)
+                .ok_or("HTTP length overflow")?;
+            if bytes.len() > total {
+                return Err("HTTP pipelining is unsupported".into());
+            }
+            while bytes.len() < total {
+                let count = read_before_deadline(stream, &mut chunk, deadline)
+                    .map_err(|error| format!("HTTP body read: {error}"))?;
+                if count == 0 {
+                    return Err("HTTP body truncated".into());
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+                if bytes.len() > total {
+                    return Err("HTTP pipelining is unsupported".into());
+                }
+            }
+            return Ok((method, path, bytes[body_start..total].to_vec()));
+        }
+    }
+
+    fn read_before_deadline(
+        stream: &mut TcpStream,
+        buffer: &mut [u8],
+        deadline: Instant,
+    ) -> std::io::Result<usize> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "HTTP connection deadline expired",
+            ));
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        stream.read(buffer)
+    }
+
+    fn parse_http_headers(header: &[u8]) -> Result<(String, String, usize), String> {
+        let header = std::str::from_utf8(header).map_err(|_| "HTTP headers are not UTF-8")?;
+        let mut lines = header.split("\r\n");
+        let request_line = lines.next().ok_or("HTTP request line missing")?;
+        if request_line.bytes().any(|byte| byte.is_ascii_control()) {
+            return Err("unsupported HTTP request line".into());
+        }
+        let mut request = request_line.split(' ');
+        let method = request.next().ok_or("HTTP method missing")?;
+        let path = request.next().ok_or("HTTP path missing")?;
+        let version = request.next().ok_or("HTTP version missing")?;
+        if method.is_empty()
+            || path.is_empty()
+            || request.next().is_some()
+            || !matches!(version, "HTTP/1.0" | "HTTP/1.1")
+            || path.contains('?')
+            || path.contains('#')
+        {
+            return Err("unsupported HTTP request line".into());
+        }
+        let mut content_length = None;
+        for line in lines {
+            let (name, value) = line.split_once(':').ok_or("malformed HTTP header")?;
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+                || !value
+                    .bytes()
+                    .all(|b| b == b'\t' || (b >= 0x20 && b != 0x7f))
+            {
+                return Err("malformed HTTP header field".into());
+            }
+            if name.eq_ignore_ascii_case("expect") {
+                return Err("HTTP expect header is unsupported".into());
+            }
+            if name.eq_ignore_ascii_case("transfer-encoding") {
+                return Err("transfer encoding is unsupported".into());
+            }
+            if name.eq_ignore_ascii_case("content-length") {
+                if content_length.is_some() {
+                    return Err("duplicate HTTP content length".into());
+                }
+                let decimal = value.trim_matches(|ch: char| ch == ' ' || ch == '\t');
+                if decimal.is_empty() || !decimal.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err("invalid HTTP content length".into());
+                }
+                content_length = Some(
+                    decimal
+                        .parse::<usize>()
+                        .map_err(|_| "invalid HTTP content length")?,
+                );
+            }
+        }
+        let length = content_length.unwrap_or(0);
+        if method == "POST" && content_length.is_none() {
+            return Err("POST requires content length".into());
+        }
+        if method == "GET" && length != 0 {
+            return Err("GET body is unsupported".into());
+        }
+        Ok((method.to_owned(), path.to_owned(), length))
+    }
+
+    pub fn write_http_reply(
+        stream: &mut TcpStream,
+        status: u16,
+        body: &[u8],
+    ) -> Result<(), String> {
+        write_http_reply_until(stream, status, body, Instant::now() + HTTP_CONNECTION_TIMEOUT)
+    }
+
+    fn write_http_reply_until(
+        stream: &mut TcpStream,
+        status: u16,
+        body: &[u8],
+        deadline: Instant,
+    ) -> Result<(), String> {
+        if body.len() > MAX_HTTP_REPLY {
+            return Err("HTTP response exceeds bound".into());
+        }
+        let reason = match status {
+            200 => "OK",
+            400 => "Bad Request",
+            403 => "Forbidden",
+            404 => "Not Found",
+            408 => "Request Timeout",
+            410 => "Gone",
+            503 => "Service Unavailable",
+            _ => "Internal Server Error",
+        };
+        let header = format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        write_http_bytes_until(stream, header.as_bytes(), deadline)?;
+        write_http_bytes_until(stream, body, deadline)
+    }
+
+    fn write_http_bytes_until(
+        stream: &mut TcpStream,
+        mut bytes: &[u8],
+        deadline: Instant,
+    ) -> Result<(), String> {
+        while !bytes.is_empty() {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|duration| !duration.is_zero())
+                .ok_or("HTTP absolute response deadline expired")?;
+            stream
+                .set_write_timeout(Some(remaining))
+                .map_err(|error| format!("HTTP write timeout: {error}"))?;
+            let chunk_len = bytes.len().min(64 * 1024);
+            match stream.write(&bytes[..chunk_len]) {
+                Ok(0) => return Err("HTTP peer closed during response".into()),
+                Ok(written) => bytes = &bytes[written..],
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(format!("HTTP write: {error}")),
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -117,7 +117,7 @@ fn assert_signed_source_mismatch_preserves_world(options: &Options, original: &[
                 include_bytes!("preview_world_init_provider.rs").as_slice(),
                 starter,
                 include_bytes!("local_provider_setup.rs").as_slice(),
-                include_bytes!("execution_bridge/world_service_read.rs").as_slice(),
+                include_bytes!("../../../oasis7_chain_execution_bridge/src/host/execution_bridge/world_service_read.rs").as_slice(),
             ]
             .concat(),
         )
