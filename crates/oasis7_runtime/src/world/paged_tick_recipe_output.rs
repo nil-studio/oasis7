@@ -5,7 +5,10 @@ use crate::{
     ProductValidationAttemptV1, ProductValidationDeliveryCursor, ProductValidationReceiptV1, World,
     WorldError,
     world::{
-        economy_product_validation::ValidationRecovery, effect_event_stage::StageError,
+        economy_product_validation::{
+            ValidationOutput, ValidationPath, ValidationRecovery, product_validation_seed,
+        },
+        effect_event_stage::StageError,
         paid_diagnostic,
     },
 };
@@ -135,55 +138,45 @@ where
             .and_then(|n| n.checked_add(32))
             .ok_or_else(invalid)?;
         ctx.charge_work(3, identity as u64)?;
-        if receipt.is_some_and(|r| r.requester_agent_id != *actor || r.stack != *stack) {
-            return Err(conflict(
-                format_args!(
-                    "product validation receipt conflicts with job: job_id={id} index={key:?}"
-                ),
-                maximum,
-                ctx,
-            )?);
-        }
-        let attempts = self.products.attempts(state, id, ctx)?;
-        let attempt = attempts.iter().find(|row| row.validation_index == key);
-        let width = identity
-            .checked_add(receipt.map_or(0, |r| r.module_id.len()))
-            .ok_or_else(invalid)?;
-        ctx.charge_work(4, width as u64)?;
-        if attempt.is_some_and(|a| {
-            a.requester_agent_id != *actor
-                || a.stack != *stack
-                || receipt.is_some_and(|r| a.module_id != r.module_id)
-        }) {
-            return Err(conflict(
-                format_args!(
-                    "product validation attempt conflicts with job or receipt: job_id={id} index={key:?}"
-                ),
-                maximum,
-                ctx,
-            )?);
-        }
-        if let Some(receipt) = receipt {
-            ctx.charge_work(1, stack.kind.len() as u64)?;
-            if !World::product_validation_decision_matches_stack(&receipt.decision, stack) {
-                return Ok(Validation::Rejected(receipt));
-            }
-            if self.products.already_delivered((id, index as u32), ctx)? {
-                return Ok(Validation::Resume(
-                    receipt,
+        let output = ValidationOutput {
+            job_id: id,
+            index: key,
+            actor,
+            stack,
+        };
+        let path = output.inspect(
+            ctx,
+            receipt,
+            |ctx| {
+                let attempts = self.products.attempts(state, id, ctx)?;
+                let attempt = attempts.iter().find(|row| row.validation_index == key);
+                let width = identity
+                    .checked_add(receipt.map_or(0, |r| r.module_id.len()))
+                    .ok_or_else(invalid)?;
+                ctx.charge_work(4, width as u64)?;
+                Ok(attempt)
+            },
+            |ctx| {
+                ctx.charge_work(1, stack.kind.len() as u64)?;
+                Ok(())
+            },
+            |ctx, msg| conflict(msg, maximum, ctx),
+        )?;
+        match path {
+            ValidationPath::Resume(receipt) => {
+                let progress = if self.products.already_delivered((id, index as u32), ctx)? {
                     ValidationRecovery {
                         routes: [None, None],
                         delivered: true,
-                    },
-                ));
+                    }
+                } else {
+                    recovery(self.base, receipt, cursor, maximum, ctx)?
+                };
+                return Ok(Validation::Resume(receipt, progress));
             }
-            return Ok(Validation::Resume(
-                receipt,
-                recovery(self.base, receipt, cursor, maximum, ctx)?,
-            ));
-        }
-        if let Some(attempt) = attempt {
-            return Ok(Validation::Interrupted(attempt));
+            ValidationPath::Rejected(receipt) => return Ok(Validation::Rejected(receipt)),
+            ValidationPath::Interrupted(attempt) => return Ok(Validation::Interrupted(attempt)),
+            ValidationPath::Fresh => {}
         }
         let Some((module, version)) = self.modules.view().product_validator(&stack.kind, ctx)?
         else {
@@ -192,10 +185,7 @@ where
         Ok(Validation::Invoke {
             module,
             version,
-            seed: id
-                .wrapping_mul(1_000_003)
-                .wrapping_add(index as u64)
-                .wrapping_add(self.clock.time()),
+            seed: product_validation_seed(id, index, self.clock.time()),
         })
     }
 }
@@ -204,17 +194,19 @@ fn conflict<C: FnMut() -> bool>(
     message: std::fmt::Arguments<'_>,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<PagedActionError> {
-    let (reason, fee) = paid_diagnostic::prepare(
+) -> PagedActionError {
+    match paid_diagnostic::prepare(
         message,
         size_of::<WorldError>(),
         maximum,
         "recipe receipt conflict",
         ctx,
-    )?;
-    Ok(StageError::PaidWorld {
-        error: WorldError::ResourceBalanceInvalid { reason },
-        _fee: fee,
+    ) {
+        Ok((reason, fee)) => StageError::PaidWorld {
+            error: WorldError::ResourceBalanceInvalid { reason },
+            _fee: fee,
+        }
+        .into(),
+        Err(error) => error,
     }
-    .into())
 }

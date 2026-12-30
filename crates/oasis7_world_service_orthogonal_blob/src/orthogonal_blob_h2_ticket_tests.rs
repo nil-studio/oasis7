@@ -38,7 +38,6 @@ fn native_h2_presign_upload_and_reconcile_stored_bytes() {
 }
 
 fn check_upload(reset: bool, native: bool) {
-    use std::io::Read;
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -52,17 +51,9 @@ fn check_upload(reset: bool, native: bool) {
     let presign_h2 = |mode: &str| {
         let slot = http.admit_native().unwrap();
         let (profile, mut client) = verified_ring_flight_pair();
-        let (mut socket, mut peer) = tcp_pair();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
+        let (mut socket, mut peer) = timed_tcp_pair(2);
         let mut input = timed(&mut peer);
-        write_flight_fixture_client_hello(&mut client, &mut socket);
-        let pending = SlotHandshake::start(&mut input, &slot, &profile).unwrap();
-        while client.is_handshaking() {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            client.process_new_packets().unwrap();
-        }
+        let pending = start_slot_handshake(&mut client, &mut socket, &mut input, &slot, &profile);
         let mut block = vec![0x83, 0x87];
         field(&mut block, ":authority", "example:443");
         field(
@@ -115,14 +106,7 @@ fn check_upload(reset: bool, native: bool) {
             return None;
         }
         result.unwrap();
-        loop {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            if client.process_new_packets().unwrap().peer_has_closed() {
-                break;
-            }
-        }
-        let mut reply = Vec::new();
-        client.reader().read_to_end(&mut reply).unwrap();
+        let reply = read_tls_until_closed(&mut client, &mut socket);
         assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, hi, lo]);
         let expected = ExpectedStorageReply::new(
             f.provider.identity().clone(),
@@ -175,17 +159,9 @@ fn check_upload(reset: bool, native: bool) {
     ] {
         let slot = http.admit_native().unwrap();
         let (profile, mut client) = verified_ring_flight_pair();
-        let (mut socket, mut peer) = tcp_pair();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
+        let (mut socket, mut peer) = timed_tcp_pair(2);
         let mut input = timed(&mut peer);
-        write_flight_fixture_client_hello(&mut client, &mut socket);
-        let pending = SlotHandshake::start(&mut input, &slot, &profile).unwrap();
-        while client.is_handshaking() {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            client.process_new_packets().unwrap();
-        }
+        let pending = start_slot_handshake(&mut client, &mut socket, &mut input, &slot, &profile);
         let mut supplied = ticket.clone();
         let mut certificate = cert.clone();
         match case {
@@ -248,21 +224,14 @@ fn check_upload(reset: bool, native: bool) {
         if case == "stored" {
             // The original admission is still in scope, including on reset.
             assert_eq!(http.active_headers(), 0);
-            assert_orthogonal_blob_h2_ticket_err(&slot.buffer(1), "slot.buffer(1)");
+            crate::assert_nonempty_err(&slot.buffer(1), "slot.buffer(1)");
             assert_eq!(f.budget.used(), baseline);
             let replacement = http.admit_native().unwrap();
             drop(slot);
             assert_eq!(http.active_headers(), 1);
             drop(replacement);
             assert_eq!(f.store.get(&cid).unwrap(), b"abc");
-            loop {
-                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-                if client.process_new_packets().unwrap().peer_has_closed() {
-                    break;
-                }
-            }
-            let mut reply = Vec::new();
-            client.reader().read_to_end(&mut reply).unwrap();
+            let reply = read_tls_until_closed(&mut client, &mut socket);
             // Server SETTINGS, SETTINGS ACK and connection WINDOW_UPDATE.
             assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 11]);
             if reset {
@@ -315,7 +284,6 @@ fn native_h2_preflight_reuses_route_policy_and_ends_in_headers() {
     use oasis7_client_api::{
         orthogonal_blob_upload::UPLOAD_PATH, orthogonal_control::PRESIGN_PATH,
     };
-    use std::io::Read;
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -341,17 +309,9 @@ fn native_h2_preflight_reuses_route_policy_and_ends_in_headers() {
     ] {
         let slot = http.admit_native().unwrap();
         let (profile, mut client) = verified_ring_flight_pair();
-        let (mut socket, mut peer) = tcp_pair();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
+        let (mut socket, mut peer) = timed_tcp_pair(2);
         let mut input = timed(&mut peer);
-        write_flight_fixture_client_hello(&mut client, &mut socket);
-        let pending = SlotHandshake::start(&mut input, &slot, &profile).unwrap();
-        while client.is_handshaking() {
-            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-            client.process_new_packets().unwrap();
-        }
+        let pending = start_slot_handshake(&mut client, &mut socket, &mut input, &slot, &profile);
         let mut block = vec![0x87];
         field(&mut block, ":method", "OPTIONS");
         field(&mut block, ":authority", "example:443");
@@ -390,14 +350,7 @@ fn native_h2_preflight_reuses_route_policy_and_ends_in_headers() {
         let result = http.serve_h2_data(pending.finish().unwrap(), &syntax, "example:443");
         assert_eq!(result.map_or_else(|s| s, |_| 204), status, "{path} {mode}");
         if status == 204 {
-            loop {
-                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-                if client.process_new_packets().unwrap().peer_has_closed() {
-                    break;
-                }
-            }
-            let mut reply = Vec::new();
-            client.reader().read_to_end(&mut reply).unwrap();
+            let reply = read_tls_until_closed(&mut client, &mut socket);
             let mut headers = b"\x89\x0f\x05\x16https://viewer.example\x0f\x2c\x06Origin".to_vec();
             field(&mut headers, "access-control-allow-methods", method);
             field(&mut headers, "access-control-allow-headers", requested);
@@ -444,7 +397,6 @@ enum Ending {
 fn concurrent_uploads(ending: Ending) {
     let publish = ending == Ending::Publish;
     use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
-    use std::io::Read;
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -533,14 +485,7 @@ fn concurrent_uploads(ending: Ending) {
         for (cid, wire, receipt) in staged {
             let (mut client, mut socket, task) = connect(&wire);
             // SETTINGS + ACK, then connection and stream WINDOW_UPDATE.
-            let mut reply = Vec::new();
-            while reply.len() < 50 {
-                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-                let state = client.process_new_packets().unwrap();
-                let start = reply.len();
-                reply.resize(start + state.plaintext_bytes_to_read(), 0);
-                client.reader().read_exact(&mut reply[start..]).unwrap();
-            }
+            let reply = read_tls_at_least(&mut client, &mut socket, 50);
             assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 10]);
             assert_eq!(&reply[37..], &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 10]);
             held.push((cid.clone(), client, socket, task, receipt));
@@ -548,7 +493,7 @@ fn concurrent_uploads(ending: Ending) {
             assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
             assert!(!f.store.has(&cid).unwrap());
         }
-        assert_orthogonal_blob_h2_ticket_err(
+        crate::assert_nonempty_err(
             &f.budget.reserve_ordinary(1),
             "f.budget.reserve_ordinary(1)",
         );
@@ -557,7 +502,7 @@ fn concurrent_uploads(ending: Ending) {
         with_full_hpack(owner, || {
             assert_eq!(http.active_headers(), 8);
             assert_eq!(f.budget.used(), baseline + 8 * 1024 * 1024);
-            assert_orthogonal_blob_h2_ticket_err(
+            crate::assert_nonempty_err(
                 &f.budget.reserve_ordinary(1),
                 "f.budget.reserve_ordinary(1)",
             );
@@ -585,14 +530,7 @@ fn concurrent_uploads(ending: Ending) {
                 held.pop()
             {
                 if publish {
-                    loop {
-                        assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-                        if client.process_new_packets().unwrap().peer_has_closed() {
-                            break;
-                        }
-                    }
-                    let mut reply = Vec::new();
-                    client.reader().read_to_end(&mut reply).unwrap();
+                    let reply = read_tls_until_closed(&mut client, &mut socket);
                     task.join().unwrap().unwrap();
                     assert_eq!(&reply[..13], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
                     let signed = expected.verify(signed_response(&reply[13..])).unwrap();
@@ -615,10 +553,7 @@ fn concurrent_uploads(ending: Ending) {
                     assert_eq!(task.join().unwrap(), Err(400));
                 } else {
                     drop((client, socket));
-                    assert_orthogonal_blob_h2_ticket_err(
-                        &task.join().unwrap(),
-                        "task.join().unwrap()",
-                    );
+                    crate::assert_nonempty_err(&task.join().unwrap(), "task.join().unwrap()");
                 }
                 assert_eq!(http.active_headers(), 8);
                 assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
@@ -641,7 +576,6 @@ fn with_full_hpack<C: crate::orthogonal_blob::CurrentWorld + Sync>(
     owner: &crate::orthogonal_blob_data_http::data_socket::NativeDataSockets<'_, '_, C>,
     finish_transfers: impl FnOnce(),
 ) {
-    use std::io::Read;
     const TABLE: usize = bounded_h2::unbuffered::HPACK_DYNAMIC_TABLE_BYTES;
     assert_eq!(owner.table_balance().0, 8 * TABLE);
     std::thread::scope(|scope| {
@@ -663,14 +597,7 @@ fn with_full_hpack<C: crate::orthogonal_blob::CurrentWorld + Sync>(
             while client.wants_write() {
                 assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
             }
-            let mut reply = Vec::new();
-            while reply.len() < 24 + ping.len() {
-                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-                let state = client.process_new_packets().unwrap();
-                let start = reply.len();
-                reply.resize(start + state.plaintext_bytes_to_read(), 0);
-                client.reader().read_exact(&mut reply[start..]).unwrap();
-            }
+            let reply = read_tls_at_least(&mut client, &mut socket, 24 + ping.len());
             ping[4] = 1;
             assert_eq!(&reply[24..], &ping);
             assert_eq!(owner.table_balance().0, (7 - index) * TABLE);
@@ -684,22 +611,8 @@ fn with_full_hpack<C: crate::orthogonal_blob::CurrentWorld + Sync>(
         assert_eq!(owner.table_balance(), (0, 0));
         while let Some((client, socket, task)) = held.pop() {
             drop((client, socket));
-            assert_orthogonal_blob_h2_ticket_err(&task.join().unwrap(), "task.join().unwrap()");
+            crate::assert_nonempty_err(&task.join().unwrap(), "task.join().unwrap()");
             assert_eq!(owner.table_balance(), ((8 - held.len()) * TABLE, 0));
         }
     });
-}
-
-#[allow(dead_code)]
-fn assert_orthogonal_blob_h2_ticket_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: &str,
-) {
-    let Err(err) = result else {
-        panic!("expected orthogonal blob H2 ticket rejection ({context}), got Ok");
-    };
-    assert!(
-        !format!("{err:?}").is_empty(),
-        "{context}: empty error debug"
-    );
 }

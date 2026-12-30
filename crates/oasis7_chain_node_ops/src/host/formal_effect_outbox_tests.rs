@@ -161,7 +161,7 @@ fn formal_effect_outbox_deduplicates_exact_and_rejects_conflicting_identity_in_o
     assert_eq!(obligations.len(), 1, "exact duplicate is observed once");
     let mut conflicting = first;
     conflicting.params["payload"]["text"] = JsonValue::from("changed");
-    assert_formal_effect_outbox_err(
+    crate::assert_nonempty_err(
         &append_intent(
             &world,
             &commit,
@@ -207,7 +207,7 @@ fn formal_effect_qualified_obligation_source_marker_binds_all_dispatch_fields() 
         .expect("explicit unit-layer source fixture");
     validate_qualified_effect_obligation(&qualified).unwrap();
     qualified.target_id = "changed.target".into();
-    assert_formal_effect_outbox_err(
+    crate::assert_nonempty_err(
         &validate_qualified_effect_obligation(&qualified),
         "validate_qualified_effect_obligation(&qualified)",
     );
@@ -228,7 +228,7 @@ fn formal_effect_qualified_private_seal_rejects_rewritten_intent_and_recomputed_
         validate_effect_obligation_binding(&EffectObligationBindingV1::from_qualified(&qualified))
             .is_ok()
     );
-    assert_formal_effect_outbox_err(
+    crate::assert_nonempty_err(
         &validate_qualified_effect_obligation(&qualified),
         "validate_qualified_effect_obligation(&qualified)",
     );
@@ -256,7 +256,7 @@ fn formal_effect_whole_outbox_seal_binds_empty_cut_finalizer_and_obligation_list
 
     source_commit.finalizing_authority_id = "rewritten-finalizer".into();
     outbox.commit = source_commit;
-    assert_formal_effect_outbox_err(
+    crate::assert_nonempty_err(
         &validate_qualified_effect_outbox(&outbox),
         "validate_qualified_effect_outbox(&outbox)",
     );
@@ -285,24 +285,8 @@ fn formal_effect_whole_outbox_seal_binds_empty_cut_finalizer_and_obligation_list
     .unwrap();
     validate_qualified_effect_outbox(&sealed).unwrap();
     sealed.obligations.clear();
-    assert_formal_effect_outbox_err(
+    crate::assert_nonempty_err(
         &validate_qualified_effect_outbox(&sealed),
         "validate_qualified_effect_outbox(&sealed)",
     );
-}
-
-fn assert_formal_effect_outbox_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

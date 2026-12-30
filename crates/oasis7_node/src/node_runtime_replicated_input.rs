@@ -99,7 +99,7 @@ pub(super) fn bind_pending_replicated_execution_inputs(
     // Stage the one reserved input before changing its original allocation.
     // The shared binder reads the original without cloning its payload.
     // Retain the existing temporary reservation conservatively; the legacy
-    // codec scratch and complete physical owner remain follow-ups (#8337).
+    // codec scratch and complete physical owner remain separate follow-ups.
     let mut replacement = None;
     let mut found_reserved = false;
     for (index, action) in pending.iter().enumerate() {

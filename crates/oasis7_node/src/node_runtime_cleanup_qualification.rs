@@ -1,4 +1,4 @@
-//! Dark #8337. Qualify a borrowed original without issuing a queue permit.
+//! Qualify a borrowed original without issuing a queue permit.
 use super::{
     CanonicalCborAllocator, CanonicalCborWorkV1, DecodeError, MemoryReservation, NodeRuntime,
     RefCell, ReservedValue, Work, WorkError,
