@@ -40,7 +40,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   let status = { phase: "unprepared", ready: false, code: null, fence: null };
   let codec, client, recovery, runner, credential, credentialRevision, runGeneration, operationController;
   let preparing = false, starting = null, disposed = false, generation = 0;
-  let playerPermit = null, formalModelPermit = null;
+  let playerPermit = null, formalModelPermit = null, recoveryTarget = null;
   let lastWall = now();
   const notify = () => { for (const listener of listeners) listener(); };
   const publish = (value) => { status = { ...status, ...(Object.hasOwn(value, "code") ? { diagnostic: undefined } : {}), ...value }; notify(); };
@@ -86,7 +86,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   }
   function stop(code = "stopped") {
     const stoppedGeneration = ++generation;
-    operationController?.abort(); preparing = false; starting = null; runGeneration = null; playerPermit = null; formalModelPermit = null;
+    operationController?.abort(); preparing = false; starting = null; runGeneration = null; playerPermit = null; formalModelPermit = null; recoveryTarget = null;
     runner?.stop(code); credential = null; credentialRevision = undefined;
     void modelSession?.stop().catch(() => {
       if (generation === stoppedGeneration && !disposed) publish({ code: "storage_write_failed" });
@@ -128,7 +128,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       if (formalOnly && typeof observed.formalSetup !== "boolean") fail("participant_discovery_mismatch");
       if (observed.readOnly) {
         // The ordinary recovery journal can itself dispatch private operations.
-        client = null; recovery = null; runner = null;
+        client = null; recovery = null; runner = null; recoveryTarget = null;
         if (!inspectOnly) fail("game_protocol_unavailable");
         publish({ phase: "inspected", ready: false, code: "game_protocol_unavailable", fence: observed.fence, goal: null });
         return { ...status };
@@ -136,6 +136,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       let localRecovery = recoveryFactory({ scope: { ...scope, taskId: observed.fence.task_id, fence: observed.fence } });
       let localClient = clientFactory({ ...dependencies, taskId: observed.fence.task_id, recovery: localRecovery });
       await localClient.recover(); checked();
+      recoveryTarget = { scope, taskId: observed.fence.task_id, fence: observed.fence, executorSigner };
       // A committed prefix is not an unknown request. Explicit Start may retire
       // its original Context after expiry; read-only inspection never does so.
       const unknown = await localRecovery.hasUnresolved(); checked();
@@ -172,6 +173,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       registrationAllowed = false;
       // Registration changes the fence but keeps the durable recovery bucket.
       localRecovery = recoveryFactory({ scope: { ...scope, taskId: current.fence.task_id, fence: current.fence } });
+      recoveryTarget = { scope, taskId: current.fence.task_id, fence: current.fence, executorSigner };
       let localRunner;
       const runtimePermit = async (effect) => {
         checked();
@@ -365,13 +367,35 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         sequence: journal.operations.filter((entry) => entry.original.kind === "prepare" && entry.original.runBudget.previewPermitId).length }));
     },
     async recover() {
-      assertCurrent(); if (!client || operationController?.signal.aborted) fail("task_scope_required");
-      if (starting === generation || runner?.state().phase === "running") fail("already_running");
-      const expected = generation, controller = operationController, originalClient = client, originalRecovery = recovery;
-      await originalClient.recover(); check(expected, controller);
-      const unknown = await originalRecovery.hasUnresolved(); check(expected, controller);
-      publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, goal: null });
-      return !unknown;
+      assertCurrent();
+      if (preparing || starting === generation || runner?.state().phase === "running") fail("already_running");
+      if (client && recovery && !operationController?.signal.aborted) {
+        const expected = generation, controller = operationController, originalClient = client, originalRecovery = recovery;
+        await originalClient.recover(); check(expected, controller);
+        const unknown = await originalRecovery.hasUnresolved(); check(expected, controller);
+        publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, goal: null });
+        return !unknown;
+      }
+      if (!recoveryTarget || !codec) fail("task_scope_required");
+      const target = recoveryTarget;
+      const controller = new AbortController(); operationController = controller;
+      const expected = ++generation;
+      try {
+        const participant = participantFactory({ config, codec, ownerSigner, accountId, agentId, signal: controller.signal });
+        await participant.prepare(); check(expected, controller);
+        const localRecovery = recoveryFactory({ scope: { ...target.scope, taskId: target.taskId, fence: target.fence } });
+        const localClient = clientFactory({ config, codec, formalOnly, ownerSigner, executorSigner: target.executorSigner,
+          participantProofs: participant.getParticipantProofs, agentId, taskId: target.taskId, recovery: localRecovery,
+          gatewayCall: participant.gatewayCall, signal: controller.signal, beforeEffect: async () => fail("run_confirmation_required") });
+        await localClient.recover(); check(expected, controller);
+        const unknown = await localRecovery.hasUnresolved(); check(expected, controller);
+        client = localClient; recovery = localRecovery; runner = null;
+        publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, fence: target.fence, goal: null });
+        return !unknown;
+      } catch (error) {
+        controller.abort();
+        throw error;
+      }
     },
     async forget() { stop(); return modelSession?.forget?.(); },
     async logout() { stop(); return modelSession?.logout(); },
