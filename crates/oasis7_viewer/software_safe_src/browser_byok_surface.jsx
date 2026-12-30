@@ -75,9 +75,10 @@ export function BrowserByokSurface(props) {
   };
   const showFailure = (failure, operation) => setError(diagnosticMessage(failure, operation));
   function refresh() {
+    const previousPhase = state()?.phase;
     const value = driver()?.snapshot(); setState(value || null);
     if (value?.code && !["original_action_committed", "original_action_rejected", "original_action_expired"].includes(value.code)) showFailure(value, "game_session");
-    else if (!value?.code) setError("");
+    else if (value?.code === null && previousPhase !== value?.phase && ["inspected", "ready"].includes(value?.phase)) setError("");
   }
   const ownerKey = (owner) => owner?.identityId || owner?.publicKey || "";
   const trustKey = (trusted) => JSON.stringify(trusted || null);
