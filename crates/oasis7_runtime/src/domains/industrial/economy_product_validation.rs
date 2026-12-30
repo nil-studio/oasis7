@@ -12,67 +12,79 @@ pub(crate) struct ValidationRecovery {
     pub(crate) delivered: bool,
 }
 
+/// The host supplies the current rows. The paged host must not fetch an
+/// attempt before the receipt identity has been checked.
+pub(crate) struct ValidationOutput<'a> {
+    pub(crate) job_id: ActionId,
+    pub(crate) index: Option<u32>,
+    pub(crate) actor: &'a str,
+    pub(crate) stack: &'a MaterialStack,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ValidationPath<R, A> {
+    Resume(R),
+    Rejected(R),
+    Interrupted(A),
+    Fresh,
+}
+
+impl ValidationOutput<'_> {
+    pub(crate) fn inspect<'a, C, E>(
+        &self,
+        ctx: &mut C,
+        receipt: Option<&'a ProductValidationReceiptV1>,
+        read_attempt: impl FnOnce(&mut C) -> Result<Option<&'a ProductValidationAttemptV1>, E>,
+        pay_decision: impl FnOnce(&mut C) -> Result<(), E>,
+        conflict: impl FnOnce(&mut C, std::fmt::Arguments<'_>) -> E,
+    ) -> Result<ValidationPath<&'a ProductValidationReceiptV1, &'a ProductValidationAttemptV1>, E>
+    {
+        let id = self.job_id;
+        let key = self.index;
+        if receipt.is_some_and(|r| r.requester_agent_id != self.actor || r.stack != *self.stack) {
+            return Err(conflict(
+                ctx,
+                format_args!(
+                    "product validation receipt conflicts with job: job_id={id} index={key:?}"
+                ),
+            ));
+        }
+        let attempt = read_attempt(ctx)?;
+        if attempt.is_some_and(|a| {
+            a.requester_agent_id != self.actor
+                || a.stack != *self.stack
+                || receipt.is_some_and(|r| a.module_id != r.module_id)
+        }) {
+            return Err(conflict(
+                ctx,
+                format_args!(
+                    "product validation attempt conflicts with job or receipt: job_id={id} index={key:?}"
+                ),
+            ));
+        }
+        if let Some(receipt) = receipt {
+            pay_decision(ctx)?;
+            return Ok(
+                if World::product_validation_decision_matches_stack(&receipt.decision, self.stack) {
+                    ValidationPath::Resume(receipt)
+                } else {
+                    ValidationPath::Rejected(receipt)
+                },
+            );
+        }
+        Ok(attempt.map_or(ValidationPath::Fresh, ValidationPath::Interrupted))
+    }
+}
+
+// The seed uses the full output position, even though the persisted key is u32.
+pub(crate) fn product_validation_seed(job_id: ActionId, index: usize, time: u64) -> u64 {
+    job_id
+        .wrapping_mul(1_000_003)
+        .wrapping_add(index as u64)
+        .wrapping_add(time)
+}
+
 impl World {
-    pub(crate) fn cached_product_validation_decision(
-        &self,
-        job_id: ActionId,
-        validation_index: Option<u32>,
-        requester_agent_id: &str,
-        module_id: &str,
-        stack: &MaterialStack,
-    ) -> Result<Option<ProductValidationDecision>, WorldError> {
-        let Some(receipts) = self.state.product_validation_receipts.get(&job_id) else {
-            return Ok(None);
-        };
-        let Some(receipt) = receipts
-            .iter()
-            .find(|receipt| receipt.validation_index == validation_index)
-        else {
-            return Ok(None);
-        };
-        if receipt.requester_agent_id != requester_agent_id
-            || receipt.module_id != module_id
-            || receipt.stack != *stack
-        {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "product validation retry conflicts with persisted receipt: job_id={job_id} index={validation_index:?}"
-                ),
-            });
-        }
-        Ok(Some(receipt.decision.clone()))
-    }
-
-    pub(crate) fn product_validation_receipt_for_output(
-        &self,
-        job_id: ActionId,
-        validation_index: Option<u32>,
-        requester_agent_id: &str,
-        stack: &MaterialStack,
-    ) -> Result<Option<ProductValidationReceiptV1>, WorldError> {
-        let Some(receipt) = self
-            .state
-            .product_validation_receipts
-            .get(&job_id)
-            .and_then(|receipts| {
-                receipts
-                    .iter()
-                    .find(|receipt| receipt.validation_index == validation_index)
-            })
-            .cloned()
-        else {
-            return Ok(None);
-        };
-        if receipt.requester_agent_id != requester_agent_id || receipt.stack != *stack {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "product validation receipt conflicts with job: job_id={job_id} index={validation_index:?}"
-                ),
-            });
-        }
-        Ok(Some(receipt))
-    }
-
     pub(crate) fn append_missing_product_validation_blocker(
         &mut self,
         job_id: ActionId,
@@ -123,36 +135,62 @@ impl World {
         stack: &MaterialStack,
         sandbox: &mut dyn ModuleSandbox,
         emitted: &mut Vec<WorldEvent>,
-    ) -> Result<Option<bool>, WorldError> {
-        let Some(receipt) = self.product_validation_receipt_for_output(
+    ) -> Result<ValidationPath<(), String>, WorldError> {
+        let output = ValidationOutput {
             job_id,
-            validation_index,
-            requester_agent_id,
+            index: validation_index,
+            actor: requester_agent_id,
             stack,
-        )?
-        else {
-            return Ok(None);
         };
-        self.product_validation_attempt_for_output(
-            job_id,
-            validation_index,
-            requester_agent_id,
-            stack,
-            Some(receipt.module_id.as_str()),
+        let receipt = self
+            .state
+            .product_validation_receipts
+            .get(&job_id)
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|row| row.validation_index == validation_index)
+            });
+        let path = output.inspect(
+            &mut (),
+            receipt,
+            |_| {
+                Ok(self
+                    .state
+                    .product_validation_attempts
+                    .get(&job_id)
+                    .and_then(|rows| {
+                        rows.iter()
+                            .find(|row| row.validation_index == validation_index)
+                    }))
+            },
+            |_| Ok(()),
+            |_, msg| WorldError::ResourceBalanceInvalid {
+                reason: msg.to_string(),
+            },
         )?;
-        if Self::product_validation_decision_matches_stack(&receipt.decision, stack) {
-            self.ensure_product_validation_delivery(&receipt, sandbox)?;
-            return Ok(Some(false));
+        match path {
+            ValidationPath::Resume(receipt) => {
+                // Delivery mutates the journal and can call subscribers.
+                let receipt = receipt.clone();
+                self.ensure_product_validation_delivery(&receipt, sandbox)?;
+                Ok(ValidationPath::Resume(()))
+            }
+            ValidationPath::Rejected(_) => {
+                self.append_missing_product_validation_blocker(
+                    job_id,
+                    requester_agent_id,
+                    factory_id,
+                    recipe_id,
+                    stack,
+                    emitted,
+                )?;
+                Ok(ValidationPath::Rejected(()))
+            }
+            ValidationPath::Interrupted(attempt) => {
+                Ok(ValidationPath::Interrupted(attempt.module_id.clone()))
+            }
+            ValidationPath::Fresh => Ok(ValidationPath::Fresh),
         }
-        self.append_missing_product_validation_blocker(
-            job_id,
-            requester_agent_id,
-            factory_id,
-            recipe_id,
-            stack,
-            emitted,
-        )?;
-        Ok(Some(true))
     }
 
     fn ensure_product_validation_delivery(
@@ -399,38 +437,6 @@ impl World {
             && stack.amount <= decision.stack_limit as i64
     }
 
-    pub(crate) fn product_validation_attempt_for_output(
-        &self,
-        job_id: ActionId,
-        validation_index: Option<u32>,
-        requester_agent_id: &str,
-        stack: &MaterialStack,
-        receipt_module_id: Option<&str>,
-    ) -> Result<Option<ProductValidationAttemptV1>, WorldError> {
-        let attempt = self
-            .state
-            .product_validation_attempts
-            .get(&job_id)
-            .and_then(|attempts| {
-                attempts
-                    .iter()
-                    .find(|attempt| attempt.validation_index == validation_index)
-            })
-            .cloned();
-        if let Some(attempt) = &attempt
-            && (attempt.requester_agent_id != requester_agent_id
-                || receipt_module_id.is_some_and(|module_id| attempt.module_id != module_id)
-                || attempt.stack != *stack)
-        {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "product validation attempt conflicts with job or receipt: job_id={job_id} index={validation_index:?}"
-                ),
-            });
-        }
-        Ok(attempt)
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Validation attempt inputs mirror the persisted product validation event schema."
@@ -579,3 +585,7 @@ mod tests {
         assert!(!world.product_validation_event_was_routed(&validation, 1));
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/industrial_validation_resume_tests.rs"]
+mod industrial_validation_resume_tests;
