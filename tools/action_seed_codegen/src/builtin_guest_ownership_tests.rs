@@ -105,6 +105,24 @@ fn rows(text: &str, label: &str) -> BTreeMap<String, Vec<String>> {
 // Promotion removes the candidate row in the same change as registration.
 const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "market.order_admission",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_runtime/src/domains/module_lifecycle/market_admission.rs",
+    ),
+    (
+        "market.artifact_disposition",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_runtime/src/world/module_actions/release_actions.rs",
+    ),
+    (
+        "currency.treasury_distribution",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/monetary_policy.rs",
+    ),
+    (
         "market.matching",
         "0.1.0",
         "module_market",
