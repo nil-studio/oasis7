@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { PasskeyAccountSurface } from "./viewer_passkey_account_surface.jsx";
 import { accountErrorNotice } from "./viewer_passkey_account_module.js";
 
@@ -107,9 +107,9 @@ describe("hosted account surface", () => {
     const localError = Object.assign(new Error("native_key_invalid"), { code: "native_key_invalid", stage: "本地密钥导入" });
     const localZh = accountErrorNotice(localError, "账号请求", "zh");
     const localEn = accountErrorNotice(localError, "账号请求", "en");
-    expect(localZh).toContain("本地密钥导入：请输入 64 位十六进制公钥和私钥种子。");
+    expect(localZh).toContain("本地密钥导入：请输入各 64 位十六进制的 Ed25519 公钥和私钥种子。");
     expect(localZh).not.toContain("[native_key_invalid]");
-    expect(localEn).toContain("Local key import: Enter 64-character hexadecimal values for both the public key and private seed.");
+    expect(localEn).toContain("Local key import: Enter 64-character hexadecimal values for both the Ed25519 public key and private key seed.");
     expect(localEn).not.toContain("[native_key_invalid]");
   });
 
@@ -161,9 +161,10 @@ describe("hosted account surface", () => {
     const surface = mountPasskeyAccount(root, { client, gateLocale: "zh", locale: "zh" });
 
     try {
-      const createBtn = await screen.findByRole("button", { name: "免邮箱创建账号" });
-      expect(createBtn).toBeEnabled();
-      createBtn.click();
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "免邮箱创建账号" })).toBeEnabled();
+      });
+      screen.getByRole("button", { name: "免邮箱创建账号" }).click();
 
       const cancelPromptBtn = await screen.findByRole("button", { name: "取消通行密钥等待" });
       expect(cancelPromptBtn).toBeEnabled();
@@ -177,8 +178,9 @@ describe("hosted account surface", () => {
       cancelPromptBtnEn.click();
       expect(receivedSignal?.aborted).toBe(true);
 
-      const restoredCreateBtn = await screen.findByRole("button", { name: "Create account without email" });
-      expect(restoredCreateBtn).toBeEnabled();
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Create account without email" })).toBeEnabled();
+      });
       expect(cancelCalls).toHaveLength(1);
       expect(root.querySelector('[role="status"]')?.textContent).toContain("System passkey verification: Passkey verification was cancelled.");
       expect(root.querySelector('[role="status"]')?.textContent).not.toContain("[passkey_cancelled]");
