@@ -22,7 +22,7 @@ const FORMAL_TASK_READ = "/v1/world/formal-task-read";
 const factoryReady = (p) => p.formalFactory === true && p.formalIndustry === true && p.formalSetup === true
  && p.formalNative === true && p.formalSnapshot === true && p.formalContextPrepare === true && p.formalContextLookup === true;
 const terminal = (status) => ["committed", "rejected", "expired"].includes(status);
-export function createBrowserGameClient({ config, codec, ownerSigner, executorSigner, participantProofs, agentId, taskId, recovery, formalOnly = false, fetchImpl = globalThis.fetch, gatewayCall, cryptoImpl = globalThis.crypto, signal, beforeEffect = async () => {}, pendingLookupAttempts = 16, pendingLookupDelayMs = 500 } = {}) {
+export function createBrowserGameClient({ config, codec, ownerSigner, executorSigner, participantProofs, agentId, taskId, recovery, formalOnly = false, fetchImpl = globalThis.fetch, gatewayCall, cryptoImpl = globalThis.crypto, signal, beforeEffect = async () => {}, pendingLookupAttempts = 45, pendingLookupDelayMs = 1000 } = {}) {
  if (config?.endpoint !== "/api/public/hosted-account/v2" || !/^[a-f0-9]{64}$/.test(config?.servicePublicKey ?? "") || !config?.world?.world_id || !config?.world?.genesis_digest || !agentId || !codec || !ownerSigner || !executorSigner || !recovery) fail("game_configuration_invalid");
  const world = copy(config.world), serviceKey = config.servicePublicKey;
  let boundFence = null;
