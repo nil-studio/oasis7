@@ -6,6 +6,7 @@ use crate::{
     DomainEvent, EconomicContractFulfillmentKind, EconomicContractState, EconomicContractStatus,
 };
 use oasis7_wasm_abi::ModuleOutput;
+use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MODULE_ID: &str = "economic.contract_expiry";
@@ -103,6 +104,33 @@ impl Expiry<'_> {
     }
 }
 
+/// Both scans defer cloning event identifiers until the owner has either
+/// sorted the selected rows (Hot) or reserved their event storage (Paged).
+pub(crate) trait PlannedExpiry<'a> {
+    fn key(&self) -> &'a str;
+    fn into_event(self) -> DomainEvent;
+}
+
+impl<'a> PlannedExpiry<'a> for AtomicContractExpiry<'a> {
+    fn key(&self) -> &'a str {
+        self.contract_id()
+    }
+
+    fn into_event(self) -> DomainEvent {
+        self.event()
+    }
+}
+
+impl<'a> PlannedExpiry<'a> for Expiry<'a> {
+    fn key(&self) -> &'a str {
+        &self.row.contract_id
+    }
+
+    fn into_event(self) -> DomainEvent {
+        self.event()
+    }
+}
+
 #[cfg(test)]
 #[path = "../../../tests/unit/economic_contract_expiry_guest_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -97,7 +97,7 @@ fn host_owns_identity_but_does_not_recompute_deltas() {
 }
 
 #[cfg(feature = "wasmtime")]
-mod sandbox {
+pub(crate) mod sandbox {
     use super::*;
     use oasis7_wasm_abi::{
         ModuleCallCaller, ModuleCallErrorCode, ModuleCallInput, ModuleCallOrigin,
@@ -201,11 +201,7 @@ mod sandbox {
         encode_canonical_cbor(&input).unwrap()
     }
 
-    #[test]
-    fn expiry_wasm_matches_native_contract_rows_and_fails_closed() {
-        use EconomicContractFulfillmentKind::{AtomicExchange, Service};
-        use EconomicContractStatus::{Accepted, Expired, Open, Settled};
-
+    pub(crate) fn guest() -> Option<(WasmExecutor, ModuleCallRequest)> {
         if std::env::var_os("CI").is_none() {
             let installed = Command::new("rustup")
                 .args(["target", "list", "--installed"])
@@ -214,13 +210,34 @@ mod sandbox {
                 let list = String::from_utf8_lossy(&output.stdout);
                 if output.status.success() && !list.lines().any(|line| line.trim() == TARGET) {
                     eprintln!("skipping expiry sandbox test without {TARGET}");
-                    return;
+                    return None;
                 }
             }
         }
+        static REQUEST: std::sync::OnceLock<ModuleCallRequest> = std::sync::OnceLock::new();
+        let req = REQUEST.get_or_init(|| request(build_guest())).clone();
         let config = WasmExecutorConfig::default();
-        let mut executor = WasmExecutor::new_for_deterministic_replay(config).unwrap();
-        let mut req = request(build_guest());
+        let executor = WasmExecutor::new_for_deterministic_replay(config).unwrap();
+        Some((executor, req))
+    }
+
+    pub(crate) fn invoke(
+        executor: &mut WasmExecutor,
+        req: &mut ModuleCallRequest,
+        candidate: &Candidate<'_>,
+    ) -> Result<ModuleOutput, oasis7_wasm_abi::ModuleCallFailure> {
+        req.input = encode(req, candidate, VERSION);
+        executor.call(req)
+    }
+
+    #[test]
+    fn expiry_wasm_matches_native_contract_rows_and_fails_closed() {
+        use EconomicContractFulfillmentKind::{AtomicExchange, Service};
+        use EconomicContractStatus::{Accepted, Expired, Open, Settled};
+
+        let Some((mut executor, mut req)) = guest() else {
+            return;
+        };
         for status in [Open, Accepted, Settled, Expired] {
             for kind in [AtomicExchange, Service] {
                 for stake in [i64::MIN, 0, 1, 5, i64::MAX] {
@@ -228,8 +245,7 @@ mod sandbox {
                     row.fulfillment_kind = kind;
                     for now in [9, 10, 11] {
                         let candidate = Candidate::new(&row, now);
-                        req.input = encode(&req, &candidate, VERSION);
-                        let out = executor.call(&req).unwrap();
+                        let out = invoke(&mut executor, &mut req, &candidate).unwrap();
                         let actual = candidate.consume(&out).unwrap().map(Expiry::event);
                         let native = AtomicContractExpiry::due_at(&row, now);
                         assert_eq!(actual, native.map(AtomicContractExpiry::event));
