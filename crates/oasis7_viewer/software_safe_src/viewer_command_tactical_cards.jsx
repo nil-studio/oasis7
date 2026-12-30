@@ -51,8 +51,9 @@ function selectTargetWithFallback(target, customHandler) {
   if (!target?.kind || !target?.id) return;
   if (typeof customHandler === "function") {
     customHandler(target);
+  } else {
+    core.applySelection?.(target);
   }
-  core.applySelection?.(target);
 }
 
 export function dispatchStagePanToTarget(target, customViewHandler = null) {
@@ -60,6 +61,10 @@ export function dispatchStagePanToTarget(target, customViewHandler = null) {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("oasis7:pixel-world-pan-to-entity", { detail: target }));
   }
+  const focusStage = customViewHandler && typeof customViewHandler === "object"
+    ? customViewHandler.focusStage !== false
+    : true;
+  if (!focusStage) return;
   const inFocus = typeof document !== "undefined"
     && document.body?.classList?.contains?.("pixel-world-focus-active") === true;
   if (!inFocus) {
