@@ -125,7 +125,7 @@
 | DEC-PPE-002 | 新增 `FactoryProfileV1` 作为治理数据 | 仅复用 `FactoryModuleSpec` | 需要独立治理版本与回放追踪。 |
 | DEC-PPE-003 | 继续使用 `required_roles` 多角色审批 | 自动审批 | 保持安全边界与治理审计要求。 |
 | DEC-PPE-004 | profile 发布禁止覆盖既有 ID（Shadow/Apply 双重拒绝） | 允许同 ID 覆盖（仅差异拒绝或幂等放行） | 防止隐式覆盖导致回放歧义与治理绕过，拒绝策略更可审计。 |
-| DEC-PPE-005 | 制成品 Profile 发布闭环与 `SC-32` 和平共建制度 WASM 样板保持严格双轨正交，巨构制度只能引用已 `Applied` 的 `FactoryProfileV1`（目标设计，未实现） | 允许玩家在提交 `ModuleReleaseSubmit` 时一并开启自建保险池/分红宪章/巨构银团制度权限 | 制成品数值准入（`Product/Recipe/Factory`）与多主体托管分账制度（`SC-32` 单试点串行纪律）风险域完全不同，双轨正交可防止借物品发布绕过唯一试点排他门与 `KernelEscrowAdapter` 守恒审计。 |
+| DEC-PPE-005 | 制成品 Profile 发布闭环与 `SC-32` 和平共建制度 WASM 样板保持严格双轨正交，巨构制度只能引用已 `Applied` 的 `FactoryProfileV1`（已实现，见 `#11306` / `#11110`） | 允许玩家在提交 `ModuleReleaseSubmit` 时一并开启自建保险池/分红宪章/巨构银团制度权限 | 制成品数值准入（`Product/Recipe/Factory`）与多主体托管分账制度（`SC-32` 单试点串行纪律）风险域完全不同，双轨正交可防止借物品发布绕过唯一试点排他门与 `KernelEscrowAdapter` 守恒审计。 |
 
 ### 产品授权与验收来源
 - 产品承诺由 [`受治理的区域能力与扩展`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md) §2.1/§2.2、REQ-WR-GR-002/003 与 AC-WR-GR-002/003 提供；本合同只细化玩家发布实体的专业执行边界。

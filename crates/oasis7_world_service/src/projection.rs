@@ -5,6 +5,7 @@ pub use oasis7_world_projection::{
 };
 mod committed;
 pub mod phase4_wave2_surface;
+pub mod phase4_wave3_surface;
 pub use committed::{from_committed_world, from_formal_committed_world};
 mod feedback_history;
 pub use feedback_history::{
@@ -59,6 +60,11 @@ pub fn from_authenticated_world(
         world.state(),
         authorized_agent,
         execution_actor.is_some(),
+        &mut projection.world_rule_status,
+    );
+    phase4_wave3_surface::attach_w3_rule_status(
+        world.state(),
+        authorized_agent,
         &mut projection.world_rule_status,
     );
     #[cfg(not(target_arch = "wasm32"))]

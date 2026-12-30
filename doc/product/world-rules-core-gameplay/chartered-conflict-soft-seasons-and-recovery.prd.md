@@ -51,7 +51,7 @@
 - 刷新对象、条件、生效边界和恢复/申诉必须可读、可审计且遵守宪制与区域 charter；它们不能成为运营便利下的临时没收或对非参与者的隐性惩罚。
 
 <a id="peacetime-soft-season-chapters"></a>
-### 5.1 和平期软赛季“共同建设篇章”与历史纪念归档（目标设计，当前实现状态：未实现）
+### 5.1 和平期软赛季“共同建设篇章”与历史纪念归档（当前实现状态：规则门控已实现待实机验证，见 `#11110` / `#11368`）
 
 Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168; O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。在 `War=Defer` 维持延后的和平运营期内，软赛季无需等待战争重启即可作为**全星区共同建设与抗灾恢复篇章（`PeacetimeChapterWindowV1`）**提供第 14 天至第 30+ 天的周期性文明高潮：
 
@@ -140,7 +140,7 @@ Trace ID: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168
 - 实现状态：未实现
 - 系统设计依据：2026-10-19 设计核对：[持久模型](../../world-runtime/runtime/bounded-recovery-projects-and-contribution-settlement.design.md#recovery-model)、[authority](../../world-runtime/runtime/bounded-recovery-projects-and-contribution-settlement.design.md#recovery-authority)、[贡献](../../world-runtime/runtime/bounded-recovery-projects-and-contribution-settlement.design.md#recovery-contribution)、[里程碑](../../world-runtime/runtime/bounded-recovery-projects-and-contribution-settlement.design.md#recovery-milestone)、[退出申诉](../../world-runtime/runtime/bounded-recovery-projects-and-contribution-settlement.design.md#recovery-exit-appeal)、[事务恢复](../../world-runtime/runtime/bounded-recovery-projects-and-contribution-settlement.design.md#recovery-transaction)（专题 §2.1 与 §11.1 按原 Trace ID 承接并列出目标验证；仅为设计覆盖）。
 - 实现与验证依据：当前普通危机解决真实存在，但其 status/impact 既非系统性 containment 也非有资格恢复项目；不把名称相近与 active 检查当本卡部分实现。[dispatcher](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing.rs#L379-L478)、[module-dispatch][cc-url-2]、[module-crisis][cc-url-3]、[crisis-command](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay_meta.rs#L4-L82)、[crisis-write](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/governance_meta_publication.rs#L409-L495)、[publication](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing/publication.rs#L170-L221)，以及[基线 `B-e27f` 共同链路][d1]。
-- 基线：2026-10-17（基线 `B-e27f`）。
+- 基线：2026-10-17（基线 `B-e27f`）。（2026-12-28 增量登记 `#11110` / `#11368` 规则门控 `StormMutualAidEscrowV1` 风暴回执单次核验理赔与和平篇章恢复里程碑去重计入，通用系统性危机 containment 项目维持原未实现边界）
 - 剩余范围：containment 及有界项目作用域、资格、里程碑、退出/申诉（当前 native 及 M5 只生产普通 Crisis active/resolved/timedout，无项目生命周期与权利消费者）；权威贡献 receipt 单次项目效果（ResolveCrisis 只转 impact，无贡献身份、资源义务、里程碑 receipt 绑定）；重连重试与授权/作用域变化恢复（通用 snapshot/replay 无待决贡献与新旧项目处置）。实施待安排：[Refs #4863](https://github.com/nil-studio/oasis7/issues/4863)（本审查不关闭该任务）。
 
 - 适用条件：系统性危机、恢复项目开放或项目贡献提交。
@@ -177,12 +177,12 @@ Trace ID: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d
 Trace ID: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339
 
 - 系统设计状态：已覆盖
-- 实现状态：未实现
+- 实现状态：部分实现
 - 系统设计依据：[软赛季边界与未结义务](../../world-runtime/runtime/chartered-conflict-assets-and-soft-season-continuity.design.md#conflict-season)；共同覆盖竞争窗口、公共项目、排行榜及部分区域资格刷新，保留世界/身份/核心能力、可迁移价值、原 receipt 和历史因果。
 - 玩法政策：[原主责政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#soft-season-policy)。
 - 验证方法：[conflict-scope][cc-ref-1] CF-08。
-- 实现与验证依据：内置周期与普通历史连续性是相邻能力；当前未启用满足该卡适用前提的 season producer 及消费者。[module-dispatch][cc-url-2]、[module-crisis][cc-url-3]，以及[基线 `B-e27f` 共同链路](#cc-shared-review-baselines)。
-- 基线：[`B-cca8` / `B-e27f`][d1]。
+- 实现与验证依据：内置周期与普通历史连续性是相邻能力；[module-dispatch][cc-url-2]、[module-crisis][cc-url-3]，以及[基线 `B-e27f` 共同链路](#cc-shared-review-baselines)。（2026-12-28 随 `#11110` / `#11368` 在 [`peacetime_coordination_and_season.rs`](../../../crates/oasis7_world_state/src/peacetime_coordination_and_season.rs)、[`peacetime_coordination_adapter.rs`](../../../crates/oasis7_runtime/src/domains/peacetime_coordination_adapter.rs) 与 [`phase4_wave3_peacetime_monument_card.jsx`](../../../crates/oasis7_viewer/software_safe_src/phase4_wave3_peacetime_monument_card.jsx) 落地 `War=Defer` 规则门控 `PeacetimeChapterWindowV1` -> `ChapterMonumentArchiveV1` 零清档结章归档子范围，100% 保留世界时间线、资产、身份与在途义务；含特许冲突竞争窗口与区域资格刷新的完整软赛季仍待后续扩展验证）
+- 基线：[`B-cca8` / `B-e27f`][d1]；2026-12-28 增量登记 `#11110` / `#11368` 和平篇章零清档纪念碑归档基线。
 - 剩余范围：竞争窗口/公共项目/排行榜/部分区域权利刷新对象和边界（当前 typed 事件与 M5 tick producer 未建立软赛季刷新对象）；刷新下时间线/身份/核心能力/价值/历史因果连续性（无真实刷新调用，普通 WorldState 持久化不能代签）；刷新条件与恢复/申诉可审计读面（war 到期与危机周期非软赛季）。
 
 - 适用条件：软赛季刷新竞争窗口、公共项目、排行榜或部分区域权利/资格时。

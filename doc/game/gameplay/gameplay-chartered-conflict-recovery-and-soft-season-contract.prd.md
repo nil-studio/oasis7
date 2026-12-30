@@ -118,7 +118,7 @@ Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339；[CC-005](../../product
 同一主体可选择不参加下一窗口而继续独立生产、取回和恢复；旧成果与历史保持可读。世界 identity、因果时间线、Agent 身份、个人 credential、可转移价值和未结义务不重置、不换世界、不由管理员选择性没收。规则变化只对新窗口/新明确接受的承诺适用，不能追溯降低旧成本、改结果来源或抹除旧失败。
 
 <a id="peacetime-chapter-endgame-policy"></a>
-### 7.1 War=Defer 和平篇章全星区共同挑战与零清档结章政策（目标设计，当前实现状态：未实现）
+### 7.1 War=Defer 和平篇章全星区共同挑战与零清档结章政策（当前实现状态：规则门控已实现待实机验证，见 `#11110` / `#11368`）
 
 Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168; O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。承接产品层[和平期软赛季共同建设篇章](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#peacetime-soft-season-chapters)：在 `War=Defer` 期间，软赛季以零战斗的**和平篇章（`PeacetimeChapterWindowV1`）**组织跨周终局目标：
 
