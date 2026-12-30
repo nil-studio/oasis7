@@ -44,6 +44,26 @@ pub(super) struct ModuleTickRoutingMetrics {
     pub(super) duration_buckets: ModuleTickRoutingDurationBuckets,
 }
 
+// Iterate in instance-key order. The paged guard must charge before testing
+// each wake time and can refuse at the first due entry. The ordinary host
+// collects only due IDs and obtains overdue metrics in the same pass.
+pub(super) fn scan_due_module_ticks<E>(
+    schedule: &std::collections::BTreeMap<String, u64>,
+    now: u64,
+    mut inspect: impl FnMut() -> Result<(), E>,
+    mut due: impl FnMut(&str) -> Result<(), E>,
+) -> Result<Option<u64>, E> {
+    let mut oldest = None;
+    for (id, wake) in schedule {
+        inspect()?;
+        if let Some(delay) = now.checked_sub(*wake) {
+            due(id)?;
+            oldest = oldest.max(Some(delay));
+        }
+    }
+    Ok(oldest)
+}
+
 impl World {
     pub(super) fn install_prepared_module_instance_schedule(
         &mut self,
@@ -150,11 +170,16 @@ impl World {
         let routing_started_at = Instant::now();
         let now = self.state.time;
         let schedule_len = self.module_tick_schedule.len();
-        let invocation_ids: Vec<String> = self
-            .module_tick_schedule
-            .iter()
-            .filter_map(|(instance_id, wake_at)| (*wake_at <= now).then_some(instance_id.clone()))
-            .collect();
+        let mut invocation_ids = Vec::new();
+        let oldest_overdue_ticks = scan_due_module_ticks(
+            &self.module_tick_schedule,
+            now,
+            || Ok::<_, WorldError>(()),
+            |id| {
+                invocation_ids.push(id.to_owned());
+                Ok(())
+            },
+        )?;
         if invocation_ids.is_empty() {
             self.record_module_tick_routing_metrics(
                 schedule_len,
@@ -166,11 +191,6 @@ impl World {
             );
             return Ok(0);
         }
-        let oldest_overdue_ticks = self
-            .module_tick_schedule
-            .values()
-            .filter_map(|wake_at| (*wake_at <= now).then_some(now.saturating_sub(*wake_at)))
-            .max();
 
         let world_config_hash = self.current_manifest_hash()?;
         let mut due_invocations = Vec::with_capacity(invocation_ids.len());
