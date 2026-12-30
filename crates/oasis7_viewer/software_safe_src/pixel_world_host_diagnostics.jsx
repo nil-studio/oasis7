@@ -47,7 +47,7 @@ export function describePixelWorldStageFallback({
       tone: "loading",
       badge: tr(locale, "世界画面初始化", "Initializing World Stage"),
       resourceCopy: stageCopyMap[resourceStage] || tr(locale, "正在准备世界画面…", "Preparing world graphics…"),
-      derivingCopy: tr(locale, "Rust bridge 正在生成世界显示状态。", "Rust bridge is deriving the world display state."),
+      derivingCopy: tr(locale, "世界桥接层正在生成画面显示状态。", "Rust bridge is deriving the world display state."),
     };
   }
   if (rendererFatal?.code === "pixel_world_scope_changed") {
@@ -56,7 +56,7 @@ export function describePixelWorldStageFallback({
       badge: tr(locale, "范围同步中", "Syncing Scope"),
       title: tr(locale, "正在重新确认可见范围；旧内容已清除。", "Reconfirming visible scope; previous content cleared."),
       detail: tr(locale, "等待最新获准快照完成后自动恢复画面。", "World stage resumes automatically once the authorized snapshot arrives."),
-      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+      retryLabel: tr(locale, "重试画面渲染", "Retry Renderer"),
     };
   }
   if (rendererFatal?.code === "pixel_world_scope_snapshot_failed") {
@@ -70,7 +70,7 @@ export function describePixelWorldStageFallback({
         "Automatic retries did not complete scope confirmation. Retry to request the authorized snapshot again.",
       ),
       targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
-      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+      retryLabel: tr(locale, "重试画面渲染", "Retry Renderer"),
     };
   }
   if (rendererNeedsReload) {
@@ -93,7 +93,7 @@ export function describePixelWorldStageFallback({
         "World canvas mounting was deferred by the current route; click Retry Renderer to load graphics now, or continue via Targets and Command.",
       ),
       targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
-      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+      retryLabel: tr(locale, "重试画面渲染", "Retry Renderer"),
     };
   }
   if (rendererFatal?.code === "pixel_world_first_frame_timeout") {
@@ -107,7 +107,7 @@ export function describePixelWorldStageFallback({
         "The active canvas has not completed its first frame yet. Retry to restore the world stage, or continue via Targets and Command.",
       ),
       targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
-      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+      retryLabel: tr(locale, "重试画面渲染", "Retry Renderer"),
     };
   }
   if (
@@ -124,7 +124,7 @@ export function describePixelWorldStageFallback({
         "The active canvas node was detached or replaced. Retry to rebind and restore drawing.",
       ),
       targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
-      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+      retryLabel: tr(locale, "重试画面渲染", "Retry Renderer"),
     };
   }
   return {
@@ -137,7 +137,7 @@ export function describePixelWorldStageFallback({
       "World canvas switched to lightweight mode; Targets and Command panels remain fully usable.",
     ),
     targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
-    retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+    retryLabel: tr(locale, "重试画面渲染", "Retry Renderer"),
   };
 }
 
@@ -161,7 +161,7 @@ export function PixelWorldHostDiagnostics(props) {
     <>
       <Show when={!focusMode() || !maximized()}>
         <details class="diagnostic pixel-world-render-diagnostics" data-renderer-state={rendererStatus()} data-renderer-backend={rendererBackend() || undefined}>
-          <summary>{tr(locale(), "Renderer 诊断", "Renderer Diagnostics")}</summary>
+          <summary>{tr(locale(), "画面渲染诊断", "Renderer Diagnostics")}</summary>
           <div class="pixel-world-host__toolbar badge-row">
             <span class="badge badge--accent">{isZh() ? `地点 ${visualState().locations.length}` : `locations=${visualState().locations.length}`}</span>
             <span class="badge badge--accent">{isZh() ? `矿脉 ${visualState().fragmentTerrain.length}` : `fragments=${visualState().fragmentTerrain.length}`}</span>

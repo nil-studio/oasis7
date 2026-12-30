@@ -60,11 +60,29 @@ const MODULE_KIND_LABELS_ZH = {
 
 function uiLocale() { return core.state.uiLocale; }
 
-export function formatLocalizedTargetResources(resources, locale, fallbackRenderer) {
-  if (!core.isLocaleZh(locale)) {
-    return typeof fallbackRenderer === "function" ? fallbackRenderer(resources) : "-";
+function unwrapResourceAmountsRecord(resources) {
+  if (!resources || typeof resources !== "object" || Array.isArray(resources)) {
+    return null;
   }
-  const entries = resources && typeof resources === "object" ? Object.entries(resources) : [];
+  const keys = Object.keys(resources);
+  if (
+    keys.length === 1
+    && keys[0] === "amounts"
+    && resources.amounts
+    && typeof resources.amounts === "object"
+    && !Array.isArray(resources.amounts)
+  ) {
+    return resources.amounts;
+  }
+  return resources;
+}
+
+export function formatLocalizedTargetResources(resources, locale, fallbackRenderer) {
+  const normalized = unwrapResourceAmountsRecord(resources);
+  if (!core.isLocaleZh(locale)) {
+    return typeof fallbackRenderer === "function" ? fallbackRenderer(normalized) : "-";
+  }
+  const entries = normalized ? Object.entries(normalized) : [];
   const nonZero = entries.filter(([, value]) => value !== null && value !== undefined);
   if (!nonZero.length) return "暂无库存";
   return nonZero
@@ -76,14 +94,16 @@ export function formatLocalizedTargetResources(resources, locale, fallbackRender
     .join(" · ");
 }
 
-function formatReadableCardResources(resources, locale, fallbackRenderer) {
+export function formatReadableCardResources(resources, locale, fallbackRenderer) {
   if (core.isLocaleZh(locale)) {
     return formatLocalizedTargetResources(resources, locale, fallbackRenderer);
   }
-  const entries = resources && typeof resources === "object" ? Object.entries(resources) : [];
+  const normalized = unwrapResourceAmountsRecord(resources);
+  const entries = normalized ? Object.entries(normalized) : [];
   const nonZero = entries.filter(([, value]) => value !== null && value !== undefined);
   if (!nonZero.length) {
-    return typeof fallbackRenderer === "function" ? fallbackRenderer(resources) : "None";
+    const fallback = typeof fallbackRenderer === "function" ? fallbackRenderer(normalized) : "";
+    return !fallback || fallback === "-" ? "No resources reported" : fallback;
   }
   return nonZero
     .map(([kind, value]) => (value && typeof value === "object"

@@ -1,4 +1,4 @@
-import { tr } from "./viewer_i18n.js";
+import { tr, trPlural } from "./viewer_i18n.js";
 import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
@@ -558,7 +558,7 @@ export function PixelWorldTacticalRadar(props) {
           <span class="pixel-world-tactical-radar__title">{tr(props.locale(), "战术雷达", "Tactical Radar")}</span>
           <Show when={!collapsed() && alertCount() > 0}>
             <span class="pixel-world-tactical-radar__alert-pill" data-testid="tactical-radar-hotspot-count">
-              {tr(props.locale(), `${alertCount()} 热点`, `${alertCount()} alerts`)}
+              {trPlural(props.locale(), alertCount(), { zh: "# 热点", one: "# alert", other: "# alerts" })}
             </span>
           </Show>
           <button
@@ -608,10 +608,10 @@ export function PixelWorldTacticalRadar(props) {
                 </span>
               );
             })()}
-            <span class="sr-only">{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
-            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
-            <span class="sr-only">{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
-            <span>{tr(props.locale(), `${rs().fragment_terrain?.length || 0} 矿脉`, `${rs().fragment_terrain?.length || 0} ores`)}</span>
+            <span class="sr-only">{trPlural(props.locale(), rs().locations?.length || 0, { zh: "# 地点", one: "# loc", other: "# locs" })}</span>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{trPlural(props.locale(), rs().agents?.length || 0, { zh: "# 行动体", one: "# agent", other: "# agents" })}</span>
+            <span class="sr-only">{trPlural(props.locale(), rs().links?.length || 0, { zh: "# 路线", one: "# route", other: "# routes" })}</span>
+            <span>{trPlural(props.locale(), rs().fragment_terrain?.length || 0, { zh: "# 矿脉", one: "# ore", other: "# ores" })}</span>
           </div>
         </Show>
       </aside>

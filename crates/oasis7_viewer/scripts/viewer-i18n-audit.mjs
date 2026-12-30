@@ -23,6 +23,9 @@ const BANNED_ZH_JARGON_PATTERNS = [
   { id: "claimer-jargon", pattern: /可作为\s*claimer\b/i },
   { id: "canonical-slot1-quote-jargon", pattern: /\bcanonical\s+slot-1\s+quote\b/i },
   { id: "agent-claim-data-jargon", pattern: /\bAgent\s+claim\s*数据/i },
+  { id: "retry-renderer-jargon", pattern: /重试\s*Renderer\b/i },
+  { id: "renderer-diagnostics-jargon", pattern: /\bRenderer\s*诊断/i },
+  { id: "rust-bridge-deriving-jargon", pattern: /\bRust\s+bridge\s*正在/i },
 ];
 
 const BILINGUAL_HELPERS = new Set(["tr", "localeText", "pickCopy", "text", "t"]);
