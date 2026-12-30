@@ -69,3 +69,48 @@ pub(crate) fn assert_nonempty_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[cfg(all(feature = "libp2p", not(target_arch = "wasm32"), test))]
+#[track_caller]
+pub(crate) fn wait_until(
+    what: &str,
+    deadline: std::time::Instant,
+    mut condition: impl FnMut() -> bool,
+) {
+    while std::time::Instant::now() < deadline {
+        if condition() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("timed out waiting for condition: {what}");
+}
+
+#[cfg(all(feature = "libp2p", not(target_arch = "wasm32"), test))]
+pub(crate) fn base_peer_record(
+    peer_id: String,
+    node_id: String,
+    world_id: String,
+    network_id: String,
+    published_at_ms: i64,
+) -> oasis7_proto::distributed_dht::PeerRecord {
+    use oasis7_proto::distributed_dht::{PeerDeploymentMode, PeerNodeRole, PeerRecord};
+    PeerRecord {
+        peer_id,
+        node_id,
+        world_id,
+        network_id,
+        node_role: PeerNodeRole::FullStorage.as_str().to_string(),
+        deployment_mode: PeerDeploymentMode::Hybrid,
+        reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
+        direct_addrs: Vec::new(),
+        hole_punch_addrs: Vec::new(),
+        relay_addrs: Vec::new(),
+        discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
+        capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
+        source_operator: None,
+        source_asn: None,
+        published_at_ms,
+        ttl_ms: 60_000,
+    }
+}

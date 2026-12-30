@@ -10,16 +10,6 @@ fn libp2p_discovery_acquires_peer_from_dht_peer_record() {
         PeerDeploymentMode, PeerDiscoverySource, PeerNodeRole, PeerReachabilityClass, PeerRecord,
     };
 
-    fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-        while Instant::now() < deadline {
-            if condition() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("timed out waiting for condition: {what}");
-    }
-
     fn default_peer_record(node_id: &str) -> PeerRecord {
         PeerRecord {
             peer_id: String::new(),
@@ -52,7 +42,7 @@ fn libp2p_discovery_acquires_peer_from_dht_peer_record() {
         ..Libp2pNetworkConfig::default()
     });
     let deadline = Instant::now() + Duration::from_secs(10);
-    wait_until("bootstrap listening", deadline, || {
+    crate::wait_until("bootstrap listening", deadline, || {
         !bootstrap.listening_addrs().is_empty()
     });
     let bootstrap_addr: Multiaddr = bootstrap
@@ -66,12 +56,12 @@ fn libp2p_discovery_acquires_peer_from_dht_peer_record() {
         vec![bootstrap_addr.clone()],
         default_peer_record("publisher"),
     );
-    wait_until("publisher connected bootstrap", deadline, || {
+    crate::wait_until("publisher connected bootstrap", deadline, || {
         publisher.connected_peers().contains(&bootstrap.peer_id())
     });
 
     let seeker = loopback_test_peer(vec![bootstrap_addr], default_peer_record("seeker"));
-    wait_until("seeker connected bootstrap", deadline, || {
+    crate::wait_until("seeker connected bootstrap", deadline, || {
         seeker.connected_peers().contains(&bootstrap.peer_id())
     });
 
@@ -113,16 +103,6 @@ fn libp2p_rendezvous_discovery_acquires_peer_from_bootstrap_registration() {
         PeerDeploymentMode, PeerDiscoverySource, PeerNodeRole, PeerReachabilityClass, PeerRecord,
     };
 
-    fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-        while Instant::now() < deadline {
-            if condition() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("timed out waiting for condition: {what}");
-    }
-
     fn rendezvous_peer_record(node_id: &str) -> PeerRecord {
         PeerRecord {
             peer_id: String::new(),
@@ -156,7 +136,7 @@ fn libp2p_rendezvous_discovery_acquires_peer_from_bootstrap_registration() {
         ..Libp2pNetworkConfig::default()
     });
     let deadline = Instant::now() + Duration::from_secs(10);
-    wait_until("bootstrap listening", deadline, || {
+    crate::wait_until("bootstrap listening", deadline, || {
         !bootstrap.listening_addrs().is_empty()
     });
     let bootstrap_addr: Multiaddr = bootstrap
@@ -170,12 +150,12 @@ fn libp2p_rendezvous_discovery_acquires_peer_from_bootstrap_registration() {
         vec![bootstrap_addr.clone()],
         rendezvous_peer_record("seeker"),
     );
-    wait_until("seeker connected bootstrap", deadline, || {
+    crate::wait_until("seeker connected bootstrap", deadline, || {
         seeker.connected_peers().contains(&bootstrap.peer_id())
     });
 
     let publisher = loopback_test_peer(vec![bootstrap_addr], rendezvous_peer_record("publisher"));
-    wait_until("publisher connected bootstrap", deadline, || {
+    crate::wait_until("publisher connected bootstrap", deadline, || {
         publisher.connected_peers().contains(&bootstrap.peer_id())
     });
 

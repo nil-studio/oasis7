@@ -10,16 +10,6 @@ use super::{
     Libp2pNetwork, Libp2pNetworkConfig, PeerManagerPolicy, ResourceBudgetRejection, WorldError,
 };
 
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for condition: {what}");
-}
-
 #[test]
 fn libp2p_traffic_metrics_track_requests_and_gossip_payloads() {
     let deadline = || Instant::now() + Duration::from_secs(10);
@@ -64,7 +54,7 @@ fn libp2p_traffic_metrics_track_requests_and_gossip_payloads() {
         peer_manager_policy: peer_manager_policy.clone(),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until("net1 listening", deadline(), || {
+    crate::wait_until("net1 listening", deadline(), || {
         !net1.listening_addrs().is_empty()
     });
     let dial_addr = net1
@@ -92,10 +82,10 @@ fn libp2p_traffic_metrics_track_requests_and_gossip_payloads() {
         ..Libp2pNetworkConfig::default()
     });
 
-    wait_until("net2 connected", deadline(), || {
+    crate::wait_until("net2 connected", deadline(), || {
         !net2.connected_peers().is_empty()
     });
-    wait_until("request converges", deadline(), || {
+    crate::wait_until("request converges", deadline(), || {
         match net2.request("/aw/rr/1.0.0/ping", b"ping") {
             Ok(reply) => reply == b"ping-ok".to_vec(),
             Err(WorldError::NetworkProtocolUnavailable { .. }) => false,
@@ -107,7 +97,7 @@ fn libp2p_traffic_metrics_track_requests_and_gossip_payloads() {
     let _sub1 = net1.subscribe("aw.traffic").expect("sub1");
     std::thread::sleep(Duration::from_millis(200));
     net1.publish("aw.traffic", b"hello").expect("publish");
-    wait_until("gossipsub", deadline(), || {
+    crate::wait_until("gossipsub", deadline(), || {
         sub2.drain().iter().any(|payload| payload == b"hello")
     });
 
@@ -216,7 +206,7 @@ fn exercise_active_business_substream(address: &str, reason: ResourceBudgetRejec
             }),
         )
         .unwrap();
-    wait_until(
+    crate::wait_until(
         "transport listener",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -232,7 +222,7 @@ fn exercise_active_business_substream(address: &str, reason: ResourceBudgetRejec
         ..Libp2pNetworkConfig::default()
     })
     .unwrap();
-    wait_until(
+    crate::wait_until(
         "authenticated bootstrap peer",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&peer),
@@ -321,7 +311,7 @@ fn real_transport_deadline_reports_a_fixed_budget_status() {
     );
     client.dial(address.parse().unwrap()).unwrap();
     let mut accepted = None;
-    wait_until(
+    crate::wait_until(
         "pending actual TCP socket",
         Instant::now() + Duration::from_secs(5),
         || match listener.accept() {
@@ -334,7 +324,7 @@ fn real_transport_deadline_reports_a_fixed_budget_status() {
         },
     );
     assert!(accepted.is_some());
-    wait_until(
+    crate::wait_until(
         "fixed handshake deadline status",
         Instant::now() + Duration::from_secs(5),
         || {
@@ -377,7 +367,7 @@ fn exercise_real_gossip_budget_before_delivery(address: &str) {
     let subscription = receiver.subscribe(topic).unwrap();
     let _publisher_subscription = sender.subscribe(topic).unwrap();
     let deadline = || Instant::now() + Duration::from_secs(5);
-    wait_until("gossip listener", deadline(), || {
+    crate::wait_until("gossip listener", deadline(), || {
         !receiver.listening_addrs().is_empty()
     });
     sender
@@ -389,10 +379,10 @@ fn exercise_real_gossip_budget_before_delivery(address: &str) {
         )
         .unwrap();
 
-    wait_until("gossip subscription propagated", deadline(), || {
+    crate::wait_until("gossip subscription propagated", deadline(), || {
         sender.publish(topic, b"budgeted gossip").is_ok()
     });
-    wait_until("small gossip received", deadline(), || {
+    crate::wait_until("small gossip received", deadline(), || {
         subscription
             .drain()
             .iter()
@@ -400,7 +390,7 @@ fn exercise_real_gossip_budget_before_delivery(address: &str) {
     });
 
     sender.publish(topic, &[7; 16384]).unwrap();
-    wait_until(
+    crate::wait_until(
         "receiver reached its shared inbound cap",
         deadline(),
         || {

@@ -575,7 +575,7 @@ fn signed_read_rpcs_use_one_guard_and_still_verify_minimum_and_sealed_reads() {
         .unwrap();
     assert_eq!(acquisitions.swap(0, Ordering::SeqCst), 1);
     deadline_client.set_operation_deadline(std::time::Instant::now());
-    assert_endpoint_rpc_read_err(
+    crate::assert_nonempty_err(
         &deadline_client.observe_authority(),
         "expired observation must not return its cached predecessor",
     );
@@ -691,7 +691,7 @@ fn signed_read_rpcs_use_one_guard_and_still_verify_minimum_and_sealed_reads() {
         wrong_minimum,
     )
     .unwrap();
-    assert_endpoint_rpc_read_err(
+    crate::assert_nonempty_err(
         &server.call("wrong_minimum_head", || forked_client.head()),
         "server .call(\"wrong_minimum_head\", || forked_client.head())",
     );
@@ -771,7 +771,7 @@ fn signed_read_rpc_fixture_joins_server_when_client_panics() {
         partial_client.write_all(&[0]).unwrap();
         panic!("injected client assertion failure");
     }));
-    assert_endpoint_rpc_read_err(&outcome, "outcome");
+    crate::assert_nonempty_err(&outcome, "outcome");
     let diagnostics = diagnostics.lock().unwrap().take().unwrap();
     assert!(
         diagnostics.joined.load(Ordering::Acquire),
@@ -835,20 +835,4 @@ fn replay_observation(
     .observe_authority();
     server.join().unwrap();
     result.unwrap_err()
-}
-
-fn assert_endpoint_rpc_read_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

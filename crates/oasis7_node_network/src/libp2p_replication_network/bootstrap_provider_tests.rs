@@ -1,52 +1,7 @@
+use super::tests::{listening_addr_with_peer_id, test_peer_record, wait_until};
 use super::*;
-use oasis7_proto::distributed_dht::{
-    PeerDeploymentMode, PeerDiscoverySource, PeerNodeRole, PeerReachabilityClass,
-};
 use oasis7_proto::distributed_net::DistributedNetwork;
 use std::time::{Duration, Instant};
-
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for condition: {what}");
-}
-
-fn test_peer_record(node_id: &str) -> PeerRecord {
-    PeerRecord {
-        peer_id: String::new(),
-        node_id: node_id.to_string(),
-        world_id: "world-a".to_string(),
-        network_id: "world-a".to_string(),
-        node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-        deployment_mode: PeerDeploymentMode::Private,
-        reachability_class: PeerReachabilityClass::Private,
-        direct_addrs: Vec::new(),
-        hole_punch_addrs: Vec::new(),
-        relay_addrs: Vec::new(),
-        discovery_sources: vec![
-            PeerDiscoverySource::StaticBootstrap,
-            PeerDiscoverySource::Dht,
-        ],
-        capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-        source_operator: None,
-        source_asn: None,
-        published_at_ms: 0,
-        ttl_ms: 60_000,
-    }
-}
-
-fn listening_addr_with_peer_id(network: &Libp2pReplicationNetwork) -> Multiaddr {
-    network
-        .listening_addrs()
-        .into_iter()
-        .find(|addr| addr.to_string().contains("127.0.0.1"))
-        .expect("listener visible addr")
-        .with(libp2p::multiaddr::Protocol::P2p(network.peer_id()))
-}
 
 #[test]
 fn bootstrap_peer_addrs_by_peer_id_indexes_p2p_bootstrap_addrs() {

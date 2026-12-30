@@ -8,16 +8,6 @@ const GET_HEAD: &str = "/aw/rr/1.0.0/get_world_head";
 const FETCH_COMMIT: &str = "/aw/node/replication/fetch-commit/1.0.0";
 const FETCH_COMMIT_HEAD: &str = "/aw/node/replication/fetch-commit/head/1.0.0";
 
-fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool) {
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("timed out waiting for {what}");
-}
-
 #[derive(Default)]
 struct ReleaseGate {
     open: std::sync::Mutex<bool>,
@@ -46,7 +36,7 @@ fn slow_blob_handler_does_not_block_head_or_commit_responses() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -82,7 +72,7 @@ fn slow_blob_handler_does_not_block_head_or_commit_responses() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connect",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&server.peer_id()),
@@ -129,7 +119,7 @@ fn slow_fetch_commit_handlers_do_not_block_fetch_commit_head() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -162,7 +152,7 @@ fn slow_fetch_commit_handlers_do_not_block_fetch_commit_head() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connect",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&server.peer_id()),
@@ -219,7 +209,7 @@ fn timed_out_slow_response_surfaces_as_retryable_transport_failure() {
         listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("listen addr")],
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -245,7 +235,7 @@ fn timed_out_slow_response_surfaces_as_retryable_transport_failure() {
         request_response_timeout: Duration::from_millis(50),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connect",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&server.peer_id()),
@@ -272,7 +262,7 @@ fn expired_queued_requests_skip_handlers_and_release_worker_capacity() {
         request_response_timeout: Duration::from_millis(50),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -318,12 +308,12 @@ fn expired_queued_requests_skip_handlers_and_release_worker_capacity() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "short client connect",
         Instant::now() + Duration::from_secs(5),
         || short_client.connected_peers().contains(&server.peer_id()),
     );
-    wait_until(
+    crate::wait_until(
         "long client connect",
         Instant::now() + Duration::from_secs(5),
         || long_client.connected_peers().contains(&server.peer_id()),
@@ -392,7 +382,7 @@ fn timed_out_handlers_keep_the_fixed_execution_pool_bounded_until_they_exit() {
         request_response_timeout: Duration::from_millis(50),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -428,7 +418,7 @@ fn timed_out_handlers_keep_the_fixed_execution_pool_bounded_until_they_exit() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "clients connect",
         Instant::now() + Duration::from_secs(5),
         || {
@@ -471,7 +461,7 @@ fn saturated_blob_queue_returns_a_legacy_compatible_retryable_busy_response() {
         listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("listen addr")],
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -498,7 +488,7 @@ fn saturated_blob_queue_returns_a_legacy_compatible_retryable_busy_response() {
         request_response_timeout: Duration::from_secs(3),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connect",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&server.peer_id()),
@@ -547,7 +537,7 @@ fn cooperative_blocked_blob_work_observes_deadline_and_lane_recovers() {
         request_response_timeout: Duration::from_millis(120),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -582,7 +572,7 @@ fn cooperative_blocked_blob_work_observes_deadline_and_lane_recovers() {
         request_response_timeout: Duration::from_secs(1),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connect",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&server.peer_id()),
@@ -595,7 +585,7 @@ fn cooperative_blocked_blob_work_observes_deadline_and_lane_recovers() {
             client.request_to_peer(FETCH_BLOB, b"block", peer)
         }));
     }
-    wait_until(
+    crate::wait_until(
         "cooperative cancellation",
         Instant::now() + Duration::from_secs(2),
         || cancelled.load(std::sync::atomic::Ordering::SeqCst) == 2,
@@ -617,7 +607,7 @@ fn pre_admission_rejects_blob_requests_before_the_expensive_handler() {
         listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("listen addr")],
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "server listen",
         Instant::now() + Duration::from_secs(5),
         || !server.listening_addrs().is_empty(),
@@ -655,7 +645,7 @@ fn pre_admission_rejects_blob_requests_before_the_expensive_handler() {
         request_response_timeout: Duration::from_secs(2),
         ..Libp2pNetworkConfig::default()
     });
-    wait_until(
+    crate::wait_until(
         "client connect",
         Instant::now() + Duration::from_secs(5),
         || client.connected_peers().contains(&server.peer_id()),
