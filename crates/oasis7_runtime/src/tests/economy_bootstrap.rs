@@ -841,3 +841,27 @@ fn install_m4_economy_bootstrap_modules_reactivates_registered_version() {
 fn install_m4_economy_modules_drive_resource_to_product_chain() {
     assert_m4_economy_modules_drive_resource_to_product_chain(bootstrapped_m4_economy_world());
 }
+
+#[test]
+fn industrial_guest_factories_match_hot_and_paged_resolvers() {
+    crate::domains::industrial::economy::industrial_guest::real::factories(
+        &mut bootstrapped_m4_economy_world(),
+        &mut sandbox(),
+    );
+}
+
+#[test]
+fn industrial_guest_recipes_match_hot_and_paged_resolvers() {
+    crate::domains::industrial::economy::industrial_guest::real::recipes(
+        &mut bootstrapped_m4_economy_world(),
+        &mut sandbox(),
+    );
+}
+
+#[test]
+fn industrial_guest_products_match_hot_and_paged_resolvers() {
+    crate::domains::industrial::economy::industrial_guest::real::products(
+        &mut bootstrapped_m4_economy_world(),
+        &mut sandbox(),
+    );
+}

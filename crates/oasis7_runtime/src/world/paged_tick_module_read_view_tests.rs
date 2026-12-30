@@ -413,3 +413,49 @@ fn recipe_validator_uses_latest_builtin_then_ordered_fallback() {
         );
     }
 }
+
+#[test]
+fn industrial_guest_optional_validators_follow_paid_overlay_and_removals() {
+    // These outputs have recipes but no default product module. An independently
+    // installed validator can still be selected at the actual delivery read.
+    for kind in ["copper_wire", "gear", "polymer_resin"] {
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1000000, || false).unwrap();
+        let mut base = World::new();
+        for other in [format!("a.other.{kind}"), format!("a.product.not_{kind}")] {
+            base.module_registry.active.insert(other, "v0".into());
+        }
+        let mut hot = base.clone();
+        let mut rows = ModuleRows::new(&base, &mut ctx).unwrap();
+        let first = format!("a.product.{kind}");
+        let last = format!("z.product.{kind}");
+        let (a, z) = (first.as_str(), last.as_str());
+        assert_eq!(hot.resolve_product_module_for_stack_ref(kind), None);
+        assert_eq!(rows.view().product_validator(kind, &mut ctx).unwrap(), None);
+        for (id, version, expected) in [
+            (z, Some("v1"), Some((z, "v1"))),
+            (a, Some("v2"), Some((a, "v2"))),
+            (a, Some("v3"), Some((a, "v3"))),
+            (a, None, Some((z, "v1"))),
+            (z, None, None),
+        ] {
+            rows.contribute_active(id, version, 1 << 20, &mut ctx)
+                .unwrap();
+            if let Some(v) = version {
+                hot.module_registry.active.insert(id.into(), v.into());
+            } else {
+                hot.module_registry.active.remove(id);
+            }
+            let chosen = hot
+                .resolve_product_module_for_stack_ref(kind)
+                .map(|key| (key, hot.module_registry.active[key].as_str()));
+            assert_eq!(chosen, expected, "hot {id}");
+            assert_eq!(
+                rows.view().product_validator(kind, &mut ctx).unwrap(),
+                expected,
+                "paged {id}"
+            );
+        }
+    }
+}
