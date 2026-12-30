@@ -55,3 +55,55 @@ impl WasmModuleLifecycle for BusinessDecision {
 }
 
 export_wasm_module!(BusinessDecision);
+
+#[cfg(test)]
+fn assert_private_decision(action: serde_json::Value, expected: serde_json::Value) {
+    use serde_json::{Value, json};
+
+    let bytes = serde_cbor::to_vec(&action).unwrap();
+    let request = json!({
+        "ctx": {
+            "module_id": MODULE_ID,
+            "module_version": VERSION,
+            "module_kind": "pure",
+            "module_role": "domain",
+            "stage": "decision_v1",
+            "time": 9
+        },
+        "action": bytes
+    });
+    let call = |value: &Value| dispatch(&serde_cbor::to_vec(value).unwrap());
+    let result: Value = serde_cbor::from_slice(&call(&request)).unwrap();
+    assert_eq!(result["effects"], json!([]));
+    assert!(result["new_state"].is_null() && result["tick_lifecycle"].is_null());
+    let kind = format!("{MODULE_ID}.decision.v1");
+    assert_eq!(
+        result["emits"],
+        json!([{"kind": kind, "payload": expected}])
+    );
+
+    // Keep the valid action fixed to ensure a binding error cannot become a
+    // plausible decision, even for a stateless guest that ignores extra fields.
+    for field in [
+        "module_id",
+        "module_version",
+        "module_kind",
+        "module_role",
+        "stage",
+    ] {
+        let mut wrong = request.clone();
+        wrong["ctx"][field] = json!("mismatch");
+        assert!(
+            std::panic::catch_unwind(|| call(&wrong)).is_err(),
+            "{field}"
+        );
+    }
+    for field in ["event", "state"] {
+        let mut wrong = request.clone();
+        wrong[field] = json!([]);
+        assert!(
+            std::panic::catch_unwind(|| call(&wrong)).is_err(),
+            "{field}"
+        );
+    }
+}
