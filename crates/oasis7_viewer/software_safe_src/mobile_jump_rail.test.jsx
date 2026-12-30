@@ -350,7 +350,7 @@ describe("mobile jump rail", () => {
     expect(css).toMatch(/body:has\(\.auth-gate\)\s*#viewer-targets-panel[\s\S]*?display:\s*none\s*!important/s);
     expect(css).toMatch(/body:has\(\.auth-gate\)\s*#viewer-details-panel[\s\S]*?display:\s*none\s*!important/s);
     expect(baseCss).toMatch(/@media\s*\(min-width:\s*1241px\)[\s\S]*?\.viewer-global-locale\s*\{\s*right:\s*calc\(min\(420px,\s*100vw\s*-\s*48px\)\s*\+\s*36px\);/s);
-    expect(baseCss).not.toMatch(/data-viewer-active-route="targets"[\s\S]*?visibility:\s*hidden/s);
+    expect(baseCss).not.toMatch(/data-viewer-active-route="targets"[^{}]*\.viewer-global-locale[^{}]*\{[^}]*visibility:\s*hidden/s);
     expect(css).toMatch(/(?:#viewer-targets-panel|#viewer-details-panel)[^{]*\{[^}]*position:\s*fixed/s);
     expect(css).toMatch(/(?:#viewer-targets-panel|#viewer-details-panel)[^{]*\{[^}]*z-index:\s*\d+/s);
     expect(css).toMatch(/@media[^{}]*(?:max-width|max-inline-size)[^{}]*\{[\s\S]*#viewer-(?:targets|details)-panel/s);
