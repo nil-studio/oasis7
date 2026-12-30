@@ -206,3 +206,87 @@ fn assert_module_instance_schedule_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn due_scan_materializes_only_awake_keys_and_keeps_the_oldest_delay() {
+    let schedule = BTreeMap::from([
+        ("a".to_owned(), u64::MAX),
+        ("b".to_owned(), 9),
+        ("c".to_owned(), 0),
+        ("d".to_owned(), 8),
+    ]);
+    for (now, expected, age) in [
+        (0, vec!["c"], 0),
+        (9, vec!["b", "c", "d"], 9),
+        (u64::MAX, vec!["a", "b", "c", "d"], u64::MAX),
+    ] {
+        let mut reads = 0;
+        let mut due = vec![];
+        let oldest = scan_due_module_ticks(
+            &schedule,
+            now,
+            || {
+                reads += 1;
+                Ok::<_, ()>(())
+            },
+            |id| {
+                due.push(id.to_owned());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(due, expected);
+        assert_eq!(reads, schedule.len());
+        assert_eq!(oldest, Some(age));
+    }
+}
+
+#[test]
+fn due_scan_charges_before_dispatch_and_stops_at_first_refusal() {
+    let schedule = BTreeMap::from([
+        ("a".to_owned(), 11),
+        ("b".to_owned(), 10),
+        ("c".to_owned(), 10),
+    ]);
+    for (now, budget, expected) in [
+        (9, 3, Ok(None)),
+        (10, 1, Err("unpaid")),
+        (10, 2, Err("due")),
+    ] {
+        let mut reads = 0;
+        let result = scan_due_module_ticks(
+            &schedule,
+            now,
+            || {
+                reads += 1;
+                if reads > budget {
+                    return Err("unpaid");
+                }
+                Ok(())
+            },
+            |id| {
+                assert_eq!(id, "b");
+                Err("due")
+            },
+        );
+        assert_eq!(result, expected);
+        assert_eq!(reads, if now == 9 { 3 } else { 2 });
+    }
+}
+
+#[test]
+fn paged_guard_rejects_at_the_wake_tick_without_consuming_the_schedule() {
+    let mut world = World::new();
+    world.module_tick_schedule.insert("sleeping".into(), 11);
+    world.module_tick_schedule.insert("waking".into(), 10);
+    let stage = TrustedCommandStage::new(&world).unwrap();
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1000000, || false).unwrap();
+    stage.ensure_no_due_ticks(9, &mut ctx).unwrap();
+    assert!(matches!(
+        stage.ensure_no_due_ticks(10, &mut ctx),
+        Err(PagedActionError::Invalid("due module Tick schedule"))
+    ));
+    assert_eq!(stage.module_tick_schedule, world.module_tick_schedule);
+}
