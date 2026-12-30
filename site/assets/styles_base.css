@@ -656,6 +656,11 @@ h3 {
   cursor: pointer;
 }
 
-.doc-code-copy:hover {
+.doc-code-copy:hover,
+.doc-code-copy[data-copied="true"] {
   border-color: var(--accent);
+}
+
+.doc-code-copy[data-copy-error="true"] {
+  border-color: #ffb578;
 }

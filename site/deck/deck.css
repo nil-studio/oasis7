@@ -69,6 +69,32 @@ body::selection {
   background: var(--deck-accent);
 }
 
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: -4rem;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.62rem 0.92rem;
+  border-radius: 999px;
+  background: #f0fff8;
+  color: #062117;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--deck-shadow);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 0.82rem;
+  outline: 2px solid var(--deck-accent);
+  outline-offset: 2px;
+}
+
 .deck-chrome,
 .deck-status {
   position: fixed;
@@ -707,10 +733,16 @@ body::selection {
 
   .deck-actions a {
     flex: 1 1 auto;
-    min-width: 0;
-    padding: 0.3rem 0.34rem;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0.3rem 0.45rem;
     font-size: 0.72rem;
     text-align: center;
+  }
+
+  .reveal .slides section {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .deck-status {

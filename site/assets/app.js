@@ -186,11 +186,38 @@
     sections.forEach((section) => observer.observe(section));
   };
 
+  const fallbackCopyText = (text) => {
+    if (!document.body || typeof document.body.appendChild !== "function" || typeof document.execCommand !== "function") {
+      return false;
+    }
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.setAttribute("readonly", "true");
+    if (helper.style) {
+      helper.style.position = "fixed";
+      helper.style.opacity = "0";
+      helper.style.pointerEvents = "none";
+    }
+    document.body.appendChild(helper);
+    let ok = false;
+    try {
+      if (typeof helper.select === "function") helper.select();
+      ok = Boolean(document.execCommand("copy"));
+    } catch {
+      ok = false;
+    }
+    if (typeof helper.remove === "function") helper.remove();
+    else if (helper.parentNode && typeof helper.parentNode.removeChild === "function") helper.parentNode.removeChild(helper);
+    return ok;
+  };
+
   const bindDocCodeBlocks = () => {
     if (typeof document.createElement !== "function") return;
     const isZh = String(document.documentElement.lang || "").toLowerCase().startsWith("zh");
     const copyLabel = isZh ? "复制代码" : "Copy code";
     const copiedLabel = isZh ? "已复制" : "Copied";
+    const failedLabel = isZh ? "复制失败，请手动复制" : "Copy failed, select manually";
+    const copiedLiveLabel = isZh ? "代码已复制到剪贴板" : "Code copied to clipboard";
     document.querySelectorAll(".docs-main pre").forEach((pre) => {
       if (typeof pre.closest === "function" && pre.closest(".story-reader")) return;
       if (!pre.hasAttribute("tabindex")) {
@@ -206,11 +233,35 @@
       pre.setAttribute("data-code-enhanced", "true");
       const toolbar = document.createElement("div");
       toolbar.className = "doc-code-toolbar";
+      const liveNode = document.createElement("span");
+      liveNode.className = "sr-only";
+      liveNode.setAttribute("data-doc-code-live", "true");
+      liveNode.setAttribute("aria-live", "polite");
+      liveNode.setAttribute("aria-atomic", "true");
       const button = document.createElement("button");
       button.type = "button";
       button.className = "doc-code-copy";
       button.setAttribute("data-doc-code-copy", "true");
       button.textContent = copyLabel;
+      const markResult = (ok) => {
+        if (ok) {
+          button.textContent = copiedLabel;
+          button.removeAttribute("data-copy-error");
+          button.setAttribute("data-copied", "true");
+          liveNode.textContent = copiedLiveLabel;
+        } else {
+          button.textContent = failedLabel;
+          button.removeAttribute("data-copied");
+          button.setAttribute("data-copy-error", "true");
+          liveNode.textContent = failedLabel;
+        }
+        window.setTimeout(() => {
+          button.textContent = copyLabel;
+          button.removeAttribute("data-copied");
+          button.removeAttribute("data-copy-error");
+          liveNode.textContent = "";
+        }, ok ? 1800 : 2400);
+      };
       button.addEventListener("click", () => {
         const codeNode = typeof pre.querySelector === "function" ? pre.querySelector("code") : null;
         const text = String((codeNode || pre).textContent || "");
@@ -219,17 +270,11 @@
             ? window.navigator.clipboard.writeText(text)
             : Promise.reject(new Error("clipboard_unavailable"));
         Promise.resolve(write)
-          .then(() => {
-            button.textContent = copiedLabel;
-            button.setAttribute("data-copied", "true");
-            window.setTimeout(() => {
-              button.textContent = copyLabel;
-              button.removeAttribute("data-copied");
-            }, 1800);
-          })
-          .catch(() => {});
+          .then(() => markResult(true))
+          .catch(() => markResult(fallbackCopyText(text)));
       });
       toolbar.appendChild(button);
+      toolbar.appendChild(liveNode);
       pre.parentNode.insertBefore(toolbar, pre);
     });
   };
