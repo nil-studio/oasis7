@@ -3,7 +3,8 @@
 
 pub(crate) use oasis7_node_replication::error::NodeError;
 pub(crate) use oasis7_node_replication::execution_hook::{
-    NodeBftExecutionContextV3, NodeExecutionCheckpointDescriptor, NodeExecutionHook,
+    NodeBftExecutionContextV3, NodeBftPrivateCandidatePackageV3, NodeExecutionCheckpointDescriptor,
+    NodeExecutionHook,
 };
 pub(crate) use oasis7_node_replication::types::{
     NodeFeedbackP2pConfig, NodeNetworkPolicy, NodeReplicaMaintenanceConfig,
@@ -12,14 +13,12 @@ pub(crate) use oasis7_node_replication::types::{
 pub(crate) use oasis7_node_replication::{gossip_udp, replication};
 
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-pub(crate) use oasis7_node_replication::execution_hook::NodeBftPrivateCandidatePackageV3;
+pub(crate) use oasis7_node_replication::execution_hook::NodeBftPrivateCandidateV3;
 
 #[cfg(all(test, feature = "libp2p", not(target_arch = "wasm32")))]
 pub(crate) use oasis7_consensus::node_consensus_action::NodeConsensusAction;
 #[cfg(test)]
 pub(crate) use oasis7_node_replication::consensus_support::compute_consensus_action_root;
-#[cfg(all(test, feature = "libp2p", not(target_arch = "wasm32")))]
-pub(crate) use oasis7_node_replication::execution_hook::NodeBftPrivateCandidateV3;
 #[cfg(test)]
 pub(crate) use oasis7_node_replication::types::{NodeConfig, NodeRole};
 

@@ -12,7 +12,7 @@ pub(crate) use oasis7_node_replication::types::{
     NodeMainTokenControllerSignerPolicy, NodeReplicationGapSyncRouteSnapshot,
 };
 pub(crate) use oasis7_node_replication::{
-    error, execution_hook, gossip_udp, node_runtime_batch_retention, replication,
+    execution_hook, gossip_udp, node_runtime_batch_retention, replication,
     replication_commit_payload,
 };
 
