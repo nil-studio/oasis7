@@ -411,6 +411,77 @@ fn decision_cases() -> BTreeMap<String, Case> {
                     }
                 ]
             }
+        },
+        "market.order_admission": {
+            "action": {
+                "kind": "bid",
+                "bidder": "buyer",
+                "offer": 8,
+                "reads": [
+                    {
+                        "artifact": true
+                    },
+                    {
+                        "owner": "seller"
+                    },
+                    {
+                        "unbuilt_lease": false
+                    },
+                    {
+                        "balance": 5
+                    }
+                ]
+            },
+            "expected": {
+                "kind": "insufficient",
+                "requested": 8,
+                "available": 5
+            }
+        },
+        "market.artifact_disposition": {
+            "action": {
+                "kind": "registry_instance",
+                "module": "module.one",
+                "instance_module": "module.one"
+            },
+            "expected": {
+                "kind": "next_registry"
+            }
+        },
+        "currency.treasury_distribution": {
+            "action": {
+                "has_genesis": true,
+                "proposal_id": 3,
+                "proposal": "approved",
+                "distribution_id": " batch ",
+                "bucket_id": " security_reserve ",
+                "distributions": [
+                    {
+                        "account_id": " x ",
+                        "amount": "18446744073709551616"
+                    }
+                ],
+                "reads": [
+                    {
+                        "distributed": false
+                    },
+                    {
+                        "balance": "18446744073709551616"
+                    }
+                ]
+            },
+            "expected": {
+                "kind": "distribute",
+                "distribution_id": "batch",
+                "bucket_id": "security_reserve",
+                "total": "18446744073709551616",
+                "distributions": [
+                    {
+                        "account_id": "x",
+                        "amount": "18446744073709551616"
+                    }
+                ]
+            }
         }
     });
     serde_json::from_value(cases).unwrap()
