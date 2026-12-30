@@ -6,7 +6,7 @@
 - 想确认当前网络层级、`public_testnet`/`mainnet` 的 claim boundary、governed bootstrap 或 operator 路径：先读 `formal-network-tiers-testnet-mechanism.prd.md`；执行时再进入 `formal-network-tiers-testnet-mechanism.runbook.md` 和 `public-testnet-governed-bootstrap.runbook.md`。
 - 想确认主链安全基线、剩余 mainnet-grade blocker、signer custody 或 genesis ceremony：先读 `p2p-mainnet-security-governance-readiness.prd.md`，再下钻到资产授权、registry drill 和 network-tier 专业证据。
 - 想确认普通玩家的 `hosted_public_join` 账号接入：先读 `hosted-public-join-key-based-onboarding.prd.md`（P0 推荐 Passkey、邮箱可选）；托管 player signer 和后续自托管升级见 `hosted-public-join-managed-identity-custody.prd.md`。它不覆盖 node、validator 或 governance signer custody。
-- 想查看 `blockchain-p2pfs-hardening-phase*` 的历史合同与阶段追溯：先读 `p2p-blockchain-p2pfs-hardening.prd.md`，再按需进入同名 design/project；精确文件检索回到 `../prd.index.md`。
+- 想查看 `blockchain-p2pfs-hardening-phase*` 的历史合同与阶段追溯：先读 `p2p-blockchain-p2pfs-hardening.prd.md`，再按需进入同名 `design`；精确文件检索回到 `../prd.index.md`。
 
 ## 首读主题簇
 
@@ -16,7 +16,7 @@
 | Formal network tiers | `formal-network-tiers-testnet-mechanism.prd.md` | `local_devnet -> public_testnet -> mainnet` 的现行语义、promotion gate 与公开口径；operator 步骤见 companion runbook。 |
 | Mainnet-grade security | `p2p-mainnet-security-governance-readiness.prd.md` | 当前仍是 `not_mainnet_grade` 的 custody、governance、genesis 和 QA gate；不以历史规格完成态升级结论。 |
 | Hosted player identity | `hosted-public-join-managed-identity-custody.prd.md` | `hosted_public_join` 的身份 / custody 职责；账号接入推荐与多凭证归 key-based onboarding，managed player signer 不替代协议级 signer custody。 |
-| P2PFS / blockchain hardening history | `p2p-blockchain-p2pfs-hardening.prd.md` | phase2~8、production-grade roadmap、Phase B 与 Phase C 已收敛到稳定三件套；Phase C 网络证明仍是 future gap。 |
+| P2PFS / blockchain hardening history | `p2p-blockchain-p2pfs-hardening.prd.md` | phase2~8、production-grade roadmap、Phase B 与 Phase C 已收敛到稳定 PRD 与 design 双文档；Phase C 网络证明仍是 future gap。 |
 
 ## 账号接入合同与阶段边界
 
