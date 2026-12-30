@@ -255,7 +255,7 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Build smelter mk1");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Agent 0");
     expect(document.querySelector('[data-focus-minimap="true"]')).not.toHaveTextContent("agent-0");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("agents=1");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Agents 1");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("targets=1");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("routes=1");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("fragments=2");
@@ -389,7 +389,7 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(document.querySelector(".pixel-world-focus-hud__cell--blocker")).toHaveAttribute("data-hud-priority", "critical");
     expect(document.querySelector(".pixel-world-focus-hud__cell--receipt")).toBeNull();
     expect(document.querySelector(".pixel-world-focus-receipt")).toHaveTextContent("Action blocked");
-    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("agents=2");
+    expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("Agents 2");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("routes=2");
     expect(document.querySelector('[data-focus-minimap="true"]')).toHaveTextContent("fragments=4");
     expect(document.querySelector(".pixel-world-focus-drawer--command")).toHaveTextContent("Agent 0");
@@ -480,7 +480,7 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(commandDrawer).toHaveTextContent("Message accepted by agent-0.");
     expect(commandDrawer).toHaveTextContent("Restore the smelter before expanding.");
     expect(commandDrawer).toHaveTextContent("Player -> agent-0");
-    expect(commandDrawer).toHaveTextContent("player-one · loc-0 · tick=44");
+    expect(commandDrawer).toHaveTextContent("player-one · Factory Anchor · Tick 44");
     expect(commandDrawer).toHaveTextContent("Raw diagnostics");
     expect(commandDrawer).not.toHaveTextContent('"message": "Restore the smelter before expanding."');
     expect(commandDrawer).not.toHaveTextContent('"code": "chat_ok"');
@@ -513,9 +513,9 @@ describe("pixel world host focus and cinematic mode", () => {
     expect(document.querySelector(".pixel-world-focus-rail")).toBeNull();
     const minimap = document.querySelector('[data-focus-minimap="true"]');
     expect(minimap).not.toBeNull();
-    expect(minimap).toHaveTextContent("agents=0");
-    expect(minimap).toHaveTextContent("targets=0");
-    expect(minimap).toHaveTextContent("routes=0");
+    expect(minimap).toHaveTextContent("Agents 0");
+    expect(minimap).toHaveTextContent("Locations 0");
+    expect(minimap).toHaveTextContent("Routes 0");
     expect(minimap).toHaveTextContent("fragments=0");
     expect(minimap).toHaveTextContent("Unassigned");
     expect(minimap).not.toHaveTextContent("Selected");
