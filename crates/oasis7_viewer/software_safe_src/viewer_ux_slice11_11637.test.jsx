@@ -1,0 +1,298 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { describe, expect, it, vi } from "vitest";
+import { PixelWorldHotspot, PixelWorldHotspotTooltip, pixelWorldHotspotTooltipId } from "./pixel_world_hotspot.jsx";
+import { canvasClientPoint } from "./pixel_world_hotspot_probe.js";
+import { projectWorldEntityPoint } from "./pixel_world_hotspot_projection.js";
+import { applyPixelWorldMarkerClearance } from "./pixel_world_marker_clearance.js";
+import { hotspotTooltipSafeBand } from "./pixel_world_tooltip_placement.js";
+import {
+  PixelWorldCanvasLegend,
+  PixelWorldHostVisualLayer,
+} from "./pixel_world_visual_clarity.jsx";
+import { PixelWorldWorldViewExplorer } from "./pixel_world_world_view_explorer.jsx";
+import { createViewerSelectionProjectionModule } from "./viewer_selection_projection_module.js";
+import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
+
+describe("Slice UX-11 (#11637): Spatial Picking, Co-located Click Cycling, Hotspot Escape Persistence, Layer Filter Isolation & Explorer Control (P1-P6)", () => {
+  it("P1 & P3: aligns DOM hit targets with zoomed/panned camera projection, cycles through co-located overlapping entities on repeated clicks, and disables hidden legend layers", () => {
+    const [selection, setSelection] = createSignal(null);
+    const [cam] = createSignal({ zoom: 2, pan_x_px: 60, pan_y_px: -30 });
+    const [filter, setFilter] = createSignal(null);
+    const sharedPos = { x_cm: 5000, y_cm: 4000, z_cm: 0 };
+    const worldBounds = { width_cm: 10000, depth_cm: 8000 };
+    const renderState = () => ({
+      world_bounds: worldBounds,
+      agents: [
+        { id: "agent-a", label: "Scout A", pos: sharedPos },
+        { id: "agent-b", label: "Scout B", pos: sharedPos },
+      ],
+      locations: [{ id: "loc-1", label: "Central Hub", pos: sharedPos }],
+      module_visual_entities: [{ id: "mod-1", kind: "factory", label: "Smelter 1", pos: sharedPos }],
+      links: [],
+      fragment_terrain: [],
+    });
+
+    const parentClicks = vi.fn();
+    const view = render(() => (
+      <div onClick={parentClicks}>
+        <PixelWorldHostVisualLayer
+          enabled={() => true}
+          locale={() => "en"}
+          renderState={renderState}
+          cameraState={cam}
+          stageSize={{ width: 960, height: 540 }}
+          activeLegendFilter={filter}
+          selection={selection}
+          onHover={() => {}}
+          onSelect={(sel) => setSelection(sel)}
+        />
+      </div>
+    ));
+    assertSurfaceInvariants(view.container);
+
+    // Verify camera-projected position matches projectWorldEntityPoint under zoom=2, pan=(60, -30)
+    const expected = projectWorldEntityPoint(sharedPos, worldBounds, cam(), { width: 960, height: 540 });
+    const topButton = view.container.querySelector('[data-module-id="mod-1"]');
+    expect(parseFloat(topButton.style.left)).toBeCloseTo(parseFloat(expected.style.left), 3);
+    expect(parseFloat(topButton.style.top)).toBeCloseTo(parseFloat(expected.style.top), 3);
+
+    // Repeated clicks on the topmost overlapping marker cycle through every co-located entity & stopPropagation
+    fireEvent.click(topButton);
+    expect(selection()).toEqual({ kind: "module_visual", id: "mod-1" });
+    fireEvent.click(topButton);
+    expect(selection()).toEqual({ kind: "agent", id: "agent-a" });
+    fireEvent.click(topButton);
+    expect(selection()).toEqual({ kind: "agent", id: "agent-b" });
+    fireEvent.click(topButton);
+    expect(selection()).toEqual({ kind: "location", id: "loc-1" });
+    // Shift+Click cycles backward
+    fireEvent.click(topButton, { shiftKey: true });
+    expect(selection()).toEqual({ kind: "agent", id: "agent-b" });
+    expect(parentClicks).not.toHaveBeenCalled();
+
+    // P3: Activating "facility" legend filter disables & hides agent and location DOM hit targets from click/Tab
+    setFilter("facility");
+    const agentBtn = view.container.querySelector('[data-agent-id="agent-a"]');
+    const locBtn = view.container.querySelector('[data-location-id="loc-1"]');
+    expect(agentBtn).toBeDisabled();
+    expect(agentBtn).toHaveAttribute("tabindex", "-1");
+    expect(locBtn).toBeDisabled();
+    expect(topButton).not.toBeDisabled();
+
+    view.unmount();
+  });
+
+  it("P2: keeps Escape-dismissed hotspot tooltips closed across pointer micro-movement, prevents punctuation ID collisions, and hides filtered hotspot layers", () => {
+    // Clean slug IDs stay unchanged while punctuation variants never collide
+    expect(pixelWorldHotspotTooltipId({ id: "hs-1" })).toBe("pixel-world-hotspot-tooltip-hs-1");
+    expect(pixelWorldHotspotTooltipId({ id: "hs:alpha" })).not.toBe(pixelWorldHotspotTooltipId({ id: "hs/alpha" }));
+
+    const onHover = vi.fn();
+    const onHoverIntent = vi.fn();
+    const [open, setOpen] = createSignal(false);
+    const [legendFilter, setLegendFilter] = createSignal(null);
+    const hs = { id: "hs:alpha", kind: "goal", label: "North Ridge" };
+
+    const view = render(() => (
+      <div>
+        <PixelWorldHotspot
+          locale="en"
+          hotspot={hs}
+          style={{ left: "40%", top: "40%", width: "44px", height: "44px" }}
+          activeLegendFilter={legendFilter}
+          explanationOpen={open()}
+          onHover={(sel) => {
+            onHover(sel);
+            if (sel) setOpen(true);
+          }}
+          onHotspotHoverIntent={onHoverIntent}
+          onHotspotClear={() => setOpen(false)}
+        />
+        {open() && <PixelWorldHotspotTooltip locale="en" hotspot={hs} onClose={() => setOpen(false)} />}
+      </div>
+    ));
+    assertSurfaceInvariants(view.container);
+
+    const btn = view.container.querySelector(".pixel-world-hotspot");
+    fireEvent.mouseEnter(btn);
+    expect(open()).toBe(true);
+    expect(btn.getAttribute("aria-describedby")).toBe(pixelWorldHotspotTooltipId(hs));
+
+    // Pressing Escape dismisses tooltip; subsequent mouseMove inside the button must NOT reopen it
+    fireEvent.keyDown(btn, { key: "Escape" });
+    expect(open()).toBe(false);
+    onHoverIntent.mockClear();
+    fireEvent.mouseMove(btn);
+    expect(open()).toBe(false);
+    expect(onHoverIntent).not.toHaveBeenCalled();
+
+    // Leaving and re-entering clears dismissedHover cleanly
+    fireEvent.mouseLeave(btn);
+    fireEvent.mouseEnter(btn);
+    expect(open()).toBe(true);
+
+    // Filtering to "blocker" hides the "goal" hotspot from tab order
+    setLegendFilter("blocker");
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("tabindex", "-1");
+
+    view.unmount();
+  });
+
+  it("P3 & P4: triggers immediate requery on Explorer search clear & Escape, focuses first entity on ArrowDown, clears ghost highlight on external deselection, and auto-reveals filtered layer on Locate", () => {
+    const onQuery = vi.fn();
+    const onLocate = vi.fn();
+    const onChangeFilter = vi.fn();
+    const [extSelection, setExtSelection] = createSignal({ kind: "agent", id: "agent-1" });
+    const explorerState = {
+      loading: false,
+      view: {
+        world_id: "world-alpha",
+        source_cut: "cut-1",
+        completeness: "complete",
+        entities: [
+          {
+            entity_id: "agent-1",
+            kind: "agent",
+            label: "Rover One",
+            position: { x_cm: "200", y_cm: "300", z_cm: "0" },
+            provenance: { geometry_source: "authoritative", freshness: "current", valid_at_source_cut: "cut-1" },
+          },
+        ],
+      },
+    };
+
+    const view = render(() => (
+      <div>
+        <PixelWorldCanvasLegend
+          locale={() => "en"}
+          renderState={() => ({
+            agents: [{ id: "agent-1" }],
+            locations: [{ id: "loc-1" }],
+            module_visual_entities: [{ id: "fac-1" }],
+          })}
+          onChangeFilter={onChangeFilter}
+        />
+        <PixelWorldWorldViewExplorer
+          locale="en"
+          state={explorerState}
+          selection={extSelection()}
+          onQuery={onQuery}
+          onLocate={onLocate}
+        />
+      </div>
+    ));
+    assertSurfaceInvariants(view.container);
+
+    // Filter legend to "facility" first
+    fireEvent.click(view.container.querySelector('[data-legend-filter="facility"]'));
+    expect(onChangeFilter).toHaveBeenLastCalledWith("facility");
+
+    // Clicking Locate on agent-1 in Spatial Explorer automatically clears conflicting "facility" legend filter
+    fireEvent.click(screen.getByRole("button", { name: "Locate" }));
+    expect(onLocate).toHaveBeenCalledTimes(1);
+    expect(onChangeFilter).toHaveBeenLastCalledWith(null);
+
+    // Search clear button triggers immediate empty requery
+    const searchInput = screen.getByPlaceholderText("Filter by name or ID…");
+    fireEvent.input(searchInput, { target: { value: "rover" } });
+    fireEvent.click(view.getByTestId("exploration-search-clear"));
+    expect(onQuery).toHaveBeenLastCalledWith({ search: "" });
+
+    // Escape in search input clears & requeries; ArrowDown focuses first entity button
+    fireEvent.input(searchInput, { target: { value: " ridge " } });
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(searchInput.value).toBe("");
+    expect(onQuery).toHaveBeenCalledTimes(2);
+
+    const entityBtn = screen.getByRole("button", { name: "Rover One" });
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(entityBtn);
+    expect(entityBtn).toHaveAttribute("aria-pressed", "true");
+
+    // External canvas deselection (selection -> null) clears ghost aria-pressed highlight
+    setExtSelection(null);
+    expect(entityBtn).toHaveAttribute("aria-pressed", "false");
+
+    view.unmount();
+  });
+
+  it("P5 & P6: reconciles despawned selections while preserving dirty drafts, prevents marker clearance cascade drift, filters 2D tooltip bands, and scales probe CSS coordinates", () => {
+    const state = {
+      snapshot: {
+        model: {
+          agents: { "agent-1": { id: "agent-1" } },
+          locations: {},
+          module_visual_entities: {},
+          agent_prompt_profiles: {},
+        },
+      },
+      auth: { boundAgentId: "agent-1", playerId: "p-1" },
+      selectedKind: null,
+      selectedId: null,
+      selectedObject: null,
+      promptDraft: { agentId: null, dirty: false },
+      chatDraft: { agentId: null, message: "", dirty: false },
+    };
+    const renderSpy = vi.fn();
+    const mod = createViewerSelectionProjectionModule({
+      state,
+      STARTER_AGENT_ID: "agent-0",
+      LOCAL_TEST_PLAYER_ID_PREFIX: "local-",
+      isTestApiEnabled: () => false,
+      isAgentControlLost: () => false,
+      render: renderSpy,
+    });
+
+    mod.applySelection({ kind: "agent", id: "agent-1" });
+    state.chatDraft = { agentId: "agent-1", message: "hold sector", dirty: true };
+
+    // Deselecting preserves dirty draft by default unless forceResetDrafts: true
+    mod.clearSelection();
+    expect(state.selectedId).toBeNull();
+    expect(state.chatDraft.message).toBe("hold sector");
+
+    // Re-select then remove agent-1 from snapshot -> reconcileSelection clears stale ghost selection
+    mod.applySelection({ kind: "agent", id: "agent-1" }, { preserveInteractionDrafts: true });
+    delete state.snapshot.model.agents["agent-1"];
+    const reconciled = mod.reconcileSelection();
+    expect(reconciled).toEqual({ cleared: true, previous: { kind: "agent", id: "agent-1" } });
+    expect(state.selectedKind).toBeNull();
+    expect(state.selectedObject).toBeNull();
+
+    // P6a: Dense co-located markers clear fixed HUD panels without cascading away from each other
+    const root = document.createElement("div");
+    const m1 = document.createElement("button");
+    m1.className = "pixel-world-entity";
+    const m2 = document.createElement("button");
+    m2.className = "pixel-world-entity";
+    root.append(m1, m2);
+    document.body.appendChild(root);
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 });
+    m1.getBoundingClientRect = () => ({ left: 200, top: 200, right: 244, bottom: 244, width: 44, height: 44 });
+    m2.getBoundingClientRect = () => ({ left: 200, top: 200, right: 244, bottom: 244, width: 44, height: 44 });
+    applyPixelWorldMarkerClearance(root);
+    expect(m1.dataset.clearanceOffset).toBe("0,0");
+    expect(m2.dataset.clearanceOffset).toBe("0,0");
+    root.remove();
+
+    // P6b: 2D horizontalSpan ignores side obstacle at left=[500..760] when tooltip spans left=[20..340]
+    const sideExplorerRect = { left: 500, right: 760, top: 40, bottom: 480 };
+    const band = hotspotTooltipSafeBand(null, null, 600, 60, [sideExplorerRect], { left: 20, right: 340 });
+    expect(band.top).toBe(10);
+    expect(band.maxHeight).toBe(580);
+
+    // P6c: Probe scales logical 960x540 canvas coordinates into 480x270 CSS box
+    const fakeCanvas = {
+      width: 960,
+      height: 540,
+      dataset: { logicalWidth: "960", logicalHeight: "540" },
+      getBoundingClientRect: () => ({ left: 10, top: 20, width: 480, height: 270 }),
+    };
+    expect(canvasClientPoint(fakeCanvas, { canvas_x: 300, canvas_y: 200 })).toEqual({
+      clientX: 160,
+      clientY: 120,
+    });
+  });
+});

@@ -4,7 +4,11 @@ const PIXEL_WORLD_CANVAS_WIDTH = 960;
 const PIXEL_WORLD_CANVAS_HEIGHT = 540;
 export const PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX = 44;
 
-export function pixelWorldHotspotIntersectsStage(style, stageSize, glyphSize = 20) {
+export function pixelWorldHotspotIntersectsStage(
+  style,
+  stageSize,
+  glyphSize = PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX,
+) {
   const x = parseFloat(style?.left || "50") * stageSize.width / 100;
   const y = parseFloat(style?.top || "50") * stageSize.height / 100;
   const radius = glyphSize / 2;
@@ -29,6 +33,31 @@ export function toCanvasPoint(position, worldBounds, width, height, cameraState)
   return {
     x: width / 2 + (20 + x * Math.max(1, width - 40) - width / 2) * camera.effectiveZoom + camera.effectivePanXPx,
     y: height / 2 + (20 + y * Math.max(1, height - 40) - height / 2) * camera.effectiveZoom + camera.effectivePanYPx,
+  };
+}
+
+export function projectWorldEntityPoint(
+  position,
+  worldBounds,
+  cameraState,
+  stageSize = { width: PIXEL_WORLD_CANVAS_WIDTH, height: PIXEL_WORLD_CANVAS_HEIGHT },
+) {
+  const stageWidth = Number(stageSize?.width) > 0 ? Number(stageSize.width) : PIXEL_WORLD_CANVAS_WIDTH;
+  const stageHeight = Number(stageSize?.height) > 0 ? Number(stageSize.height) : PIXEL_WORLD_CANVAS_HEIGHT;
+  const point = toCanvasPoint(position, worldBounds, stageWidth, stageHeight, cameraState);
+  if (!point) return null;
+  const radius = PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX / 2;
+  const visible = point.x + radius > 0 && point.y + radius > 0
+    && point.x - radius < stageWidth && point.y - radius < stageHeight;
+  return {
+    x: point.x,
+    y: point.y,
+    visible,
+    style: {
+      left: `${(point.x / stageWidth) * 100}%`,
+      top: `${(point.y / stageHeight) * 100}%`,
+      transform: "translate(-50%, -50%)",
+    },
   };
 }
 

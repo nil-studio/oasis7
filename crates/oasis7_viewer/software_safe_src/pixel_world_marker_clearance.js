@@ -48,7 +48,7 @@ export function applyPixelWorldMarkerClearance(canvasRoot) {
     const rect = node.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0 ? rect : null;
   };
-  const panels = [...document.querySelectorAll(PANELS)].map(visibleRect).filter(Boolean);
+  const hudPanels = [...document.querySelectorAll(PANELS)].map(visibleRect).filter(Boolean);
   const canvas = canvasRoot.getBoundingClientRect();
   const bounds = { left: Math.max(0, canvas.left), top: Math.max(0, canvas.top), right: Math.min(window.innerWidth, canvas.right), bottom: Math.min(window.innerHeight, canvas.bottom) };
   const positions = new Map();
@@ -56,9 +56,9 @@ export function applyPixelWorldMarkerClearance(canvasRoot) {
     const rect = visibleRect(marker);
     if (!rect) continue;
     const key = marker.dataset.agentId ? `agent:${marker.dataset.agentId}` : marker;
-    const offset = positions.get(key) || pixelWorldMarkerClearance(rect, panels, bounds, fallbacks.get(marker));
+    const offset = positions.get(key) || pixelWorldMarkerClearance(rect, hudPanels, bounds, fallbacks.get(marker));
     marker.style.translate = `${offset.x}px ${offset.y}px`;
-    if (!positions.has(key)) panels.push({ left: rect.left + offset.x, right: rect.right + offset.x, top: rect.top + offset.y, bottom: rect.bottom + offset.y });
+    marker.dataset.clearanceOffset = `${Math.round(offset.x)},${Math.round(offset.y)}`;
     positions.set(key, offset);
   }
 }

@@ -3,9 +3,7 @@ import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { installHotspotTooltipPlacement } from "./pixel_world_tooltip_placement.js";
 import { moveFocusFromHotspotTooltip } from "./pixel_world_hotspot_focus.js";
-import { pixelWorldHotspotIntersectsStage } from "./pixel_world_hotspot_projection.js";
-
-
+import { PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX, pixelWorldHotspotIntersectsStage } from "./pixel_world_hotspot_projection.js";
 
 function formatHotspotAxisDistance(cmValue) {
   const num = Number(cmValue);
@@ -42,11 +40,20 @@ export function pixelWorldHotspotAccessibleLabel(locale, hotspot) {
 }
 
 export function pixelWorldHotspotTooltipId(hotspot) {
-  const id = String(hotspot?.id || hotspot?.kind || "hotspot")
-    .trim()
+  const raw = String(hotspot?.id || hotspot?.kind || "hotspot").trim();
+  const slug = raw
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-");
-  return `pixel-world-hotspot-tooltip-${id || "hotspot"}`;
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "hotspot";
+  if (/^[a-z0-9_-]+$/.test(raw)) {
+    return `pixel-world-hotspot-tooltip-${slug}`;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `pixel-world-hotspot-tooltip-${slug}-${(hash >>> 0).toString(36)}`;
 }
 
 export function createHotspotFocusRestoration() {
@@ -65,10 +72,15 @@ export function createHotspotFocusRestoration() {
   };
 }
 
+function resolveHotspotLayerKey(hotspot) {
+  return String(hotspot?.kind || "").trim().toLowerCase() === "blocker" ? "blocker" : "goal";
+}
+
 export function PixelWorldHotspot(props) {
   let buttonRef;
   const [localExplanationOpen, setLocalExplanationOpen] = createSignal(false);
   const [stageSize, setStageSize] = createSignal({ width: 960, height: 540 });
+  const [eventLegendFilter, setEventLegendFilter] = createSignal(null);
   onMount(() => {
     const stage = buttonRef.parentElement;
     const update = () => {
@@ -76,10 +88,21 @@ export function PixelWorldHotspot(props) {
       if (rect.width && rect.height) setStageSize(rect);
     };
     update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(stage);
-    onCleanup(() => observer.disconnect());
+    const onLegendFilter = (ev) => {
+      const raw = typeof ev?.detail?.layer === "string" ? ev.detail.layer.trim() : "";
+      setEventLegendFilter(!raw || raw === "all" ? null : raw);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
+    }
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(stage);
+    onCleanup(() => {
+      observer?.disconnect();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
+      }
+    });
   });
   const glyphOffset = (axis, dimension) => {
     const size = stageSize()[dimension];
@@ -87,7 +110,20 @@ export function PixelWorldHotspot(props) {
     return point - Math.max(22, Math.min(size - 22, point));
   };
   const hotspot = () => props.hotspot;
-  const visible = () => pixelWorldHotspotIntersectsStage(props.style, stageSize(), Number(props.glyphSize) || 20);
+  const effectiveLegendFilter = () => {
+    const explicit = typeof props.activeLegendFilter === "function" ? props.activeLegendFilter() : props.activeLegendFilter;
+    const candidate = explicit !== undefined ? explicit : eventLegendFilter();
+    return candidate && candidate !== "all" ? candidate : null;
+  };
+  const filteredOut = () => {
+    const active = effectiveLegendFilter();
+    return Boolean(active && active !== resolveHotspotLayerKey(hotspot()));
+  };
+  const visible = () => !filteredOut() && pixelWorldHotspotIntersectsStage(
+    props.style,
+    stageSize(),
+    Math.max(PIXEL_WORLD_HOTSPOT_TOUCH_TARGET_PX, Number(props.glyphSize) || 20),
+  );
   const selection = () => ({ kind: "hotspot", id: hotspot().id });
   const inspect = () => {
     delete buttonRef.dataset.dismissedHover;
@@ -118,6 +154,7 @@ export function PixelWorldHotspot(props) {
       style={{
         ...props.style,
         display: visible() ? undefined : "none",
+        "pointer-events": visible() ? undefined : "none",
         "--hotspot-projected-x": props.style?.left,
         "--hotspot-projected-y": props.style?.top,
         left: props.rendererProjection ? props.style?.left : `clamp(22px, ${props.style?.left || "50%"}, calc(100% - 22px))`,
@@ -141,7 +178,7 @@ export function PixelWorldHotspot(props) {
         props.onHover?.(selection());
       }}
       onMouseMove={() => {
-        delete buttonRef.dataset.dismissedHover;
+        if (buttonRef.dataset.dismissedHover) return;
         setLocalExplanationOpen(true);
         props.onHotspotHoverIntent?.();
         props.onHotspotTrigger?.(buttonRef);
