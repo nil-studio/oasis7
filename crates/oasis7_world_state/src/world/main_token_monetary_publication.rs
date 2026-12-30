@@ -61,8 +61,6 @@ pub struct MonetaryRead<'a> {
 pub struct MonetaryDelta {
     pub supply: Option<MainTokenSupplyState>,
     pub accounts: BTreeMap<String, MainTokenAccountBalance>,
-    // dark: #11200
-    pub pruned_account: Option<String>,
     pub treasury: BTreeMap<String, u128>,
     pub edits: MonetaryEdits,
 }
@@ -141,7 +139,6 @@ impl<'a> MonetaryRead<'a> {
         Ok(MonetaryDelta {
             supply: result.supply,
             accounts: result.balances,
-            pruned_account: result.pruned_account,
             treasury: result.treasury_balances,
             edits: MonetaryEdits {
                 buckets: result.genesis_buckets,

@@ -58,7 +58,6 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         Ok(MonetaryDelta {
             supply: result.supply,
             accounts: result.balances,
-            pruned_account: None,
             treasury: result.treasury_balances,
             edits: MonetaryEdits {
                 policies: result.scheduled_updates,
