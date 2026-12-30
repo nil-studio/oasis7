@@ -250,7 +250,6 @@ pub fn write_json_response(
     Ok(())
 }
 
-
 pub mod formal_http_wire {
     use serde::de::DeserializeOwned;
     use std::io::{Read, Write};
@@ -413,7 +412,12 @@ pub mod formal_http_wire {
         status: u16,
         body: &[u8],
     ) -> Result<(), String> {
-        write_http_reply_until(stream, status, body, Instant::now() + HTTP_CONNECTION_TIMEOUT)
+        write_http_reply_until(
+            stream,
+            status,
+            body,
+            Instant::now() + HTTP_CONNECTION_TIMEOUT,
+        )
     }
 
     fn write_http_reply_until(
