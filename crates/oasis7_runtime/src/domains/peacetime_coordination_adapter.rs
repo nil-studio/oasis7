@@ -185,10 +185,7 @@ impl World {
         if is_sys_acct(id) {
             return Ok(id.to_string());
         }
-        self.state
-            .resolve_agent_owner_account_id(id)
-            .map_err(w3_err)
-            .map(|opt| opt.unwrap_or_else(|| id.to_string()))
+        self.state.resolve_industrial_funding_account_key(id)
     }
 
     fn funding_for(
