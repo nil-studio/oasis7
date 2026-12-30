@@ -1,7 +1,7 @@
 //! External-crate consumer: ordinary dependencies only, no server profile/DTO.
 use oasis7_agent_api::{legacy_economy::*, legacy_scheduler::*};
 use oasis7_client_api::{legacy_world_service::*, world_service::*};
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     read_projection::WorldReadProjectionV1,
     world_service_client::{ClientWorldProfile, RemoteWorldServiceClient, WorldServicePort},
 };

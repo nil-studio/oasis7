@@ -14,7 +14,7 @@ use crate::{
 };
 use oasis7_client_api::world_service::*;
 use oasis7_formal_protocol::controlled_authority::{formal::*, replicated_protocol::EndpointRole};
-use oasis7_game_client::formal_business::{
+use oasis7_game_client_formal_verifier::formal_business::{
     FormalBusinessPageVerification, verify_formal_business_outcome_page,
 };
 use std::{

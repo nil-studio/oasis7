@@ -3,7 +3,7 @@
 use std::io::Read;
 #[cfg(unix)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use oasis7_game_client::operation_store::{ClientStateKind, ClientStateV1};
+    use oasis7_client_storage::operation_store::{ClientStateKind, ClientStateV1};
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or("executor config required")?;
     let operation = args.next().ok_or("original context required")?;
@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if unlock.len() > 1024 {
         return Err("unlock too large".into());
     }
-    let client = oasis7_game_client::device_client::Client::open_authenticated(
+    let client = oasis7_game_client_sdk::device_client::Client::open_authenticated(
         std::path::Path::new(&path),
         &unlock,
     )?;
@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use oasis7_client_api::world_service::task_context::{
             TASK_SNAPSHOT_PATH, TaskGoalSnapshotRequestV1,
         };
-        let config: oasis7_game_client::device_client::ExecutorDeviceConfig =
+        let config: oasis7_game_client_sdk::device_client::ExecutorDeviceConfig =
             serde_json::from_slice(&std::fs::read(&path)?)?;
         let vault = oasis7_client_storage::identity_store::ExecutorControlStore::open(
             &config.executor_vault_directory,
@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "goal_ref":snapshot.active_goal.goal_ref,"content_digest":blake3::hash(&serde_json::to_vec(&snapshot.active_goal.owner_proof.request.content)?).to_hex().to_string()})
                 }
                 Err(error) => {
-                    use oasis7_game_client::WorldServiceClientError as E;
+                    use oasis7_game_client_formal::WorldServiceClientError as E;
                     let (category, status) = match error {
                         E::Configuration(_) => ("configuration", None),
                         E::Transport(_) => ("transport", None),

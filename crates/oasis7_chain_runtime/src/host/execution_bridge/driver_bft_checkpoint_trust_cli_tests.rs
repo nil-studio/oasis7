@@ -1,7 +1,7 @@
 //! Real loader preparation over retained H, not a current-authority test.
 use super::*;
 use oasis7_formal_bft::checkpoint_trust_policy::BftCheckpointTrustPolicyV1;
-use oasis7_game_client::checkpoint_trust::BftCheckpointTrustConfigV1;
+use oasis7_game_client_formal::checkpoint_trust::BftCheckpointTrustConfigV1;
 use serde::Serialize;
 
 fn canonical<T: Serialize>(value: &T) -> Vec<u8> {
@@ -212,7 +212,7 @@ pub(super) fn check_preparation(
     );
     assert!(
         !serde_json::from_value::<
-            oasis7_game_client::remote_world_service::FormalReadTrustConfigV1,
+            oasis7_game_client_formal::remote_world_service::FormalReadTrustConfigV1,
         >(value.clone())
         .expect_err_msg("checkpoint trust config must not deserialize as FormalReadTrustConfigV1")
         .to_string()

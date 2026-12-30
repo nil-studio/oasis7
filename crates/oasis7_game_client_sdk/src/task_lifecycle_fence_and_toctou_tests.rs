@@ -96,7 +96,7 @@ fn fence_superseded_context_ready_clears_index_without_retire_expired() {
 #[test]
 fn lock_free_snapshot_and_baseline_drift_returns_replan_required_without_opening_turn() {
     let snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     snapshot.validate().unwrap();
@@ -199,7 +199,7 @@ fn transient_prepare_failure_leaves_slot_index_clean() {
     use oasis7_client_api::world_service::task_context::TASK_CONTEXT_PREPARE_PATH;
 
     let snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     snapshot.validate().unwrap();
@@ -288,7 +288,7 @@ fn toctou_fence_advance_between_snapshot_and_prefix_returns_replan_required_with
     };
 
     let snapshot: GoalExecutionSnapshotV1 = serde_json::from_slice(include_bytes!(
-        "../testdata/task-context/native-snapshot.json"
+        "../../oasis7_game_client/testdata/task-context/native-snapshot.json"
     ))
     .unwrap();
     snapshot.validate().unwrap();

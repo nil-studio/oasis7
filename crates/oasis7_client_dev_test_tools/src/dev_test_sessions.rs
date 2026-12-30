@@ -54,7 +54,7 @@ fn current_client(
     grant: &Grant,
     unlocks: &PrivateUnlocks,
     deadline: std::time::Instant,
-) -> Result<oasis7_game_client::device_client::Client, String> {
+) -> Result<oasis7_game_client_sdk::device_client::Client, String> {
     let account = oasis7_game_client::dev_test_catalog::lookup(
         &config.catalog_directory,
         &grant.binding.account_ref,
@@ -85,7 +85,7 @@ fn current_client(
         &resource.executor_config,
     )?;
     verify_resource_bytes(&grant.binding, &executor_bytes)?;
-    let device: oasis7_game_client::device_client::ExecutorDeviceConfig =
+    let device: oasis7_game_client_sdk::device_client::ExecutorDeviceConfig =
         serde_json::from_slice(&executor_bytes).map_err(|_| "executor_configuration_invalid")?;
     let environment = serde_json::to_string(&(
         &device.identity.identity_service_id,
@@ -99,7 +99,7 @@ fn current_client(
     {
         return Err("resource_scope_mismatch".into());
     }
-    let repeated: oasis7_game_client::device_client::ExecutorDeviceConfig =
+    let repeated: oasis7_game_client_sdk::device_client::ExecutorDeviceConfig =
         serde_json::from_slice(&executor_bytes).map_err(|_| "executor_configuration_invalid")?;
     let identity = oasis7_game_client_identity::identity_client::IdentityClient::new(
         repeated.identity,
@@ -118,8 +118,11 @@ fn current_client(
         return Err("downstream_deadline_unknown".into());
     }
     // The executor gateway additionally checks current native login and fence.
-    oasis7_game_client::device_client::Client::from_authenticated_config(device, unlock.as_slice())
-        .map_err(|_| "native_resource_unavailable".into())
+    oasis7_game_client_sdk::device_client::Client::from_authenticated_config(
+        device,
+        unlock.as_slice(),
+    )
+    .map_err(|_| "native_resource_unavailable".into())
 }
 pub fn handle(
     config: &ServiceConfig,

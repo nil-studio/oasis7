@@ -6,7 +6,8 @@ use oasis7_agent_harness::{
     ModelProviderTrace, ModelProviderTurn, ModelProviderUsage, NativeTaskRunConfig,
     NativeTaskRunner, NativeTaskStopReason, SdkNativeTaskHost,
 };
-use oasis7_game_client::{device_client::Client, operation_store::ClientStateKind};
+use oasis7_client_storage::operation_store::ClientStateKind;
+use oasis7_game_client_sdk::device_client::Client;
 use oasis7_runtime::{
     Action, MaterialLedgerId, STARTER_SMELTER_FACTORY_ID, STARTER_SMELTER_RECIPE_ID,
 };
@@ -181,7 +182,7 @@ impl oasis7_agent_harness::NativeTaskHost for FrozenOriginalDelivery {
     fn known_rejection_feedback(
         &self,
         op: &str,
-    ) -> Result<Option<oasis7_game_client::AuthorizedFeedbackRecord>, String> {
+    ) -> Result<Option<oasis7_game_client_sdk::AuthorizedFeedbackRecord>, String> {
         self.inner.known_rejection_feedback(op)
     }
     fn settle_exhausted_context(
@@ -489,7 +490,7 @@ fn diagnose_rejected_feedback(
 // Failure diagnostics contain bounded categories only: never signed payloads,
 // private goal text, signer material, endpoint headers or provider responses.
 fn diagnose_original_queries(client: &Client) {
-    use oasis7_game_client::WorldServiceClientError as E;
+    use oasis7_game_client_formal::WorldServiceClientError as E;
     for index in 0..operation_slots() {
         let operation = run_config().operation_id(index);
         for (label, kind) in [

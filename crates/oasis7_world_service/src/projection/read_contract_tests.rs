@@ -4,7 +4,7 @@ use crate::{authority, formal_projection::*};
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::world_service::SignedServiceResponse;
 use oasis7_client_api::world_service_wire::AgentSignerDelegationChangeV1;
-use oasis7_game_client::read_projection::WorldReadProjectionV1;
+use oasis7_game_client_formal::read_projection::WorldReadProjectionV1;
 fn secret(n: u8) -> String {
     hex::encode([n; 32])
 }
@@ -535,7 +535,7 @@ fn gameplay_query_reaches_real_game_client_industry_over_signed_json_read() {
             .unwrap(),
         )
         .unwrap();
-        let client = oasis7_game_client::device_client::Client::open(&config).unwrap();
+        let client = oasis7_game_client_sdk::device_client::Client::open(&config).unwrap();
         let response = client.industry().unwrap();
         service.join().unwrap();
         assert_eq!(response["gameplay_capability"], expected);

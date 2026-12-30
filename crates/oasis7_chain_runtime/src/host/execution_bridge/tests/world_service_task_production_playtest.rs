@@ -1,6 +1,6 @@
 //! Isolated bootstrap production world; no live owner-generated player actions.
 use super::*;
-use oasis7_game_client::TaskQuoteClient as _;
+use oasis7_game_client_sdk::TaskQuoteClient as _;
 #[path = "world_service_task_production_quote_retry.rs"]
 mod quote_retry;
 #[path = "world_service_task_world_rule_identity.rs"]

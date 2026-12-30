@@ -112,7 +112,7 @@ oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = f
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Only host fixtures bind the native gateway. Production assembly belongs to chain_entry.
 oasis7_client_gateway = { path = "../oasis7_client_gateway" }
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }

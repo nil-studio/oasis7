@@ -40,7 +40,7 @@
 
 ## 3. 当前状态、目标状态与差距
 
-本表记录固定基线的源码事实与目标差距，不是执行台账。已迁出文件链接固定在原基线；当前共享客户端实现见 [SDK](../../../crates/oasis7_game_client/src/device_client.rs)，交付及剩余范围见 [Game API 当前实施范围](external-agent-game-api.design.md)。
+本表记录固定基线的源码事实与目标差距，不是执行台账。已迁出文件链接固定在原基线；当前共享客户端实现见 [SDK](../../../crates/oasis7_game_client_sdk/src/device_client.rs)，交付及剩余范围见 [Game API 当前实施范围](external-agent-game-api.design.md)。
 
 | 对象 | 固定基线事实及定位 | 目标与差距 |
 | --- | --- | --- |

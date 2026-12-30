@@ -14,7 +14,7 @@ use oasis7_client_api::{
     world_service_wire::AgentSignerDelegationChangeV1,
 };
 #[cfg(unix)]
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     FormalBftHeaderReadClientConfigV4, FormalBftHeaderReadClientV4, WorldServiceClientError,
 };
 #[cfg(unix)]

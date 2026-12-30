@@ -10,7 +10,7 @@ use oasis7_client_api::world_service::{
     FormalBftHeaderReadRequestV4, FormalBftHeaderReadResponseV4, FormalBftHeaderReadTargetV4,
     MAX_FORMAL_BFT_HEADER_READ_RESPONSE_BYTES_V4, SignedReadRequest,
 };
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     FormalBftHeaderReadClientConfigV4, FormalBftHeaderReadClientV4, FormalBftHeaderReadVerifierV4,
     WorldServiceClientConfig, WorldServiceClientError, WorldServiceTransport,
 };
@@ -171,7 +171,7 @@ impl Server {
     fn read(
         &mut self,
         client: &FormalBftHeaderReadClientV4,
-    ) -> oasis7_game_client::VerifiedFormalBftHeaderReadPageV4<serde_json::Value> {
+    ) -> oasis7_game_client_formal::VerifiedFormalBftHeaderReadPageV4<serde_json::Value> {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             match client.read() {

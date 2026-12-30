@@ -78,7 +78,7 @@ fn execute(config: CliConfig) -> Result<(), String> {
             #[cfg(any(unix, windows))]
             {
                 print_json(
-                    &oasis7_game_client::orthogonal_native_cli::run_native_intent_cli(
+                    &oasis7_game_client_sdk::orthogonal_native_cli::run_native_intent_cli(
                         &request_json,
                     )?,
                 )

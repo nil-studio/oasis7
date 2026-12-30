@@ -40,7 +40,7 @@ zeroize = "1"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_net = { path = "../oasis7_net", default-features = false }
 oasis7_proto = { path = "../oasis7_proto" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }

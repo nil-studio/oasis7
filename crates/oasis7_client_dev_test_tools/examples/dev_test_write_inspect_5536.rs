@@ -7,7 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if unlock.len() > 1024 {
         return Err("unlock too large".into());
     }
-    let client = oasis7_game_client::device_client::Client::open_authenticated(
+    let client = oasis7_game_client_sdk::device_client::Client::open_authenticated(
         std::path::Path::new(&path),
         &unlock,
     )?;

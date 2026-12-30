@@ -14,7 +14,7 @@ impl Drop for CopyGuard {
     }
 }
 pub(super) fn isolated_copy(source: &Path, private_parent: &Path) -> Result<CopyGuard, String> {
-    oasis7_game_client::private_storage::open_root(private_parent)?;
+    oasis7_client_storage::private_storage::open_root(private_parent)?;
     let mut random = [0; 16];
     getrandom::fill(&mut random).map_err(|_| "offline scratch randomness unavailable")?;
     let path = private_parent.join(format!("participant-restore-{}", hex::encode(random)));

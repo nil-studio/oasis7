@@ -3,10 +3,10 @@
 mod unix_fixture {
     use oasis7_agent_api::game::GameTaskFenceV1;
     use oasis7_client_storage::identity_store::ExecutorControlStore;
-    use oasis7_game_client::{
-        device_client::Client,
-        identity_client::{EntryOwnerProgress, ParticipantClient, ParticipantClientConfig},
+    use oasis7_game_client_identity::identity_client::{
+        EntryOwnerProgress, ParticipantClient, ParticipantClientConfig,
     };
+    use oasis7_game_client_sdk::device_client::Client;
     use serde_json::{Value, json};
     use std::{
         io::Write,

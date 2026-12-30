@@ -273,7 +273,7 @@ fn view_cli_uses_only_the_session_and_rejects_writes_before_transport() {
     let path = root.join("view.json");
     let run = |value: &Value| {
         std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
-        crate::commands::run(vec![
+        crate::orthogonal_native_cli::run_view(&[
             "orthogonal-view".into(),
             "--request".into(),
             path.to_str().unwrap().into(),

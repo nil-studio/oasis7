@@ -3,9 +3,9 @@ use crate::projection::WorldServiceProjection;
 use oasis7_client_api::formal_projection::{ProjectionAudienceV1, ProjectionCommitmentsV1};
 use oasis7_client_api::world_service::*;
 use oasis7_formal_protocol::controlled_authority::formal::*;
-use oasis7_game_client::formal_read::*;
+use oasis7_game_client_formal::formal_read::*;
 type FormalReadVerifier =
-    oasis7_game_client::formal_read::FormalReadVerifier<WorldServiceProjection>;
+    oasis7_game_client_formal::formal_read::FormalReadVerifier<WorldServiceProjection>;
 
 use crate::formal_read_fixtures as fixtures;
 use fixtures::*;

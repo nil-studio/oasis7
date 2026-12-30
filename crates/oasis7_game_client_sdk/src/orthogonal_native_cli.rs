@@ -11,9 +11,8 @@ use serde_json::Value;
 use std::{fs::OpenOptions, io::Read, path::PathBuf};
 
 const MAX_REQUEST_BYTES: usize = 16_384;
-pub(super) const CONTINUE_HELP: &str =
-    "oasis7_game_client orthogonal-continue --request <request.json>";
-pub(super) const VIEW_HELP: &str = "oasis7_game_client orthogonal-view --request <request.json>";
+pub const CONTINUE_HELP: &str = "oasis7_game_client orthogonal-continue --request <request.json>";
+pub const VIEW_HELP: &str = "oasis7_game_client orthogonal-view --request <request.json>";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +63,7 @@ fn read_request<T: DeserializeOwned>(args: &[String], help: &str) -> Result<T, S
     parse(&raw)
 }
 
-pub(super) fn run_view(args: &[String]) -> Result<(), String> {
+pub fn run_view(args: &[String]) -> Result<(), String> {
     let ViewRequest {
         request,
         session_key_file,
@@ -74,7 +73,7 @@ pub(super) fn run_view(args: &[String]) -> Result<(), String> {
     crate::device_client::print(&view)
 }
 
-pub(super) fn run_continue(args: &[String]) -> Result<(), String> {
+pub fn run_continue(args: &[String]) -> Result<(), String> {
     let request: CliRequest = read_request(args, CONTINUE_HELP)?;
     if request.request.create_new
         || request.request.action.is_some()
