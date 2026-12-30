@@ -12,6 +12,72 @@ use super::economy_data_publication::serialize_sparse_map;
 
 const REPUTATION_WINDOW_TICKS: u64 = 20;
 
+/// An outstanding atomic contract eligible for an expiry transition.
+/// The caller owns ordering, storage, and any allocation reservations.
+pub struct AtomicContractExpiry<'a>(&'a EconomicContractState);
+
+impl<'a> AtomicContractExpiry<'a> {
+    pub const NOTES: &'static str = "auto expired by gameplay lifecycle";
+
+    /// Select a due row when producing new events.
+    pub fn due_at(row: &'a EconomicContractState, now: WorldTime) -> Option<Self> {
+        Self::for_publication(row).filter(|_| row.expires_at <= now)
+    }
+
+    /// Validate the current row when applying an existing event. Replay uses
+    /// the event's original deltas without re-evaluating the deadline.
+    pub fn for_publication(row: &'a EconomicContractState) -> Option<Self> {
+        (matches!(
+            row.status,
+            EconomicContractStatus::Open | EconomicContractStatus::Accepted
+        ) && row.fulfillment_kind == EconomicContractFulfillmentKind::AtomicExchange)
+            .then_some(Self(row))
+    }
+
+    pub fn contract_id(&self) -> &'a str {
+        &self.0.contract_id
+    }
+
+    pub fn event(self) -> DomainEvent {
+        let row = self.0;
+        let stake = row.reputation_stake.max(1);
+        let counterparty_reputation_delta = if row.status == EconomicContractStatus::Accepted {
+            -stake.saturating_div(2).max(1)
+        } else {
+            0
+        };
+        DomainEvent::EconomicContractExpired {
+            contract_id: row.contract_id.clone(),
+            creator_agent_id: row.creator_agent_id.clone(),
+            counterparty_agent_id: row.counterparty_agent_id.clone(),
+            creator_reputation_delta: -stake,
+            counterparty_reputation_delta,
+        }
+    }
+
+    /// Build the terminal row without cloning any superseded settlement notes.
+    pub fn project(self, now: WorldTime) -> EconomicContractState {
+        let row = self.0;
+        EconomicContractState {
+            contract_id: row.contract_id.clone(),
+            creator_agent_id: row.creator_agent_id.clone(),
+            counterparty_agent_id: row.counterparty_agent_id.clone(),
+            description: row.description.clone(),
+            status: EconomicContractStatus::Expired,
+            settled_at: Some(now),
+            settlement_success: Some(false),
+            transfer_amount: 0,
+            tax_amount: 0,
+            settlement_notes: Some(Self::NOTES.into()),
+            ..*row
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/economic_contract_expiry_tests.rs"]
+mod expiry_tests;
+
 #[derive(Debug)]
 pub struct PreparedEconomicContractEvent {
     event: DomainEvent,
@@ -80,7 +146,7 @@ impl PreparedEconomicContractEvent {
                 accepter_agent_id,
                 contract_id,
             } => {
-                let mut contract = contract(state, contract_id)?;
+                let mut contract = contract(state, contract_id)?.clone();
                 if contract.status != EconomicContractStatus::Open {
                     return Err(invalid(format!(
                         "economic contract status invalid for acceptance: {:?}",
@@ -109,7 +175,7 @@ impl PreparedEconomicContractEvent {
                 creator_reputation_delta,
                 counterparty_reputation_delta,
             } => {
-                let mut contract = contract(state, contract_id)?;
+                let mut contract = contract(state, contract_id)?.clone();
                 if contract.status != EconomicContractStatus::Accepted {
                     return Err(invalid(format!(
                         "economic contract status invalid for settlement: {:?}",
@@ -236,22 +302,15 @@ impl PreparedEconomicContractEvent {
                 creator_reputation_delta,
                 counterparty_reputation_delta,
             } => {
-                let mut contract = contract(state, contract_id)?;
-                reject_service(&contract)?;
-                match contract.status {
-                    EconomicContractStatus::Open | EconomicContractStatus::Accepted => {}
-                    EconomicContractStatus::Settled | EconomicContractStatus::Expired => {
-                        return Err(invalid(format!(
+                let row = contract(state, contract_id)?;
+                reject_service(row)?;
+                let contract = AtomicContractExpiry::for_publication(row)
+                    .ok_or_else(|| {
+                        invalid(format!(
                             "economic contract already finalized before expiry: {contract_id}"
-                        )));
-                    }
-                }
-                contract.status = EconomicContractStatus::Expired;
-                contract.settled_at = Some(now);
-                contract.settlement_success = Some(false);
-                contract.transfer_amount = 0;
-                contract.tax_amount = 0;
-                contract.settlement_notes = Some("auto expired by gameplay lifecycle".into());
+                        ))
+                    })?
+                    .project(now);
                 saturating_reputation(
                     state,
                     &mut reputation,
@@ -470,11 +529,10 @@ fn invalid(reason: impl Into<String>) -> WorldError {
         reason: reason.into(),
     }
 }
-fn contract(state: &WorldState, id: &str) -> Result<EconomicContractState, WorldError> {
+fn contract<'a>(state: &'a WorldState, id: &str) -> Result<&'a EconomicContractState, WorldError> {
     state
         .economic_contracts
         .get(id)
-        .cloned()
         .ok_or_else(|| invalid(format!("economic contract not found: {id}")))
 }
 fn require_agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, WorldError> {
