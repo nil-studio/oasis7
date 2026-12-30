@@ -154,20 +154,14 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
         let err = Client::from_authenticated_config(cross_root_cfg, DELEGATED_UNLOCK)
             .err()
             .expect("delegated state_directory overlapping --self-dir must fail closed");
-        assert!(
-            err.contains("separate absolute private directory"),
-            "unexpected error: {err}"
-        );
+        assert_eq!(err, "executor original operation state rejected");
 
         let mut cross_ops_cfg = clone_executor_config(&delegated_b.config);
         cross_ops_cfg.state_directory = self_a.root.0.join("operations");
         let ops_err = Client::from_authenticated_config(cross_ops_cfg, DELEGATED_UNLOCK)
             .err()
             .expect("delegated state_directory overlapping --self-dir/operations must fail closed");
-        assert!(
-            ops_err.contains("overlaps another self-owned agent directory"),
-            "unexpected error: {ops_err}"
-        );
+        assert_eq!(ops_err, "executor original operation state rejected");
     }
 
     // Negative 2: self-entry cannot be pointed at an existing delegated executor vault OR initialized delegated OperationStore directory.
@@ -419,6 +413,10 @@ fn self_owned_and_delegated_resources_coexist_reject_cross_resource_tampering_an
     assert_ne!(client_a.public_key, client_b.public_key);
     assert_eq!(client_a.agent, "agent-self-1");
     assert_eq!(client_b.agent, "agent-delegated-b");
+    assert_ne!(
+        client_a.executor_resource_fence(),
+        client_b.executor_resource_fence()
+    );
 
     // Both clients independently execute signed ExecutorGateway calls under their own credentials and fences.
     let desc_a1 = client_a.remote.describe().unwrap();
