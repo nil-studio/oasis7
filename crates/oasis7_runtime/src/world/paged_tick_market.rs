@@ -7,6 +7,7 @@ use crate::world::{
     module_actions::{MODULE_DELIST_FEE_AMOUNT, MODULE_DESTROY_FEE_AMOUNT, MODULE_LIST_FEE_AMOUNT},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+use oasis7_world_state::state::module_marketplace_transition::{BidRule, NativeBidRule};
 use oasis7_world_state::state::{
     ModuleArtifactBidState as Bid, ModuleArtifactListingState as Listing, TickMarketBook as Book,
 };
@@ -413,18 +414,19 @@ where
         Ok(ctx.construct_tick_domain_event_body(parts, maximum)?)
     }
 
-    fn matching_market_sale(
+    fn matching_market_sale<'a>(
         &self,
         key: &str,
         stocks: &Stocks,
         maximum: usize,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut ControlPageContext<'a, C>,
+        rule: &mut impl BidRule<ControlPageContext<'a, C>, PagedActionError>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         let book = self.market_read(key, ctx)?;
         let (Some(listing), Some(bids)) = (book.listing, book.bids) else {
             return Ok(None);
         };
-        let best = listing.matching_bid(
+        let best = listing.matching_bid_with(
             bids,
             ctx,
             |ctx, bid| {
@@ -437,6 +439,7 @@ where
                 };
                 Ok(Some(buyer.amount(&self.agents, bidder, kind, ctx)?))
             },
+            rule,
         )?;
         best.map(|bid| {
             sale(
@@ -844,12 +847,16 @@ where
             let stocks = stage
                 .indexed_state_root_fields(self.control)?
                 .agent_resources;
-            if let Some(sale) =
-                self.contribute(|ctx| self.matching_market_sale(hash, stocks, maximum, ctx))?
-            {
+            if let Some(sale) = self.contribute(|ctx| {
+                self.matching_market_sale(hash, stocks, maximum, ctx, &mut NativeBidRule)
+            })? {
                 result = self.append_market(id, sale, None, maximum)?;
             }
         }
         Ok(Some((result, settled.into_origin())))
     }
 }
+
+#[cfg(all(test, feature = "wasmtime"))]
+#[path = "../../tests/unit/market_decision_tests.rs"]
+mod tests;

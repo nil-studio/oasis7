@@ -2,42 +2,9 @@
 use super::*;
 use serde::ser::SerializeMap;
 
-impl ModuleArtifactListingState {
-    /// Select in book order, charging every row before filtering. The host
-    /// supplies balances at its own read point, including any earlier fee.
-    pub fn matching_bid<'a, C, E>(
-        &self,
-        bids: &'a [ModuleArtifactBidState],
-        ctx: &mut C,
-        mut visit: impl FnMut(&mut C, &ModuleArtifactBidState) -> Result<(), E>,
-        mut balance: impl FnMut(&mut C, &str, ResourceKind) -> Result<Option<i64>, E>,
-    ) -> Result<Option<&'a ModuleArtifactBidState>, E> {
-        let mut best: Option<&ModuleArtifactBidState> = None;
-        for bid in bids {
-            visit(ctx, bid)?;
-            if bid.bidder_agent_id == self.seller_agent_id
-                || bid.price_kind != self.price_kind
-                || bid.price_amount < self.price_amount
-            {
-                continue;
-            }
-            let Some(available) = balance(ctx, &bid.bidder_agent_id, self.price_kind)? else {
-                continue;
-            };
-            // A higher bid improves priority but the buyer pays the listing price.
-            if available < self.price_amount {
-                continue;
-            }
-            if best.is_none_or(|current| {
-                bid.price_amount > current.price_amount
-                    || (bid.price_amount == current.price_amount && bid.order_id < current.order_id)
-            }) {
-                best = Some(bid);
-            }
-        }
-        Ok(best)
-    }
-}
+#[path = "module_market_scan.rs"]
+mod scan;
+pub use scan::{BidRow, BidRule, NativeBidRule};
 
 #[cfg(test)]
 #[path = "../../tests/unit/module_market_matching_tests.rs"]
@@ -624,24 +591,38 @@ impl PreparedModuleMarketplace {
     }
 
     pub fn matching_sale(&self, state: &WorldState) -> Option<DomainEvent> {
-        let listing = self.module_artifact_listings.get(&self.hash)?;
-        let bid = listing
-            .matching_bid(
-                self.module_artifact_bids.get(&self.hash)?,
-                &mut (),
-                |_, _| Ok::<_, std::convert::Infallible>(()),
-                |_, bidder, kind| {
-                    let available = self
-                        .agents
-                        .get(bidder)
-                        .or_else(|| state.agents.get(bidder))
-                        .map(|cell| cell.state.resources.get(kind))
-                        .unwrap_or(0);
-                    Ok(Some(available))
-                },
-            )
-            .unwrap_or_else(|never| match never {})?;
-        Some(DomainEvent::ModuleArtifactSaleCompleted {
+        self.matching_sale_with::<_, std::convert::Infallible>(state, &mut (), &mut NativeBidRule)
+            .unwrap_or_else(|never| match never {})
+    }
+
+    pub fn matching_sale_with<C, E>(
+        &self,
+        state: &WorldState,
+        ctx: &mut C,
+        rule: &mut impl BidRule<C, E>,
+    ) -> Result<Option<DomainEvent>, E> {
+        let (Some(listing), Some(bids)) = (
+            self.module_artifact_listings.get(&self.hash),
+            self.module_artifact_bids.get(&self.hash),
+        ) else {
+            return Ok(None);
+        };
+        let best = listing.matching_bid_with(
+            bids,
+            ctx,
+            |_, _| Ok(()),
+            |_, bidder, kind| {
+                let available = self
+                    .agents
+                    .get(bidder)
+                    .or_else(|| state.agents.get(bidder))
+                    .map(|cell| cell.state.resources.get(kind))
+                    .unwrap_or(0);
+                Ok(Some(available))
+            },
+            rule,
+        )?;
+        Ok(best.map(|bid| DomainEvent::ModuleArtifactSaleCompleted {
             buyer_agent_id: bid.bidder_agent_id.clone(),
             seller_agent_id: listing.seller_agent_id.clone(),
             wasm_hash: self.hash.clone(),
@@ -650,7 +631,7 @@ impl PreparedModuleMarketplace {
             sale_id: self.next_module_market_sale_id.max(1),
             listing_order_id: (listing.order_id > 0).then_some(listing.order_id),
             bid_order_id: Some(bid.order_id),
-        })
+        }))
     }
 
     pub fn routed_agents(&self) -> BTreeMap<String, AgentCell> {
