@@ -66,3 +66,24 @@ pub fn recipe_preferred_tags_compatible(
         !normalized.is_empty() && normalized_factory.contains(normalized.as_str())
     })
 }
+
+// dark: #11199
+pub(crate) fn validate_public_chain_monetary_account_id(
+    enforce_public_chain_guards: bool,
+    account_id: &str,
+    reserved_prefix_error: &'static str,
+) -> Result<(), crate::WorldError> {
+    if !enforce_public_chain_guards {
+        return Ok(());
+    }
+    if oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(account_id) {
+        return Err(crate::WorldError::ResourceBalanceInvalid {
+            reason: reserved_prefix_error.to_string(),
+        });
+    }
+    oasis7_world_state_records::validate_canonical_main_token_account_id(account_id).map_err(
+        |reason| crate::WorldError::ResourceBalanceInvalid {
+            reason: reason.to_string(),
+        },
+    )
+}

@@ -468,3 +468,9 @@ impl SubsystemDelta for MonetaryDomainDelta {
 
 #[cfg(test)]
 mod tests;
+
+impl crate::World {
+    pub fn local_test_provider_main_token_account_id(agent_id: &str) -> String {
+        format!("protocol:devlocal.{}", agent_id.trim())
+    }
+}

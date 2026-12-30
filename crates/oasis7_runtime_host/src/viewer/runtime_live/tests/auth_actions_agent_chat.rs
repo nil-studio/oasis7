@@ -950,11 +950,10 @@ fn runtime_agent_chat_requires_starter_oc_claim_then_allows_zero_balance_after_c
             .starter_oc_claims
             .contains_key(agent_id.as_str())
     );
-    let starter_owner_account = format!("oc:pk:{public_key}");
     server
         .world
         .test_world_mut()
-        .set_main_token_account_balance(starter_owner_account.as_str(), 0, 0)
+        .set_main_token_account_balance(&format!("oc:pk:{public_key}"), 0, 0)
         .expect("simulate spent starter OC");
 
     let chat_request = signed_agent_chat_request(

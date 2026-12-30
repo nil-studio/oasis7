@@ -273,6 +273,65 @@ impl KernelStormReceiptVerifier {
     }
 }
 
+pub(crate) fn claimer_owns_source_ledger(
+    state: &crate::WorldState,
+    from_ledger: &oasis7_agent_api::world_action::MaterialLedgerId,
+    claimer: &str,
+) -> bool {
+    use oasis7_agent_api::world_action::MaterialLedgerId;
+    match from_ledger {
+        MaterialLedgerId::Agent(id) => id == claimer,
+        MaterialLedgerId::Site(site) => state.factory_site_authorities.get(site).is_some_and(|a| {
+            a.site_id == *site && a.authority_revision > 0 && a.owner_agent_id == claimer
+        }),
+        MaterialLedgerId::Factory(fid) => {
+            state
+                .factories
+                .get(fid)
+                .is_some_and(|f| f.factory_id == *fid && f.builder_agent_id == claimer)
+                || state
+                    .factory_recycle_receipts
+                    .get(fid)
+                    .is_some_and(|r| r.factory_id == *fid && r.operator_agent_id == claimer)
+        }
+        MaterialLedgerId::World => false,
+    }
+}
+
+pub(crate) fn resolve_facility_destination_ledger(
+    state: &crate::WorldState,
+    facility_id: &str,
+) -> Option<oasis7_agent_api::world_action::MaterialLedgerId> {
+    use oasis7_agent_api::world_action::MaterialLedgerId;
+    if facility_id.is_empty() || facility_id.trim() != facility_id {
+        return None;
+    }
+    if let Some(id) = facility_id.strip_prefix("factory:") {
+        return (!id.is_empty() && id.trim() == id)
+            .then(|| MaterialLedgerId::Factory(id.to_string()));
+    }
+    if let Some(id) = facility_id.strip_prefix("site:") {
+        return (!id.is_empty() && id.trim() == id).then(|| MaterialLedgerId::Site(id.to_string()));
+    }
+    if facility_id.starts_with("agent:") || facility_id == "world" {
+        return None;
+    }
+    let fac_led = MaterialLedgerId::Factory(facility_id.to_string());
+    let site_led = MaterialLedgerId::Site(facility_id.to_string());
+    let has_fac = state.factories.contains_key(facility_id)
+        || state.retired_factory_ids.contains(facility_id)
+        || state.factory_recycle_receipts.contains_key(facility_id)
+        || state.material_ledgers.contains_key(&fac_led);
+    let has_site = state.location_anchors.contains_key(facility_id)
+        || state.factory_site_authorities.contains_key(facility_id)
+        || state.material_ledgers.contains_key(&site_led);
+    match (has_fac, has_site) {
+        (true, false) => Some(fac_led),
+        (false, true) => Some(site_led),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

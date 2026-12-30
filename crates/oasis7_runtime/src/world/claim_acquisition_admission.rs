@@ -51,12 +51,14 @@ pub(super) fn verify_inline_claim_or_release_auth(
     require_auth: bool,
     lookup_last_nonce: impl FnOnce(&str) -> Result<Option<u64>, String>,
 ) -> Result<Option<VerifiedInlineAgentClaimAuth>, String> {
-    if !action.has_inline_agent_claim_auth() && !require_auth {
-        return Ok(None);
-    }
-    let proof = extract_inline_agent_claim_auth_proof(action)
-        .map_err(|err| err.to_string())?
-        .ok_or_else(|| "agent claim owner signature proof is required".to_string())?;
+    let Some(proof) =
+        extract_inline_agent_claim_auth_proof(action).map_err(|err| err.to_string())?
+    else {
+        if !require_auth {
+            return Ok(None);
+        }
+        return Err("agent claim owner signature proof is required".to_string());
+    };
     let verified = match expected_chain_id {
         Some(chain_id) => verify_main_token_runtime_action_auth_for_chain(action, &proof, chain_id),
         None => verify_main_token_runtime_action_auth(action, &proof),
@@ -154,18 +156,19 @@ pub(super) fn hot_claim(
             }
         }
         Err(denial) => match denial {
-            Denial::MissingActor(agent) | Denial::MissingTarget(agent) => {
+            Denial::MissingAgent(agent_id) => {
                 return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                     action_id,
                     reason: RejectReason::AgentNotFound {
-                        agent_id: agent.into(),
+                        agent_id: agent_id.into(),
                     },
                 }));
             }
-            Denial::Fixed(reason) => return Ok(denied(action_id, reason)),
+            Denial::Fixed(reason) => reason.into(),
             Denial::AlreadyClaimed(target) => {
-                format!("claim agent rejected: target already claimed: {target}")
+                format!("agent already claimed: target_agent_id={target}")
             }
+            Denial::Industrial(reason) => format!("{:?}", resource_error(reason)),
             Denial::Quote { agent, reason } => format!(
                 "claim agent rejected: {:?}",
                 resource_error(format!(
@@ -177,18 +180,10 @@ pub(super) fn hot_claim(
             }
         },
     };
-    Ok(denied(action_id, reason))
-}
-
-fn denied(action_id: ActionId, note: impl Into<String>) -> WorldEventBody {
-    WorldEventBody::Domain(DomainEvent::ActionRejected {
+    Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
         action_id,
         reason: RejectReason::RuleDenied {
-            notes: vec![note.into()],
+            notes: vec![reason],
         },
-    })
-}
-
-fn resource_error(reason: String) -> WorldError {
-    WorldError::ResourceBalanceInvalid { reason }
+    }))
 }

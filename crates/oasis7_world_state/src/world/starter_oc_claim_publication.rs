@@ -369,3 +369,30 @@ fn invalid(reason: impl Into<String>) -> WorldError {
         reason: reason.into(),
     }
 }
+
+impl WorldState {
+    // dark: #11199
+    pub fn resolve_agent_owner_account_id(&self, agent_id: &str) -> Result<Option<String>, String> {
+        if let Some(account_id) = self.resolve_bound_starter_owner_account_id(agent_id)? {
+            return Ok(Some(account_id));
+        }
+        for claim in self.agent_claims.values() {
+            if claim.claim_owner_id == agent_id
+                && let Some(account_id) = claim.canonical_owner_account_id()?
+            {
+                return Ok(Some(account_id.to_string()));
+            }
+        }
+        Ok(None)
+    }
+
+    // dark: #11199
+    pub fn resolve_industrial_funding_account_key(
+        &self,
+        owner_agent_id: &str,
+    ) -> Result<String, WorldError> {
+        self.resolve_agent_owner_account_id(owner_agent_id)
+            .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })
+            .map(|opt| opt.unwrap_or_else(|| owner_agent_id.to_string()))
+    }
+}

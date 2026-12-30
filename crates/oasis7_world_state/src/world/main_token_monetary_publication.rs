@@ -552,19 +552,12 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token transfer from_account_id and to_account_id cannot be the same: {from}"
             )));
         }
-        if read.enforce_public_chain_guards
-            && (oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(from)
-                || oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(to))
-        {
-            return Err(invalid(
+        for acct in [from, to] {
+            crate::world::pure_helpers::validate_public_chain_monetary_account_id(
+                read.enforce_public_chain_guards,
+                acct,
                 "main token transfer account_id cannot use reserved controller nonce prefix",
-            ));
-        }
-        if read.enforce_public_chain_guards {
-            oasis7_world_state_records::validate_canonical_main_token_account_id(from)
-                .map_err(invalid)?;
-            oasis7_world_state_records::validate_canonical_main_token_account_id(to)
-                .map_err(invalid)?;
+            )?;
         }
         if amount == 0 {
             return Err(invalid("main token transfer amount must be > 0"));
@@ -642,13 +635,6 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token treasury funder_account_id cannot be empty",
             ));
         }
-        if read.enforce_public_chain_guards
-            && oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(funder)
-        {
-            return Err(invalid(
-                "main token treasury funder_account_id cannot use reserved controller nonce prefix",
-            ));
-        }
         if oasis7_world_state_records::parse_main_token_treasury_recipient(funder)
             .map_err(invalid)?
             .is_some()
@@ -657,10 +643,11 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token treasury funder_account_id cannot be a direct treasury recipient: {funder}"
             )));
         }
-        if read.enforce_public_chain_guards {
-            oasis7_world_state_records::validate_canonical_main_token_account_id(funder)
-                .map_err(invalid)?;
-        }
+        crate::world::pure_helpers::validate_public_chain_monetary_account_id(
+            read.enforce_public_chain_guards,
+            funder,
+            "main token treasury funder_account_id cannot use reserved controller nonce prefix",
+        )?;
         if !oasis7_world_state_records::is_main_token_genesis_direct_treasury_bucket(bucket) {
             return Err(invalid(format!(
                 "main token treasury funding target_bucket_id is not an allowed runtime treasury bucket: {bucket}"

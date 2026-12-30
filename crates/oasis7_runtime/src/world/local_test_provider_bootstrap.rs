@@ -229,16 +229,17 @@ impl World {
             ));
         }
 
-        let funding_account_id = Self::local_test_provider_main_token_account_id(&config.agent_id);
+        let acct = Self::local_test_provider_main_token_account_id(&config.agent_id);
         let mut staged = self.clone();
-        let mut local_config = default_config;
-        local_config.initial_supply = LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY;
-        staged.set_main_token_config(local_config);
+        staged.set_main_token_config(MainTokenConfig {
+            initial_supply: LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY,
+            ..default_config
+        });
         staged.apply_local_test_main_token_action(Action::InitializeMainTokenGenesis {
             allocations: vec![MainTokenGenesisAllocationPlan {
                 bucket_id: LOCAL_W3_STARTER_VESTING_BUCKET.to_string(),
                 ratio_bps: 10_000,
-                recipient: funding_account_id.clone(),
+                recipient: acct.clone(),
                 cliff_epochs: 0,
                 linear_unlock_epochs: 0,
                 start_epoch: 0,
@@ -246,27 +247,21 @@ impl World {
         })?;
         staged.apply_local_test_main_token_action(Action::ClaimMainTokenVesting {
             bucket_id: LOCAL_W3_STARTER_VESTING_BUCKET.to_string(),
-            beneficiary: funding_account_id,
+            beneficiary: acct,
             nonce: LOCAL_W3_STARTER_CLAIM_NONCE,
         })?;
         *self = staged;
         Ok(())
     }
 
-    pub fn local_test_provider_main_token_account_id(agent_id: &str) -> String {
-        format!("protocol:devlocal.{}", agent_id.trim())
-    }
-
     /// Validate the immutable local funding provenance on an existing output.
-    /// Current balances are intentionally left to normal replay and may have
-    /// changed through later accepted gameplay actions.
     pub fn validate_local_test_main_token_funding(&self, agent_id: &str) -> Result<(), WorldError> {
-        let funding_account_id = Self::local_test_provider_main_token_account_id(agent_id);
-        let expected_config = MainTokenConfig {
+        let acct = Self::local_test_provider_main_token_account_id(agent_id);
+        let expected = MainTokenConfig {
             initial_supply: LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY,
             ..MainTokenConfig::default()
         };
-        if self.main_token_config() != &expected_config {
+        if self.main_token_config() != &expected {
             return Err(local_test_error(
                 "existing local world has no canonical W3 token configuration",
             ));
@@ -296,7 +291,7 @@ impl World {
                 && allocations.as_slice() == [MainTokenGenesisAllocationBucketState {
                     bucket_id: LOCAL_W3_STARTER_VESTING_BUCKET.to_string(),
                     ratio_bps: 10_000,
-                    recipient: funding_account_id.clone(),
+                    recipient: acct.clone(),
                     cliff_epochs: 0,
                     linear_unlock_epochs: 0,
                     start_epoch: 0,
@@ -304,7 +299,7 @@ impl World {
                     claimed_amount: 0,
                 }]
                 && bucket_id == LOCAL_W3_STARTER_VESTING_BUCKET
-                && beneficiary == &funding_account_id
+                && beneficiary == &acct
                 && *amount == into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
                 && *nonce == LOCAL_W3_STARTER_CLAIM_NONCE
         ) {
@@ -323,7 +318,7 @@ impl World {
             .values()
             .map(|record| record.issued_amount)
             .sum::<u128>();
-        if bucket.recipient != funding_account_id
+        if bucket.recipient != acct
             || bucket.ratio_bps != 10_000
             || bucket.allocated_amount != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
             || bucket.claimed_amount != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
@@ -336,8 +331,7 @@ impl World {
                 != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
             || self.main_token_supply().total_issued != recorded_issued
             || self.main_token_supply().total_burned != 0
-            || self.main_token_last_claim_nonce(&funding_account_id)
-                != Some(LOCAL_W3_STARTER_CLAIM_NONCE)
+            || self.main_token_last_claim_nonce(&acct) != Some(LOCAL_W3_STARTER_CLAIM_NONCE)
         {
             return Err(local_test_error(
                 "existing local world W3 token funding state does not match replayed provenance",
@@ -347,17 +341,16 @@ impl World {
     }
 
     fn apply_local_test_main_token_action(&mut self, action: Action) -> Result<(), WorldError> {
-        let action_id = self.allocate_next_action_id();
-        let envelope = ActionEnvelope {
+        let id = self.allocate_next_action_id();
+        let body = self.action_to_event(&ActionEnvelope {
             governance_authorization: None,
             committed_recipe_origin: None,
-            id: action_id,
+            id,
             action,
-        };
-        let body = self.action_to_event(&envelope)?;
+        })?;
         self.preflight_domain_event(&body)?;
-        self.append_event(body, Some(CausedBy::Action(action_id)))?;
-        Ok(())
+        self.append_event(body, Some(CausedBy::Action(id)))
+            .map(|_| ())
     }
 
     fn initialize_local_test_provider_authority_inner(
