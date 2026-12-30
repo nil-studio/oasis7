@@ -18,21 +18,8 @@ fn wait_for_earlier_reservation_release_and_local_scarcity_fallback_preserve_bat
         descriptor: &group.sinks[0].adapter,
         columns: &term_cols,
     }];
-    let term_limits = TerminalGroupLimits {
-        max_rows: 1,
-        max_terminals: 1,
-        max_columns: 3,
-        live_bytes: 512,
-    };
-    let tight_fuel_cap = LogicalUsage {
-        calls: 4,
-        fuel: 10,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let term_limits = default_term_limits(1);
+    let tight_fuel_cap = test_budget_cap(4, 10);
 
     let mut ledger = DualLedger::new(tight_fuel_cap);
     let mut source = PowerSource(Some(vec![vec![10], vec![3], vec![6], vec![5]]));
@@ -59,24 +46,20 @@ fn wait_for_earlier_reservation_release_and_local_scarcity_fallback_preserve_bat
     };
     let mut sink = PowerSink::default();
 
-    fx.compiled
-        .stage_parallel_group(
-            0,
-            group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
-            ParallelStage {
-                binding: BINDING,
-                sites: &sites,
-                source: &mut source,
-                parallel: ParallelLimits { max_in_flight: 4 },
-                runner: &mut runner,
-                terminals: &terminals,
-                limits: term_limits,
-                sink: &mut sink,
-            },
-            &mut ledger,
-            &mut Running,
-        )
-        .unwrap();
+    stage_parallel!(
+        fx.compiled,
+        0,
+        group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
+        &sites,
+        &mut source,
+        4,
+        &mut runner,
+        &terminals,
+        term_limits,
+        &mut sink,
+        &mut ledger
+    )
+    .unwrap();
     assert_eq!(runner.wait_for_earlier_count, 1);
     assert_eq!(
         runner.peak_in_flight, 1,
@@ -92,43 +75,26 @@ fn wait_for_earlier_reservation_release_and_local_scarcity_fallback_preserve_bat
     let specs2 = fx2.specs();
     let sites2 = fx2.sites();
     let (wnodes2, _) = wire_inputs(group2, &specs2, arena_bytes, &POWER_WIDTHS);
-    let term_limits2 = TerminalGroupLimits {
-        max_rows: 2,
-        max_terminals: 1,
-        max_columns: 3,
-        live_bytes: 512,
-    };
-    let mut local_ledger = DualLedger::new(LogicalUsage {
-        calls: 8,
-        fuel: 200,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    });
+    let term_limits2 = default_term_limits(2);
+    let mut local_ledger = DualLedger::new(test_budget_cap(8, 200));
     let mut local_source = PowerSource(Some(vec![vec![10, 2], vec![3, 4], vec![6, 7], vec![5, 9]]));
     let mut local_runner = SimRunner::new(CompletionOrder::Reverse);
     local_runner.local_slot_cap = 1;
     let mut local_sink = PowerSink::default();
-    fx2.compiled
-        .stage_parallel_group(
-            0,
-            group_inputs(&wnodes2, &specs2, 2, arena_bytes),
-            ParallelStage {
-                binding: BINDING,
-                sites: &sites2,
-                source: &mut local_source,
-                parallel: ParallelLimits { max_in_flight: 4 },
-                runner: &mut local_runner,
-                terminals: &terminals,
-                limits: term_limits2,
-                sink: &mut local_sink,
-            },
-            &mut local_ledger,
-            &mut Running,
-        )
-        .unwrap();
+    stage_parallel!(
+        fx2.compiled,
+        0,
+        group_inputs(&wnodes2, &specs2, 2, arena_bytes),
+        &sites2,
+        &mut local_source,
+        4,
+        &mut local_runner,
+        &terminals,
+        term_limits2,
+        &mut local_sink,
+        &mut local_ledger
+    )
+    .unwrap();
     assert_eq!(local_runner.wait_for_earlier_count, 1);
     assert_eq!(local_runner.peak_in_flight, 1);
     assert_eq!(
@@ -149,21 +115,18 @@ fn wait_for_earlier_reservation_release_and_local_scarcity_fallback_preserve_bat
     bad_runner.behaviors[0].force_wait_once = true;
     let mut bad_sink = PowerSink::default();
     assert_eq!(
-        fx.compiled.stage_parallel_group(
+        stage_parallel!(
+            fx.compiled,
             0,
             group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
-            ParallelStage {
-                binding: BINDING,
-                sites: &sites,
-                source: &mut bad_source,
-                parallel: ParallelLimits { max_in_flight: 4 },
-                runner: &mut bad_runner,
-                terminals: &terminals,
-                limits: term_limits,
-                sink: &mut bad_sink,
-            },
-            &mut bad_ledger,
-            &mut Running,
+            &sites,
+            &mut bad_source,
+            4,
+            &mut bad_runner,
+            &terminals,
+            term_limits,
+            &mut bad_sink,
+            &mut bad_ledger
         ),
         Err(PortError::Limit)
     );
@@ -184,21 +147,8 @@ fn canonical_first_error_wins_over_earlier_finishing_later_node_and_blocks_depen
         descriptor: &group.sinks[0].adapter,
         columns: &term_cols,
     }];
-    let term_limits = TerminalGroupLimits {
-        max_rows: 2,
-        max_terminals: 1,
-        max_columns: 3,
-        live_bytes: 512,
-    };
-    let cap = LogicalUsage {
-        calls: 8,
-        fuel: 200,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let term_limits = default_term_limits(2);
+    let cap = test_budget_cap(8, 200);
 
     // Case 1: A and B run in parallel; B finishes FIRST with InvalidData, while A finishes SECOND
     // with local timeout (`Unavailable`) or guest trap (`Refused`). First-error MUST be A's error,
@@ -211,21 +161,18 @@ fn canonical_first_error_wins_over_earlier_finishing_later_node_and_blocks_depen
         runner.behaviors[1].exec_error = Some(PortError::InvalidData);
         let mut sink = PowerSink::default();
         assert_eq!(
-            fx.compiled.stage_parallel_group(
+            stage_parallel!(
+                fx.compiled,
                 0,
                 group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
-                ParallelStage {
-                    binding: BINDING,
-                    sites: &sites,
-                    source: &mut source,
-                    parallel: ParallelLimits { max_in_flight: 4 },
-                    runner: &mut runner,
-                    terminals: &terminals,
-                    limits: term_limits,
-                    sink: &mut sink,
-                },
-                &mut ledger,
-                &mut Running,
+                &sites,
+                &mut source,
+                4,
+                &mut runner,
+                &terminals,
+                term_limits,
+                &mut sink,
+                &mut ledger
             ),
             Err(a_err)
         );
@@ -253,21 +200,18 @@ fn canonical_first_error_wins_over_earlier_finishing_later_node_and_blocks_depen
         runner.behaviors[0].exec_error = Some(PortError::Refused);
         let mut sink = PowerSink::default();
         assert_eq!(
-            fx.compiled.stage_parallel_group(
+            stage_parallel!(
+                fx.compiled,
                 0,
                 group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
-                ParallelStage {
-                    binding: BINDING,
-                    sites: &sites,
-                    source: &mut source,
-                    parallel: ParallelLimits { max_in_flight: 4 },
-                    runner: &mut runner,
-                    terminals: &terminals,
-                    limits: term_limits,
-                    sink: &mut sink,
-                },
-                &mut ledger,
-                &mut Running,
+                &sites,
+                &mut source,
+                4,
+                &mut runner,
+                &terminals,
+                term_limits,
+                &mut sink,
+                &mut ledger
             ),
             Err(PortError::Refused)
         );
@@ -291,21 +235,18 @@ fn canonical_first_error_wins_over_earlier_finishing_later_node_and_blocks_depen
         runner.behaviors[1].admit_error = Some(PortError::InvalidData);
         let mut sink = PowerSink::default();
         assert_eq!(
-            fx.compiled.stage_parallel_group(
+            stage_parallel!(
+                fx.compiled,
                 0,
                 group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
-                ParallelStage {
-                    binding: BINDING,
-                    sites: &sites,
-                    source: &mut source,
-                    parallel: ParallelLimits { max_in_flight: 4 },
-                    runner: &mut runner,
-                    terminals: &terminals,
-                    limits: term_limits,
-                    sink: &mut sink,
-                },
-                &mut ledger,
-                &mut Running,
+                &sites,
+                &mut source,
+                4,
+                &mut runner,
+                &terminals,
+                term_limits,
+                &mut sink,
+                &mut ledger
             ),
             Err(PortError::Unavailable)
         );
@@ -348,21 +289,18 @@ fn canonical_first_error_wins_over_earlier_finishing_later_node_and_blocks_depen
         runner.behaviors[2].short_output = true;
         let mut sink = PowerSink::default();
         assert_eq!(
-            fx.compiled.stage_parallel_group(
+            stage_parallel!(
+                fx.compiled,
                 0,
                 group_inputs(&wnodes, &specs, group.max_rows as usize, arena_bytes),
-                ParallelStage {
-                    binding: BINDING,
-                    sites: &sites,
-                    source: &mut source,
-                    parallel: ParallelLimits { max_in_flight: 4 },
-                    runner: &mut runner,
-                    terminals: &terminals,
-                    limits: term_limits,
-                    sink: &mut sink,
-                },
-                &mut ledger,
-                &mut Running,
+                &sites,
+                &mut source,
+                4,
+                &mut runner,
+                &terminals,
+                term_limits,
+                &mut sink,
+                &mut ledger
             ),
             serial_verdict
         );
@@ -575,21 +513,8 @@ fn borrowed_candidate_parallel_plan_validates_zero_max_in_flight_and_empty_rows(
         descriptor: &group.sinks[0].adapter,
         columns: &term_cols,
     }];
-    let term_limits = TerminalGroupLimits {
-        max_rows: 2,
-        max_terminals: 1,
-        max_columns: 3,
-        live_bytes: 512,
-    };
-    let cap = LogicalUsage {
-        calls: 8,
-        fuel: 200,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let term_limits = default_term_limits(2);
+    let cap = test_budget_cap(8, 200);
 
     // max_in_flight == 0 must reject BEFORE freezing source!
     let mut untouched_source = PowerSource(Some(vec![vec![]; 4]));

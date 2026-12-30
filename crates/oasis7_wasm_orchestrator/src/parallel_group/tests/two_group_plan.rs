@@ -491,15 +491,7 @@ fn stage_parallel_plan_chains_groups_through_candidate_and_rejects_binding_or_gr
         }
     };
 
-    let cap = LogicalUsage {
-        calls: 32,
-        fuel: 500,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let cap = test_budget_cap(32, 500);
 
     let term_cols_0 = [TerminalColumn { min: 0, max: 10 }; 3];
     let term_cols_1 = [TerminalColumn { min: 0, max: 10 }; 2];
@@ -553,15 +545,7 @@ fn stage_parallel_plan_chains_groups_through_candidate_and_rejects_binding_or_gr
     assert!(mismatch_host.sink.audit_staged.is_none());
     assert_eq!(mismatch_ledger.outstanding_tickets, 0);
 
-    let group2_fail_cap = LogicalUsage {
-        calls: 32,
-        fuel: 30,
-        input_bytes: 65_536,
-        request_bytes: 131_072,
-        output_bytes: 65_536,
-        live_bytes: 4096,
-        ..LogicalUsage::default()
-    };
+    let group2_fail_cap = test_budget_cap(32, 30);
     let mut fail_host = build_host(SimRunner::new(CompletionOrder::Reverse), BINDING);
     fail_host.terminals_0 = vec![TerminalSpec {
         descriptor: &g0.sinks[0].adapter,
