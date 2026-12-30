@@ -33,6 +33,7 @@ fn frozen_transfer_wasm_matches_native_fifo() {
     compare_fifo(world, Some((&hash, bytes)));
 }
 
+// tier_full(wasm_fixture): Load the materialized M1 artifact in addition to the fast historical binary.
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn builtin_transfer_wasm_matches_native_fifo() {
