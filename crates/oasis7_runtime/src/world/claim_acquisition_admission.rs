@@ -51,6 +51,35 @@ pub(super) fn verify_inline_claim_or_release_auth(
     require_auth: bool,
     lookup_last_nonce: impl FnOnce(&str) -> Result<Option<u64>, String>,
 ) -> Result<Option<VerifiedInlineAgentClaimAuth>, String> {
+    let has_any_inline_auth = matches!(
+        action,
+        Action::ClaimAgent {
+            owner_account_id,
+            chain_id,
+            nonce,
+            public_key,
+            signature,
+            ..
+        }
+        | Action::ReleaseAgentClaim {
+            owner_account_id,
+            chain_id,
+            nonce,
+            public_key,
+            signature,
+            ..
+        } if owner_account_id.is_some()
+            || chain_id.is_some()
+            || nonce.is_some()
+            || public_key.is_some()
+            || signature.is_some()
+    );
+    if !has_any_inline_auth {
+        if !require_auth {
+            return Ok(None);
+        }
+        return Err("agent claim owner signature proof is required".to_string());
+    }
     let Some(proof) =
         extract_inline_agent_claim_auth_proof(action).map_err(|err| err.to_string())?
     else {

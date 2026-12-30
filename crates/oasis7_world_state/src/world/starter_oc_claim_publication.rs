@@ -391,8 +391,21 @@ impl WorldState {
         &self,
         owner_agent_id: &str,
     ) -> Result<String, WorldError> {
-        self.resolve_agent_owner_account_id(owner_agent_id)
-            .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })
-            .map(|opt| opt.unwrap_or_else(|| owner_agent_id.to_string()))
+        if let Some(account_id) = self
+            .resolve_agent_owner_account_id(owner_agent_id)
+            .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?
+        {
+            return Ok(account_id);
+        }
+        if self
+            .main_token_genesis_buckets
+            .contains_key("dev_local_w3_starter_vesting")
+        {
+            let devlocal_key = format!("protocol:devlocal.{}", owner_agent_id.trim());
+            if self.main_token_balances.contains_key(&devlocal_key) {
+                return Ok(devlocal_key);
+            }
+        }
+        Ok(owner_agent_id.to_string())
     }
 }
