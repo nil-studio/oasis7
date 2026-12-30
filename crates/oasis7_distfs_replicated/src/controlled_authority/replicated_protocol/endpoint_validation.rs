@@ -134,7 +134,7 @@ pub(in super::super) fn validate_tail(
             _ => return Err(invalid("decision frozen certificate missing/mismatch")),
         }
         let b = &e.proposal.body;
-        if b.position != head.position + 1
+        if head.position.checked_add(1) != Some(b.position)
             || b.parent_hash != head.decision_hash
             || !requests.insert(b.request.clone())
         {
@@ -278,12 +278,16 @@ pub(super) fn migrate_legacy(
         for (index, value) in changes {
             let entry: Entry =
                 serde_json::from_value(value.clone()).map_err(|e| invalid(e.to_string()))?;
-            if entry.proposal.body.position != *index as u64 + 1 {
+            let expected_pos = u64::try_from(*index)
+                .ok()
+                .and_then(|idx| idx.checked_add(1))
+                .ok_or_else(|| invalid("migration entry index"))?;
+            if entry.proposal.body.position != expected_pos {
                 return Err(invalid("migration entry index"));
             }
             if entry.proposal.body.position == archive.head().position {
                 next.decisions = vec![entry];
-            } else if entry.proposal.body.position == archive.head().position + 1 {
+            } else if archive.head().position.checked_add(1) == Some(entry.proposal.body.position) {
                 next.decisions.push(entry);
             } else {
                 return Err(invalid("migration historical rewrite/gap"));
@@ -292,4 +296,82 @@ pub(super) fn migrate_legacy(
         validate_tail(&next, trust, role, &base, &archive.head())?;
         archive.stage(&next)
     })
+}
+
+#[cfg(test)]
+mod overflow_tests {
+    use super::*;
+    use crate::controlled_authority::replicated_protocol::tests::{key, record, request, trust};
+
+    #[test]
+    fn validate_tail_rejects_position_overflow_at_u64_max_without_wrapping() {
+        let fixed_trust = trust();
+        let base = HeadAnchor {
+            position: u64::MAX,
+            decision_hash: "d".repeat(64),
+            qualified: true,
+        };
+        let wrapped_proposal = crypto::sign_proposal(
+            ProposalBody {
+                schema_version: 1,
+                scope: EVIDENCE_SCOPE.into(),
+                trust: fixed_trust.clone(),
+                position: 2,
+                parent_hash: base.decision_hash.clone(),
+                request: request("wrap-at-max"),
+                record: record(),
+                frozen_input_digest: None,
+            },
+            &key(1),
+        )
+        .expect("sign synthetic proposal");
+        let digest = crypto::verify_proposal(&wrapped_proposal, &fixed_trust)
+            .expect("verify proposal signature");
+        let replica_prepare = crypto::sign_receipt(
+            &fixed_trust,
+            EndpointRole::Replica,
+            ReceiptStage::Prepared,
+            digest.clone(),
+            &key(3),
+        )
+        .expect("sign replica prepare");
+        let primary_receipt = crypto::sign_receipt(
+            &fixed_trust,
+            EndpointRole::Primary,
+            ReceiptStage::DecisionDurable,
+            digest.clone(),
+            &key(2),
+        )
+        .expect("sign primary receipt");
+        let replica_receipt = crypto::sign_receipt(
+            &fixed_trust,
+            EndpointRole::Replica,
+            ReceiptStage::DecisionDurable,
+            digest,
+            &key(3),
+        )
+        .expect("sign replica receipt");
+        let state = State {
+            schema_version: 1,
+            trust: fixed_trust.clone(),
+            role: EndpointRole::Primary,
+            prepared: Vec::new(),
+            decisions: vec![Entry {
+                proposal: wrapped_proposal,
+                replica_prepare,
+                primary_receipt: Some(primary_receipt),
+                replica_receipt: Some(replica_receipt),
+                published: true,
+                frozen_certificate: None,
+            }],
+            frozen: None,
+        };
+
+        let err = validate_tail(&state, &fixed_trust, EndpointRole::Primary, &base, &base)
+            .expect_err("u64::MAX base position must reject without arithmetic overflow");
+        assert_eq!(
+            err,
+            ProtocolError::Invalid("decision history/request fork".into())
+        );
+    }
 }

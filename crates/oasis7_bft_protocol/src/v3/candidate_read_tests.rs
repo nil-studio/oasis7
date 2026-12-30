@@ -143,6 +143,17 @@ fn candidate_read_structure_never_accepts_private_inputs_or_unbounded_strings() 
     let mut value = body();
     value.requester_peer_id = "a".repeat(128);
     assert_candidate_read_v3_err(value.validate(), "value.validate()");
+    for bad in ["val\0id", "val\x1bid", "val\u{7f}id"] {
+        let mut value = body();
+        value.validator_id = bad
+            .replace("\\0", "\0")
+            .replace("\\x1b", "\x1b")
+            .replace("\\u{7f}", "\u{7f}");
+        assert_eq!(
+            value.validate().unwrap_err(),
+            "candidate read schema/height/validator bounds"
+        );
+    }
 }
 
 fn assert_candidate_read_v3_err<T, E: std::fmt::Debug>(
