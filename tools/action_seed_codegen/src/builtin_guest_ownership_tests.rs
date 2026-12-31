@@ -129,6 +129,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
     ),
     (
+        "agent.standing_policy",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_world_state_control/src/standing_policy.rs",
+    ),
+    (
+        "currency.endogenous_fee",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token_endogenous.rs",
+    ),
+    (
+        "gameplay.policy_admission",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_kernel/src/world/gameplay_policy_admission.rs",
+    ),
+    (
         "gameplay.crisis_resolution",
         "0.1.0",
         "gameplay",
