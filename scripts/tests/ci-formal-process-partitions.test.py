@@ -426,6 +426,27 @@ class TargetedArtifactPartitions(unittest.TestCase):
         binary['ignored_tests'] = [tail]
         self.assertEqual(expand([dict(batch, count=1)], {'lib': binary}), [other])
 
+    def test_resumed_tail_refusals_run_once_without_moving_the_direct_case(self):
+        prefix = ('world::paged_actions::commands::authorization::tick::factory_wear_cutover::'
+                  'tests::paid_tail::private_paid_tail_rejects_one_missing_')
+        call, event = prefix + 'call_after_pause', prefix + 'original_event_after_pause'
+        direct = prefix + 'original_event_without_pause'
+        self.assertTrue({call, event}.isdisjoint(artifacts.SLOW_RUNTIME_CASES))
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=[call, event, direct], ignored_tests=[])
+        batch = dict(binary='lib', batch=True, count=3)
+        one = dict(binary='lib', name=call, ignored=False, exclusive=True)
+        two = dict(one, name=event)
+        expand = artifacts.expand_ordinary_batches
+        self.assertCountEqual(expand([batch], {'lib': binary}), [
+            dict(batch, skip_exact=sorted([call, event]), count=1), one, two,
+        ])
+        binary['tests'] = [call, event]
+        self.assertCountEqual(expand([dict(batch, count=2)], {'lib': binary}), [one, two])
+        self.assertEqual(expand([dict(batch, count=1, skip_exact=[event])], {'lib': binary}), [one])
+        binary['ignored_tests'] = [call]
+        self.assertEqual(expand([dict(batch, count=1)], {'lib': binary}), [two])
+
     def test_sealed_expiry_runs_once_in_isolation_with_ordinary_limits(self):
         name = ('world::paged_actions::commands::authorization::tick::economic_contracts::'
                 'expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan')
