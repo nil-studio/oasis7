@@ -188,9 +188,16 @@ fn build_cutover_base_world() -> World {
     world
 }
 
+fn with_in_process_budget(test: impl FnOnce(&MemoryBudget)) {
+    // Match the free bytes after install reserves the executable length plus 4096.
+    let memory = MemoryBudget::new((700 << 20) - 4096, 0).unwrap();
+    test(&memory);
+    assert_eq!(memory.used(), 0);
+}
+
 #[test]
 fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
-    with_installed_worker(|memory, _| {
+    with_in_process_budget(|memory| {
         let dir = temp_distfs_dir("ordinary_stage_admission");
         hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
         let fx = GovernedFactoryWearFixture::build_from_distfs(&World::new(), &dir, 8, 4, 1);
@@ -257,7 +264,7 @@ fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
 fn ordinary_group_keeps_completed_charges_but_withholds_unfunded_results() {
     use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage};
 
-    with_installed_worker(|memory, _| {
+    with_in_process_budget(|memory| {
         let dir = temp_distfs_dir("ordinary_stage_event_limit");
         hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
         let mut base = build_cutover_base_world();
@@ -343,7 +350,7 @@ fn resumed_stage_budget_keeps_paid_calls_bytes_and_live_peak() {
     };
     use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, PortError};
 
-    with_installed_worker(|memory, _| {
+    with_in_process_budget(|memory| {
         let dir = temp_distfs_dir("ordinary_stage_pause");
         hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
         let mut base = build_cutover_base_world();
