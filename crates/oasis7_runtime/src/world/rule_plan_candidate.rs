@@ -43,7 +43,7 @@ pub(super) enum NodeManifestError {
 
 // The wire requires exact lowercase hex. Compare on the stack so a
 // temporary String need not outlive the paid manifest hash.
-fn matches_hex(value: &str, expected: &RuleHashV1) -> bool {
+pub(super) fn matches_hex(value: &str, expected: &RuleHashV1) -> bool {
     let mut encoded = [0; 64];
     hex::encode_to_slice(expected, &mut encoded).is_ok() && value.as_bytes() == encoded
 }
@@ -165,7 +165,7 @@ fn is_canonical_lower_hex32(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn check_artifact_bytes<C: FnMut() -> bool>(
+pub(super) fn check_artifact_bytes<C: FnMut() -> bool>(
     expected: &RuleHashV1,
     bytes: &[u8],
     max_bytes: usize,
