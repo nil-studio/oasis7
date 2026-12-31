@@ -212,7 +212,7 @@ fn dispatch_claim_http(
 fn agent_claim_submit_handler_rejects_unsigned_forged_wrong_chain_and_replayed_requests() {
     let _guard = agent_claim_api_test_guard();
     reset_agent_claim_api_state_for_tests();
-    let world_id = "world-agent-claim-auth-guards";
+    let world_id = "oasis7-main";
     let runtime = Arc::new(Mutex::new(NodeRuntime::new(
         NodeConfig::new(
             "node-agent-claim-auth-guards",
@@ -283,7 +283,7 @@ fn agent_claim_submit_handler_rejects_unsigned_forged_wrong_chain_and_replayed_r
 fn agent_claim_submit_and_release_handlers_accept_valid_owner_signatures() {
     let _guard = agent_claim_api_test_guard();
     reset_agent_claim_api_state_for_tests();
-    let world_id = "world-agent-claim-auto-funding";
+    let world_id = "oasis7-main";
     let runtime = started_runtime("node-agent-claim-auto-funding", world_id);
     let chain_id = runtime.lock().unwrap().effective_chain_id().to_string();
     let world_dir = auto_funding_claim_world_dir();

@@ -42,6 +42,14 @@ fn execute(expired: bool) -> World {
         .subject_public_key;
     let mut state = industrial_fixture();
     state.time = 23;
+    let owner_acct = format!("oc:pk:{key}");
+    if let Some(mut bal) = state
+        .main_token_balances
+        .remove(crate::world_rules::tests::industrial_fixture::INDUSTRIAL_OWNER_ACCT)
+    {
+        bal.account_id = owner_acct.clone();
+        state.main_token_balances.insert(owner_acct, bal);
+    }
     state
         .starter_oc_claims
         .get_mut(AGENT_ID)

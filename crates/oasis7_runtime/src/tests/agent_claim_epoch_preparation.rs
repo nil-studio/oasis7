@@ -24,13 +24,14 @@ fn agent_claim_epoch_prepares_one_event_then_observes_prior_claim_debit() {
     world
         .set_agent_reputation_score("alice", 10)
         .expect("allow two claim slots");
+    const OC: u128 = 1_000_000_000;
     world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: 10_000,
-        circulating_supply: 10_000,
+        total_supply: 10_000 * OC,
+        circulating_supply: 10_000 * OC,
         ..MainTokenSupplyState::default()
     });
     world
-        .set_main_token_account_balance("alice", 10_000, 0)
+        .set_main_token_account_balance("alice", 10_000 * OC, 0)
         .expect("seed claim owner balance");
 
     for target_agent_id in ["bob", "carol"] {

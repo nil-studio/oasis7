@@ -326,7 +326,7 @@ fn verify_inline_claim_action_auth(
 fn map_claim_auth_error(err: MainTokenActionAuthError) -> (u16, &'static str, String) {
     match err {
         MainTokenActionAuthError::InvalidRequest(msg) => {
-            if msg.contains("chain_id mismatch") {
+            if msg.contains("chain_id mismatch") || msg.contains("chain_id does not match") {
                 (401, AGENT_CLAIM_ERROR_INVALID_AUTH, msg)
             } else {
                 (400, AGENT_CLAIM_ERROR_INVALID_REQUEST, msg)

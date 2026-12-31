@@ -398,9 +398,12 @@ fn explorer_p1_endpoints_return_expected_payloads() {
     )));
 
     let (public_key, private_key) = transfer_test_signer(51);
+    let (bob_public_key, _) = transfer_test_signer(52);
+    let alice_account = main_token_account_id_from_node_public_key(public_key.as_str());
+    let bob_account = main_token_account_id_from_node_public_key(bob_public_key.as_str());
     let mut accepted_request = build_signed_transfer_request_with_accounts(
-        "player:alice".to_string(),
-        "player:bob".to_string(),
+        alice_account.clone(),
+        bob_account,
         9,
         8,
         public_key.clone(),
@@ -433,7 +436,9 @@ fn explorer_p1_endpoints_return_expected_payloads() {
     });
 
     let (mut address_server, mut address_client) = tcp_stream_pair();
-    let address_http = "GET /v1/chain/explorer/address?account_id=player:alice&limit=20&cursor=0 HTTP/1.1\r\nHost: 127.0.0.1:5121\r\n\r\n";
+    let address_http = format!(
+        "GET /v1/chain/explorer/address?account_id={alice_account}&limit=20&cursor=0 HTTP/1.1\r\nHost: 127.0.0.1:5121\r\n\r\n"
+    );
     let handled = maybe_handle_transfer_submit_request(
         &mut address_server,
         address_http.as_bytes(),
@@ -458,7 +463,7 @@ fn explorer_p1_endpoints_return_expected_payloads() {
         decode_http_json_response(&address_response_bytes);
     assert_eq!(address_status, 200);
     assert!(address.ok);
-    assert_eq!(address.account_id.as_deref(), Some("player:alice"));
+    assert_eq!(address.account_id.as_deref(), Some(alice_account.as_str()));
     assert_eq!(address.liquid_balance, 1200);
     assert_eq!(address.restricted_starter_claim_balance, 125);
     assert_eq!(address.last_transfer_nonce, Some(7));

@@ -169,6 +169,6 @@ fn auto_funded_restricted_bond_refund_returns_to_dedicated_pool_on_release() {
         world.main_token_treasury_balance(
             MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
         ),
-        125
+        125 * OC
     );
 }

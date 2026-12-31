@@ -13,6 +13,8 @@ use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::sync::atomic::AtomicBool;
 
+// tier_full(slow): 10-action out-of-process debug Cranelift raw worker transfer drain exceeds 60s pr-fast ceiling; in-process Wasm parity and direct-emit worker drain remain in pr-fast
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
     let [(source, expected), _] = crate::tests::frozen_transfer_fifo();

@@ -403,6 +403,13 @@ fn historical_claim_events_do_not_create_acquisition_tombstones_or_change_empty_
     state.agent_claims.clear();
     state.agent_claim_acquisition_sequences.clear();
     state.starter_oc_claims.clear();
+    if let Some(mut bal) = state
+        .main_token_balances
+        .remove(crate::world_rules::tests::industrial_fixture::INDUSTRIAL_OWNER_ACCT)
+    {
+        bal.account_id = "owner".into();
+        state.main_token_balances.insert("owner".into(), bal);
+    }
     let mut world = World::new_with_state(state);
     assert!(
         !serde_json::to_value(world.state())
