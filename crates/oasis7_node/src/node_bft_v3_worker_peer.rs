@@ -592,17 +592,142 @@ fn message_digest(message: &BftPublicPeerMessageV3) -> Result<String, NodeError>
     Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
-// Select the largest encodable contiguous prefix. Binary search avoids
-// serializing a near-16MiB page once per removed certificate. No request
-// identity, anchor or original deadline is changed to make a page fit.
+const CBOR_SELF_DESCRIBE_TAG: [u8; 3] = [0xd9, 0xd9, 0xf7];
+
+fn cbor_array_header_len(len: usize) -> usize {
+    if len < 24 {
+        1
+    } else if len <= usize::from(u8::MAX) {
+        2
+    } else if len <= usize::from(u16::MAX) {
+        3
+    } else {
+        5
+    }
+}
+
+fn canonical_certificate_wire_lengths(
+    cert: &FormalBftCertifiedHeaderV3,
+) -> Result<(usize, usize), NodeError> {
+    let tagged = oasis7_cas::to_canonical_cbor(cert)
+        .map_err(|_| error("wire-3 history certificate canonical encode"))?;
+    let raw_len = tagged
+        .strip_prefix(&CBOR_SELF_DESCRIBE_TAG)
+        .ok_or_else(|| error("wire-3 history certificate missing self-describe tag"))?
+        .len();
+    Ok((tagged.len(), raw_len))
+}
+
+fn select_bounded_history_prefix_len(
+    first_frame_len: usize,
+    first_raw_cert_len: usize,
+    tail_cert_wire_lengths: impl IntoIterator<Item = Result<(usize, usize), NodeError>>,
+    max_certificate_bytes: usize,
+    max_history_bytes: usize,
+    max_frame_bytes: usize,
+) -> Result<(usize, usize, usize), NodeError> {
+    let fixed_overhead = first_frame_len
+        .checked_sub(cbor_array_header_len(1).saturating_add(first_raw_cert_len))
+        .ok_or_else(|| error("wire-3 history envelope framing underflow"))?;
+
+    let mut sum_raw_cert_bytes = first_raw_cert_len;
+    let mut candidate = 1usize;
+    let mut projected_history_bytes = CBOR_SELF_DESCRIBE_TAG
+        .len()
+        .saturating_add(cbor_array_header_len(1))
+        .saturating_add(first_raw_cert_len);
+    let mut projected_frame_bytes = first_frame_len;
+
+    for (offset, lengths) in tail_cert_wire_lengths.into_iter().enumerate() {
+        let Ok((tagged_cert_len, raw_cert_len)) = lengths else {
+            break;
+        };
+        if tagged_cert_len > max_certificate_bytes {
+            break;
+        }
+        let next_count = offset + 2;
+        let array_hdr = cbor_array_header_len(next_count);
+        let next_raw_sum = sum_raw_cert_bytes.saturating_add(raw_cert_len);
+        let history_bytes = CBOR_SELF_DESCRIBE_TAG
+            .len()
+            .saturating_add(array_hdr)
+            .saturating_add(next_raw_sum);
+        let frame_bytes = fixed_overhead
+            .saturating_add(array_hdr)
+            .saturating_add(next_raw_sum);
+        if history_bytes > max_history_bytes || frame_bytes > max_frame_bytes {
+            break;
+        }
+        sum_raw_cert_bytes = next_raw_sum;
+        candidate = next_count;
+        projected_history_bytes = history_bytes;
+        projected_frame_bytes = frame_bytes;
+    }
+
+    Ok((candidate, projected_history_bytes, projected_frame_bytes))
+}
+
+// Select the largest encodable contiguous prefix. Accumulating untagged
+// per-certificate canonical CBOR lengths avoids O(log N) multi-megabyte slice
+// clones and full envelope re-encodings on happy pages while matching the
+// single top-level CBOR self-describe tag (0xd9d9f7) byte-for-byte and
+// verifying the selected prefix (with binary-search fallback on interior
+// validation failures) through the authoritative public wire encoder. No
+// request identity, anchor or original deadline is changed to make a page fit.
 fn bounded_history_reply(
     context: &BftPeerContextV3,
     request: BftPeerHistoryRequestV3,
     mut certificates: Vec<FormalBftCertifiedHeaderV3>,
 ) -> Result<BftPeerHistoryReplyV3, NodeError> {
     certificates.truncate(usize::from(request.max_entries));
-    let mut low = 0usize;
-    let mut high = certificates.len();
+    if certificates.is_empty() {
+        let reply = BftPeerHistoryReplyV3 {
+            request,
+            certificates,
+        };
+        encode_bft_public_peer_message_v3(
+            context,
+            &BftPublicPeerMessageV3::HistoryReply(reply.clone()),
+        )
+        .map_err(error)?;
+        return Ok(reply);
+    }
+
+    let first_reply = BftPublicPeerMessageV3::HistoryReply(BftPeerHistoryReplyV3 {
+        request: request.clone(),
+        certificates: certificates[..1].to_vec(),
+    });
+    let Ok(first_frame) = encode_bft_public_peer_message_v3(context, &first_reply) else {
+        return Err(error(
+            "wire-3 first history certificate cannot fit public response",
+        ));
+    };
+    let (_, first_raw_cert_len) = canonical_certificate_wire_lengths(&certificates[0])?;
+    let (candidate, _, _) = select_bounded_history_prefix_len(
+        first_frame.len(),
+        first_raw_cert_len,
+        certificates[1..]
+            .iter()
+            .map(canonical_certificate_wire_lengths),
+        BFT_PUBLIC_PEER_MAX_CERTIFICATE_BYTES_V3,
+        BFT_PUBLIC_PEER_MAX_HISTORY_BYTES_V3,
+        BFT_PUBLIC_PEER_MAX_BYTES_V3,
+    )?;
+
+    certificates.truncate(candidate);
+    let candidate_msg = BftPublicPeerMessageV3::HistoryReply(BftPeerHistoryReplyV3 {
+        request: request.clone(),
+        certificates: certificates.clone(),
+    });
+    if encode_bft_public_peer_message_v3(context, &candidate_msg).is_ok() {
+        return Ok(BftPeerHistoryReplyV3 {
+            request,
+            certificates,
+        });
+    }
+
+    let mut low = 1usize;
+    let mut high = candidate.saturating_sub(1);
     while low < high {
         let mid = low + (high - low).div_ceil(2);
         let message = BftPublicPeerMessageV3::HistoryReply(BftPeerHistoryReplyV3 {
@@ -614,11 +739,6 @@ fn bounded_history_reply(
         } else {
             high = mid - 1;
         }
-    }
-    if low == 0 && !certificates.is_empty() {
-        return Err(error(
-            "wire-3 first history certificate cannot fit public response",
-        ));
     }
     certificates.truncate(low);
     let reply = BftPeerHistoryReplyV3 {

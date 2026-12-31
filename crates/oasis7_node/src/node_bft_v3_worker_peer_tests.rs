@@ -17,6 +17,16 @@ fn large_page(
     BftPeerHistoryRequestV3,
     Vec<FormalBftCertifiedHeaderV3>,
 ) {
+    page_with_vote_count(count, 256)
+}
+fn page_with_vote_count(
+    count: u64,
+    votes_per_phase: usize,
+) -> (
+    BftPeerContextV3,
+    BftPeerHistoryRequestV3,
+    Vec<FormalBftCertifiedHeaderV3>,
+) {
     let scope = BftScopeV2 {
         world_id: "w".repeat(256),
         chain_id: "c".repeat(256),
@@ -86,7 +96,7 @@ fn large_page(
             signature_hex: "00".repeat(64),
         };
         let votes = |round, phase| {
-            (0..256)
+            (0..votes_per_phase)
                 .map(|id| BftVoteV3 {
                     protocol_version: 3,
                     scope: scope.clone(),
@@ -283,4 +293,113 @@ fn remaining_history_request_capacity_saturates_at_and_above_page_limit() {
     assert_eq!(remaining_history_request_capacity(64), 0);
     assert_eq!(remaining_history_request_capacity(65), 0);
     assert_eq!(remaining_history_request_capacity(usize::MAX), 0);
+}
+
+#[test]
+fn bounded_history_reply_handles_empty_invalid_first_and_interior_invalid_certificates() {
+    let (context, request, page) = page_with_vote_count(4, 1);
+
+    let empty = bounded_history_reply(&context, request.clone(), Vec::new()).unwrap();
+    assert!(empty.certificates.is_empty());
+    assert!(
+        encode_bft_public_peer_message_v3(&context, &BftPublicPeerMessageV3::HistoryReply(empty))
+            .is_ok()
+    );
+
+    let wrong_anchor = bounded_history_reply(&context, request.clone(), vec![page[1].clone()]);
+    assert_bft_v3_worker_peer_err(&wrong_anchor, "non-anchored first history certificate");
+
+    let mut interior_gap = page;
+    interior_gap.remove(2);
+    let fallback = bounded_history_reply(&context, request, interior_gap).unwrap();
+    assert_eq!(fallback.certificates.len(), 2);
+    assert_eq!(fallback.certificates[0].execution_commitment.height, 9);
+    assert_eq!(fallback.certificates[1].execution_commitment.height, 10);
+    assert!(
+        encode_bft_public_peer_message_v3(
+            &context,
+            &BftPublicPeerMessageV3::HistoryReply(fallback)
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn select_bounded_history_prefix_len_matches_exact_cbor_framing_across_array_header_boundary() {
+    let (context, request, page) = page_with_vote_count(25, 1);
+    let first_frame = encode_bft_public_peer_message_v3(
+        &context,
+        &BftPublicPeerMessageV3::HistoryReply(BftPeerHistoryReplyV3 {
+            request: request.clone(),
+            certificates: page[..1].to_vec(),
+        }),
+    )
+    .unwrap();
+    let (_, first_raw_len) = canonical_certificate_wire_lengths(&page[0]).unwrap();
+
+    for count in [1usize, 23, 24, 25] {
+        let prefix = page[..count].to_vec();
+        let actual_history_bytes = oasis7_cas::to_canonical_cbor(&prefix).unwrap().len();
+        let actual_frame_bytes = encode_bft_public_peer_message_v3(
+            &context,
+            &BftPublicPeerMessageV3::HistoryReply(BftPeerHistoryReplyV3 {
+                request: request.clone(),
+                certificates: prefix,
+            }),
+        )
+        .unwrap()
+        .len();
+        let (selected, projected_history_bytes, projected_frame_bytes) =
+            select_bounded_history_prefix_len(
+                first_frame.len(),
+                first_raw_len,
+                page[1..count]
+                    .iter()
+                    .map(canonical_certificate_wire_lengths),
+                BFT_PUBLIC_PEER_MAX_CERTIFICATE_BYTES_V3,
+                BFT_PUBLIC_PEER_MAX_HISTORY_BYTES_V3,
+                BFT_PUBLIC_PEER_MAX_BYTES_V3,
+            )
+            .unwrap();
+        assert_eq!(selected, count);
+        assert_eq!(projected_history_bytes, actual_history_bytes);
+        assert_eq!(projected_frame_bytes, actual_frame_bytes);
+    }
+
+    let prefix_24 = page[..24].to_vec();
+    let exact_24_history_bytes = oasis7_cas::to_canonical_cbor(&prefix_24).unwrap().len();
+    let exact_24_frame_bytes = encode_bft_public_peer_message_v3(
+        &context,
+        &BftPublicPeerMessageV3::HistoryReply(BftPeerHistoryReplyV3 {
+            request,
+            certificates: prefix_24,
+        }),
+    )
+    .unwrap()
+    .len();
+
+    let (selected_exact, _, _) = select_bounded_history_prefix_len(
+        first_frame.len(),
+        first_raw_len,
+        page[1..25].iter().map(canonical_certificate_wire_lengths),
+        BFT_PUBLIC_PEER_MAX_CERTIFICATE_BYTES_V3,
+        exact_24_history_bytes,
+        exact_24_frame_bytes,
+    )
+    .unwrap();
+    assert_eq!(
+        selected_exact, 24,
+        "zero-slack 24-entry reply must not under-select due to 3-byte self-describe tag drift"
+    );
+
+    let (selected_minus_one, _, _) = select_bounded_history_prefix_len(
+        first_frame.len(),
+        first_raw_len,
+        page[1..25].iter().map(canonical_certificate_wire_lengths),
+        BFT_PUBLIC_PEER_MAX_CERTIFICATE_BYTES_V3,
+        exact_24_history_bytes - 1,
+        exact_24_frame_bytes,
+    )
+    .unwrap();
+    assert_eq!(selected_minus_one, 23);
 }
