@@ -147,6 +147,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_kernel/src/world/gameplay_policy_admission.rs",
     ),
     (
+        "gameplay.proposal_admission",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/gameplay_proposal_admission.rs",
+    ),
+    (
+        "gameplay.vote_admission",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/gameplay_vote_admission.rs",
+    ),
+    (
+        "logistics.route_selection",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/logistics_route_source.rs",
+    ),
+    (
         "gameplay.crisis_resolution",
         "0.1.0",
         "gameplay",
@@ -163,6 +181,18 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "module_lifecycle",
         "crates/oasis7_runtime/src/world/module_actions/artifact_actions.rs",
+    ),
+    (
+        "industrial.profile_validation",
+        "0.1.0",
+        "profiles",
+        "crates/oasis7_world_state/src/state/profile_governance_validation.rs",
+    ),
+    (
+        "industrial.substitution_quantity",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_agent_api/src/recipe_substitution.rs",
     ),
     (
         "industrial.production_priority",

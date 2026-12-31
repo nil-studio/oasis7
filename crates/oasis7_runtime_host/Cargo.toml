@@ -31,7 +31,6 @@ oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 blake3 = "1"
 hex = "0.4"
-toml = "1.1.6"
 tracing = "0.1"
 oasis7_hosted_access = { path = "../oasis7_hosted_access" }
 oasis7_world_gameplay_projection = { path = "../oasis7_world_gameplay_projection" }

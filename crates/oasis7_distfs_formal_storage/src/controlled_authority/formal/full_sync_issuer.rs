@@ -5,7 +5,7 @@
 //! or a test double cannot establish that property.
 use super::{
     FormalError,
-    issuer::{atomic_bounded, private_directory, private_options, private_regular},
+    issuer::{acquire_exclusive_lock, atomic_bounded, private_options, private_regular},
 };
 use ed25519_dalek::SigningKey;
 pub use oasis7_formal_protocol::controlled_authority::formal::full_sync_issuer::*;
@@ -72,33 +72,8 @@ impl DurableFullSyncIssuerV2 {
     ) -> Result<Self, FormalError> {
         validate_open_inputs(&policy, &key, &minimum_anchor)?;
 
-        private_directory(directory)?;
-        let lock_path = directory.join(LOCK_FILE);
-        if lock_path.exists() {
-            private_regular(&lock_path)?;
-        }
-        let lock = private_options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(io)?;
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            // SAFETY: this owned descriptor is held until the store is dropped.
-            if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-                return Err(FormalError::Conflict(
-                    "full-sync issuer store is locked".into(),
-                ));
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = lock;
-            return Err(FormalError::IssuerUnproven);
-        }
+        let lock =
+            acquire_exclusive_lock(directory, LOCK_FILE, "full-sync issuer store is locked")?;
 
         let mut issuer = Self {
             directory: directory.into(),

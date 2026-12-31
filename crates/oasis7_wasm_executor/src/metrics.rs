@@ -21,8 +21,9 @@ const MODULE_TIMING_MAX_TRACKED: usize = 256;
 const MODULE_TIMING_OVERFLOW_KEY: &str = "__overflow__";
 const MODULE_HOTSPOT_ID_MAX_BYTES: usize = 120;
 
+#[cfg(feature = "wasmtime")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompileCachePathKind {
+pub(crate) enum CompileCachePathKind {
     MemoryHit,
     DiskHit,
     CompileMiss,
@@ -206,7 +207,7 @@ pub fn init_shared_wasm_executor_metrics() -> SharedWasmExecutorMetrics {
     Arc::new(Mutex::new(WasmExecutorMetricsState::empty()))
 }
 
-pub fn global_wasm_executor_metrics() -> SharedWasmExecutorMetrics {
+pub(crate) fn global_wasm_executor_metrics() -> SharedWasmExecutorMetrics {
     static GLOBAL: OnceLock<SharedWasmExecutorMetrics> = OnceLock::new();
     GLOBAL
         .get_or_init(init_shared_wasm_executor_metrics)

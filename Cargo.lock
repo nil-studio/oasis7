@@ -6982,7 +6982,6 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "sha2 0.11.0",
- "toml 1.1.6+spec-1.1.0",
  "tracing",
  "tungstenite",
  "unicode-normalization",
@@ -6992,7 +6991,6 @@ dependencies = [
 name = "oasis7_runtime_kernel"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "ed25519-dalek",
  "hex",
  "hmac 0.13.0",

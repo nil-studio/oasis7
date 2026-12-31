@@ -25,11 +25,16 @@ mod watchdog;
 pub(crate) use compiled_cache::{
     CompiledModuleCache, DiskCompiledModuleCache, compiled_engine_fingerprint, sha256_hex,
 };
+#[cfg(feature = "wasmtime")]
+pub(crate) use metrics::CompileCachePathKind;
+
 pub use metrics::{
-    CompileCachePathKind, SharedWasmExecutorMetrics, WasmExecutorMetricsSnapshot,
-    WasmExecutorModuleHotspot, global_wasm_executor_metrics, init_shared_wasm_executor_metrics,
-    snapshot_global_wasm_executor_metrics, snapshot_wasm_executor_metrics,
+    SharedWasmExecutorMetrics, WasmExecutorMetricsSnapshot, WasmExecutorModuleHotspot,
+    init_shared_wasm_executor_metrics, snapshot_global_wasm_executor_metrics,
+    snapshot_wasm_executor_metrics,
 };
+
+use metrics::global_wasm_executor_metrics;
 #[cfg(feature = "wasmtime")]
 use watchdog::EpochWatchdogController;
 
