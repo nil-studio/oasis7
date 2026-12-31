@@ -7,6 +7,7 @@ import {
 } from "./browser_first_session_facts.js";
 import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 import { directActionSelection } from "./browser_game_permit.js";
+import { registerFirstSessionSmelterFocusSource } from "./first_session_smelter_focus.js";
 import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 
 export function BrowserFirstSessionPane(props) {
@@ -214,6 +215,73 @@ export function BrowserFirstSessionPane(props) {
  });
  const unknownOriginalBlocked = () => workspace().blockerKind === "unknown_or_pending_original";
  const actionDisabled = () => disabled() || unknownOriginalBlocked();
+ const unregisterSmelterFocus = registerFirstSessionSmelterFocusSource(() => ({
+  facts: facts(),
+  state: state(),
+  workspace: workspace(),
+  preview: preview(),
+  error: error(),
+  busy: busy(),
+  formalOnly: Boolean(props.formalOnly),
+  canRefreshReadOnly: setupOnly() ? !busy() : !disabled(),
+  refreshReadOnly: () => {
+   if (setupOnly() ? busy() : disabled()) return;
+   setDraft(null);
+   void act(async () => {});
+  },
+  endConditionCheck: (pending) => {
+   if (!pending?.contextOperationId || !pending?.permitId || actionDisabled()) return;
+   void act(async () => {
+    await driver().endPreview({
+     confirmedFence: fence(),
+     contextOperationId: pending.contextOperationId,
+     permitId: pending.permitId,
+    });
+    setPreview(null);
+    setConsent(false);
+   });
+  },
+  requestNextBatchQuote: () => {
+   const f = facts(), ws = workspace();
+   if (actionDisabled() || !f?.first || !f?.factory || Boolean(f.pendingRecipe) || ws.supply.batchAdmitted || ws.authority.schedule.state !== "active") return;
+   setChoice("produce");
+   void act(() => quote("schedule"));
+  },
+  confirmStagedNextBatchDirect: () => {
+   const f = facts(), ws = workspace(), current = preview();
+   if (
+    actionDisabled()
+    || !f?.first
+    || !f?.factory
+    || Boolean(f.pendingRecipe)
+    || ws.supply.batchAdmitted
+    || ws.authority.schedule.state !== "active"
+    || !current
+    || current.selection?.kind !== "first_production"
+    || current.selection.factory !== f.claim?.factory_id
+   ) return;
+   const hasStock = (current.selection.maxConsume || []).every(({ kind, amount }) => Number(f.inputMaterials?.[kind] ?? 0) >= amount)
+    && Number.isSafeInteger(f.electricity)
+    && f.electricity >= current.selection.maxElectricity;
+   if (!hasStock) return;
+   const permitId = digest("first-session-player-action", { fence: fence(), context: current.contextOperationId });
+   void act(async () => {
+    setPreview(null);
+    await driver().directAction({
+     permitId,
+     confirmedFence: current.confirmedFence,
+     selection: current.selection,
+     contextOperationId: current.contextOperationId,
+    });
+   });
+  },
+  dismissStagedNextBatchLocally: () => {
+   setChoice("");
+   setPreview(null);
+   setConsent(false);
+  },
+ }));
+ onCleanup(unregisterSmelterFocus);
  const progressSteps = () => {
   const f = facts(), ws = workspace();
   const prep = Boolean(ws.anchor.preparationMode);

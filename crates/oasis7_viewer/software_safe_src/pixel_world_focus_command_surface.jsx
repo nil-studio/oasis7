@@ -30,6 +30,7 @@ import {
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import { FirstSessionSmelterFocusCard } from "./first_session_smelter_focus_card.jsx";
 
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
@@ -402,6 +403,12 @@ export function PixelWorldFocusCommandSurface(props) {
                   renderState={props.renderState}
                   onSelectTarget={selectFocusTarget}
                   onViewMap={props.onCloseDrawer}
+                />
+                <FirstSessionSmelterFocusCard
+                  module={selectedFocusModule}
+                  locale={locale}
+                  source={props.firstSessionSource}
+                  projectedProfile={() => gameplaySummary()?.industrialStarterProfile || null}
                 />
               </div>
             )
