@@ -9,6 +9,7 @@ use crate::world::capability_authorization_command_stage::{
     RawCommandWorker, audited_ordinary_worker,
 };
 use crate::world::effect_event_stage::StageError;
+use crate::world::paged_actions::commands::authorization::tick::decision_source::Source;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -160,7 +161,7 @@ where
     C: FnMut() -> bool,
 {
     pub(in crate::world) fn new<D: SystemDecision>(
-        control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+        source: Source<'a, 'io, 'tx, 'ctx, R, W, C>,
         stop: &'a AtomicBool,
         ledger: LogicalBudgetArithmetic,
         admission: Admission<'a>,
@@ -168,7 +169,9 @@ where
         template: &'a ModuleCallRequest,
     ) -> Result<Self, Failure> {
         check(stop)?;
-        if control.has_failure() || !release.view.has_overlay() {
+        let control = source.control();
+        let (base, view) = source.modules();
+        if control.has_failure() || !view.has_overlay() {
             return Err(Failure::Invalid);
         }
         control
@@ -182,7 +185,7 @@ where
             admission.verify::<D>(ctx, template)?;
             check(stop)?;
             release
-                .verify(ctx, admission, template)
+                .verify(ctx, admission, template, base, view)
                 .map_err(release::failure)
         })?;
         check(stop)?;

@@ -372,6 +372,62 @@ fn exercise(tail: Tail, sealed: bool) {
     );
 }
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
+    use crate::world::paid_rule_budget_scope::decision_batch::{
+        Batch, Failure,
+        release::tests::{install, template},
+    };
+    use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
+    use std::sync::atomic::AtomicBool;
+
+    type Row = Candidate<'static>;
+    let mut source = world(ResourceKind::Electricity);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    let mut req = template::<Row>();
+    let fixture = install::<Row>(&mut source, &mut req);
+    let pin = fixture.pin::<Row>(req.wasm_bytes.len());
+    let release = fixture.release();
+    let stop = AtomicBool::new(false);
+    expiry_frame(
+        source,
+        false,
+        || false,
+        |frame, memory, _| {
+            let control = frame.control;
+            for version in [Some(VERSION), None, Some("stale"), Some(VERSION)] {
+                control
+                    .with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            frame
+                                .modules
+                                .contribute_active(pin.module, version, MAX, ctx)
+                        })
+                    })
+                    .unwrap();
+                let baseline = memory.used();
+                let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
+                let current = frame.decision_source();
+                let opened = Batch::new::<Row>(current, &stop, ledger, pin, release, &req);
+                if version == Some(VERSION) {
+                    let receipt = opened.unwrap().finish().unwrap();
+                    assert_eq!(receipt.used(), LogicalUsage::default());
+                } else {
+                    assert!(matches!(opened, Err(Failure::Invalid)));
+                    drop(opened);
+                }
+                assert_eq!(memory.used(), baseline);
+            }
+        },
+    );
+}
+
 type HotResult<T> = std::result::Result<T, WorldError>;
 
 #[cfg(all(
@@ -387,7 +443,6 @@ fn exercise_sealed(
     mut hot: crate::World,
     events: Vec<DomainEvent>,
 ) {
-    use super::super::super::module_read_view::ModuleReadView;
     use super::super::super::rule_plan::tests::raw_worker;
     use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
@@ -411,21 +466,21 @@ fn exercise_sealed(
             output_bytes: req.limits.max_output_bytes * 4,
             ..Default::default()
         });
-        let control = frame.control;
-        let release = fixture.release(frame.base, frame.modules.view());
-        let open =
-            |source| Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, source, &req);
-        let base_only = fixture.release(frame.base, ModuleReadView::base(frame.base));
-        assert!(matches!(open(base_only), Err(Failure::Invalid)));
-        let cancelled = open(release).unwrap();
+        let release = fixture.release();
+        let current = &*frame;
+        let open = || {
+            let source = current.decision_source();
+            Batch::new::<Candidate<'_>>(source, &stop, ledger, admission, release, &req)
+        };
+        let cancelled = open().unwrap();
         stop.store(true, Ordering::Release);
         assert!(cancelled.finish().is_err());
         stop.store(false, Ordering::Release);
-        let batch = open(release).unwrap();
+        let batch = open().unwrap();
         let mut attempts = 0;
         let mut selected = 0;
         let mut total = LogicalUsage::default();
-        let result = frame.stage_contract_expiries(
+        let result = frame.scan_expiries(
             MAX,
             Some(batch),
             |session, candidate| {
@@ -500,7 +555,8 @@ fn exercise_sealed(
             assert_eq!(stage.private_event_count(), offset);
             assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
         } else {
-            let settled = result.unwrap();
+            let (due, settled) = result.unwrap();
+            frame.publish_selected_expiries(now, MAX, due).unwrap();
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert_eq!(settled.used(), total);
             assert_eq!(settled.outstanding(), Default::default());
