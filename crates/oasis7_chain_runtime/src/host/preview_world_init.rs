@@ -47,7 +47,7 @@ fn source_hash() -> String {
             include_bytes!("preview_world_init_provider.rs").as_slice(),
             ordinary_starter::initializer_source_bytes(),
             include_bytes!("local_provider_setup.rs").as_slice(),
-            include_bytes!("../../../oasis7_chain_execution_bridge/src/host/execution_bridge/world_service_read.rs").as_slice(),
+            bridge::preview_world_read_source_bytes(),
         ]
         .concat(),
     )

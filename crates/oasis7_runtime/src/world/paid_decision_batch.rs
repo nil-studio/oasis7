@@ -1,8 +1,9 @@
 //! Private ordered decisions over the indexed control, after any protected
-//! rule-plan segment. The caller owns request construction and authorization.
+//! rule-plan segment. The caller owns the admitted artifact and authorization.
 //! No plan execution, protected tail grant, replay or publication rights.
 use super::runtime_adapter::PrepareStreamBacking;
 use super::*;
+use crate::domains::SystemDecision;
 use crate::world::capability_authorization_command_stage::{
     CommandEffectBackend, IndexedCommandControl, PaidRawModuleFailure, PaidRawModuleOutcome,
     RawCommandWorker, audited_ordinary_worker,
@@ -13,11 +14,14 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_wasm_abi::{
-    CanonicalCborStreamContextV1, ModuleCallRequest, ModuleOutput, measure_module_call_request_v1,
+    CanonicalCborStreamContextV1, ModuleCallRequest, measure_module_call_request_v1,
     module_raw_output::validate_module_output_limits_v1,
 };
 use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
 use std::cell::RefCell;
+
+#[path = "paid_decision_input.rs"]
+mod input;
 
 #[derive(Debug)]
 pub(in crate::world) enum Failure {
@@ -30,6 +34,12 @@ pub(in crate::world) enum Failure {
 impl From<PaidRuleBudgetError> for Failure {
     fn from(error: PaidRuleBudgetError) -> Self {
         Self::Budget(error)
+    }
+}
+
+impl From<ControlPageError> for Failure {
+    fn from(error: ControlPageError) -> Self {
+        Self::Budget(error.into())
     }
 }
 
@@ -119,15 +129,15 @@ where
         })
     }
 
-    /// The consumer must validate the typed result for this exact row.
+    /// One row owns both the encoded action and the typed consumer.
     /// Its return value and all effects remain private until finish.
-    pub(in crate::world) fn call<T>(
+    pub(in crate::world) fn call<D: SystemDecision>(
         &mut self,
-        request: &ModuleCallRequest,
+        template: &ModuleCallRequest,
+        decision: D,
         worker: RawCommandWorker<'_>,
         work: CanonicalCborWorkV1,
-        consume: impl FnOnce(&ModuleOutput) -> Option<T>,
-    ) -> Result<(T, LogicalUsage), Failure> {
+    ) -> Result<(D::Output, LogicalUsage), Failure> {
         let ledger = self.ledger.take().ok_or(Failure::Invalid)?;
         check(self.stop)?;
         if self.control.has_failure()
@@ -136,6 +146,10 @@ where
         {
             return Err(Failure::Invalid);
         }
+        let paid = self
+            .control
+            .with_io(|_, _, _, ctx| input::prepare(ctx, template, &decision, self.stop))?;
+        let request = &*paid;
         // There is no protected tail on this path. Borrow the continuing
         // page once for the closed CBOR sizing pass, not once per byte.
         // The loan must end before the worker or consumer can re-enter.
@@ -163,8 +177,9 @@ where
         {
             return Err(Failure::Invalid);
         }
-        let value = consume(output.output()).ok_or(Failure::Invalid)?;
+        let value = decision.accept(output.output()).ok_or(Failure::Invalid)?;
         drop(output);
+        drop(paid);
         check(self.stop)?;
         if self.control.has_failure() {
             return Err(Failure::Invalid);

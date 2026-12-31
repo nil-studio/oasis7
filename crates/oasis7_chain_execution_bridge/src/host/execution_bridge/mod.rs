@@ -50,6 +50,12 @@ pub mod world_service_cleanup_v2;
 #[doc(hidden)]
 pub mod world_service_execution;
 pub mod world_service_read;
+
+/// Exact read implementation bytes committed by the preview initializer.
+/// Embed them in the owning crate so hermetic builds need no foreign source path.
+pub fn preview_world_read_source_bytes() -> &'static [u8] {
+    include_bytes!("world_service_read.rs")
+}
 #[doc(hidden)]
 pub mod world_service_resident;
 
