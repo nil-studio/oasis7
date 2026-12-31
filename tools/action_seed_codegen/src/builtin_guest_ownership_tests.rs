@@ -129,6 +129,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
     ),
     (
+        "gameplay.crisis_resolution",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_kernel/src/world/gameplay_crisis_admission.rs",
+    ),
+    (
+        "gameplay.meta_progress",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/world/governance_meta_progress.rs",
+    ),
+    (
+        "module.lifecycle_fees",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/artifact_actions.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
