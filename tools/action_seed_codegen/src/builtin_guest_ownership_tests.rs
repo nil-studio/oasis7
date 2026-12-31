@@ -117,6 +117,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/module_actions/release_actions.rs",
     ),
     (
+        "power.site_attenuation",
+        "0.1.0",
+        "power",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "currency.node_points_bridge",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+    ),
+    (
+        "logistics.tariff_settlement",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/state/industry_transition/material_transit.rs",
+    ),
+    (
         "currency.treasury_distribution",
         "0.1.0",
         "currency",
@@ -213,6 +231,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/paged_tick_industry_governance.rs",
     ),
     (
+        "module.instance_change",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/domains/module_lifecycle/instance_admission.rs",
+    ),
+    (
+        "agent.claim_admission",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/claim_acquisition_admission.rs",
+    ),
+    (
+        "starter.grant_policy",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime/src/domains/monetary/restricted_claim_grants.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
@@ -271,6 +307,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "supply_orders",
         "crates/oasis7_world_state/src/world_rules/industrial_validation.rs",
+    ),
+    (
+        "industrial.output_capacity",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_start.rs",
+    ),
+    (
+        "emergency.supply_observation",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_observation.rs",
+    ),
+    (
+        "organization.successor",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs",
     ),
     (
         "organization.notice",

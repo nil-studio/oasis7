@@ -105,9 +105,8 @@ fn assert_signed_source_mismatch_preserves_world(options: &Options, original: &[
     let path = options.root.join("initialization-receipt.json");
     assert_eq!(fs::read(&path).unwrap(), original);
     let mut receipt: Receipt = serde_json::from_slice(original).unwrap();
-    // Independently pin the v1 input order so a missing starter contribution
-    // cannot silently pass just because writer and verifier changed together.
-    let v1_source = |starter: &[u8]| {
+    // Independently pin the v1 input order and both owned source contributions.
+    let v1_source = |starter: &[u8], reader: &[u8]| {
         blake3_hex(
             &[
                 include_bytes!("preview_world_init.rs").as_slice(),
@@ -117,21 +116,31 @@ fn assert_signed_source_mismatch_preserves_world(options: &Options, original: &[
                 include_bytes!("preview_world_init_provider.rs").as_slice(),
                 starter,
                 include_bytes!("local_provider_setup.rs").as_slice(),
-                include_bytes!("../../../oasis7_chain_execution_bridge/src/host/execution_bridge/world_service_read.rs").as_slice(),
+                reader,
             ]
             .concat(),
         )
     };
     assert_eq!(
         receipt.initializer_source_hash,
-        v1_source(ordinary_starter::initializer_source_bytes())
+        v1_source(
+            ordinary_starter::initializer_source_bytes(),
+            bridge::preview_world_read_source_bytes(),
+        )
+    );
+    assert_ne!(
+        receipt.initializer_source_hash,
+        v1_source(ordinary_starter::initializer_source_bytes(), b"")
     );
     assert_eq!(receipt.relative_paths, relative_paths());
     assert!(receipt.initial_publication_proof_hash.is_some());
 
     // Simulate a different initializer. Only its source digest and the signature
     // change. Neither a missing archive nor an invalid signature can mask the check.
-    receipt.initializer_source_hash = v1_source(b"test-only alternative starter source");
+    receipt.initializer_source_hash = v1_source(
+        b"test-only alternative starter source",
+        bridge::preview_world_read_source_bytes(),
+    );
     let service_public = sign_test_receipt(options, &mut receipt);
     fs::write(&path, encode(json!(receipt)).unwrap()).unwrap();
     let before = preview_contents(&options.root);
