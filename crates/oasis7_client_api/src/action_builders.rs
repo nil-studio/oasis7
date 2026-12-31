@@ -16,7 +16,6 @@ pub struct MainTokenTransferActionMeta {
     pub fee_asset_id: Option<String>,
     pub application_payload_hash: Option<String>,
     pub client_request_id: Option<String>,
-    pub priority_tip: Option<u128>,
 }
 
 pub fn build_transfer_main_token_action(
@@ -24,6 +23,24 @@ pub fn build_transfer_main_token_action(
     to_account_id: impl Into<String>,
     amount: u128,
     nonce: u64,
+    meta: MainTokenTransferActionMeta,
+) -> Action {
+    build_transfer_main_token_action_with_priority_tip(
+        from_account_id,
+        to_account_id,
+        amount,
+        nonce,
+        None,
+        meta,
+    )
+}
+
+pub fn build_transfer_main_token_action_with_priority_tip(
+    from_account_id: impl Into<String>,
+    to_account_id: impl Into<String>,
+    amount: u128,
+    nonce: u64,
+    priority_tip: Option<u128>,
     meta: MainTokenTransferActionMeta,
 ) -> Action {
     Action::TransferMainToken {
@@ -42,7 +59,7 @@ pub fn build_transfer_main_token_action(
         fee_asset_id: meta.fee_asset_id,
         application_payload_hash: meta.application_payload_hash,
         client_request_id: meta.client_request_id,
-        priority_tip: meta.priority_tip,
+        priority_tip,
     }
 }
 
