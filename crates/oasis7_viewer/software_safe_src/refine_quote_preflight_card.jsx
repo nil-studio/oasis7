@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, untrack } from "solid-js";
 
 let refineQuoteErrorSeq = 0;
 
@@ -152,12 +152,31 @@ export function RefineQuotePreflightPanel(props) {
   const [localErrorCode, setLocalErrorCode] = createSignal("");
   const [requestStatus, setRequestStatus] = createSignal("");
   const [inputRevision, setInputRevision] = createSignal(0);
-  const [submittedRevision, setSubmittedRevision] = createSignal(0);
+  const [quotedSnapshot, setQuotedSnapshot] = createSignal({ quote: null, revision: 0 });
   const locale = () => props.locale;
   const tr = props.tr;
   const remoteRequestState = () => props.requestState || {};
   const pending = () => requesting() || remoteRequestState().status === "pending";
-  const stale = () => Boolean(props.quote) && inputRevision() !== submittedRevision();
+
+  createEffect(() => {
+    const q = props.quote;
+    if (!q) {
+      setQuotedSnapshot({ quote: null, revision: -1 });
+      return;
+    }
+    setQuotedSnapshot((prev) => (prev.quote === q ? prev : { quote: q, revision: untrack(inputRevision) }));
+  });
+
+  const stale = () => {
+    const q = props.quote;
+    if (!q) return false;
+    const currentMass = String(compoundMassG() ?? "").trim();
+    if (q.compound_mass_g !== undefined && q.compound_mass_g !== null && String(q.compound_mass_g).trim() !== "") {
+      return currentMass !== String(q.compound_mass_g).trim();
+    }
+    const snap = quotedSnapshot();
+    return snap.quote === q && inputRevision() !== snap.revision;
+  };
   const effectiveErrorCode = () => (remoteRequestState().status === "error" ? remoteRequestState().errorCode : localErrorCode());
   const visibleError = () => quoteRequestErrorCopy(
     remoteRequestState().status === "error" ? remoteRequestState().error : requestError(),
@@ -168,7 +187,7 @@ export function RefineQuotePreflightPanel(props) {
   const safeErrorCode = () => remoteRequestState().status === "error"
     ? (Object.hasOwn(QUOTE_ERROR_RECOVERY, remoteRequestState().errorCode) ? remoteRequestState().errorCode : "unknown_error") : null;
   const visibleStatus = () => {
-    if (remoteRequestState().status === "pending") {
+    if (remoteRequestState().status === "pending" || (requesting() && props.quote)) {
       return tr(locale(), "正在刷新预估；旧预估已失效。", "Refreshing the quote; the previous quote is no longer current.");
     }
     if (stale()) return "";
@@ -192,7 +211,6 @@ export function RefineQuotePreflightPanel(props) {
     setRequestError("");
     setLocalErrorCode("");
     setRequestStatus("");
-    setSubmittedRevision(inputRevision());
     setRequesting(true);
     try {
       const result = await props.requestRefineQuote(compoundMassG());
@@ -247,12 +265,12 @@ export function RefineQuotePreflightPanel(props) {
         {visibleError() ? <div id={errorId} class="feedback-summary feedback-summary--error" role="alert">{visibleError()}</div> : null}
         {safeErrorCode() ? <details class="feedback-summary"><summary>{tr(locale(), "安全诊断", "Safe diagnostics")}</summary><code>{safeErrorCode()}</code></details> : null}
         {visibleStatus() ? <div class="feedback-summary" role="status">{visibleStatus()}</div> : null}
-        {stale() && remoteRequestState().status !== "pending" ? (
+        {stale() && !pending() ? (
           <div class="feedback-summary feedback-summary--warn" role="status" data-testid="refine-quote-stale">
             {tr(locale(), "输入已变更；当前预估已过期。请重新请求预估后再继续。", "Inputs changed; this quote is stale. Request a new quote before proceeding.")}
           </div>
         ) : null}
-        {props.quote && remoteRequestState().status !== "pending" ? <RefineQuotePreflightCard quote={props.quote} locale={locale()} tr={tr} /> : null}
+        {props.quote && !pending() ? <RefineQuotePreflightCard quote={props.quote} locale={locale()} tr={tr} /> : null}
       </div>
     </section>
   );

@@ -25,10 +25,15 @@ afterEach(() => {
 const tr = (loc, zh, en) => (String(loc || "").startsWith("zh") ? zh : en);
 
 describe("Slice UX-14 (Issue #11690): I19-I24 Quote Calculators, BYOK/Model Connection, Diagnostics & Beacon/Crisis Inspector", () => {
-  it("I19: validates positive-integer refine mass locally, wires aria-invalid/aria-describedby, hides card while pending, and warns when quote becomes stale", async () => {
-    const requestRefineQuote = vi.fn(async () => ({ ok: true }));
+  it("I19: validates positive-integer refine mass locally, hides old quote throughout local preparation, and preserves stale warning on failed refresh until replacement arrives", async () => {
+    let resolveQuoteReq;
+    const requestRefineQuote = vi.fn(
+      () => new Promise((resolve) => {
+        resolveQuoteReq = resolve;
+      }),
+    );
     const [remote, setRemote] = createSignal({ status: "received" });
-    const sampleQuote = {
+    const [quote, setQuote] = createSignal({
       owner_agent_id: "agent-0",
       compound_mass_g: 40,
       electricity_cost: 12,
@@ -40,11 +45,11 @@ describe("Slice UX-14 (Issue #11690): I19-I24 Quote Calculators, BYOK/Model Conn
       target_linkage: "enables_factory_build_hardware_goal",
       recommended_refine_amount: 40,
       value_classification: "enough_to_advance",
-    };
+    });
 
     render(() => (
       <RefineQuotePreflightPanel
-        quote={sampleQuote}
+        quote={quote()}
         requestState={remote()}
         requestRefineQuote={requestRefineQuote}
         locale="en"
@@ -66,17 +71,36 @@ describe("Slice UX-14 (Issue #11690): I19-I24 Quote Calculators, BYOK/Model Conn
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input).toHaveAttribute("aria-describedby", alert.id);
 
-    // Typing valid value clears error immediately
+    // Typing valid 50 g clears error while keeping 40 g quote marked stale
     fireEvent.input(input, { target: { value: "50" } });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(input).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByTestId("refine-quote-stale")).toBeInTheDocument();
 
-    // Remote pending state locks submit button with aria-busy and hides old quote card
+    // Submit 50 g: during local preparation (before remote pending), old 40 g card is hidden & button is aria-busy
+    fireEvent.submit(screen.getByTestId("refine-quote-request-form"));
+    await waitFor(() => {
+      const submitBtn = screen.getByRole("button", { name: "Requesting quote…" });
+      expect(submitBtn).toBeDisabled();
+      expect(submitBtn).toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByTestId("refine-quote-preflight")).toBeNull();
+    });
+
+    // Simulate signing failure before send -> 40 g card reappears STILL marked stale alongside error alert
+    resolveQuoteReq({ ok: false, reason: "signing_failed" });
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.getByTestId("refine-quote-preflight")).toBeInTheDocument();
+      expect(screen.getByTestId("refine-quote-stale")).toHaveTextContent(/quote is stale/i);
+    });
+
+    // Remote pending state also hides old quote card; replacement 50 g quote clears stale warning
     setRemote({ status: "pending" });
-    const submitBtn = screen.getByRole("button", { name: "Requesting quote…" });
-    expect(submitBtn).toBeDisabled();
-    expect(submitBtn).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByTestId("refine-quote-preflight")).toBeNull();
+    setQuote({ ...quote(), compound_mass_g: 50 });
+    setRemote({ status: "received" });
+    expect(screen.getByTestId("refine-quote-preflight")).toBeInTheDocument();
+    expect(screen.queryByTestId("refine-quote-stale")).toBeNull();
   });
 
   it("I20: rejects whitespace-only API keys without false key-cleared banner, links input error ARIA, clears on input, and re-masks on Escape", () => {
@@ -173,7 +197,6 @@ describe("Slice UX-14 (Issue #11690): I19-I24 Quote Calculators, BYOK/Model Conn
       expect(createTaskBtn).toHaveAttribute("aria-busy", "true");
     });
 
-    // Transition entry to ready -> mounts driver, then emit session error alert
     resolveInspect2({ state: "ready", agentId: "agent-0", taskId: "task-0" });
     const aiSelect = await screen.findByRole("combobox", { name: "AI connection" });
     sessionSnap = { phase: "unprepared", code: "device_model_failed" };
@@ -181,11 +204,9 @@ describe("Slice UX-14 (Issue #11690): I19-I24 Quote Calculators, BYOK/Model Conn
     const alert = await screen.findByTestId("byok-surface-alert");
     expect(alert).toBeInTheDocument();
 
-    // Dismiss alert via new button
     fireEvent.click(screen.getByTestId("byok-alert-dismiss"));
     expect(screen.queryByTestId("byok-surface-alert")).toBeNull();
 
-    // Re-emit error, then switch AI connection source -> chooseSource clears error
     sessionSnap = { phase: "unprepared", code: "device_model_failed" };
     sessionListener?.();
     expect(await screen.findByTestId("byok-surface-alert")).toBeInTheDocument();
