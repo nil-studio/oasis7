@@ -27,10 +27,9 @@ use crate::{
     MaterialLedgerId, ModuleRole, RejectReason, WorldError, WorldEventBody,
 };
 
-#[allow(unused_imports)]
 pub(crate) use oasis7_runtime_paged_domain_steps::economy_emit::{
-    EconomyActionResolution, FACTORY_BUILD_DECISION_EMIT_KIND, PRODUCT_VALIDATION_EMIT_KIND,
-    ProductValidationModuleCallRequest, RECIPE_EXECUTION_PLAN_EMIT_KIND, decode_emit,
+    EconomyActionResolution, PRODUCT_VALIDATION_EMIT_KIND, ProductValidationModuleCallRequest,
+    decode_emit,
 };
 
 impl World {

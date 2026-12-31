@@ -162,10 +162,7 @@ mod candidate_series;
 pub use candidate_series::{CandidatePublicationInput, CandidateRulePublicationReport};
 #[path = "governed_rule_plan_projection.rs"]
 mod projection;
-#[allow(unused_imports)]
-pub(in crate::world) use projection::{
-    VerifiedGroupProjection, VerifiedNodeProjection, VerifiedSinkProjection,
-};
+pub(in crate::world) use projection::{VerifiedGroupProjection, VerifiedNodeProjection};
 
 #[derive(Debug)]
 struct VerifiedActiveRulePlanInner {

@@ -52,11 +52,9 @@ impl World {
     }
 }
 
-#[allow(unused_imports)]
 pub(crate) use oasis7_runtime_paged_domain_steps::economy_emit::{
-    ensure_profile_field_whitelist, governance_tax_bps_for_material_quotes, industry_stage_label,
-    material_market_quote, merge_recipe_consume_with_maintenance_sink_for_state,
-    recipe_stage_gate_allowed, resolve_recipe_bottleneck_tags,
+    ensure_profile_field_whitelist, governance_tax_bps_for_material_quotes, material_market_quote,
+    merge_recipe_consume_with_maintenance_sink_for_state, resolve_recipe_bottleneck_tags,
 };
 
 pub(crate) fn merge_recipe_consume_with_maintenance_sink(
