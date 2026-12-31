@@ -270,11 +270,11 @@ fn run_submit_genesis(options: SubmitGenesisOptions) -> Result<(), String> {
 
 fn run_claim_vesting(options: ClaimVestingOptions) -> Result<(), String> {
     let client = build_http_client(options.request_timeout_secs)?;
-    let action = Action::ClaimMainTokenVesting {
-        bucket_id: options.bucket_id.clone(),
-        beneficiary: options.beneficiary.clone(),
-        nonce: options.nonce,
-    };
+    let action = oasis7_client_api::build_claim_main_token_vesting_action(
+        options.bucket_id.clone(),
+        options.beneficiary.clone(),
+        options.nonce,
+    );
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
         options.beneficiary.as_str(),
