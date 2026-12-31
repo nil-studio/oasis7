@@ -1,0 +1,110 @@
+//! Closed post-FIFO delivery for an independently admitted release. No
+//! caller-supplied clock, session, decisions or transferable selection.
+use super::super::super::rule_plan::{clone_raw_worker, copy_cbor_work};
+use super::*;
+use crate::domains::institutions::economic_contract_expiry::Candidate;
+use crate::world::capability_authorization_command_stage::RawCommandWorker;
+use crate::world::paid_rule_budget_scope::decision_batch::{
+    Admission, Batch, Failure, release::Release,
+};
+use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleCallRequest};
+use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
+use oasis7_wasm_orchestrator::LogicalBudgetArithmetic;
+
+pub(in super::super::super) struct Delivery<'a> {
+    pub admission: Admission<'a>,
+    pub release: Release<'a>,
+    pub request: &'a ModuleCallRequest,
+    pub worker: RawCommandWorker<'a>,
+    pub work: CanonicalCborWorkV1,
+}
+
+#[derive(Debug)]
+pub(in super::super::super) enum Error {
+    Decision(Failure),
+    Scan(PagedActionError),
+    Publication(PagedActionError),
+}
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    /// A publication failure can follow earlier private writes. Discard the
+    /// whole candidate on error. No native fallback and no public install.
+    pub(in super::super::super) fn stage_paid_expiries(
+        &mut self,
+        maximum: usize,
+        ledger: LogicalBudgetArithmetic,
+        delivery: Delivery<'_>,
+        #[cfg(test)] probe: &mut super::tests::PaidProbe<'_>,
+    ) -> std::result::Result<LogicalBudgetArithmetic, Error> {
+        let Delivery {
+            admission,
+            release,
+            request,
+            worker,
+            work,
+        } = delivery;
+        if !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_)) {
+            return Err(Error::Decision(Failure::Invalid));
+        }
+        let now = self.clock.time();
+        let mut batch = Batch::new::<Candidate<'_>>(
+            self.decision_source(),
+            worker.cancelled,
+            ledger,
+            admission,
+            release,
+            request,
+        )
+        .map_err(Error::Decision)?;
+
+        // Keep a typed failure (including paid VM evidence) across the
+        // selector's PagedActionError boundary. Every error aborts the scan.
+        let mut failure = None;
+        let mut reader = &*self;
+        let scan = self.contracts.select_due(maximum, &mut reader, |row, _| {
+            let candidate = Candidate::new(row, now);
+            #[cfg(not(test))]
+            let fuel = request.limits.max_gas;
+            #[cfg(test)]
+            let fuel = probe.before(request, now, &candidate);
+            let call = batch.call(
+                fuel,
+                candidate,
+                clone_raw_worker(&worker),
+                copy_cbor_work(&work),
+            );
+            match call {
+                Ok((decision, _usage)) => {
+                    #[cfg(test)]
+                    probe.delivered(_usage, decision.is_some());
+                    Ok(decision)
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    Err(invalid())
+                }
+            }
+        });
+        if let Some(error) = failure {
+            #[cfg(test)]
+            assert!(batch.finish().is_err());
+            return Err(Error::Decision(error));
+        }
+        let due = scan.map_err(Error::Scan)?;
+        #[cfg(test)]
+        if probe.cancel_before_finish {
+            worker
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        let settled = batch.finish().map_err(Error::Decision)?;
+        self.publish_selected_expiries(now, maximum, due)
+            .map_err(Error::Publication)?;
+        Ok(settled)
+    }
+}
