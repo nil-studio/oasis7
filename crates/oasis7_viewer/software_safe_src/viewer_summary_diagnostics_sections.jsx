@@ -5,7 +5,7 @@ import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { JsonBlock, MetricCard } from "./viewer_ui_cards.jsx";
 import { RecoveryOptionComparisonPanel, formatRecoverySummaryForLocale } from "./recovery_option_comparison_panel.jsx";
 
-const PLACEHOLDER_SLOT_RE = /^(等待|待发布|待提交|待回执|待验证|未验证|恢复可行性未知|尚未|暂无|waiting\b|unverified\b|not published\b|not submitted\b|recovery feasibility unknown\b|unavailable\b|n\/a\b|-+$)/i;
+const PLACEHOLDER_SLOT_RE = /^(等待|待发布|待提交|待回执|待验证|未验证|恢复可行性未知|尚未|暂无|waiting\b|unverified\b|not published\b|not submitted\b|recovery feasibility unknown\b|n\/a\b|-+$)/i;
 
 const ATTRACTION_VERDICT_ZH = {
   unverified: "待验证",

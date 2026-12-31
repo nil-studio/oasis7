@@ -9,6 +9,7 @@ import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import {
   AttractionAndProgressionProofSections,
   CapabilityEconomicsDisclosureSection,
+  isPublishedProofSlot,
 } from "./viewer_summary_diagnostics_sections.jsx";
 import { WorldStageHero } from "./viewer_world_stage_hero.jsx";
 import * as selectors from "./domain_models/viewer_state_selectors.js";
@@ -206,12 +207,17 @@ describe("Round-6 Slice UX-17 Workspace, Proof, Quote & Stage Copy Convergence (
     expect(details).toHaveTextContent("Nearest safe point");
   });
 
-  it("W5: renders only published MetricCards in GameplayProofDisclosure and collapses unpublished slots into gameplay-proof-pending-slots", () => {
+  it("W5: renders published MetricCards (including explicit unavailable agency capabilities) and collapses unverified/waiting slots into gameplay-proof-pending-slots", () => {
+    expect(isPublishedProofSlot("unavailable")).toBe(true);
+    expect(isPublishedProofSlot("available")).toBe(true);
+    expect(isPublishedProofSlot("unverified")).toBe(false);
+    expect(isPublishedProofSlot("waiting for handoff")).toBe(false);
+
     const gameplay = {
       agencyMoves: {
-        interrupt: "unverified",
+        interrupt: "unavailable",
         reprioritize: "Switch from stalled smelter to ore line",
-        correction: "waiting for replacement intent",
+        correction: "unverified",
         handoff: "waiting for handoff",
       },
       economicSurface: {
@@ -229,8 +235,9 @@ describe("Round-6 Slice UX-17 Workspace, Proof, Quote & Stage Copy Convergence (
       </div>
     ));
     const agency = screen.getByTestId("gameplay-proof-agency");
-    expect(agency.querySelectorAll(".metric")).toHaveLength(1);
-    expect(within(agency).getByTestId("gameplay-proof-pending-slots")).toHaveTextContent("Awaiting runtime publication (3):");
+    expect(agency.querySelectorAll(".metric")).toHaveLength(2);
+    expect(agency).toHaveTextContent("unavailable");
+    expect(within(agency).getByTestId("gameplay-proof-pending-slots")).toHaveTextContent("Awaiting runtime publication (2):");
     const econ = screen.getByTestId("gameplay-proof-economics");
     expect(econ.querySelectorAll(".metric")).toHaveLength(2);
     expect(within(econ).getByTestId("gameplay-proof-pending-slots")).toHaveTextContent("Awaiting runtime publication (3):");
