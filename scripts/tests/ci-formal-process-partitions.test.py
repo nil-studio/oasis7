@@ -405,6 +405,22 @@ class TargetedArtifactPartitions(unittest.TestCase):
             selected.extend((entry['binary'], name) for name in names)
         return selected
 
+    def test_sealed_expiry_runs_once_in_isolation_with_ordinary_limits(self):
+        name = ('world::paged_actions::commands::authorization::tick::economic_contracts::'
+                'expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan')
+        self.assertNotIn(name, artifacts.SLOW_RUNTIME_CASES)
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=['neighbor', name], ignored_tests=[])
+        batch = dict(binary='lib', batch=True, count=2)
+        entries = artifacts.expand_ordinary_batches([batch], {'lib': binary})
+        self.assertCountEqual(entries, [
+            dict(batch, skip_exact=[name], count=1),
+            dict(binary='lib', name=name, ignored=False, exclusive=True),
+        ])
+        binary['tests'] = ['neighbor']
+        single = dict(batch, count=1)
+        self.assertEqual(artifacts.expand_ordinary_batches([single], {'lib': binary}), [single])
+
     def test_complete_runtime_and_other_harness_inventory_has_one_nonempty_owner(self):
         selected = self.selection()
         manifest = self.manifest(selected)
@@ -420,7 +436,8 @@ class TargetedArtifactPartitions(unittest.TestCase):
         self.assertCountEqual(actual, expected)
         self.assertEqual(len(actual), len(set(actual)))
         self.assertTrue(all(self.coverage(manifest, entries) for entries in groups.values()))
-        self.assertEqual(sum(owner == 'runtime-tests' for owner, _ in actual), 1295)
+        count = 1288 + len(self.full_sync_cases) + len(artifacts.ORDINARY_EXCLUSIVE_RUNTIME_CASES)
+        self.assertEqual(sum(owner == 'runtime-tests' for owner, _ in actual), count)
         self.assertTrue(all(('runtime-tests', name) in actual for name in self.full_sync_cases))
         exclusive = [entry for entries in groups.values() for entry in entries if entry.get('exclusive')]
         self.assertCountEqual([entry['name'] for entry in exclusive], artifacts.ORDINARY_EXCLUSIVE_RUNTIME_CASES)
