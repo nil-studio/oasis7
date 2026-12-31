@@ -159,10 +159,6 @@ impl SequencerMainloop {
         })
     }
 
-    pub fn config(&self) -> &SequencerMainloopConfig {
-        &self.config
-    }
-
     pub fn next_height(&self) -> u64 {
         self.next_height
     }
