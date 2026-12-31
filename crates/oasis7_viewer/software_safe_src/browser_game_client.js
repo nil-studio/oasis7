@@ -307,7 +307,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   for (let attempt = 0, pending = 0; ; attempt++) {
    try {
     checked = await lookup(original);
-    if (terminal(checked.state) || pending >= maxPending || !["received", "pending", "accepted", "submitted"].includes(checked.state)) break;
+    if (terminal(checked.state) || pending >= maxPending || !["received", "pending", "unknown", "accepted", "submitted"].includes(checked.state)) break;
     pending += 1;
     await waitLookupDelay(pollDelay);
     if (signal?.aborted) fail("stopped");
