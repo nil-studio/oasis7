@@ -90,34 +90,7 @@ pub(super) fn validate_resume_inputs(
 }
 
 pub(super) fn acquire_store_lock(directory: &Path) -> Result<File, FormalError> {
-    private_directory(directory)?;
-    let lock_path = directory.join(LOCK_FILE);
-    if lock_path.exists() {
-        private_regular(&lock_path)?;
-    }
-    let lock = private_options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(io)?;
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        // SAFETY: the owned file remains alive as long as the coordinator/store.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(FormalError::Conflict(
-                "full-sync issuer store is locked".into(),
-            ));
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = lock;
-        return Err(FormalError::IssuerUnproven);
-    }
-    Ok(lock)
+    super::super::acquire_exclusive_lock(directory, LOCK_FILE, "full-sync issuer store is locked")
 }
 
 pub(super) fn read_local_ledger(directory: &Path) -> Result<Option<ReadLedgerFile>, FormalError> {
