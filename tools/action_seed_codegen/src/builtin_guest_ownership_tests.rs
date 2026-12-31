@@ -351,6 +351,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
     ),
     (
+        "logistics.beacon_trade",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict/escrow_beacon.rs",
+    ),
+    (
+        "agent.task_admission",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/service_admission/game_task.rs",
+    ),
+    (
+        "gameplay.threat_risk",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_kernel/src/world/threat_heatmap.rs",
+    ),
+    (
         "logistics.dispatch",
         "0.1.0",
         "logistics",
