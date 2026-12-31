@@ -431,6 +431,7 @@
       deck.on("slidechanged", updateMobileNav);
       updateMobileNav();
       document.querySelectorAll("[data-lang-choice]").forEach((node) => {
+        const baseHref = String(node.getAttribute("href") || "");
         node.addEventListener("click", () => {
           const choice = node.getAttribute("data-lang-choice");
           if (choice !== "zh" && choice !== "en") return;
@@ -438,6 +439,10 @@
             window.localStorage.setItem("oasis7_pages_lang_manual_choice_v1", choice);
             window.localStorage.setItem("oasis7_pages_lang_redirect_done_v1", "1");
           } catch {}
+          const currentHash = String(window.location.hash || "");
+          if (baseHref && !baseHref.includes("#")) {
+            node.setAttribute("href", currentHash && currentHash !== "#" ? `${baseHref}${currentHash}` : baseHref);
+          }
         });
       });
     </script>

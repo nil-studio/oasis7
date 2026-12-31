@@ -170,6 +170,14 @@
       return;
     }
 
+    if (typeof panel.removeAttribute === "function") {
+      panel.removeAttribute("aria-live");
+    }
+    if (typeof status.setAttribute === "function") {
+      status.setAttribute("aria-live", "polite");
+      status.setAttribute("aria-atomic", "true");
+    }
+
     const cache = new Map();
     let requestId = 0;
 
@@ -206,8 +214,12 @@
       status.textContent = message;
       if (state === "error" || state === "empty") {
         if (typeof status.setAttribute === "function") status.setAttribute("role", "alert");
-      } else if (typeof status.removeAttribute === "function") {
-        status.removeAttribute("role");
+      } else {
+        if (typeof status.removeAttribute === "function") status.removeAttribute("role");
+        if (typeof status.setAttribute === "function") {
+          status.setAttribute("aria-live", "polite");
+          status.setAttribute("aria-atomic", "true");
+        }
       }
       reader.setAttribute("data-reader-state", state);
       panel.setAttribute("aria-busy", state === "loading" ? "true" : "false");
@@ -232,14 +244,21 @@
       }
     };
 
-    const syncChapterQuery = (src) => {
+    const syncChapterQuery = (src, pushHistory = false) => {
       const slug = chapterSlug(src);
-      if (!slug || !window.history || typeof window.history.replaceState !== "function") return;
+      if (!slug || !window.history) return;
+      const method = pushHistory && typeof window.history.pushState === "function"
+        ? "pushState"
+        : typeof window.history.replaceState === "function"
+          ? "replaceState"
+          : "";
+      if (!method) return;
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get("chapter") === slug) return;
         url.searchParams.set("chapter", slug);
-        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+        window.history[method]({ chapter: slug }, "", nextRelative);
       } catch {
         // Ignore non-standard location environments.
       }
@@ -274,7 +293,7 @@
         navDetails.open = false;
       }
       if (userInitiated || syncQuery) {
-        syncChapterQuery(src);
+        syncChapterQuery(src, userInitiated);
       }
       if (userInitiated) {
         if (!panel.hasAttribute("tabindex")) {
@@ -370,6 +389,14 @@
     }
 
     if (typeof document.addEventListener === "function") {
+      document.addEventListener("click", (event) => {
+        if (!event || event.defaultPrevented || !navDetails || !navDetails.open) return;
+        const target = event.target;
+        if (target && typeof navDetails.contains === "function" && !navDetails.contains(target)) {
+          navDetails.open = false;
+        }
+      });
+
       document.addEventListener("keydown", (event) => {
         if (!event || event.defaultPrevented) return;
         if (event.key === "Escape" && navDetails && navDetails.open) {
@@ -383,7 +410,20 @@
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         const target = event.target;
         const tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target && target.isContentEditable)) return;
+        if (
+          tag === "INPUT"
+          || tag === "TEXTAREA"
+          || tag === "SELECT"
+          || tag === "PRE"
+          || tag === "CODE"
+          || tag === "A"
+          || tag === "BUTTON"
+          || tag === "SUMMARY"
+          || (target && target.isContentEditable)
+          || (target && typeof target.closest === "function" && target.closest("pre, code, a, button, summary"))
+        ) {
+          return;
+        }
         if (navDetails && navDetails.open && typeof navDetails.contains === "function" && navDetails.contains(target)) return;
         const currentIndex = buttons.findIndex((button) => button.getAttribute("aria-pressed") === "true");
         if (event.key === "ArrowLeft" && currentIndex > 0) {

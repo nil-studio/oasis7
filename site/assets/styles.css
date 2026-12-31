@@ -982,7 +982,7 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 .observatory .download-candidate-warning { color: #d2e6de; line-height: 1.7; }
 @media (max-width: 639px) {
   .observatory .preview-validation > dl { grid-template-columns: 1fr; gap: 16px; }
-  .observatory #download, .observatory #package-download { scroll-margin-top: 24px; }
+  .observatory #download, .observatory #package-download { scroll-margin-top: 4.5rem; }
 }
 
 /* Universal keyboard focus visibility and 44px interactive disclosure/chip floor across routes. */
