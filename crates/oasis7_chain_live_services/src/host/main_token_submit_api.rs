@@ -248,7 +248,11 @@ fn build_main_token_submit_action(request: &MainTokenSubmitRequest) -> Action {
             beneficiary,
             nonce,
             ..
-        } => oasis7_client_api::build_claim_main_token_vesting_action(bucket_id.clone(), beneficiary.clone(), *nonce),
+        } => oasis7_client_api::build_claim_main_token_vesting_action(
+            bucket_id.clone(),
+            beneficiary.clone(),
+            *nonce,
+        ),
     }
 }
 

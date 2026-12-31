@@ -33,7 +33,11 @@ fn claim_main_token_submit_handler_accepts_signed_request() {
     )));
     let (public_key, private_key) = test_signer(31);
     let beneficiary = main_token_account_id_from_node_public_key(public_key.as_str());
-    let action = oasis7_client_api::build_claim_main_token_vesting_action("public_testnet_faucet_genesis", beneficiary.clone(), 1);
+    let action = oasis7_client_api::build_claim_main_token_vesting_action(
+        "public_testnet_faucet_genesis",
+        beneficiary.clone(),
+        1,
+    );
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
         beneficiary.as_str(),
@@ -241,7 +245,11 @@ fn main_token_submit_handler_rejects_mismatched_chain_id() {
     )));
     let (pk, sk) = test_signer(61);
     let beneficiary = main_token_account_id_from_node_public_key(pk.as_str());
-    let action = oasis7_client_api::build_claim_main_token_vesting_action("public_testnet_faucet_genesis", beneficiary.clone(), 1);
+    let action = oasis7_client_api::build_claim_main_token_vesting_action(
+        "public_testnet_faucet_genesis",
+        beneficiary.clone(),
+        1,
+    );
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
         beneficiary.as_str(),

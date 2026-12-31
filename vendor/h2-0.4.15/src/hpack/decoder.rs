@@ -667,7 +667,9 @@ pub(crate) fn require_table_index(index: usize) -> Result<(), DecoderError> {
 }
 
 pub(crate) fn static_header(index: usize) -> Option<Header> {
-    (1..=STATIC_TABLE_LEN).contains(&index).then(|| get_static(index))
+    (1..=STATIC_TABLE_LEN)
+        .contains(&index)
+        .then(|| get_static(index))
 }
 
 /// Get an entry from the static table
@@ -885,8 +887,8 @@ fn get_static(idx: usize) -> Header {
 mod test {
     use super::*;
     use crate::unbuffered::{
-        with_hpack_static_field, HpackDynamicTable, HpackHeadDecoder, HpackHeadError,
-        HpackInteger, HpackIntegerError, HpackTableError, HPACK_DYNAMIC_TABLE_BYTES,
+        with_hpack_static_field, HpackDynamicTable, HpackHeadDecoder, HpackHeadError, HpackInteger,
+        HpackIntegerError, HpackTableError, HPACK_DYNAMIC_TABLE_BYTES,
     };
 
     #[test]
@@ -1244,15 +1246,11 @@ mod test {
             block.name(b"x").unwrap();
             block.value(&value).unwrap();
             block.finish_validated().unwrap();
-            ::core::assert_eq!(
-                block.get(62).unwrap().0.as_ptr(),
-                address.wrapping_add(32)
-            );
+            ::core::assert_eq!(block.get(62).unwrap().0.as_ptr(), address.wrapping_add(32));
             block.finish().unwrap();
         }
-        original.insert(
-            Header::new(Bytes::from_static(b"x"), Bytes::copy_from_slice(&value)).unwrap(),
-        );
+        original
+            .insert(Header::new(Bytes::from_static(b"x"), Bytes::copy_from_slice(&value)).unwrap());
         assert_dynamic_fields(&original, &retained);
         {
             let mut block = retained.begin_block().unwrap();

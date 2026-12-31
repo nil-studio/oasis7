@@ -4,14 +4,14 @@ use super::ring_like::hkdf::KeyType;
 use super::ring_like::{aead, hkdf, hmac};
 use crate::crypto;
 use crate::crypto::cipher::{
-    AeadKey, InboundOpaqueMessage, Iv, MessageDecrypter, MessageEncrypter, Nonce,
-    Tls13AeadAlgorithm, UnsupportedOperationError, make_tls13_aad,
+    make_tls13_aad, AeadKey, InboundOpaqueMessage, Iv, MessageDecrypter, MessageEncrypter, Nonce,
+    Tls13AeadAlgorithm, UnsupportedOperationError,
 };
 use crate::crypto::tls13::{Hkdf, HkdfExpander, OkmBlock, OutputLengthError};
 use crate::enums::{CipherSuite, ContentType, ProtocolVersion};
 use crate::error::Error;
 use crate::msgs::message::{
-    HEADER_SIZE, InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload,
+    InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload, HEADER_SIZE,
 };
 use crate::suites::{CipherSuiteCommon, ConnectionTrafficSecrets, SupportedCipherSuite};
 use crate::tls13::Tls13CipherSuite;
@@ -473,7 +473,14 @@ fn direct_tls13_record_matches_owned_encoding() {
             },
         ] {
             ::core::assert_eq!(
-                encrypter.encrypt_to(OutboundPlainMessage { payload, ..message() }, 5, &mut output),
+                encrypter.encrypt_to(
+                    OutboundPlainMessage {
+                        payload,
+                        ..message()
+                    },
+                    5,
+                    &mut output
+                ),
                 Err(Error::EncryptError),
             );
             ::core::assert_eq!(output, [0xdc; 64]);

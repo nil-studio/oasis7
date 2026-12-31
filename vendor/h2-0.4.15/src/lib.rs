@@ -128,8 +128,8 @@ pub mod client;
 pub mod ext;
 pub mod server;
 // dark: #8602, wire this boundary through the native Gateway.
-pub mod unbuffered;
 mod share;
+pub mod unbuffered;
 
 #[cfg(fuzzing)]
 #[cfg_attr(feature = "unstable", allow(missing_docs))]

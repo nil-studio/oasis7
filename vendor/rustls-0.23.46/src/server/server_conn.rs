@@ -10,8 +10,6 @@ use std::io;
 use pki_types::{DnsName, UnixTime};
 
 use super::hs;
-#[cfg(feature = "std")]
-use crate::WantsVerifier;
 use crate::builder::ConfigBuilder;
 #[cfg(feature = "std")]
 use crate::common_state::State;
@@ -33,8 +31,10 @@ use crate::sync::Arc;
 use crate::time_provider::DefaultTimeProvider;
 use crate::time_provider::TimeProvider;
 use crate::vecbuf::ChunkVecBuffer;
+#[cfg(feature = "std")]
+use crate::WantsVerifier;
 use crate::{
-    DistinguishedName, KeyLog, NamedGroup, WantsVersions, compress, sign, verify, versions,
+    compress, sign, verify, versions, DistinguishedName, KeyLog, NamedGroup, WantsVersions,
 };
 
 /// A trait for the ability to store server session data.
@@ -185,11 +185,8 @@ impl<'a> ClientHello<'a> {
     /// The server can specify supported ALPN protocols by setting [`ServerConfig::alpn_protocols`].
     /// During the handshake, the server will select the first protocol configured that the client supports.
     pub fn alpn(&self) -> Option<impl Iterator<Item = &'a [u8]>> {
-        self.alpn.map(|protocols| {
-            protocols
-                .iter()
-                .map(|proto| proto.as_ref())
-        })
+        self.alpn
+            .map(|protocols| protocols.iter().map(|proto| proto.as_ref()))
     }
 
     /// Get cipher suites.
@@ -753,8 +750,7 @@ mod connection {
 
     impl Debug for ServerConnection {
         fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-            f.debug_struct("ServerConnection")
-                .finish()
+            f.debug_struct("ServerConnection").finish()
         }
     }
 
@@ -987,9 +983,7 @@ impl UnbufferedServerConnection {
     pub fn dangerous_into_kernel_connection(
         self,
     ) -> Result<(ExtractedSecrets, KernelConnection<ServerConnectionData>), Error> {
-        self.inner
-            .core
-            .dangerous_into_kernel_connection()
+        self.inner.core.dangerous_into_kernel_connection()
     }
 }
 
@@ -1008,13 +1002,13 @@ impl DerefMut for UnbufferedServerConnection {
 }
 
 #[cfg(all(feature = "ring", feature = "std"))]
-pub use ring_stream::{
-    PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientFinished,
-    RingApplicationRecord, RingClientHelloInput, RingHandshakeAcceptError, RingTls13ServerConnection,
-    RingTls13ServerProfile, RingTls13Traffic,
-};
-#[cfg(all(feature = "ring", feature = "std"))]
 pub(crate) use ring_stream::RingHandshakeOutput;
+#[cfg(all(feature = "ring", feature = "std"))]
+pub use ring_stream::{
+    PreparedRingClientHello, RingApplicationRecord, RingClientFinished, RingClientHelloInput,
+    RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile, RingTls13Traffic,
+    RING_SERVER_FLIGHT_BUFFER_BYTES,
+};
 
 #[cfg(all(feature = "ring", feature = "std"))]
 mod ring_stream {
@@ -1024,21 +1018,21 @@ mod ring_stream {
     use pki_types::{CertificateDer, PrivateKeyDer};
 
     use super::{
-        Arc, ConnectionCore, ServerConfig, ServerConnectionData, UnbufferedServerConnection, hs,
+        hs, Arc, ConnectionCore, ServerConfig, ServerConnectionData, UnbufferedServerConnection,
     };
     use crate::common_state::{CommonState, Side};
     use crate::crypto::ring::default_provider;
     use crate::enums::ContentType;
     use crate::error::{Error, InvalidMessage};
+    use crate::hash_hs::RingClientHelloHashes;
     use crate::msgs::fragmenter::MAX_FRAGMENT_LEN;
     use crate::msgs::handshake::ServerExtensionsInput;
     use crate::msgs::message::HEADER_SIZE;
-    use crate::hash_hs::RingClientHelloHashes;
     use crate::record_layer::{RingBackingError, RingServerAllocation};
     use crate::server::NoServerSessionStorage;
     use crate::sign::{CertifiedKey, SingleCertAndKey};
     use crate::unbuffered::{
-        CLIENT_HELLO_EXTENSION_BITMAP_BYTES, RingClientHello, RingClientHelloStream,
+        RingClientHello, RingClientHelloStream, CLIENT_HELLO_EXTENSION_BITMAP_BYTES,
     };
 
     /// Caller-owned backing for one Ring TLS 1.3 flight record.
@@ -1084,7 +1078,7 @@ mod ring_stream {
         }
 
         fn advance(&mut self, incoming: &mut [u8]) -> Result<bool, Error> {
-            use crate::unbuffered::{ConnectionState, record_wire_len};
+            use crate::unbuffered::{record_wire_len, ConnectionState};
 
             if !self.connection.native.is_handshaking() {
                 return Err(Error::HandshakeNotComplete);
@@ -1106,9 +1100,8 @@ mod ring_stream {
                 .common
                 .hash_provider
                 .output_len();
-            let status = native.process_ring_records(
-                incoming, crate::HandshakeType::Finished, verify_bytes,
-            );
+            let status =
+                native.process_ring_records(incoming, crate::HandshakeType::Finished, verify_bytes);
             match status.state? {
                 ConnectionState::WriteTraffic(_) if status.discard == total => {
                     self.length = 0;
@@ -1177,10 +1170,7 @@ mod ring_stream {
         /// Authenticates exactly one wire record in place. Leave
         /// [`Self::prefix_len()`] writable bytes ahead of it for a pending
         /// KeyUpdate fragment. Any returned error is terminal.
-        pub fn receive(
-            &mut self,
-            incoming: &mut [u8],
-        ) -> Result<RingApplicationRecord, Error> {
+        pub fn receive(&mut self, incoming: &mut [u8]) -> Result<RingApplicationRecord, Error> {
             if self.failed {
                 return Err(Error::HandshakeNotComplete);
             }
@@ -1194,7 +1184,7 @@ mod ring_stream {
 
         fn receive_record(&mut self, incoming: &mut [u8]) -> Result<RingApplicationRecord, Error> {
             use crate::msgs::deframer::buffers::Locator;
-            use crate::unbuffered::{ConnectionState, record_wire_len};
+            use crate::unbuffered::{record_wire_len, ConnectionState};
 
             if incoming.len() < self.length {
                 return Err(InvalidMessage::MissingData("KeyUpdate prefix").into());
@@ -1209,13 +1199,15 @@ mod ring_stream {
             prefix.copy_from_slice(&self.pending[..self.length]);
             let total = incoming.len();
             let locator = Locator::new(incoming);
-            let status = self.native.process_ring_records(
-                incoming, crate::HandshakeType::KeyUpdate, 1,
-            );
+            let status =
+                self.native
+                    .process_ring_records(incoming, crate::HandshakeType::KeyUpdate, 1);
             match status.state? {
                 ConnectionState::BorrowedTraffic(record) if status.discard == total => {
                     self.length = 0;
-                    Ok(RingApplicationRecord::Plaintext(locator.locate(record.payload)))
+                    Ok(RingApplicationRecord::Plaintext(
+                        locator.locate(record.payload),
+                    ))
                 }
                 ConnectionState::WriteTraffic(_) => {
                     self.length = self
@@ -1226,7 +1218,9 @@ mod ring_stream {
                         .rebase_incomplete(incoming, &mut self.pending)?;
                     Ok(RingApplicationRecord::Control)
                 }
-                ConnectionState::PeerClosed | ConnectionState::Closed if status.discard == total => {
+                ConnectionState::PeerClosed | ConnectionState::Closed
+                    if status.discard == total =>
+                {
                     self.length = 0;
                     self.read_closed = true;
                     Ok(RingApplicationRecord::PeerClosed)
@@ -1245,7 +1239,9 @@ mod ring_stream {
             if self.failed || self.write_closed {
                 return Err(crate::unbuffered::EncryptError::EncryptExhausted);
             }
-            self.native.ring_write_traffic().encrypt(plaintext, outgoing)
+            self.native
+                .ring_write_traffic()
+                .encrypt(plaintext, outgoing)
         }
 
         /// Writes a pending native fatal alert once after a failed receive.
@@ -1260,7 +1256,11 @@ mod ring_stream {
             if !self.failed {
                 return Err(crate::unbuffered::EncryptError::EncryptExhausted);
             }
-            self.native.inner.core.common_state.write_native_ring_failure_alert(outgoing)
+            self.native
+                .inner
+                .core
+                .common_state
+                .write_native_ring_failure_alert(outgoing)
         }
 
         /// Encrypts the authenticated server close notification directly into
@@ -1272,7 +1272,10 @@ mod ring_stream {
             if self.failed || self.write_closed {
                 return Err(crate::unbuffered::EncryptError::EncryptExhausted);
             }
-            let written = self.native.ring_write_traffic().write_close_notify(outgoing)?;
+            let written = self
+                .native
+                .ring_write_traffic()
+                .write_close_notify(outgoing)?;
             self.write_closed = true;
             Ok(written)
         }
@@ -1309,7 +1312,8 @@ mod ring_stream {
         }
 
         pub(crate) fn record_backing_failure(&mut self, error: RingBackingError) -> Error {
-            self.error.get_or_insert(RingHandshakeAcceptError::Backing(error));
+            self.error
+                .get_or_insert(RingHandshakeAcceptError::Backing(error));
             Error::EncryptError
         }
 
@@ -1378,7 +1382,11 @@ mod ring_stream {
             alpn: Vec<Vec<u8>>,
         ) -> Result<Self, Error> {
             let provider = Arc::new(default_provider());
-            let key = Arc::new(CertifiedKey::from_der(certificates, private_key, &provider)?);
+            let key = Arc::new(CertifiedKey::from_der(
+                certificates,
+                private_key,
+                &provider,
+            )?);
             let mut config = ServerConfig::builder_with_provider(provider)
                 .with_protocol_versions(&[&crate::version::TLS13])?
                 .with_no_client_auth()
@@ -1419,7 +1427,9 @@ mod ring_stream {
                 common,
             )?;
             Ok(RingTls13ServerConnection {
-                native: UnbufferedServerConnection { inner: super::UnbufferedConnectionCommon::from(core) },
+                native: UnbufferedServerConnection {
+                    inner: super::UnbufferedConnectionCommon::from(core),
+                },
                 profile: self,
                 finished_cursor_started: false,
                 finished_authenticated: false,
@@ -1449,13 +1459,18 @@ mod ring_stream {
         /// Transfers the connection to application traffic after native
         /// verification of Client Finished.
         pub fn into_traffic(mut self) -> Result<RingTls13Traffic, Error> {
-            if !self.finished_authenticated || self.native.is_handshaking()
+            if !self.finished_authenticated
+                || self.native.is_handshaking()
                 || self.native.inner.core.state.is_err()
                 || !self.native.inner.core.hs_deframer.is_aligned()
             {
                 return Err(Error::HandshakeNotComplete);
             }
-            self.native.inner.core.common_state.use_native_ring_control();
+            self.native
+                .inner
+                .core
+                .common_state
+                .use_native_ring_control();
             Ok(RingTls13Traffic {
                 native: self.native,
                 pending: [0; 4],
@@ -1481,8 +1496,11 @@ mod ring_stream {
 
         /// Starts the encrypted Client Finished cursor after the server flight.
         pub fn client_finished(&mut self) -> Result<RingClientFinished<'_, 'profile>, Error> {
-            if self.finished_cursor_started || !self.has_handshaking_keys() || !self.native.is_handshaking()
-                || !self.native.inner.core.hs_deframer.is_aligned() {
+            if self.finished_cursor_started
+                || !self.has_handshaking_keys()
+                || !self.native.is_handshaking()
+                || !self.native.inner.core.hs_deframer.is_aligned()
+            {
                 return Err(Error::HandshakeNotComplete);
             }
             self.finished_cursor_started = true;
@@ -1548,7 +1566,10 @@ mod ring_stream {
         /// containing record boundary, even if an earlier socket read ended there.
         /// The returned value no longer borrows either duplicate bitmap, so the
         /// caller can release both before the native engine constructs its flight.
-        pub fn prepare(self, record_aligned: bool) -> PreparedRingClientHello<'connection, 'profile> {
+        pub fn prepare(
+            self,
+            record_aligned: bool,
+        ) -> PreparedRingClientHello<'connection, 'profile> {
             PreparedRingClientHello {
                 connection: self.connection,
                 parsed: self.parser.finish(),
@@ -1639,10 +1660,20 @@ mod ring_stream {
         }
 
         fn advance(self, mut output: Option<&mut RingHandshakeOutput<'_>>) -> Result<(), Error> {
-            let start_backing = &self.connection.native.inner.core.common_state.native_start_backing;
+            let start_backing = &self
+                .connection
+                .native
+                .inner
+                .core
+                .common_state
+                .native_start_backing;
             if let Some(owner) = start_backing {
                 let sink = output.as_mut().ok_or(Error::HandshakeNotComplete)?;
-                if sink.record_backing.as_ref().is_some_and(|requested| !Arc::ptr_eq(owner, requested)) {
+                if sink
+                    .record_backing
+                    .as_ref()
+                    .is_some_and(|requested| !Arc::ptr_eq(owner, requested))
+                {
                     return Err(sink.record_backing_failure(RingBackingError::ForeignOwner));
                 }
             }
@@ -1682,7 +1713,11 @@ mod ring_stream {
             };
             drop(previous);
             let result = result.and_then(|next| {
-                let paid = cx.common.native_state_credit.as_ref().map(|credit| credit.generation);
+                let paid = cx
+                    .common
+                    .native_state_credit
+                    .as_ref()
+                    .map(|credit| credit.generation);
                 if next.native_generation() != paid || (generation.is_some() && paid.is_none()) {
                     return Err(Error::EncryptError);
                 }
@@ -1725,16 +1760,10 @@ impl Accepted {
             server_name: &self.connection.core.data.sni,
             signature_schemes: &self.sig_schemes,
             alpn: payload.protocols.as_ref(),
-            server_cert_types: payload
-                .server_certificate_types
-                .as_deref(),
-            client_cert_types: payload
-                .client_certificate_types
-                .as_deref(),
+            server_cert_types: payload.server_certificate_types.as_deref(),
+            client_cert_types: payload.client_certificate_types.as_deref(),
             cipher_suites: &payload.cipher_suites,
-            certificate_authorities: payload
-                .certificate_authority_names
-                .as_deref(),
+            certificate_authorities: payload.certificate_authority_names.as_deref(),
             named_groups: payload.named_groups.as_deref(),
         };
 
@@ -1936,9 +1965,13 @@ impl ConnectionCore<ServerConnectionData> {
         let state = common.allocate_tls13_server_state(admission, state);
         #[cfg(all(feature = "ring", feature = "std"))]
         if let Some(allocator) = common.native_start_backing.as_ref() {
-            let deframer = crate::msgs::deframer::handshake::HandshakeDeframer::new_funded(allocator.clone())?;
+            let deframer =
+                crate::msgs::deframer::handshake::HandshakeDeframer::new_funded(allocator.clone())?;
             return Ok(Self::new_with_handshake_deframer(
-                state, ServerConnectionData::default(), common, deframer,
+                state,
+                ServerConnectionData::default(),
+                common,
+                deframer,
             ));
         }
         Ok(Self::new(state, ServerConnectionData::default(), common))
