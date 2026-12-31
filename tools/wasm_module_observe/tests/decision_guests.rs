@@ -142,6 +142,54 @@ fn decision_cases() -> BTreeMap<String, Case> {
         }
     };
     register(json!([
+        ["gameplay.proposal_admission", {
+            "action": {
+                "kind": "option_text",
+                "raw": "  A  B "
+            },
+            "expected": {
+                "kind": "probe_option",
+                "value": "A  B"
+            }
+        }],
+        ["gameplay.vote_admission", {
+            "action": {
+                "kind": "snapshot_lookup",
+                "row_key": " inner ",
+                "identity": {
+                    "status": "active",
+                    "cap": 2
+                },
+                "weight": 3
+            },
+            "expected": {
+                "kind": "above_cap",
+                "row_key": " inner ",
+                "limit": 2
+            }
+        }],
+        ["logistics.route_selection", {
+            "action": {
+                "kind": "compare",
+                "candidate": {
+                    "distance_km": 100,
+                    "tariff": 300,
+                    "loss": 5,
+                    "hops": 2
+                },
+                "prior": {
+                    "distance_km": 101,
+                    "tariff": 0,
+                    "loss": 5,
+                    "hops": 1
+                }
+            },
+            "expected": {
+                "kind": "replace"
+            }
+        }]
+    ]));
+    register(json!([
         ["agent.standing_policy", {
             "action": {
                 "settled": 4,
