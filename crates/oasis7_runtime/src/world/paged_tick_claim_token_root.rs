@@ -87,7 +87,7 @@ impl StarterRows<'_> {
         self.append_starter_stages(&mut starter_claims, ctx)?;
         for (key, row) in &self.accounts {
             Self::check_row(row, ctx)?;
-            accounts.push((key.as_str(), Some(&row.value)));
+            accounts.push((key.as_str(), row.value.as_ref()));
         }
         for (key, row) in &self.other_treasury.rows {
             Self::check_row(row, ctx)?;

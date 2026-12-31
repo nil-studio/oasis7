@@ -269,11 +269,9 @@ impl StarterRows<'_> {
                         .accepted_terminal_treasury(BUCKET, ctx)?
                         .or_else(|| state.main_token_treasury_balances.get(BUCKET).copied())
                         .unwrap_or_default(),
-                    account: &|key| {
-                        self.accounts
-                            .get(key)
-                            .map(|r| &r.value)
-                            .or_else(|| state.main_token_balances.get(key))
+                    account: &|key| match self.accounts.get(key) {
+                        Some(r) => r.value.as_ref(),
+                        None => state.main_token_balances.get(key),
                     },
                 };
                 let mut delta = None;

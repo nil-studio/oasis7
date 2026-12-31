@@ -28,6 +28,15 @@ struct MainTokenVestingClaimedPayload<'a> {
     #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
     amount: &'a u128,
     nonce: &'a u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_paid: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_burned: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_treasury: &'a Option<u128>,
 }
 
 #[derive(serde::Serialize)]
@@ -42,6 +51,15 @@ struct MainTokenTransferredPayload<'a> {
     asset_id: &'a Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     memo: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_paid: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_burned: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_treasury: &'a Option<u128>,
 }
 
 #[derive(serde::Serialize)]
@@ -55,6 +73,15 @@ struct MainTokenTreasuryFundedPayload<'a> {
     nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     memo: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_paid: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_burned: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option_ref")]
+    fee_treasury: &'a Option<u128>,
 }
 
 #[derive(serde::Serialize)]
@@ -354,6 +381,9 @@ pub(super) fn serialize<S: serde::Serializer>(
             beneficiary,
             amount,
             nonce,
+            fee_paid,
+            fee_burned,
+            fee_treasury,
         } => serialize_adjacent(
             serializer,
             Tag::MAIN_TOKEN_VESTING_CLAIMED,
@@ -362,6 +392,9 @@ pub(super) fn serialize<S: serde::Serializer>(
                 beneficiary,
                 amount,
                 nonce,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             },
         ),
         DomainEvent::MainTokenTransferred {
@@ -371,6 +404,9 @@ pub(super) fn serialize<S: serde::Serializer>(
             nonce,
             asset_id,
             memo,
+            fee_paid,
+            fee_burned,
+            fee_treasury,
         } => serialize_adjacent(
             serializer,
             Tag::MAIN_TOKEN_TRANSFERRED,
@@ -381,6 +417,9 @@ pub(super) fn serialize<S: serde::Serializer>(
                 nonce,
                 asset_id,
                 memo,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             },
         ),
         DomainEvent::MainTokenTreasuryFunded {
@@ -390,6 +429,9 @@ pub(super) fn serialize<S: serde::Serializer>(
             amount,
             nonce,
             memo,
+            fee_paid,
+            fee_burned,
+            fee_treasury,
         } => serialize_adjacent(
             serializer,
             Tag::MAIN_TOKEN_TREASURY_FUNDED,
@@ -400,6 +442,9 @@ pub(super) fn serialize<S: serde::Serializer>(
                 amount,
                 nonce,
                 memo,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             },
         ),
         DomainEvent::MainTokenEpochIssued {

@@ -263,6 +263,21 @@ impl Model {
                         }
                         match &v.fields {
                             Fields::Unit => s += &format!("    {wire:?} => {ident},\n"),
+                            Fields::Named(fs) if n == "DomainEvent" && fs.named.len() <= 2 => {
+                                let mut inline = Vec::new();
+                                for f in &fs.named {
+                                    inline.push(
+                                        self.field(p, f, 0)?
+                                            .trim()
+                                            .trim_end_matches(',')
+                                            .to_owned(),
+                                    );
+                                }
+                                s += &format!(
+                                    "    {wire:?} => {ident} {{ {}, }},\n",
+                                    inline.join(", ")
+                                );
+                            }
                             Fields::Named(fs) => {
                                 s += &format!("    {wire:?} => {ident} {{\n");
                                 for f in &fs.named {

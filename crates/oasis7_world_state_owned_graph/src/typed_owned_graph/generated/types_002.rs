@@ -291,6 +291,9 @@ bucket_id:String,
 beneficiary:String,
 amount:u128,
 nonce:u64,
+fee_paid:Option<u128>,
+fee_burned:Option<u128>,
+fee_treasury:Option<u128>,
 },
 MainTokenTransferred{
 from_account_id:String,
@@ -299,6 +302,9 @@ amount:u128,
 nonce:u64,
 asset_id:Option<String>,
 memo:Option<String>,
+fee_paid:Option<u128>,
+fee_burned:Option<u128>,
+fee_treasury:Option<u128>,
 },
 MainTokenEpochIssued{
 epoch_index:u64,
@@ -813,6 +819,9 @@ target_bucket_id:String,
 amount:u128,
 nonce:u64,
 memo:Option<String>,
+fee_paid:Option<u128>,
+fee_burned:Option<u128>,
+fee_treasury:Option<u128>,
 },
 });
 
@@ -830,18 +839,4 @@ kind:String,
 params:serde_json::Value,
 cap_ref:String,
 origin:crate::effect::EffectOrigin,
-});
-
-// Source: crates/oasis7_world_state_records/src/effect.rs :: EffectOrigin
-owned_enum!(crate::effect::EffectOrigin,{
-Reducer{
-name:String,
-},
-Plan{
-name:String,
-},
-Module{
-module_id:String,
-},
-System,
 });

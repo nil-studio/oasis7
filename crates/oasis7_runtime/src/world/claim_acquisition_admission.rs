@@ -117,6 +117,7 @@ pub(super) fn hot_claim(
     let Action::ClaimAgent {
         claimer_agent_id: claimer,
         target_agent_id: target,
+        max_fee,
         ..
     } = action
     else {
@@ -174,6 +175,19 @@ pub(super) fn hot_claim(
     .map_err(|error| resource_error(error.to_string()))?;
     let reason = match decision {
         Ok(input) => {
+            if let Some(limit) = *max_fee
+                && (limit == 0 || limit < input.quote.activation_fee_amount)
+            {
+                return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![format!(
+                            "claim agent rejected: max_fee below activation_fee_amount: max_fee={limit} activation_fee_amount={}",
+                            input.quote.activation_fee_amount
+                        )],
+                    },
+                }));
+            }
             let event = input.hot_event(world.current_governance_epoch(), auth_nonce);
             match super::agent_claim_economic_publication::PreparedAgentClaimEconomic::prepare(
                 &world.state,

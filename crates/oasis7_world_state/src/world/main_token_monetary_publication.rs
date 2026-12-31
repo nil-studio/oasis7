@@ -1,6 +1,5 @@
 //! Event-bound projection for raw main-token monetary events.
 
-use serde::ser::SerializeStruct;
 use std::collections::BTreeMap;
 
 use super::super::{
@@ -8,7 +7,6 @@ use super::super::{
     MainTokenGenesisAllocationBucketState, MainTokenSupplyState, MaterialLedgerId, WorldError,
     WorldState, WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
 
 #[inline]
 fn into_u128<T: Into<u128>>(v: T) -> u128 {
@@ -29,6 +27,7 @@ pub struct PreparedMainTokenMonetaryEvent {
     transfer_nonces: BTreeMap<String, u64>,
     issuance_records: BTreeMap<u64, MainTokenEpochIssuanceRecord>,
     treasury_balances: BTreeMap<String, u128>,
+    replace_treasury_balances: bool,
     world_materials: BTreeMap<String, i64>,
 }
 
@@ -48,6 +47,7 @@ pub struct MonetaryEdits {
 pub struct MonetaryRead<'a> {
     pub base: &'a WorldState,
     pub now: WorldTime,
+    pub policy_epoch: u64,
     pub edits: &'a MonetaryEdits,
     pub supply: &'a MainTokenSupplyState,
     pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
@@ -61,6 +61,8 @@ pub struct MonetaryRead<'a> {
 pub struct MonetaryDelta {
     pub supply: Option<MainTokenSupplyState>,
     pub accounts: BTreeMap<String, MainTokenAccountBalance>,
+    // dark: #11200
+    pub pruned_account: Option<String>,
     pub treasury: BTreeMap<String, u128>,
     pub edits: MonetaryEdits,
 }
@@ -139,6 +141,7 @@ impl<'a> MonetaryRead<'a> {
         Ok(MonetaryDelta {
             supply: result.supply,
             accounts: result.balances,
+            pruned_account: result.pruned_account,
             treasury: result.treasury_balances,
             edits: MonetaryEdits {
                 buckets: result.genesis_buckets,
@@ -156,10 +159,19 @@ impl PreparedMainTokenMonetaryEvent {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        Self::prepare_for_epoch(state, event, now, now)
+    }
+    pub fn prepare_for_epoch(
+        state: &WorldState,
+        event: &DomainEvent,
+        now: WorldTime,
+        policy_epoch: u64,
+    ) -> Result<Self, WorldError> {
         Self::evaluate(
             &MonetaryRead {
                 base: state,
                 now,
+                policy_epoch,
                 edits: &MonetaryEdits::default(),
                 supply: &state.main_token_supply,
                 account: &|key| state.main_token_balances.get(key),
@@ -192,6 +204,7 @@ impl PreparedMainTokenMonetaryEvent {
             transfer_nonces: BTreeMap::new(),
             issuance_records: BTreeMap::new(),
             treasury_balances: BTreeMap::new(),
+            replace_treasury_balances: false,
             world_materials: if !hot {
                 BTreeMap::new()
             } else {
@@ -213,42 +226,78 @@ impl PreparedMainTokenMonetaryEvent {
                 beneficiary,
                 amount,
                 nonce,
-            } => out.prepare_vesting(
-                read,
-                bucket_id,
-                beneficiary,
-                into_u128(*amount),
-                *nonce,
-                now,
-            )?,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
+            } => {
+                let fees =
+                    super::main_token_monetary_fee_settlement::resolve_embedded_tx_fee_triplet(
+                        *fee_paid,
+                        *fee_burned,
+                        *fee_treasury,
+                    )?;
+                out.prepare_vesting(
+                    read,
+                    bucket_id,
+                    beneficiary,
+                    into_u128(*amount),
+                    *nonce,
+                    now,
+                    fees,
+                )?;
+            }
             DomainEvent::MainTokenTransferred {
                 from_account_id,
                 to_account_id,
                 amount,
                 nonce,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
                 ..
-            } => out.prepare_transfer(
-                read,
-                from_account_id,
-                to_account_id,
-                into_u128(*amount),
-                *nonce,
-            )?,
+            } => {
+                let fees =
+                    super::main_token_monetary_fee_settlement::resolve_embedded_tx_fee_triplet(
+                        *fee_paid,
+                        *fee_burned,
+                        *fee_treasury,
+                    )?;
+                out.prepare_transfer(
+                    read,
+                    from_account_id,
+                    to_account_id,
+                    into_u128(*amount),
+                    *nonce,
+                    fees,
+                )?;
+            }
             DomainEvent::MainTokenTreasuryFunded {
                 funding_id,
                 funder_account_id,
                 target_bucket_id,
                 amount,
                 nonce,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
                 ..
-            } => out.prepare_fund_treasury(
-                read,
-                funding_id,
-                funder_account_id,
-                target_bucket_id,
-                into_u128(*amount),
-                *nonce,
-            )?,
+            } => {
+                let fees =
+                    super::main_token_monetary_fee_settlement::resolve_embedded_tx_fee_triplet(
+                        *fee_paid,
+                        *fee_burned,
+                        *fee_treasury,
+                    )?;
+                out.prepare_fund_treasury(
+                    read,
+                    funding_id,
+                    funder_account_id,
+                    target_bucket_id,
+                    into_u128(*amount),
+                    *nonce,
+                    fees,
+                )?;
+            }
             DomainEvent::MainTokenEpochIssued {
                 epoch_index,
                 inflation_rate_bps,
@@ -423,9 +472,11 @@ impl PreparedMainTokenMonetaryEvent {
             .collect();
         self.replace_balances = true;
         self.replace_genesis_buckets = true;
+        self.replace_treasury_balances = true;
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn prepare_vesting(
         &mut self,
         read: &MonetaryRead<'_>,
@@ -434,6 +485,7 @@ impl PreparedMainTokenMonetaryEvent {
         amount: u128,
         nonce: u64,
         now: WorldTime,
+        (fee_paid, fee_burned, fee_treasury): (u128, u128, u128),
     ) -> Result<(), WorldError> {
         if amount == 0 {
             return Err(invalid("main token vesting claim amount must be > 0"));
@@ -525,10 +577,29 @@ impl PreparedMainTokenMonetaryEvent {
                 supply.circulating_supply, supply.total_supply
             )));
         }
-        self.balances.insert(beneficiary.to_string(), account);
+        if account.liquid_balance < fee_paid {
+            return Err(invalid(format!(
+                "main token vesting beneficiary liquid balance insufficient for tx fee: beneficiary={beneficiary} liquid={} fee_paid={fee_paid}",
+                account.liquid_balance
+            )));
+        }
+        account.liquid_balance -= fee_paid;
         self.genesis_buckets.insert(bucket_id.to_string(), bucket);
         self.claim_nonces.insert(beneficiary.to_string(), nonce);
-        self.supply = Some(supply);
+        self.supply = super::main_token_monetary_fee_settlement::apply_embedded_tx_gas_fee_to_supply_and_treasury(
+            read,
+            Some(supply),
+            &mut self.treasury_balances,
+            fee_paid,
+            fee_burned,
+            fee_treasury,
+        )?;
+        super::main_token_monetary_fee_settlement::finalize_monetary_debited_account(
+            read,
+            &mut self.balances,
+            &mut self.pruned_account,
+            account,
+        );
         Ok(())
     }
 
@@ -539,6 +610,7 @@ impl PreparedMainTokenMonetaryEvent {
         to: &str,
         amount: u128,
         nonce: u64,
+        (fee_paid, fee_burned, fee_treasury): (u128, u128, u128),
     ) -> Result<(), WorldError> {
         let from = from.trim();
         let to = to.trim();
@@ -590,9 +662,14 @@ impl PreparedMainTokenMonetaryEvent {
                 source.account_id
             )));
         }
-        if source.liquid_balance < amount {
+        let total_debit = amount.checked_add(fee_paid).ok_or_else(|| {
+            invalid(format!(
+                "main token transfer debit overflow: amount={amount} fee_paid={fee_paid}"
+            ))
+        })?;
+        if source.liquid_balance < total_debit {
             return Err(invalid(format!(
-                "main token transfer source balance insufficient: from_account_id={from} balance={} amount={amount}",
+                "main token transfer source balance insufficient: from_account_id={from} balance={} amount={amount} fee_paid={fee_paid}",
                 source.liquid_balance
             )));
         }
@@ -605,19 +682,34 @@ impl PreparedMainTokenMonetaryEvent {
                 target.account_id
             )));
         }
-        let target_liquid = target_before.as_ref().map(|a| a.liquid_balance).unwrap_or(0).checked_add(amount).ok_or_else(|| invalid(format!("main token transfer target balance overflow: to_account_id={to} amount={amount}")))?;
-        source.liquid_balance -= amount;
-        let mut target = target_before.unwrap_or_else(|| MainTokenAccountBalance {
-            account_id: to.to_string(),
-            ..MainTokenAccountBalance::default()
-        });
+        let target_liquid = target_before.as_ref().map_or(0, |a| a.liquid_balance).checked_add(amount).ok_or_else(|| invalid(format!("main token transfer target balance overflow: to_account_id={to} amount={amount}")))?;
+        source.liquid_balance -= total_debit;
+        let mut target = target_before
+            .clone()
+            .unwrap_or_else(|| MainTokenAccountBalance {
+                account_id: to.to_string(),
+                ..MainTokenAccountBalance::default()
+            });
         target.liquid_balance = target_liquid;
-        self.balances.insert(from.to_string(), source);
+        super::main_token_monetary_fee_settlement::validate_monetary_recipient_existential_deposit(
+            read,
+            to,
+            target_before.as_ref(),
+            &target,
+        )?;
+        self.supply = super::main_token_monetary_fee_settlement::apply_embedded_tx_gas_fee_to_supply_and_treasury(read, None, &mut self.treasury_balances, fee_paid, fee_burned, fee_treasury)?;
+        super::main_token_monetary_fee_settlement::finalize_monetary_debited_account(
+            read,
+            &mut self.balances,
+            &mut self.pruned_account,
+            source,
+        );
         self.balances.insert(to.to_string(), target);
         self.transfer_nonces.insert(from.to_string(), nonce);
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn prepare_fund_treasury(
         &mut self,
         read: &MonetaryRead<'_>,
@@ -626,6 +718,7 @@ impl PreparedMainTokenMonetaryEvent {
         target_bucket_id: &str,
         amount: u128,
         nonce: u64,
+        (fee_paid, fee_burned, fee_treasury): (u128, u128, u128),
     ) -> Result<(), WorldError> {
         let funding_id = funding_id.trim();
         let funder = funder_account_id.trim();
@@ -684,9 +777,14 @@ impl PreparedMainTokenMonetaryEvent {
                 source.account_id
             )));
         }
-        if source.liquid_balance < amount {
+        let total_debit = amount.checked_add(fee_paid).ok_or_else(|| {
+            invalid(format!(
+                "main token treasury funding debit overflow: amount={amount} fee_paid={fee_paid}"
+            ))
+        })?;
+        if source.liquid_balance < total_debit {
             return Err(invalid(format!(
-                "main token treasury funder liquid balance insufficient: funder_account_id={funder} balance={} amount={amount}",
+                "main token treasury funder liquid balance insufficient: funder_account_id={funder} balance={} amount={amount} fee_paid={fee_paid}",
                 source.liquid_balance
             )));
         }
@@ -697,7 +795,7 @@ impl PreparedMainTokenMonetaryEvent {
                 supply.circulating_supply
             )));
         }
-        source.liquid_balance -= amount;
+        source.liquid_balance -= total_debit;
         supply.circulating_supply -= amount;
         let next_treasury = (read.treasury)(bucket)
             .unwrap_or(0)
@@ -707,11 +805,16 @@ impl PreparedMainTokenMonetaryEvent {
                     "main token treasury balance overflow: bucket={bucket} amount={amount}"
                 ))
             })?;
-        self.balances.insert(funder.to_string(), source);
         self.treasury_balances
             .insert(bucket.to_string(), next_treasury);
+        self.supply = super::main_token_monetary_fee_settlement::apply_embedded_tx_gas_fee_to_supply_and_treasury(read, Some(supply), &mut self.treasury_balances, fee_paid, fee_burned, fee_treasury)?;
+        super::main_token_monetary_fee_settlement::finalize_monetary_debited_account(
+            read,
+            &mut self.balances,
+            &mut self.pruned_account,
+            source,
+        );
         self.transfer_nonces.insert(funder.to_string(), nonce);
-        self.supply = Some(supply);
         Ok(())
     }
 
@@ -869,149 +972,22 @@ impl PreparedMainTokenMonetaryEvent {
         state
             .main_token_epoch_issuance_records
             .extend(self.issuance_records);
-        if !self.treasury_balances.is_empty() {
+        if self.replace_treasury_balances {
             state.main_token_treasury_balances = self.treasury_balances;
+        } else {
+            state
+                .main_token_treasury_balances
+                .extend(self.treasury_balances);
         }
         state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
     }
-    pub fn serialize_agents<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        let updates = self.routed_agents(state);
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
-    }
-    pub fn serialize_materials<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.world_materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
-    }
-    pub fn serialize_supply_balances<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "main_token_supply",
-            self.supply.as_ref().unwrap_or(&state.main_token_supply),
-        )?;
-        if self.replace_balances {
-            out.serialize_field("main_token_balances", &self.balances)
-        } else {
-            out.serialize_field(
-                "main_token_balances",
-                &SparseMapProjection {
-                    base: &state.main_token_balances,
-                    updates: &self.balances,
-                    deletion: self.pruned_account.as_ref(),
-                },
-            )
-        }
-    }
-    pub fn serialize_buckets<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        if self.replace_genesis_buckets {
-            out.serialize_field("main_token_genesis_buckets", &self.genesis_buckets)
-        } else {
-            out.serialize_field(
-                "main_token_genesis_buckets",
-                &SparseMapProjection {
-                    base: &state.main_token_genesis_buckets,
-                    updates: &self.genesis_buckets,
-                    deletion: None,
-                },
-            )
-        }
-    }
-    pub fn serialize_issuance<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "main_token_epoch_issuance_records",
-            &SparseMapProjection {
-                base: &state.main_token_epoch_issuance_records,
-                updates: &self.issuance_records,
-                deletion: None,
-            },
-        )
-    }
-    pub fn serialize_treasury<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        if self.treasury_balances.is_empty() {
-            out.serialize_field(
-                "main_token_treasury_balances",
-                &crate::world::economy_data_publication::DecimalU128MapView(
-                    &state.main_token_treasury_balances,
-                ),
-            )
-        } else {
-            out.serialize_field(
-                "main_token_treasury_balances",
-                &crate::world::economy_data_publication::DecimalU128MapView(
-                    &self.treasury_balances,
-                ),
-            )
-        }
-    }
-    pub fn serialize_claim_nonces<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "main_token_claim_nonces",
-            &SparseMapProjection {
-                base: &state.main_token_claim_nonces,
-                updates: &self.claim_nonces,
-                deletion: None,
-            },
-        )
-    }
-    pub fn serialize_transfer_nonces<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        out: &mut S,
-    ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "main_token_transfer_nonces",
-            &SparseMapProjection {
-                base: &state.main_token_transfer_nonces,
-                updates: &self.transfer_nonces,
-                deletion: None,
-            },
-        )
-    }
 }
+
+#[path = "main_token_monetary_publication_serialize.rs"]
+mod serialize_impl;
 
 fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {

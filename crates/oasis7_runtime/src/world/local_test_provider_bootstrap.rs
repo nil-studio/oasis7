@@ -285,6 +285,7 @@ impl World {
                     beneficiary,
                     amount,
                     nonce,
+                    ..
                 }]
             if *total_supply == into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
                 && allocations.as_slice() == [MainTokenGenesisAllocationBucketState {
@@ -484,7 +485,6 @@ impl World {
             let proof = local_test_authority_proof(self, authority.clone(), certificate)?;
             (authority, proof)
         };
-
         if self
             .module_registry
             .active
@@ -503,7 +503,6 @@ impl World {
                 authority_proof.clone(),
             )?;
         }
-
         let grant = local_test_provider_grant(
             &identity,
             config.agent_id.as_str(),

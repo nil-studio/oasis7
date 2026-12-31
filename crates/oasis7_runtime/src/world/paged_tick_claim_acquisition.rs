@@ -489,8 +489,8 @@ fn latest_token_account<'a, C: FnMut() -> bool>(
     key: &str,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<&'a MainTokenAccountBalance>> {
-    if let Some(account) = tokens.accepted_account(key, ctx)? {
-        return Ok(Some(account));
+    if let Some(update) = tokens.accepted_account_update(key, ctx)? {
+        return Ok(update);
     }
     latest(&state.main_token_balances, staged.accounts, key, ctx)
 }

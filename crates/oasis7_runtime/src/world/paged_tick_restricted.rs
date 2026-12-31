@@ -85,7 +85,7 @@ fn registry_size<C: FnMut() -> bool>(
 enum Changes {
     Reject,
     Registry(ReservedValue<Registry>),
-    Delta(RestrictedDelta),
+    Delta(Box<RestrictedDelta>),
 }
 impl StarterRows<'_> {
     pub(in super::super) fn accepted_grant<C: FnMut() -> bool>(
@@ -291,7 +291,7 @@ impl StarterRows<'_> {
                 .ok_or_else(invalid)?;
         Ok((
             WorldEventBody::Domain(event),
-            delta.map_or(Changes::Reject, Changes::Delta),
+            delta.map_or(Changes::Reject, |d| Changes::Delta(Box::new(d))),
             fee,
         ))
     }

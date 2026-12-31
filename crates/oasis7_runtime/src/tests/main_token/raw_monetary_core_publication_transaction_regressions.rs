@@ -519,6 +519,7 @@ fn monetary_events_normalize_material_forms_and_action_matches_raw_projection() 
         nonce,
         asset_id,
         memo,
+        ..
     } = &event
     else {
         unreachable!()

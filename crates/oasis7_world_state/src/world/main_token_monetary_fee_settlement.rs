@@ -70,13 +70,11 @@ pub(super) fn settle_main_token_fee_supply_and_treasury(
     {
         treasury_balances.insert(bucket.into(), prior);
     }
-    if treasury > 0 || treasury_balances.contains_key(bucket) {
-        super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(
-            treasury_balances,
-            bucket,
-            treasury,
-        )?;
-    }
+    super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(
+        treasury_balances,
+        bucket,
+        treasury,
+    )?;
     if supply.circulating_supply > supply.total_supply {
         return Err(invalid(format!(
             "main token circulating exceeds total supply after fee settlement: circulating={} total={}",
@@ -193,6 +191,78 @@ pub fn should_prune_zero_balance_ordinary_account(
     !has_genesis_bucket
 }
 
+// dark: #11200
+pub fn resolve_embedded_tx_fee_triplet(
+    fee_paid: Option<u128>,
+    fee_burned: Option<u128>,
+    fee_treasury: Option<u128>,
+) -> Result<(u128, u128, u128), WorldError> {
+    match (fee_paid, fee_burned, fee_treasury) {
+        (None, None, None) => Ok((0, 0, 0)),
+        (Some(paid), Some(burned), Some(treasury)) => {
+            let sum = burned.checked_add(treasury).ok_or_else(|| {
+                invalid(format!(
+                    "main token embedded tx fee overflow: fee_paid={paid} fee_burned={burned} fee_treasury={treasury}"
+                ))
+            })?;
+            if sum != paid {
+                return Err(invalid(format!(
+                    "main token embedded tx fee mismatch: fee_paid={paid} fee_burned={burned} fee_treasury={treasury}"
+                )));
+            }
+            Ok((paid, burned, treasury))
+        }
+        _ => Err(invalid(
+            "main token embedded tx fee fields must be all present or all absent",
+        )),
+    }
+}
+
+// dark: #11200
+pub fn validate_monetary_recipient_existential_deposit(
+    read: &MonetaryRead<'_>,
+    to: &str,
+    target_before: Option<&MainTokenAccountBalance>,
+    target_after: &MainTokenAccountBalance,
+) -> Result<(), WorldError> {
+    let min_ed = read
+        .config(read.policy_epoch)
+        .effective_min_account_existential_deposit();
+    let total = oasis7_world_state_records::main_token_account_total_balance(target_after)
+        .ok_or_else(|| {
+            invalid(format!(
+                "main token account total balance overflow: to_account_id={to}"
+            ))
+        })?;
+    oasis7_world_state_records::validate_main_token_recipient_existential_deposit(
+        to,
+        target_before,
+        total,
+        min_ed,
+    )
+    .map_err(invalid)
+}
+
+// dark: #11200
+pub fn finalize_monetary_debited_account(
+    read: &MonetaryRead<'_>,
+    balances: &mut BTreeMap<String, MainTokenAccountBalance>,
+    pruned_account: &mut Option<String>,
+    account: MainTokenAccountBalance,
+) {
+    let enable_pruning = read
+        .config(read.policy_epoch)
+        .effective_min_account_existential_deposit()
+        > 0;
+    if should_prune_zero_balance_ordinary_account(read, &account, enable_pruning) {
+        if (read.account)(&account.account_id).is_some() {
+            *pruned_account = Some(account.account_id);
+        }
+    } else {
+        balances.insert(account.account_id.clone(), account);
+    }
+}
+
 fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {
         reason: reason.into(),
@@ -225,6 +295,7 @@ mod tests {
         let read = MonetaryRead {
             base: &state,
             now: 0,
+            policy_epoch: 0,
             edits: &edits,
             supply: &state.main_token_supply,
             account: &|k| state.main_token_balances.get(k),
@@ -265,6 +336,7 @@ mod tests {
             let read = MonetaryRead {
                 base: s,
                 now: 0,
+                policy_epoch: 0,
                 edits: &edits,
                 supply: &s.main_token_supply,
                 account: &|k| s.main_token_balances.get(k),
@@ -302,5 +374,44 @@ mod tests {
             },
         );
         assert!(!check(&state, true));
+    }
+
+    #[test]
+    fn standalone_fee_settled_preserves_zero_treasury_bucket_entry_parity() {
+        let state = WorldState {
+            main_token_supply: MainTokenSupplyState {
+                total_supply: 1_000_000,
+                circulating_supply: 1_000_000,
+                total_issued: 0,
+                total_burned: 0,
+            },
+            ..WorldState::default()
+        };
+        let edits = MonetaryEdits::default();
+        let read = MonetaryRead {
+            base: &state,
+            now: 0,
+            policy_epoch: 0,
+            edits: &edits,
+            supply: &state.main_token_supply,
+            account: &|k| state.main_token_balances.get(k),
+            treasury: &|k| state.main_token_treasury_balances.get(k).copied(),
+            pending_ledger: false,
+            expected_chain_id: None,
+            committed_at_unix_ms: None,
+            enforce_public_chain_guards: false,
+        };
+        let mut treasury = BTreeMap::new();
+        settle_main_token_fee_supply_and_treasury(
+            &read,
+            &mut treasury,
+            MainTokenFeeKind::GasBaseFee,
+            500,
+            500,
+            0,
+            true,
+        )
+        .expect("100% burn standalone fee settles");
+        assert_eq!(treasury.get(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE), Some(&0));
     }
 }

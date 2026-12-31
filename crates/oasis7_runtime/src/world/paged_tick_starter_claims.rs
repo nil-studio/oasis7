@@ -75,7 +75,7 @@ pub(super) struct StarterRows<'a> {
     base: &'a WorldState,
     rows: BTreeMap<String, Update<StarterOcClaimState>>,
     nodes: Option<MemoryReservation>,
-    accounts: BTreeMap<String, Update<MainTokenAccountBalance>>,
+    accounts: BTreeMap<String, Update<Option<MainTokenAccountBalance>>>,
     account_nodes: Option<MemoryReservation>,
     supply: Option<MainTokenSupplyState>,
     ecosystem_treasury: Option<u128>,
@@ -165,11 +165,28 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&MainTokenAccountBalance>> {
-        if let Some(row) = self.accepted_account(key, ctx)? {
-            return Ok(Some(row));
+        self.qualify(ctx)?;
+        pay_lookup(self.accounts.len(), key, ctx)?;
+        if let Some(row) = self.accounts.get(key) {
+            Self::check_row(row, ctx)?;
+            return Ok(row.value.as_ref());
         }
         pay_lookup(self.base.main_token_balances.len(), key, ctx)?;
         Ok(self.base.main_token_balances.get(key))
+    }
+
+    pub(super) fn accepted_account_update<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<Option<&MainTokenAccountBalance>>> {
+        self.qualify(ctx)?;
+        pay_lookup(self.accounts.len(), key, ctx)?;
+        let Some(row) = self.accounts.get(key) else {
+            return Ok(None);
+        };
+        Self::check_row(row, ctx)?;
+        Ok(Some(row.value.as_ref()))
     }
 
     pub(super) fn accepted_account<C: FnMut() -> bool>(
@@ -177,13 +194,21 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&MainTokenAccountBalance>> {
+        self.accepted_account_update(key, ctx).map(Option::flatten)
+    }
+
+    fn has_staged_account_entry<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
         self.qualify(ctx)?;
         pay_lookup(self.accounts.len(), key, ctx)?;
         let Some(row) = self.accounts.get(key) else {
-            return Ok(None);
+            return Ok(false);
         };
         Self::check_row(row, ctx)?;
-        Ok(Some(&row.value))
+        Ok(true)
     }
 
     pub(super) fn accepted_supply(&self) -> Option<&MainTokenSupplyState> {
@@ -433,30 +458,30 @@ impl<'a> StarterRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedTokens> {
-        let present = self.accepted_account(write.key, ctx)?.is_some();
+        let present = self.has_staged_account_entry(write.key, ctx)?;
         let count = self
             .accounts
             .len()
             .checked_add(usize::from(!present))
             .ok_or_else(invalid)?;
         pay_lookup(count, write.key, ctx)?;
-        let growth = MapGrowth::prepare::<String, Update<MainTokenAccountBalance>, _>(
+        let growth = MapGrowth::prepare::<String, Update<Option<MainTokenAccountBalance>>, _>(
             count,
             self.account_nodes.as_ref(),
             ctx,
         )?;
         ctx.charge_work(1, write.account_id.len() as u64)?;
-        let bytes = size_of::<MainTokenAccountBalance>()
+        let bytes = size_of::<Option<MainTokenAccountBalance>>()
             .checked_add(write.account_id.len())
             .filter(|bytes| *bytes <= maximum)
             .ok_or_else(invalid)?;
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-        let row = MainTokenAccountBalance {
+        let row = Some(MainTokenAccountBalance {
             account_id: write.account_id.into(),
             liquid_balance: write.liquid,
             vested_balance: write.vested,
             restricted_starter_claim_balance: write.restricted,
-        };
+        });
         let account = Update::new(write.key, Admitted::new(row, fee), ctx)?;
         Ok(PreparedTokens {
             account,
@@ -466,10 +491,41 @@ impl<'a> StarterRows<'a> {
             liveops: write.liveops,
         })
     }
+
+    // dark: #11200
+    pub(super) fn install_token_prune<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        let present = self.has_staged_account_entry(key, ctx)?;
+        let count = self
+            .accounts
+            .len()
+            .checked_add(usize::from(!present))
+            .ok_or_else(invalid)?;
+        pay_lookup(count, key, ctx)?;
+        let growth = MapGrowth::prepare::<String, Update<Option<MainTokenAccountBalance>>, _>(
+            count,
+            self.account_nodes.as_ref(),
+            ctx,
+        )?;
+        let bytes = size_of::<Option<MainTokenAccountBalance>>();
+        if bytes > maximum {
+            return Err(invalid());
+        }
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut account = Update::new(key, Admitted::new(None, fee), ctx)?;
+        growth.apply(&mut self.account_nodes);
+        self.accounts
+            .insert(std::mem::take(&mut account.key), account);
+        Ok(())
+    }
 }
 
 pub(super) struct PreparedTokens {
-    account: Update<MainTokenAccountBalance>,
+    account: Update<Option<MainTokenAccountBalance>>,
     growth: MapGrowth,
     supply: MainTokenSupplyState,
     ecosystem: Option<u128>,
@@ -485,7 +541,11 @@ impl PreparedTokens {
         &MainTokenSupplyState,
         Option<u128>,
     ) {
-        (&self.account.value, &self.supply, self.ecosystem)
+        (
+            self.account.value.as_ref().expect("funded token write"),
+            &self.supply,
+            self.ecosystem,
+        )
     }
 
     pub(super) fn apply(self, rows: &mut StarterRows<'_>) {

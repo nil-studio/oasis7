@@ -393,6 +393,7 @@ impl SettlementRead<'_> {
             money: MonetaryDelta {
                 supply: Some(supply),
                 accounts: account_balances,
+                pruned_account: None,
                 treasury: treasury_balances,
                 edits: Default::default(),
             },

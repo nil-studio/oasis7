@@ -164,6 +164,9 @@ fn stage_settlement_transfer(
                 nonce: next_nonce,
                 asset_id: None,
                 memo,
+                fee_paid: None,
+                fee_burned: None,
+                fee_treasury: None,
             };
             staged.apply_domain_event(&ev, now)?;
             events.push(ev);

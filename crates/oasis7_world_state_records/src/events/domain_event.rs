@@ -1,12 +1,10 @@
 use super::*;
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct LogisticsOwnerPayout {
     pub owner_agent_id: String,
     #[serde(default)]
     pub electricity: i64,
 }
-
 /// Domain events that describe state changes.
 #[derive(Clone, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -31,19 +29,15 @@ pub enum DomainEvent {
         from: GeoPos,
         to: GeoPos,
     },
-    /// Replayable authority update for an agent's canonical location.
     AgentLocationAuthorityUpdated {
         authority: AgentLocationAuthorityV1,
     },
-    /// Replayable exact location identity update.
     LocationAnchorUpdated {
         anchor: LocationAnchorV1,
     },
-    /// Replayable site registration/access/readiness update.
     FactorySiteAuthorityUpdated {
         authority: FactorySiteAuthorityV1,
     },
-    /// Replayable M4 construction electricity profile update.
     FactoryConstructionPowerProfileUpdated {
         profile: FactoryConstructionPowerProfileV1,
     },
@@ -345,6 +339,15 @@ pub enum DomainEvent {
         #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
         amount: u128,
         nonce: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_paid: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_burned: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_treasury: Option<u128>,
     },
     MainTokenTransferred {
         from_account_id: String,
@@ -356,6 +359,15 @@ pub enum DomainEvent {
         asset_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         memo: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_paid: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_burned: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_treasury: Option<u128>,
     },
     MainTokenEpochIssued {
         epoch_index: u64,
@@ -960,15 +972,9 @@ pub enum DomainEvent {
         quality_levels: Vec<String>,
         notes: Vec<String>,
     },
-    /// Durable product-module decision for a rejected output. The generic
-    /// ActionRejected event remains in the journal for the caller, while this
-    /// runtime event makes crash/retry reuse the settled module decision.
     ProductValidationRecorded {
         receipt: ProductValidationReceiptV1,
     },
-    /// Durable pre-call intent for job-scoped product validation. A retry
-    /// seeing this without a receipt must fail closed instead of invoking the
-    /// validator twice.
     ProductValidationAttemptStarted {
         attempt: ProductValidationAttemptV1,
     },
@@ -1006,32 +1012,19 @@ pub enum DomainEvent {
         nonce: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         memo: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_paid: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_burned: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+        fee_treasury: Option<u128>,
     },
 }
-
 #[path = "domain_event_rejections.rs"]
 mod domain_event_rejections;
 pub use domain_event_rejections::{CausedBy, RejectReason};
-
 mod behavior;
 mod serialization;
-
-impl std::fmt::Debug for DomainEvent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        behavior::fmt(self, f)
-    }
-}
-
-impl PartialEq for DomainEvent {
-    fn eq(&self, other: &Self) -> bool {
-        behavior::eq(self, other)
-    }
-}
-
-#[cfg(test)]
-#[path = "domain_event_behavior_samples.rs"]
-mod behavior_samples;
-
-#[cfg(test)]
-#[path = "domain_event_behavior_tests.rs"]
-mod behavior_tests;

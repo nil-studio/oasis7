@@ -3151,6 +3151,18 @@
       "value": 0
     },
     {
+      "op": "skip_field",
+      "name": "fee_paid"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_burned"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_treasury"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -3216,6 +3228,18 @@
     {
       "op": "skip_field",
       "name": "memo"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_paid"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_burned"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_treasury"
     },
     {
       "op": "struct_end"
@@ -10843,6 +10867,18 @@
       "value": 0
     },
     {
+      "op": "skip_field",
+      "name": "fee_paid"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_burned"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_treasury"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -10912,6 +10948,18 @@
       "op": "field",
       "name": "memo",
       "value": "present-MainTokenTransferred-memo"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_paid"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_burned"
+    },
+    {
+      "op": "skip_field",
+      "name": "fee_treasury"
     },
     {
       "op": "struct_end"

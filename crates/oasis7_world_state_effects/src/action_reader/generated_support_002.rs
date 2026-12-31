@@ -21,18 +21,10 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         from: ("from", oasis7_agent_api::world_action::GeoPos, required),
         to: ("to", oasis7_agent_api::world_action::GeoPos, required),
     },
-    "AgentLocationAuthorityUpdated" => AgentLocationAuthorityUpdated {
-        authority: ("authority", crate::state::AgentLocationAuthorityV1, required),
-    },
-    "LocationAnchorUpdated" => LocationAnchorUpdated {
-        anchor: ("anchor", crate::state::LocationAnchorV1, required),
-    },
-    "FactorySiteAuthorityUpdated" => FactorySiteAuthorityUpdated {
-        authority: ("authority", crate::state::FactorySiteAuthorityV1, required),
-    },
-    "FactoryConstructionPowerProfileUpdated" => FactoryConstructionPowerProfileUpdated {
-        profile: ("profile", crate::state::FactoryConstructionPowerProfileV1, required),
-    },
+    "AgentLocationAuthorityUpdated" => AgentLocationAuthorityUpdated { authority: ("authority", crate::state::AgentLocationAuthorityV1, required), },
+    "LocationAnchorUpdated" => LocationAnchorUpdated { anchor: ("anchor", crate::state::LocationAnchorV1, required), },
+    "FactorySiteAuthorityUpdated" => FactorySiteAuthorityUpdated { authority: ("authority", crate::state::FactorySiteAuthorityV1, required), },
+    "FactoryConstructionPowerProfileUpdated" => FactoryConstructionPowerProfileUpdated { profile: ("profile", crate::state::FactoryConstructionPowerProfileV1, required), },
     "ActionAccepted" => ActionAccepted {
         action_id: ("action_id", u64, required),
         action_kind: ("action_kind", String, required),
@@ -40,37 +32,19 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         eta_ticks: ("eta_ticks", u64, default),
         notes: ("notes", Vec<String>, default),
     },
-    "ActionRejected" => ActionRejected {
-        action_id: ("action_id", u64, required),
-        reason: ("reason", oasis7_agent_api::world_quote::RejectReason, required),
-    },
-    "AgentIntentProposed" => AgentIntentProposed {
-        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
-    },
-    "AgentIntentSubmitted" => AgentIntentSubmitted {
-        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
-    },
-    "AgentIntentAccepted" => AgentIntentAccepted {
-        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
-    },
-    "AgentIntentReplaced" => AgentIntentReplaced {
-        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
-    },
-    "AgentIntentTransitioned" => AgentIntentTransitioned {
-        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
-    },
-    "Observation" => Observation {
-        observation: ("observation", oasis7_agent_api::world_action::Observation, required),
-    },
+    "ActionRejected" => ActionRejected { action_id: ("action_id", u64, required), reason: ("reason", oasis7_agent_api::world_quote::RejectReason, required), },
+    "AgentIntentProposed" => AgentIntentProposed { intent: ("intent", crate::agent_cell::AgentIntentV2, required), },
+    "AgentIntentSubmitted" => AgentIntentSubmitted { intent: ("intent", crate::agent_cell::AgentIntentV2, required), },
+    "AgentIntentAccepted" => AgentIntentAccepted { intent: ("intent", crate::agent_cell::AgentIntentV2, required), },
+    "AgentIntentReplaced" => AgentIntentReplaced { intent: ("intent", crate::agent_cell::AgentIntentV2, required), },
+    "AgentIntentTransitioned" => AgentIntentTransitioned { intent: ("intent", crate::agent_cell::AgentIntentV2, required), },
+    "Observation" => Observation { observation: ("observation", oasis7_agent_api::world_action::Observation, required), },
     "BodyAttributesUpdated" => BodyAttributesUpdated {
         agent_id: ("agent_id", String, required),
         view: ("view", oasis7_agent_api::world_action::BodyKernelView, required),
         reason: ("reason", String, required),
     },
-    "BodyAttributesRejected" => BodyAttributesRejected {
-        agent_id: ("agent_id", String, required),
-        reason: ("reason", String, required),
-    },
+    "BodyAttributesRejected" => BodyAttributesRejected { agent_id: ("agent_id", String, required), reason: ("reason", String, required), },
     "BodyInterfaceExpanded" => BodyInterfaceExpanded {
         agent_id: ("agent_id", String, required),
         slot_capacity: ("slot_capacity", u16, required),
@@ -300,14 +274,8 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         nonce: ("nonce", u64, required),
         signature: ("signature", String, required),
     },
-    "DataAccessGranted" => DataAccessGranted {
-        owner_agent_id: ("owner_agent_id", String, required),
-        grantee_agent_id: ("grantee_agent_id", String, required),
-    },
-    "DataAccessRevoked" => DataAccessRevoked {
-        owner_agent_id: ("owner_agent_id", String, required),
-        grantee_agent_id: ("grantee_agent_id", String, required),
-    },
+    "DataAccessGranted" => DataAccessGranted { owner_agent_id: ("owner_agent_id", String, required), grantee_agent_id: ("grantee_agent_id", String, required), },
+    "DataAccessRevoked" => DataAccessRevoked { owner_agent_id: ("owner_agent_id", String, required), grantee_agent_id: ("grantee_agent_id", String, required), },
     "PowerRedeemed" => PowerRedeemed {
         node_id: ("node_id", String, required),
         target_agent_id: ("target_agent_id", String, required),
@@ -339,19 +307,19 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
             default
         ),
     },
-    "MainTokenGenesisInitialized" => MainTokenGenesisInitialized {
-        total_supply: ("total_supply", u128, required),
-        allocations: (
-            "allocations",
-            Vec<crate::main_token::MainTokenGenesisAllocationBucketState>,
-            required
-        ),
-    },
+    "MainTokenGenesisInitialized" => MainTokenGenesisInitialized { total_supply: ("total_supply", u128, required), allocations: (
+    "allocations",
+    Vec<crate::main_token::MainTokenGenesisAllocationBucketState>,
+    required
+), },
     "MainTokenVestingClaimed" => MainTokenVestingClaimed {
         bucket_id: ("bucket_id", String, required),
         beneficiary: ("beneficiary", String, required),
         amount: ("amount", u128, required),
         nonce: ("nonce", u64, required),
+        fee_paid: ("fee_paid", Option<u128>, default),
+        fee_burned: ("fee_burned", Option<u128>, default),
+        fee_treasury: ("fee_treasury", Option<u128>, default),
     },
     "MainTokenTransferred" => MainTokenTransferred {
         from_account_id: ("from_account_id", String, required),
@@ -360,6 +328,9 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         nonce: ("nonce", u64, required),
         asset_id: ("asset_id", Option<String>, default),
         memo: ("memo", Option<String>, default),
+        fee_paid: ("fee_paid", Option<u128>, default),
+        fee_burned: ("fee_burned", Option<u128>, default),
+        fee_treasury: ("fee_treasury", Option<u128>, default),
     },
     "MainTokenEpochIssued" => MainTokenEpochIssued {
         epoch_index: ("epoch_index", u64, required),
@@ -801,10 +772,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         expires_at: ("expires_at", u64, required),
         description: ("description", String, required),
     },
-    "EconomicContractAccepted" => EconomicContractAccepted {
-        accepter_agent_id: ("accepter_agent_id", String, required),
-        contract_id: ("contract_id", String, required),
-    },
+    "EconomicContractAccepted" => EconomicContractAccepted { accepter_agent_id: ("accepter_agent_id", String, required), contract_id: ("contract_id", String, required), },
     "EconomicContractSettled" => EconomicContractSettled {
         operator_agent_id: ("operator_agent_id", String, required),
         contract_id: ("contract_id", String, required),
@@ -905,10 +873,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         success: ("success", bool, required),
         impact: ("impact", i64, required),
     },
-    "CrisisTimedOut" => CrisisTimedOut {
-        crisis_id: ("crisis_id", String, required),
-        penalty_impact: ("penalty_impact", i64, required),
-    },
+    "CrisisTimedOut" => CrisisTimedOut { crisis_id: ("crisis_id", String, required), penalty_impact: ("penalty_impact", i64, required), },
     "MetaProgressGranted" => MetaProgressGranted {
         operator_agent_id: ("operator_agent_id", String, required),
         target_agent_id: ("target_agent_id", String, required),
@@ -925,12 +890,8 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         quality_levels: ("quality_levels", Vec<String>, required),
         notes: ("notes", Vec<String>, required),
     },
-    "ProductValidationRecorded" => ProductValidationRecorded {
-        receipt: ("receipt", crate::state::ProductValidationReceiptV1, required),
-    },
-    "ProductValidationAttemptStarted" => ProductValidationAttemptStarted {
-        attempt: ("attempt", crate::state::ProductValidationAttemptV1, required),
-    },
+    "ProductValidationRecorded" => ProductValidationRecorded { receipt: ("receipt", crate::state::ProductValidationReceiptV1, required), },
+    "ProductValidationAttemptStarted" => ProductValidationAttemptStarted { attempt: ("attempt", crate::state::ProductValidationAttemptV1, required), },
     "MaterialProfileGoverned" => MaterialProfileGoverned {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
@@ -951,10 +912,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         proposal_id: ("proposal_id", u64, required),
         profile: ("profile", oasis7_agent_api::FactoryProfileV1, required),
     },
-    "ModuleTickScheduleUpdated" => ModuleTickScheduleUpdated {
-        instance_id: ("instance_id", String, required),
-        next_tick: ("next_tick", Option<u64>, default),
-    },
+    "ModuleTickScheduleUpdated" => ModuleTickScheduleUpdated { instance_id: ("instance_id", String, required), next_tick: ("next_tick", Option<u64>, default), },
     "MainTokenTreasuryFunded" => MainTokenTreasuryFunded {
         funding_id: ("funding_id", String, required),
         funder_account_id: ("funder_account_id", String, required),
@@ -962,6 +920,9 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         amount: ("amount", u128, required),
         nonce: ("nonce", u64, required),
         memo: ("memo", Option<String>, default),
+        fee_paid: ("fee_paid", Option<u128>, default),
+        fee_burned: ("fee_burned", Option<u128>, default),
+        fee_treasury: ("fee_treasury", Option<u128>, default),
     },
 });
 
@@ -1085,6 +1046,21 @@ decode_struct!(
         instance_epoch: (
             "instance_epoch",
             oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopReferenceV2
+decode_struct!(
+    oasis7_agent_api::game::GameOwnStopReferenceV2,
+    roundtrip_game_own_stop_reference_v2 {
+        operation_id: ("operation_id", String, required),
+        original_digest: ("original_digest", String, required),
+        canonical_result_digest: ("canonical_result_digest", String, required),
+        post_fence: (
+            "post_fence",
+            oasis7_agent_api::game::GameTaskFenceV1,
             required
         ),
     }

@@ -49,6 +49,7 @@ impl RestrictedRead<'_> {
         Ok(RestrictedDelta {
             money: super::main_token_monetary_publication::MonetaryDelta {
                 accounts: out.balances,
+                pruned_account: None,
                 supply: out.supply,
                 treasury: out.treasury,
                 edits: Default::default(),

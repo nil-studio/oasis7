@@ -37,6 +37,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             &MonetaryRead {
                 base: state,
                 now,
+                policy_epoch: now,
                 edits: &MonetaryEdits::default(),
                 supply: &state.main_token_supply,
                 account: &|key| state.main_token_balances.get(key),
@@ -58,6 +59,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         Ok(MonetaryDelta {
             supply: result.supply,
             accounts: result.balances,
+            pruned_account: None,
             treasury: result.treasury_balances,
             edits: MonetaryEdits {
                 policies: result.scheduled_updates,

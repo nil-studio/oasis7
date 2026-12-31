@@ -19,6 +19,9 @@ pub(super) enum TokenClaimsView<'a> {
         beneficiary: &'a String,
         amount: &'a u128,
         nonce: &'a u64,
+        fee_paid: &'a Option<u128>,
+        fee_burned: &'a Option<u128>,
+        fee_treasury: &'a Option<u128>,
     },
     MainTokenTransferred {
         from_account_id: &'a String,
@@ -27,6 +30,9 @@ pub(super) enum TokenClaimsView<'a> {
         nonce: &'a u64,
         asset_id: &'a Option<String>,
         memo: &'a Option<String>,
+        fee_paid: &'a Option<u128>,
+        fee_burned: &'a Option<u128>,
+        fee_treasury: &'a Option<u128>,
     },
     MainTokenTreasuryFunded {
         funding_id: &'a String,
@@ -35,6 +41,9 @@ pub(super) enum TokenClaimsView<'a> {
         amount: &'a u128,
         nonce: &'a u64,
         memo: &'a Option<String>,
+        fee_paid: &'a Option<u128>,
+        fee_burned: &'a Option<u128>,
+        fee_treasury: &'a Option<u128>,
     },
     MainTokenEpochIssued {
         epoch_index: &'a u64,
@@ -229,11 +238,17 @@ impl<'a> TokenClaimsView<'a> {
                 beneficiary,
                 amount,
                 nonce,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             } => Self::MainTokenVestingClaimed {
                 bucket_id,
                 beneficiary,
                 amount,
                 nonce,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             },
             DomainEvent::MainTokenTransferred {
                 from_account_id,
@@ -242,6 +257,9 @@ impl<'a> TokenClaimsView<'a> {
                 nonce,
                 asset_id,
                 memo,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             } => Self::MainTokenTransferred {
                 from_account_id,
                 to_account_id,
@@ -249,6 +267,9 @@ impl<'a> TokenClaimsView<'a> {
                 nonce,
                 asset_id,
                 memo,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             },
             DomainEvent::MainTokenTreasuryFunded {
                 funding_id,
@@ -257,6 +278,9 @@ impl<'a> TokenClaimsView<'a> {
                 amount,
                 nonce,
                 memo,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             } => Self::MainTokenTreasuryFunded {
                 funding_id,
                 funder_account_id,
@@ -264,6 +288,9 @@ impl<'a> TokenClaimsView<'a> {
                 amount,
                 nonce,
                 memo,
+                fee_paid,
+                fee_burned,
+                fee_treasury,
             },
             DomainEvent::MainTokenEpochIssued {
                 epoch_index,

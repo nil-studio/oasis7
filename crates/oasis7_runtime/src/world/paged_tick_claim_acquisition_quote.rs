@@ -155,6 +155,7 @@ pub(super) fn prepare_quote<C: FnMut() -> bool>(
     let Action::ClaimAgent {
         claimer_agent_id,
         target_agent_id,
+        max_fee,
         ..
     } = &selected.action
     else {
@@ -195,7 +196,33 @@ pub(super) fn prepare_quote<C: FnMut() -> bool>(
     let explicit_owner = verified_auth.as_ref().map(|a| a.owner_account);
     let auth_nonce = verified_auth.as_ref().map(|a| a.nonce);
     let event = match decide_acquisition(claimer_agent_id, target_agent_id, explicit_owner, read)? {
-        Ok(decision) => acquire_body(&decision, auth_nonce, epoch, maximum, read.ctx)?,
+        Ok(decision) => {
+            if let Some(limit) = *max_fee
+                && (limit == 0 || limit < decision.quote.activation_fee_amount)
+            {
+                let (note, _fee) = paid_diagnostic::prepare(
+                    format_args!(
+                        "claim agent rejected: max_fee below activation_fee_amount: max_fee={limit} activation_fee_amount={}",
+                        decision.quote.activation_fee_amount
+                    ),
+                    0,
+                    maximum,
+                    CAPACITY,
+                    read.ctx,
+                )?;
+                read.ctx.construct_tick_domain_event_body(
+                    DomainEventParts::ActionRejected {
+                        action_id: selected.id,
+                        reason: RejectReasonParts::RuleDenied {
+                            notes: TickTextList::Texts(&[&note]),
+                        },
+                    },
+                    maximum,
+                )?
+            } else {
+                acquire_body(&decision, auth_nonce, epoch, maximum, read.ctx)?
+            }
+        }
         Err(denial) => rejection(selected.id, denial, maximum, read.ctx)?,
     };
     Ok(Some(event))

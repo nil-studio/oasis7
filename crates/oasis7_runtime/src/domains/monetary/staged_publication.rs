@@ -195,7 +195,12 @@ impl SynchronousEventTransition for StagedMonetaryPublication<'_> {
             Self::MainTokenMonetary(e) => (
                 WorldEventBody::Domain((*e).clone()),
                 PreparedPublicationStateDelta::main_token_monetary(
-                    PreparedMainTokenMonetaryEvent::prepare(s, e, t)?,
+                    PreparedMainTokenMonetaryEvent::prepare_for_epoch(
+                        s,
+                        e,
+                        t,
+                        world.current_governance_epoch(),
+                    )?,
                 ),
             ),
             Self::MainTokenGovernanceMonetary(e) => {

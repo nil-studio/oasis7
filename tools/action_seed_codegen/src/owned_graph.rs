@@ -288,7 +288,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
         if declaration.lines().count() > 1100 {
             return Err("owned Parts declaration exceeds slice size".into());
         }
-        if !part_chunk.is_empty() && part_chunk.lines().count() + declaration.lines().count() > 1100
+        if !part_chunk.is_empty() && part_chunk.lines().count() + declaration.lines().count() > 1070
         {
             let module = format!("parts_{part_index:03}");
             index += &format!("mod {module};\npub use {module}::*;\n");
