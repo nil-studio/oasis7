@@ -133,8 +133,68 @@ fn locked_decision_guests_build_and_execute() {
 // Keep the exact set of successful requests in the Rust test target.
 // Each guest gets a second invocation with an intentionally wrong version.
 fn decision_cases() -> BTreeMap<String, Case> {
-    let cases = json!({
-        "data.collection": {
+    // Bound macro expansion and reject duplicate IDs, even within a batch.
+    let mut cases = BTreeMap::new();
+    let mut register = |batch: Value| {
+        let entries: Vec<(String, Case)> = serde_json::from_value(batch).unwrap();
+        for (id, case) in entries {
+            assert!(cases.insert(id, case).is_none(), "duplicate guest case");
+        }
+    };
+    register(json!([
+        ["agent.standing_policy", {
+            "action": {
+                "settled": 4,
+                "reserved": 3,
+                "cap": 10,
+                "planned": 3,
+                "min_quantum": 1,
+                "input_sufficient": true,
+                "limit": 8,
+                "spent": 6,
+                "quoted": 2,
+                "batches": 2,
+                "max_batches": 2,
+                "electricity": 9,
+                "cost": 4,
+                "floor": 5,
+                "loss_bps": 7,
+                "max_loss_bps": 7,
+                "durability_ppm": 6,
+                "min_durability_ppm": 6
+            },
+            "expected": {
+                "kind": "admit",
+                "next_reserved": 6
+            }
+        }],
+        ["currency.endogenous_fee", {
+            "action": {
+                "fee_kind": "module_fee",
+                "amount": "340282366920938463463374607431768211455",
+                "gas_base_fee_burn_bps": 0,
+                "slash_burn_bps": 0,
+                "module_fee_burn_bps": 10000
+            },
+            "expected": {
+                "kind": "split",
+                "burn_amount": "34028236692093846346337460743176821",
+                "treasury_amount": "340248338684246369617028269971025034634"
+            }
+        }],
+        ["gameplay.policy_admission", {
+            "action": {
+                "kind": "proposal",
+                "operator": "A",
+                "proposer": "A",
+                "passed": true,
+                "weight": 3
+            },
+            "expected": {
+                "kind": "check_terms"
+            }
+        }],
+        ["data.collection", {
             "action": {
                 "electricity_cost": 8,
                 "data_amount": 1,
@@ -155,8 +215,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "requested": 8,
                 "available": 7
             }
-        },
-        "data.permission": {
+        }],
+        ["data.permission", {
             "action": {
                 "op": "revoke",
                 "owner": "owner",
@@ -170,8 +230,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
             "expected": {
                 "kind": "revoke"
             }
-        },
-        "agent.interface_expansion": {
+        }],
+        ["agent.interface_expansion", {
             "action": {
                 "kind": "expand",
                 "slots": 127,
@@ -182,8 +242,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "slots": 128,
                 "level": 65535
             }
-        },
-        "agent.claim_due": {
+        }],
+        ["agent.claim_due", {
             "action": {
                 "epoch": 9,
                 "forced_idle_reclaim_epochs": 10,
@@ -201,8 +261,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "kind": "read_funding",
                 "amount": "400000000000000000000"
             }
-        },
-        "economic.contract_expiry": {
+        }],
+        ["economic.contract_expiry", {
             "action": {
                 "now": 9,
                 "expires_at": 9,
@@ -215,8 +275,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "creator_reputation_delta": -5,
                 "counterparty_reputation_delta": -2
             }
-        },
-        "emergency.supply_allocation": {
+        }],
+        ["emergency.supply_allocation", {
             "action": {
                 "available": 3,
                 "needs": [
@@ -245,8 +305,10 @@ fn decision_cases() -> BTreeMap<String, Case> {
                     "b": 1
                 }
             }
-        },
-        "industrial.production_priority": {
+        }]
+    ]));
+    register(json!([
+        ["industrial.production_priority", {
             "action": {
                 "kind": "recipe",
                 "recipe_id": "r",
@@ -262,8 +324,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "kind": "read_role",
                 "index": 0
             }
-        },
-        "market.matching": {
+        }],
+        ["market.matching", {
             "action": {
                 "ask": 5,
                 "bidder_is_seller": false,
@@ -280,8 +342,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                     "price": 5
                 }
             }
-        },
-        "power.redemption": {
+        }],
+        ["power.redemption", {
             "action": {
                 "redeem_credits": 7,
                 "credits_per_power_unit": 3,
@@ -293,8 +355,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "kind": "quote",
                 "granted_power_units": 2
             }
-        },
-        "currency.vesting": {
+        }],
+        ["currency.vesting", {
             "action": {
                 "current_epoch": 16,
                 "start_epoch": 10,
@@ -308,8 +370,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "unlocked": "75",
                 "releasable": "65"
             }
-        },
-        "currency.epoch_issuance": {
+        }],
+        ["currency.epoch_issuance", {
             "action": {
                 "mode": {
                     "kind": "issue",
@@ -338,8 +400,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "ecosystem": "25",
                 "security_reserve": "26"
             }
-        },
-        "starter.pioneer_lease": {
+        }],
+        ["starter.pioneer_lease", {
             "action": {
                 "mode": "reclaim",
                 "reclaimed": false,
@@ -353,8 +415,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
             "expected": {
                 "kind": "read_pending"
             }
-        },
-        "logistics.dispatch": {
+        }],
+        ["logistics.dispatch", {
             "action": {
                 "kind": "priority",
                 "requested": null,
@@ -365,8 +427,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "priority": "urgent",
                 "reason": "route_priority"
             }
-        },
-        "industrial.recipe_compatibility": {
+        }],
+        ["industrial.recipe_compatibility", {
             "action": {
                 "kind": "tags",
                 "preferred": [
@@ -378,8 +440,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 ]
             },
             "expected": "allow"
-        },
-        "organization.continuity": {
+        }],
+        ["organization.continuity", {
             "action": {
                 "kind": "dormancy",
                 "clock": 43210,
@@ -387,8 +449,10 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "latest_activity": null
             },
             "expected": "open_dormancy"
-        },
-        "industrial.factory_service": {
+        }]
+    ]));
+    register(json!([
+        ["industrial.factory_service", {
             "action": {
                 "kind": "maintain",
                 "requested": 7,
@@ -404,8 +468,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "parts": 1,
                 "durability": 1000000
             }
-        },
-        "industrial.material_quote": {
+        }],
+        ["industrial.material_quote", {
             "action": {
                 "kind": "quote",
                 "requested_amount": 3,
@@ -418,8 +482,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "local_deficit_amount": 1,
                 "effective_cost_index_ppm": 1336300
             }
-        },
-        "industrial.recipe_inputs": {
+        }],
+        ["industrial.recipe_inputs", {
             "action": {
                 "order": "canonical",
                 "consume": [
@@ -460,8 +524,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                     }
                 ]
             }
-        },
-        "market.order_admission": {
+        }],
+        ["market.order_admission", {
             "action": {
                 "kind": "bid",
                 "bidder": "buyer",
@@ -486,8 +550,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
                 "requested": 8,
                 "available": 5
             }
-        },
-        "market.artifact_disposition": {
+        }],
+        ["market.artifact_disposition", {
             "action": {
                 "kind": "registry_instance",
                 "module": "module.one",
@@ -496,8 +560,8 @@ fn decision_cases() -> BTreeMap<String, Case> {
             "expected": {
                 "kind": "next_registry"
             }
-        },
-        "currency.treasury_distribution": {
+        }],
+        ["currency.treasury_distribution", {
             "action": {
                 "has_genesis": true,
                 "proposal_id": 3,
@@ -531,9 +595,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
                     }
                 ]
             }
-        }
-    });
-    serde_json::from_value(cases).unwrap()
+        }]
+    ]));
+    cases
 }
 
 fn run_guests(dir: &Path) {
