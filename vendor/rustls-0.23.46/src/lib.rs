@@ -533,19 +533,19 @@ pub mod internal {
 /// [`unbuffered-client`]: https://github.com/rustls/rustls/blob/main/examples/src/bin/unbuffered-client.rs
 /// [`unbuffered-server`]: https://github.com/rustls/rustls/blob/main/examples/src/bin/unbuffered-server.rs
 pub mod unbuffered {
+    pub use crate::conn::UnbufferedConnectionCommon;
     pub use crate::conn::unbuffered::{
         AppDataRecord, ConnectionState, EncodeError, EncodeTlsData, EncryptError,
         InsufficientSizeError, ReadEarlyData, ReadTraffic, TransmitTlsData, UnbufferedStatus,
         WriteTraffic,
     };
-    pub use crate::conn::UnbufferedConnectionCommon;
-    pub use crate::msgs::deframer::{record_wire_len, TLS_RECORD_HEADER_BYTES};
+    pub use crate::msgs::deframer::{TLS_RECORD_HEADER_BYTES, record_wire_len};
     // dark: #8602, wire streamed ClientHello extension framing into the native Gateway.
     pub use crate::msgs::handshake::{
-        check_client_hello_server_name_on_retry, ClientHelloCertificateTypes,
-        ClientHelloExtensionFlags, ClientHelloExtensionStep, ClientHelloExtensionStream,
-        ClientHelloFlagExtension, ClientHelloOpaqueExtension, ClientHelloPskOfferShape,
-        CLIENT_HELLO_EXTENSION_BITMAP_BYTES,
+        CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ClientHelloCertificateTypes, ClientHelloExtensionFlags,
+        ClientHelloExtensionStep, ClientHelloExtensionStream, ClientHelloFlagExtension,
+        ClientHelloOpaqueExtension, ClientHelloPskOfferShape,
+        check_client_hello_server_name_on_retry,
     };
     #[cfg(feature = "ring")]
     // dark: #8602, wire streamed ClientHello input through the native Gateway.
@@ -561,9 +561,9 @@ pub mod unbuffered {
 // The public interface is:
 pub use crate::builder::{ConfigBuilder, ConfigSide, WantsVerifier, WantsVersions};
 pub use crate::common_state::{CommonState, HandshakeKind, IoState, Side};
-pub use crate::conn::{kernel, ConnectionCommon, SideData};
 #[cfg(feature = "std")]
 pub use crate::conn::{Connection, Reader, Writer};
+pub use crate::conn::{ConnectionCommon, SideData, kernel};
 pub use crate::enums::{
     AlertDescription, CertificateCompressionAlgorithm, CipherSuite, ContentType, HandshakeType,
     ProtocolVersion, SignatureAlgorithm, SignatureScheme,
@@ -592,7 +592,7 @@ pub use crate::ticketer::TicketSwitcher;
 pub use crate::tls12::Tls12CipherSuite;
 pub use crate::tls13::Tls13CipherSuite;
 pub use crate::verify::DigitallySignedStruct;
-pub use crate::versions::{SupportedProtocolVersion, ALL_VERSIONS, DEFAULT_VERSIONS};
+pub use crate::versions::{ALL_VERSIONS, DEFAULT_VERSIONS, SupportedProtocolVersion};
 pub use crate::webpki::RootCertStore;
 
 /// Items for use in a client.
@@ -630,8 +630,8 @@ pub mod client {
 
     pub use crate::msgs::persist::{Tls12ClientSessionValue, Tls13ClientSessionValue};
     pub use crate::webpki::{
-        verify_server_cert_signed_by_trust_anchor, verify_server_name, ServerCertVerifierBuilder,
-        VerifierBuilderError, WebPkiServerVerifier,
+        ServerCertVerifierBuilder, VerifierBuilderError, WebPkiServerVerifier,
+        verify_server_cert_signed_by_trust_anchor, verify_server_name,
     };
 }
 
@@ -652,8 +652,6 @@ pub mod server {
     mod tls12;
     mod tls13;
 
-    #[cfg(all(feature = "ring", feature = "std"))]
-    pub use crate::record_layer::{RingBackingError, RingServerAllocation};
     pub use builder::WantsServerCert;
     #[cfg(any(feature = "std", feature = "hashbrown"))]
     pub use handy::ResolvesServerCertUsingSni;
@@ -663,8 +661,6 @@ pub mod server {
     #[cfg(feature = "ring")]
     // dark: #8602, select native TLS 1.3 from streamed ClientHello fields.
     pub use hs::RingTls13ServerSelection;
-    #[cfg(all(feature = "ring", feature = "std"))]
-    pub(crate) use server_conn::RingHandshakeOutput;
     pub use server_conn::{
         Accepted, ClientHello, ProducesTickets, ResolvesServerCert, ServerConfig,
         ServerConnectionData, StoresServerSessions, UnbufferedServerConnection,
@@ -672,11 +668,15 @@ pub mod server {
     #[cfg(feature = "std")]
     pub use server_conn::{AcceptedAlert, Acceptor, ReadEarlyData, ServerConnection};
     #[cfg(all(feature = "ring", feature = "std"))]
+    pub use crate::record_layer::{RingBackingError, RingServerAllocation};
+    #[cfg(all(feature = "ring", feature = "std"))]
     pub use server_conn::{
-        PreparedRingClientHello, RingApplicationRecord, RingClientFinished, RingClientHelloInput,
-        RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile,
-        RingTls13Traffic, RING_SERVER_FLIGHT_BUFFER_BYTES,
+        PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingApplicationRecord,
+        RingClientFinished, RingClientHelloInput, RingHandshakeAcceptError,
+        RingTls13ServerConnection, RingTls13ServerProfile, RingTls13Traffic,
     };
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) use server_conn::RingHandshakeOutput;
 
     pub use crate::enums::CertificateType;
     pub use crate::verify::NoClientAuth;
@@ -712,7 +712,7 @@ pub mod pki_types {
 /// Message signing interfaces.
 pub mod sign {
     pub use crate::crypto::signer::{
-        public_key_to_spki, CertifiedKey, Signer, SigningKey, SingleCertAndKey,
+        CertifiedKey, Signer, SigningKey, SingleCertAndKey, public_key_to_spki,
     };
 }
 
@@ -737,12 +737,12 @@ pub(crate) mod polyfill;
 #[cfg(any(feature = "std", feature = "hashbrown"))]
 mod hash_map {
     #[cfg(feature = "std")]
-    pub(crate) use std::collections::hash_map::Entry;
-    #[cfg(feature = "std")]
     pub(crate) use std::collections::HashMap;
+    #[cfg(feature = "std")]
+    pub(crate) use std::collections::hash_map::Entry;
 
     #[cfg(all(not(feature = "std"), feature = "hashbrown"))]
-    pub(crate) use hashbrown::hash_map::Entry;
-    #[cfg(all(not(feature = "std"), feature = "hashbrown"))]
     pub(crate) use hashbrown::HashMap;
+    #[cfg(all(not(feature = "std"), feature = "hashbrown"))]
+    pub(crate) use hashbrown::hash_map::Entry;
 }

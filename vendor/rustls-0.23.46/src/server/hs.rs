@@ -21,16 +21,17 @@ use crate::msgs::enums::{Compression, ExtensionType, NamedGroup};
 #[cfg(feature = "tls12")]
 use crate::msgs::handshake::SessionId;
 use crate::msgs::handshake::{
-    check_client_hello_server_name_on_retry, ClientHelloCertificateTypes, ClientHelloPayload,
-    HandshakePayload, KeyExchangeAlgorithm, ProtocolName, Random, ServerExtensions,
-    ServerExtensionsInput, ServerNamePayload, SingleProtocolName, TransportParameters,
+    ClientHelloCertificateTypes, ClientHelloPayload, HandshakePayload, KeyExchangeAlgorithm,
+    ProtocolName, Random,
+    ServerExtensions, ServerExtensionsInput, ServerNamePayload, SingleProtocolName,
+    TransportParameters, check_client_hello_server_name_on_retry,
 };
 use crate::msgs::message::{Message, MessagePayload};
 use crate::msgs::persist;
 use crate::server::common::ActiveCertifiedKey;
-use crate::server::{tls13, ClientHello, ServerConfig};
+use crate::server::{ClientHello, ServerConfig, tls13};
 use crate::sync::Arc;
-use crate::{suites, SupportedCipherSuite};
+use crate::{SupportedCipherSuite, suites};
 
 pub(super) type NextState<'a> = Box<dyn State<ServerConnectionData> + 'a>;
 pub(super) type NextStateOrError<'a> = Result<NextState<'a>, Error>;
@@ -79,12 +80,15 @@ pub(super) struct ClientHelloExtensionOffers<'a> {
 impl<'a> ClientHelloExtensionOffers<'a> {
     pub(super) fn from_handshake(config: &ServerConfig, hello: &'a ClientHelloPayload) -> Self {
         let alpn = hello.protocols.as_ref().map(|peer_protocols| {
-            config.alpn_protocols.iter().find_map(|protocol| {
-                peer_protocols
-                    .iter()
-                    .find(|offered| offered.as_ref() == protocol.as_slice())
-                    .map(AsRef::as_ref)
-            })
+            config
+                .alpn_protocols
+                .iter()
+                .find_map(|protocol| {
+                    peer_protocols
+                        .iter()
+                        .find(|offered| offered.as_ref() == protocol.as_slice())
+                        .map(AsRef::as_ref)
+                })
         });
         let dns_name_offered = ::core::matches!(
             &hello.server_name,
@@ -233,7 +237,8 @@ impl ExtensionProcessing {
         if !for_resume && offers.certificate_status_requested {
             if ocsp_response.is_some() && !cx.common.is_tls13() {
                 // Only TLS1.2 sends confirmation in ServerHello
-                self.extensions.certificate_status_request_ack = Some(());
+                self.extensions
+                    .certificate_status_request_ack = Some(());
             }
         } else {
             // Throw away any OCSP response so we don't try to send it later.
@@ -286,7 +291,8 @@ impl ExtensionProcessing {
 
         // Confirm use of EMS if offered.
         if using_ems {
-            self.extensions.extended_master_secret_ack = Some(());
+            self.extensions
+                .extended_master_secret_ack = Some(());
         }
     }
 
@@ -438,7 +444,11 @@ impl ExpectClientHello {
             .cipher_suites
             .iter()
             .copied()
-            .filter(|scs| client_hello.cipher_suites.contains(&scs.suite()))
+            .filter(|scs| {
+                client_hello
+                    .cipher_suites
+                    .contains(&scs.suite())
+            })
             .collect::<Vec<_>>();
 
         sig_schemes
@@ -447,7 +457,9 @@ impl ExpectClientHello {
         // We adhere to the TLS 1.2 RFC by not exposing this to the cert resolver if TLS version is 1.2
         let certificate_authorities = match version {
             ProtocolVersion::TLSv1_2 => None,
-            _ => client_hello.certificate_authority_names.as_deref(),
+            _ => client_hello
+                .certificate_authority_names
+                .as_deref(),
         };
         // Choose a certificate.
         let certkey = {
@@ -455,15 +467,22 @@ impl ExpectClientHello {
                 server_name: &cx.data.sni,
                 signature_schemes: &sig_schemes,
                 alpn: client_hello.protocols.as_ref(),
-                client_cert_types: client_hello.client_certificate_types.as_deref(),
-                server_cert_types: client_hello.server_certificate_types.as_deref(),
+                client_cert_types: client_hello
+                    .client_certificate_types
+                    .as_deref(),
+                server_cert_types: client_hello
+                    .server_certificate_types
+                    .as_deref(),
                 cipher_suites: &client_hello.cipher_suites,
                 certificate_authorities,
                 named_groups: client_hello.named_groups.as_deref(),
             };
             trace!("Resolving server certificate: {client_hello:#?}");
 
-            let certkey = self.config.cert_resolver.resolve(client_hello);
+            let certkey = self
+                .config
+                .cert_resolver
+                .resolve(client_hello);
 
             certkey.ok_or_else(|| {
                 cx.common.send_fatal_alert(
@@ -479,7 +498,10 @@ impl ExpectClientHello {
                 version,
                 certkey.get_key().algorithm(),
                 cx.common.protocol,
-                client_hello.named_groups.as_deref().unwrap_or_default(),
+                client_hello
+                    .named_groups
+                    .as_deref()
+                    .unwrap_or_default(),
                 &client_hello.cipher_suites,
             )
             .map_err(|incompat| {
@@ -865,9 +887,7 @@ impl State<ServerConnectionData> for ExpectClientHello {
                 } else {
                     PeerIncompatible::SupportedVersionsExtensionRequired
                 };
-                return Err(cx
-                    .common
-                    .send_fatal_alert(AlertDescription::ProtocolVersion, error));
+                return Err(cx.common.send_fatal_alert(AlertDescription::ProtocolVersion, error));
             }
         }
         cx.common.negotiated_version = Some(ProtocolVersion::TLSv1_3);
@@ -877,27 +897,17 @@ impl State<ServerConnectionData> for ExpectClientHello {
             extensions.groups.as_ref(),
             key.get_key().algorithm(),
         )
-        .map_err(|error| {
-            cx.common
-                .send_fatal_alert(AlertDescription::HandshakeFailure, error)
-        })?;
+        .map_err(|error| cx.common.send_fatal_alert(AlertDescription::HandshakeFailure, error))?;
         check_retry_suite(
             selected.cipher_suite(),
             self.previous_hello.as_ref().map(|hello| hello.suite),
         )
-        .map_err(|error| {
-            cx.common
-                .send_fatal_alert(AlertDescription::IllegalParameter, error)
-        })?;
+        .map_err(|error| cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error))?;
         cx.common.suite = Some(selected.suite.into());
         cx.common.kx_state = KxState::Start(selected.group);
 
-        let transcript = hashes
-            .finish(selected.suite.common.hash_provider.algorithm())
-            .map_err(|error| {
-                cx.common
-                    .send_fatal_alert(AlertDescription::IllegalParameter, error)
-            })?;
+        let transcript = hashes.finish(selected.suite.common.hash_provider.algorithm())
+            .map_err(|error| cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error))?;
         let randoms = ConnectionRandoms::new(
             Random(*hello.prefix().random()),
             Random::new(self.config.provider.secure_random)?,
@@ -990,12 +1000,15 @@ pub(super) fn process_client_hello<'m>(
         .map(Option::flatten);
     check_client_hello_sni(name, done_retry, cx)?;
 
-    let sig_schemes = client_hello.signature_schemes.as_ref().ok_or_else(|| {
-        cx.common.send_fatal_alert(
-            AlertDescription::HandshakeFailure,
-            PeerIncompatible::SignatureAlgorithmsExtensionRequired,
-        )
-    })?;
+    let sig_schemes = client_hello
+        .signature_schemes
+        .as_ref()
+        .ok_or_else(|| {
+            cx.common.send_fatal_alert(
+                AlertDescription::HandshakeFailure,
+                PeerIncompatible::SignatureAlgorithmsExtensionRequired,
+            )
+        })?;
 
     Ok((client_hello, sig_schemes.to_owned()))
 }

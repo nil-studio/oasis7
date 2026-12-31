@@ -7,11 +7,11 @@ use crate::log::trace;
 use crate::msgs::message::{InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage};
 
 #[cfg(all(feature = "ring", feature = "std"))]
+pub use native_ring::{RingBackingError, RingServerAllocation};
+#[cfg(all(feature = "ring", feature = "std"))]
 pub(crate) use native_ring::NativeAllocationCredit;
 #[cfg(all(feature = "ring", feature = "std"))]
 use native_ring::RingRecordBacking;
-#[cfg(all(feature = "ring", feature = "std"))]
-pub use native_ring::{RingBackingError, RingServerAllocation};
 
 #[cfg(all(feature = "ring", feature = "std"))]
 mod native_ring {
@@ -103,9 +103,7 @@ mod native_ring {
     }
 
     impl RingRecordBacking {
-        pub(super) fn new(
-            allocator: Arc<dyn RingServerAllocation>,
-        ) -> Result<Self, RingBackingError> {
+        pub(super) fn new(allocator: Arc<dyn RingServerAllocation>) -> Result<Self, RingBackingError> {
             Ok(Self {
                 encrypter: Slot::new(allocator.clone())?,
                 decrypter: Slot::new(allocator)?,
@@ -116,10 +114,7 @@ mod native_ring {
             Arc::ptr_eq(&self.encrypter.credit.allocator, allocator)
         }
 
-        pub(super) fn acquire(
-            &self,
-            layout: Layout,
-        ) -> Result<NativeAllocationCredit, RingBackingError> {
+        pub(super) fn acquire(&self, layout: Layout) -> Result<NativeAllocationCredit, RingBackingError> {
             NativeAllocationCredit::acquire(self.encrypter.credit.allocator.clone(), layout)
         }
     }
@@ -211,10 +206,7 @@ impl RecordLayer {
         &self,
         layout: core::alloc::Layout,
     ) -> Result<Option<NativeAllocationCredit>, RingBackingError> {
-        self.ring_backing
-            .as_ref()
-            .map(|backing| backing.acquire(layout))
-            .transpose()
+        self.ring_backing.as_ref().map(|backing| backing.acquire(layout)).transpose()
     }
 
     #[cfg(all(feature = "ring", feature = "std"))]
@@ -228,11 +220,7 @@ impl RecordLayer {
         cipher: crate::crypto::ring::tls13::Tls13MessageEncrypter,
         max_messages: u64,
     ) {
-        self.ring_backing
-            .as_mut()
-            .unwrap()
-            .encrypter
-            .replace(cipher);
+        self.ring_backing.as_mut().unwrap().encrypter.replace(cipher);
         self.reset_send_counter(max_messages);
         self.start_encrypting();
     }
@@ -243,11 +231,7 @@ impl RecordLayer {
         cipher: crate::crypto::ring::tls13::Tls13MessageDecrypter,
         trial: Option<usize>,
     ) {
-        self.ring_backing
-            .as_mut()
-            .unwrap()
-            .decrypter
-            .replace(cipher);
+        self.ring_backing.as_mut().unwrap().decrypter.replace(cipher);
         self.read_seq = 0;
         self.decrypt_state = DirectionState::Prepared;
         self.start_decrypting();
@@ -298,7 +282,8 @@ impl RecordLayer {
 
         let encrypted_len = encr.payload.len();
         let seq = self.read_seq;
-        match self.decrypter().decrypt(encr, seq) {
+        match self.decrypter().decrypt(encr, seq)
+        {
             Ok(plaintext) => {
                 self.read_seq += 1;
                 if !self.has_decrypted {
@@ -326,7 +311,9 @@ impl RecordLayer {
         plain: OutboundPlainMessage<'_>,
     ) -> OutboundOpaqueMessage {
         let seq = self.take_write_sequence();
-        self.encrypter().encrypt(plain, seq).unwrap()
+        self.encrypter()
+            .encrypt(plain, seq)
+            .unwrap()
     }
 
     pub(crate) fn encrypt_outgoing_to(
@@ -335,7 +322,9 @@ impl RecordLayer {
         output: &mut [u8],
     ) -> usize {
         let seq = self.take_write_sequence();
-        self.encrypter().encrypt_to(plain, seq, output).unwrap()
+        self.encrypter()
+            .encrypt_to(plain, seq, output)
+            .unwrap()
     }
 
     #[cfg(all(feature = "ring", feature = "std"))]
@@ -346,8 +335,7 @@ impl RecordLayer {
         record: &mut [u8],
     ) -> Result<usize, Error> {
         let seq = self.take_write_sequence();
-        self.encrypter()
-            .encrypt_in_place(typ, plain_len, seq, record)
+        self.encrypter().encrypt_in_place(typ, plain_len, seq, record)
     }
 
     fn take_write_sequence(&mut self) -> u64 {

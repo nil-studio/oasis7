@@ -35,7 +35,8 @@ where
                 false
             }
             entry @ Entry::Vacant(_) => {
-                self.oldest.push_back(entry.key().clone());
+                self.oldest
+                    .push_back(entry.key().clone());
                 edit(entry.or_insert_with(V::default));
                 true
             }
@@ -79,7 +80,8 @@ where
             }
 
             entry @ Entry::Vacant(_) => {
-                self.oldest.push_back(entry.key().clone());
+                self.oldest
+                    .push_back(entry.key().clone());
                 entry.or_insert(v);
                 true
             }
@@ -106,7 +108,11 @@ where
         let value = self.map.remove(k)?;
 
         // O(N) search, followed by O(N) removal
-        if let Some(index) = self.oldest.iter().position(|item| item.borrow() == k) {
+        if let Some(index) = self
+            .oldest
+            .iter()
+            .position(|item| item.borrow() == k)
+        {
             self.oldest.remove(index);
         }
 

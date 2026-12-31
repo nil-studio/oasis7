@@ -1,8 +1,8 @@
 //! Inspect HTTP/2 frames backed by an already admitted caller-owned transport.
 
 use crate::frame::{self, DataHeader, Head, Kind};
-pub use crate::hpack::Representation as HpackRepresentation;
 use crate::hpack::{huffman, require_table_index, static_header, IntegerDecoder};
+pub use crate::hpack::Representation as HpackRepresentation;
 use crate::proto::{FlowControl, MAX_WINDOW_SIZE};
 use std::{num::NonZeroU32, ops::Range};
 
@@ -412,11 +412,7 @@ impl HpackInteger {
             return Ok((0, Some(value)));
         }
         for (offset, &octet) in input.iter().enumerate() {
-            if let Some(value) = self
-                .0
-                .push(octet)
-                .map_err(|_| HpackIntegerError::Overflow)?
-            {
+            if let Some(value) = self.0.push(octet).map_err(|_| HpackIntegerError::Overflow)? {
                 return Ok((offset + 1, Some(value)));
             }
         }
@@ -451,10 +447,7 @@ pub struct HpackHead {
 }
 
 impl HpackHead {
-    fn checked(
-        representation: HpackRepresentation,
-        argument: usize,
-    ) -> Result<Self, HpackHeadError> {
+    fn checked(representation: HpackRepresentation, argument: usize) -> Result<Self, HpackHeadError> {
         if representation == HpackRepresentation::Indexed {
             require_table_index(argument).map_err(|_| HpackHeadError::InvalidIndex)?;
         }
@@ -706,9 +699,7 @@ mod tests {
         );
         ::core::assert_eq!(
             eos.feed(&invalid_eos[3..], |_| Err("invalid EOS produced output")),
-            Err(HpackHuffmanFeedError::Decode(
-                HpackHuffmanError::InvalidCode
-            ))
+            Err(HpackHuffmanFeedError::Decode(HpackHuffmanError::InvalidCode))
         );
         ::core::assert_eq!(
             eos.feed(&[], |_| Err("called after invalid EOS")),
