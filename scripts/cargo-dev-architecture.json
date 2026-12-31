@@ -4905,6 +4905,41 @@
       },
       {
         "fact": [
+          "internal-no-default",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_execution_bridge"
+        ],
+        "state": "pending",
+        "reason": "Restore the native Chain Runtime unit-test capability lost at the CR-B split (#11580); ordinary cargo check --lib --tests needs the Bridge's existing test_tier_required API without enabling it for production.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Consume only for the native dev edge with defaults disabled and existing test_tier_required; retire after equivalent owner-local tests remove the cross-crate test dependency."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_chain_execution_bridge",
+          "crates/oasis7_chain_execution_bridge/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_chain_execution_bridge",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Restore the native Chain Runtime unit-test capability lost at the CR-B split (#11580); ordinary cargo check --lib --tests needs the Bridge's existing test_tier_required API without enabling it for production.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11580,
+        "exit_condition": "Consume only for the native dev edge with defaults disabled and existing test_tier_required; retire after equivalent owner-local tests remove the cross-crate test dependency."
+      },
+      {
+        "fact": [
           "feature-token",
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
