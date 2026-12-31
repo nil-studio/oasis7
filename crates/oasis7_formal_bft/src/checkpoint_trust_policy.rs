@@ -140,11 +140,15 @@ fn bounded_issuers<'de, D: Deserializer<'de>>(
 }
 
 fn nonempty(value: &str) -> Result<(), String> {
-    if value.is_empty() {
-        Err("renewal ID must not be empty".into())
-    } else {
-        Ok(())
+    if value.trim().is_empty() {
+        return Err("renewal ID must not be empty".into());
     }
+    if value.trim() != value || value.chars().any(char::is_control) {
+        return Err(
+            "renewal ID must not contain leading/trailing whitespace or control characters".into(),
+        );
+    }
+    Ok(())
 }
 fn window(start: u64, end: u64) -> Result<(), String> {
     if start >= end {

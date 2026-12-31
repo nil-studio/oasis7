@@ -87,6 +87,11 @@ pub fn verify_replication_message_signature(
         VerifyingKey::from_bytes(&public_key_bytes).map_err(|err| NodeError::Replication {
             reason: format!("parse replication public key failed: {}", err),
         })?;
+    if public_key.is_weak() {
+        return Err(NodeError::Replication {
+            reason: "replication public key is weak".to_string(),
+        });
+    }
     let signature = Signature::from_bytes(&signature_bytes);
     let payload = replication_signing_bytes(message)?;
     public_key
@@ -130,6 +135,11 @@ pub fn verify_signed_fetch_request(
         VerifyingKey::from_bytes(&public_key_bytes).map_err(|err| NodeError::Replication {
             reason: format!("parse {request_label} requester public key failed: {err}"),
         })?;
+    if public_key.is_weak() {
+        return Err(NodeError::Replication {
+            reason: format!("{request_label} requester public key is weak"),
+        });
+    }
     let signature = Signature::from_bytes(&signature_bytes);
     public_key
         .verify(payload, &signature)
@@ -343,4 +353,48 @@ fn decode_hex_array<const N: usize>(value: &str, label: &str) -> Result<[u8; N],
     bytes.try_into().map_err(|_| NodeError::Replication {
         reason: format!("{} must be {} bytes hex", label, N),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replication_message_and_fetch_request_verifiers_reject_weak_ed25519_keys() {
+        let weak_pk_hex = "01".to_string() + &"00".repeat(31);
+        let zero_sig_hex = "00".repeat(64);
+        let payload = b"commit-payload".to_vec();
+        let message = GossipReplicationMessage {
+            version: REPLICATION_VERSION,
+            world_id: "w1".to_string(),
+            node_id: "node-1".to_string(),
+            record: FileReplicationRecord {
+                world_id: "w1".to_string(),
+                writer_id: weak_pk_hex.clone(),
+                writer_epoch: 1,
+                sequence: 1,
+                path: "commits/1.json".to_string(),
+                content_hash: oasis7_cas::blake3_hex(&payload),
+                size_bytes: payload.len() as u64,
+                updated_at_ms: 1_000,
+            },
+            payload,
+            public_key_hex: Some(weak_pk_hex.clone()),
+            signature_hex: Some(zero_sig_hex.clone()),
+        };
+        assert_eq!(
+            verify_replication_message_signature(&message).unwrap_err(),
+            NodeError::Replication {
+                reason: "replication public key is weak".to_string(),
+            }
+        );
+
+        assert_eq!(
+            verify_signed_fetch_request(&weak_pk_hex, &zero_sig_hex, b"fetch", "fetch-commit")
+                .unwrap_err(),
+            NodeError::Replication {
+                reason: "fetch-commit requester public key is weak".to_string(),
+            }
+        );
+    }
 }

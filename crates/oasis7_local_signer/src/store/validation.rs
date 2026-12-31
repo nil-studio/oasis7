@@ -85,6 +85,9 @@ pub(super) fn verify_response_signature(
     let signature =
         Signature::from_slice(&signature_raw).map_err(|_| SignerError::RecoveryRequired)?;
     let verifying = VerifyingKey::from_bytes(&public).map_err(|_| SignerError::RecoveryRequired)?;
+    if verifying.is_weak() {
+        return Err(SignerError::RecoveryRequired);
+    }
     verifying
         .verify(payload, &signature)
         .map_err(|_| SignerError::RecoveryRequired)
