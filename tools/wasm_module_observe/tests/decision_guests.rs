@@ -707,6 +707,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/interface_crisis_build.rs"]
+    mod interface_crisis_build;
+    register(interface_crisis_build::cases());
     #[path = "decision_guests/lifecycle_claim_grant.rs"]
     mod lifecycle_claim_grant;
     register(lifecycle_claim_grant::cases());
