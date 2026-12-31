@@ -217,3 +217,67 @@ export function formatAccountErrorNotice(error, stage = "账号请求", locale) 
   }
   return `${resolvedStage}：${message}${safePath ? `（${safePath}）` : ""}${details.length ? ` [${details.join("；")}]` : ""}${recovery}`;
 }
+
+const SURFACE_COPY = {
+  probing_status: [
+    "正在检查当前登录状态与可用账号入口，请稍候…",
+    "Checking current sign-in status and available account entry…",
+  ],
+  stale_session_guidance: [
+    "上次登录已失效（检测到浏览器残留旧会话 Cookie，会话过期不代表账号已删除）。若服务端账号仍保留，可直接使用原通行密钥或已绑定密钥登录；若需创建新账号或清除残留会话，请点击「清理失效会话」。",
+    "Previous sign-in expired (a residual session cookie was detected; session expiry does not mean your account was deleted). If your account is retained on the server, sign in with your linked passkey or key; to create a new account or clear the residual session, click 'Clear expired session'.",
+  ],
+  stale_cleanup_active_synced: [
+    "检测到当前浏览器已有有效登录会话，已同步当前账号，未执行旧会话清理。",
+    "An active sign-in session already exists in this browser. Synced the current account without clearing it.",
+  ],
+  stale_session_cleared: [
+    "失效会话已清理。若原账号仍在服务端，可使用原凭据登录；也可创建新账号。",
+    "Expired session cleared. Sign in with your existing credentials if your account is retained, or create a new account.",
+  ],
+  stale_cleanup_tab_synced: [
+    "其他标签页已完成新登录，已停止旧会话清理并同步当前账号。",
+    "Another tab completed a new sign-in. Stopped the stale cleanup and synced the active account.",
+  ],
+  stale_cleanup_state_changed: [
+    "会话状态或安全校验已变化，已停止旧清理请求并刷新当前界面；请确认状态后再继续。",
+    "Session state or security token changed. Stopped the stale cleanup request and refreshed the view.",
+  ],
+  already_authed_join: [
+    "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号；请点击下方按钮进入世界完成角色绑定。",
+    "An active sign-in session already exists in this browser. Synced the current account; click below to enter the world.",
+  ],
+  already_authed_sync: [
+    "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号。",
+    "An active sign-in session already exists in this browser. Synced the current account without creating a new one.",
+  ],
+  prompt_waiting: [
+    "正在等待浏览器或设备确认通行密钥… 若未弹出系统验证窗口，可点击「取消通行密钥等待」改用其他方式。",
+    "Waiting for your browser or device to confirm the passkey… If no system prompt appeared, click 'Cancel passkey prompt' to choose another method.",
+  ],
+  op_completed: [
+    "原操作已完成。若当前没有登录会话，请使用已登记的登录方式重新登录。",
+    "Original operation completed. If no active session exists yet, sign in with a registered method.",
+  ],
+  op_ended: [
+    "原操作已结束，可以重新发起认证。",
+    "Original operation has ended. You can start authentication again.",
+  ],
+  op_still_waiting: [
+    "原操作仍在等待确认，尚未提交。可继续核对，或点击「取消待定操作并重试」释放挑战后重新发起。",
+    "The original operation is still awaiting confirmation and has not committed. Check again, or click 'Cancel pending operation & retry' to release the challenge.",
+  ],
+  op_completed_before_cancel: [
+    "原操作在取消前已完成。若当前没有登录会话，请使用已登记的登录方式重新登录。",
+    "The original operation completed before cancellation. If no active session exists yet, sign in with a registered method.",
+  ],
+  op_cancelled: [
+    "已取消原待定操作，可以重新发起认证。",
+    "Cancelled the pending operation. You can start authentication again.",
+  ],
+};
+
+export function passkeySurfaceCopy(key, locale) {
+  const pair = SURFACE_COPY[key];
+  return pair ? accountCopy(locale, pair[0], pair[1]) : "";
+}

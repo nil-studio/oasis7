@@ -153,6 +153,115 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     }
   });
 
+  it("distinguishes probing, anonymous 401, residual session expiry, and 503 outage in the hosted login gate without flashing legacy bootstrap errors", async () => {
+    let releaseCapabilities;
+    let releaseSession;
+    const capabilitiesGate = new Promise((resolve) => { releaseCapabilities = resolve; });
+    const sessionGate = new Promise((resolve) => { releaseSession = resolve; });
+    globalThis.fetch.mockImplementation(async (url) => {
+      if (String(url).endsWith("/capabilities")) {
+        await capabilitiesGate;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            api_version: 2,
+            ok: true,
+            csrf_token: "probe-csrf",
+            registration_enabled: true,
+            passkey: { available: true },
+            local_identity: { available: true, session_cookie_present: false },
+          }),
+        };
+      }
+      if (String(url).endsWith("/session")) {
+        await sessionGate;
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ api_version: 2, ok: false, error_code: "session_expired" }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+
+    const { core, cleanup } = await renderViewerApp({
+      autoBindSnapshotAgent: false,
+      setupAfterMount(c) {
+        c.state.hostedAccess = sampleHostedPublicJoinAccess();
+        c.state.auth = {
+          ...c.state.auth,
+          available: false,
+          playerId: null,
+          publicKey: null,
+          boundAgentId: null,
+          source: "guest_only",
+          error: "viewer auth bootstrap is incomplete",
+          rebindNotice: "legacy pre-probe notice",
+        };
+      },
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
+    expect(dialog).toHaveAttribute("data-auth-gate-phase", "probing");
+    expect(within(dialog).getByText("Checking sign-in status")).toBeVisible();
+    expect(within(dialog).queryByText("Not signed in")).toBeNull();
+    expect(within(dialog).queryByText("Session expired")).toBeNull();
+    expect(dialog.textContent).not.toContain("viewer auth bootstrap");
+    expect(dialog.textContent).not.toContain("legacy pre-probe notice");
+    expect(core.state.auth.available).toBe(false);
+
+    releaseCapabilities();
+    await waitFor(() => {
+      expect(globalThis.fetch.mock.calls.some(([url]) => String(url).endsWith("/session"))).toBe(true);
+    });
+    expect(dialog).toHaveAttribute("data-auth-gate-phase", "probing");
+    expect(core.state.auth.error).toBeNull();
+    expect(core.state.auth.rebindNotice).toBeNull();
+
+    releaseSession();
+    const createBtn = await within(dialog).findByRole("button", { name: "Create account without email" });
+    await waitFor(() => expect(dialog).toHaveAttribute("data-auth-gate-phase", "anonymous"));
+    expect(within(dialog).getByText("Not signed in")).toBeVisible();
+    expect(dialog.textContent).not.toMatch(/expired/i);
+    await waitFor(() => expect(document.activeElement).toBe(createBtn));
+    expect(core.state.auth.available).toBe(false);
+    cleanup();
+
+    globalThis.fetch.mockImplementation(async (url) => {
+      if (String(url).endsWith("/capabilities")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            api_version: 2,
+            ok: true,
+            csrf_token: "stale-csrf",
+            registration_enabled: true,
+            passkey: { available: true },
+            local_identity: { available: true, session_cookie_present: true },
+          }),
+        };
+      }
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({ api_version: 2, ok: false, error_code: "session_expired" }),
+      };
+    });
+    await renderViewerApp({
+      autoBindSnapshotAgent: false,
+      setupAfterMount(c) {
+        c.state.hostedAccess = sampleHostedPublicJoinAccess();
+        c.state.auth = { ...c.state.auth, available: false, playerId: null, publicKey: null, boundAgentId: null, source: "guest_only" };
+      },
+    });
+    const expiredDialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
+    await waitFor(() => expect(expiredDialog).toHaveAttribute("data-auth-gate-phase", "session_expired"));
+    expect(within(expiredDialog).getByText("Session expired")).toBeVisible();
+    expect(within(expiredDialog).getByRole("button", { name: "Clear expired session" })).toBeEnabled();
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("marks hosted backend reauth as available once a browser player session is registered", async () => {
     await renderViewerApp({
       setupAfterMount(core) {

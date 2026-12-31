@@ -196,4 +196,136 @@ describe("hosted account surface", () => {
     });
     await expect(timedOutClient.register()).rejects.toMatchObject({ name: "NotAllowedError" });
   });
+
+  it("shows neutral probing status across delayed /capabilities and /session without duplicate /capabilities or premature expiry, then focuses first control", async () => {
+    let releaseCapabilities;
+    let releaseSession;
+    const capabilitiesGate = new Promise((resolve) => { releaseCapabilities = resolve; });
+    const sessionGate = new Promise((resolve) => { releaseSession = resolve; });
+    const states = [];
+    const fetchMock = vi.fn(async (url) => {
+      const path = String(url);
+      if (path.endsWith("/capabilities")) {
+        await capabilitiesGate;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            api_version: 2,
+            ok: true,
+            csrf_token: "csrf-delayed",
+            registration_enabled: true,
+            passkey: { available: true },
+            local_identity: { available: true, session_cookie_present: false },
+          }),
+        };
+      }
+      if (path.endsWith("/session")) {
+        await sessionGate;
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ api_version: 2, ok: false, error_code: "session_expired" }),
+        };
+      }
+      throw new Error(`unexpected ${path}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    let dialogRef;
+    render(() => (
+      <div role="dialog" tabIndex="-1" ref={dialogRef}>
+        <PasskeyAccountSurface
+          gateLocale="zh"
+          locale="zh"
+          onAccountState={(next) => states.push(next)}
+        />
+      </div>
+    ));
+    dialogRef.focus();
+
+    expect(screen.getByTestId("hosted-auth-probing-status")).toHaveTextContent("正在检查当前登录状态与可用账号入口");
+    expect(screen.queryByRole("button", { name: "免邮箱创建账号" })).toBeNull();
+    expect(dialogRef.textContent).not.toContain("已过期");
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "probing" });
+
+    releaseCapabilities();
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([path]) => String(path).endsWith("/session"))).toBe(true);
+    });
+    expect(screen.getByTestId("hosted-auth-probing-status")).toHaveTextContent("正在检查当前登录状态与可用账号入口");
+    expect(screen.queryByRole("button", { name: "免邮箱创建账号" })).toBeNull();
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "probing" });
+
+    releaseSession();
+    const createBtn = await screen.findByRole("button", { name: "免邮箱创建账号" });
+    expect(createBtn).toBeEnabled();
+    expect(screen.getByRole("button", { name: "使用通行密钥登录" })).toBeEnabled();
+    expect(dialogRef.textContent).not.toContain("已过期");
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "anonymous" });
+    expect(fetchMock.mock.calls.filter(([path]) => String(path).endsWith("/capabilities"))).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(createBtn));
+  });
+
+  it("allows legacyForm fallback strictly on HTTP 404 and keeps 503/401/network failures diagnosable and retryable", async () => {
+    let mode = "503";
+    const states = [];
+    const fetchMock = vi.fn(async (url) => {
+      const path = String(url);
+      if (path.endsWith("/capabilities")) {
+        if (mode === "network") throw new TypeError("offline");
+        if (mode === "503") return { ok: false, status: 503, json: async () => ({ ok: false, error_code: "identity_store_unavailable" }) };
+        if (mode === "401") return { ok: false, status: 401, json: async () => ({ ok: false, error_code: "origin_rejected" }) };
+        if (mode === "404") return { ok: false, status: 404, json: async () => ({ ok: false, error_code: "not_found" }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ api_version: 2, ok: true, csrf_token: "csrf-ok", registration_enabled: true, passkey: { available: true } }),
+        };
+      }
+      return { ok: false, status: 401, json: async () => ({ api_version: 2, ok: false, error_code: "session_expired" }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(() => (
+      <PasskeyAccountSurface
+        locale="en"
+        onAccountState={(next) => states.push(next)}
+        legacyForm={() => <div data-testid="legacy-fallback-form"><input aria-label="Legacy Email" /></div>}
+      />
+    ));
+
+    expect(await screen.findByText("Identity v2 is unavailable (HTTP 503)")).toBeVisible();
+    expect(screen.queryByTestId("legacy-fallback-form")).toBeNull();
+    expect(states.at(-1)).toMatchObject({ signedIn: false, phase: "service_error", status: 503 });
+
+    mode = "network";
+    screen.getByRole("button", { name: "Retry account service" }).click();
+    expect(await screen.findByText(/Cannot reach the account service/)).toBeVisible();
+    expect(screen.queryByTestId("legacy-fallback-form")).toBeNull();
+    expect(states.at(-1)).toMatchObject({ signedIn: false, phase: "service_error", status: null });
+
+    mode = "401";
+    screen.getByRole("button", { name: "Retry account service" }).click();
+    expect(await screen.findByText("Identity v2 is unavailable (HTTP 401)")).toBeVisible();
+    expect(screen.queryByTestId("legacy-fallback-form")).toBeNull();
+
+    mode = "200";
+    screen.getByRole("button", { name: "Retry account service" }).click();
+    expect(await screen.findByRole("button", { name: "Create account without email" })).toBeEnabled();
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "anonymous" });
+
+    cleanup();
+    mode = "404";
+    states.length = 0;
+    render(() => (
+      <PasskeyAccountSurface
+        locale="en"
+        onAccountState={(next) => states.push(next)}
+        legacyForm={() => <div data-testid="legacy-fallback-form"><input aria-label="Legacy Email" /></div>}
+      />
+    ));
+    expect(await screen.findByTestId("legacy-fallback-form")).toBeVisible();
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "anonymous", legacyFallback: true });
+  });
 });
