@@ -601,6 +601,52 @@ fn decision_cases() -> BTreeMap<String, Case> {
         }]
     ]));
     register(json!([
+        ["emergency.minimum_service", {
+            "action": {
+                "kind": "paged_row",
+                "requested": {
+                    "location_id": "plant",
+                    "region_id": "north"
+                },
+                "stored": {
+                    "location_id": "plant",
+                    "region_id": "south"
+                },
+                "beneficiary_id": "owner",
+                "stored_beneficiary_id": "owner",
+                "scope_conflict": false
+            },
+            "expected": {
+                "kind": "scanned",
+                "scope_conflict": true,
+                "probe_recipes": true
+            }
+        }],
+        ["industrial.order_eligibility", {
+            "action": {
+                "kind": "authorized_agent",
+                "purpose": "order",
+                "owner": "agent-a",
+                "id": "agent-a"
+            },
+            "expected": {
+                "kind": "read_order_factory"
+            }
+        }],
+        ["organization.notice", {
+            "action": {
+                "kind": "action_lookup",
+                "restricted": true,
+                "index": 1,
+                "present": true
+            },
+            "expected": {
+                "kind": "lookup",
+                "action": "residual_distribution"
+            }
+        }]
+    ]));
+    register(json!([
         ["logistics.dispatch", {
             "action": {
                 "kind": "priority",
