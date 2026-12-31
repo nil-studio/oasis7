@@ -441,6 +441,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/industry_transition/mod.rs",
     ),
     (
+        "organization.remedy_resolution",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_remedy_replay.rs",
+    ),
+    (
+        "starter.package_quote",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "starter.ring_unlock",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
         "logistics.dispatch",
         "0.1.0",
         "logistics",
