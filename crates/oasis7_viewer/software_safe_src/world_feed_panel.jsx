@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { compareUnsignedDecimal } from "./world_feed_state.js";
 import { pixelWorldMajorEventPresentation } from "./pixel_world_presentation.js";
 import { pixelWorldReadableModuleLabel } from "./pixel_world_identity.js";
@@ -229,10 +229,22 @@ function WorldFeedPanel(props) {
   const [newestFirst, setNewestFirst] = createSignal(false);
   const [expandRepeats, setExpandRepeats] = createSignal(false);
   let eventsContainerRef = null;
+  let lastWorldId;
 
   const locale = () => (typeof props.locale === "function" ? props.locale() : props.locale || "en");
   const translate = (localeValue, zh, en) => (typeof props.tr === "function" ? props.tr(localeValue, zh, en) : en);
   const feed = () => readFeed(props);
+
+  createEffect(() => {
+    const nextWorldId = feed().worldId ?? null;
+    if (lastWorldId !== undefined && nextWorldId !== lastWorldId) {
+      setCategoryFilter("all");
+      setNewestFirst(false);
+      setExpandRepeats(false);
+    }
+    lastWorldId = nextWorldId;
+  });
+
   const presentationEvents = () => [...(feed().events || [])].sort(
     (left, right) => compareUnsignedDecimal(left?.event_seq, right?.event_seq),
   );
@@ -273,7 +285,6 @@ function WorldFeedPanel(props) {
       data-viewer-overlay="feed"
       data-viewer-surface="world-feed"
       data-world-feed-status={status()}
-      aria-live="polite"
       onToggle={(ev) => {
         if (ev.currentTarget.open && !newestFirst() && eventsContainerRef) {
           queueMicrotask(() => {
@@ -299,7 +310,14 @@ function WorldFeedPanel(props) {
                 )}
               </span>
             </Show>
-            <span class={statusBadgeClass(status())} data-world-feed-summary-status={status()}>{summaryStatusLabel()}</span>
+            <span
+              class={statusBadgeClass(status())}
+              data-world-feed-summary-status={status()}
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {summaryStatusLabel()}
+            </span>
           </div>
         </div>
         <div class="panel__meta-copy">
@@ -347,7 +365,9 @@ function WorldFeedPanel(props) {
           </button>
         </div>
         <Show when={reasonCopy(locale(), translate, feed())}>
-          <div class="feedback-detail world-feed__notice">{reasonCopy(locale(), translate, feed())}</div>
+          <div class="feedback-detail world-feed__notice" aria-live="polite" aria-atomic="true">
+            {reasonCopy(locale(), translate, feed())}
+          </div>
         </Show>
         <Show when={shouldReload()}>
           <div class="toolbar world-feed__recovery">
@@ -371,7 +391,7 @@ function WorldFeedPanel(props) {
             </button>
           </div>
         </Show>
-        <Show when={presentationEvents().length >= 2}>
+        <Show when={presentationEvents().length >= 2 || categoryFilter() !== "all"}>
           <div
             class="world-feed__filters"
             role="group"
@@ -457,7 +477,18 @@ function WorldFeedPanel(props) {
               when={visibleEvents().length > 0}
               fallback={(
                 <div class="world-feed__empty" data-world-feed-filter-empty="true">
-                  {translate(locale(), "该分类下暂无世界动态。", "No world activity in this category.")}
+                  <span>{translate(locale(), "该分类下暂无世界动态。", "No world activity in this category.")}</span>
+                  <Show when={categoryFilter() !== "all"}>
+                    {" "}
+                    <button
+                      type="button"
+                      class="world-feed__filter-pill"
+                      data-testid="world-feed-filter-reset"
+                      onClick={() => setCategoryFilter("all")}
+                    >
+                      {translate(locale(), "显示全部动态", "Show all activity")}
+                    </button>
+                  </Show>
                 </div>
               )}
             >
