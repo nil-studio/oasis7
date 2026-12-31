@@ -226,7 +226,7 @@ pub fn validate_monetary_recipient_existential_deposit(
     target_after: &MainTokenAccountBalance,
 ) -> Result<(), WorldError> {
     let min_ed = read
-        .config(read.now)
+        .config(read.policy_epoch)
         .effective_min_account_existential_deposit();
     let total = oasis7_world_state_records::main_token_account_total_balance(target_after)
         .ok_or_else(|| {
@@ -251,7 +251,7 @@ pub fn finalize_monetary_debited_account(
     account: MainTokenAccountBalance,
 ) {
     let enable_pruning = read
-        .config(read.now)
+        .config(read.policy_epoch)
         .effective_min_account_existential_deposit()
         > 0;
     if should_prune_zero_balance_ordinary_account(read, &account, enable_pruning) {
@@ -295,6 +295,7 @@ mod tests {
         let read = MonetaryRead {
             base: &state,
             now: 0,
+            policy_epoch: 0,
             edits: &edits,
             supply: &state.main_token_supply,
             account: &|k| state.main_token_balances.get(k),
@@ -335,6 +336,7 @@ mod tests {
             let read = MonetaryRead {
                 base: s,
                 now: 0,
+                policy_epoch: 0,
                 edits: &edits,
                 supply: &s.main_token_supply,
                 account: &|k| s.main_token_balances.get(k),
@@ -389,6 +391,7 @@ mod tests {
         let read = MonetaryRead {
             base: &state,
             now: 0,
+            policy_epoch: 0,
             edits: &edits,
             supply: &state.main_token_supply,
             account: &|k| state.main_token_balances.get(k),

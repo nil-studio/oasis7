@@ -82,7 +82,8 @@ pub fn validate_main_token_recipient_existential_deposit(
     resulting_total_balance: u128,
     min_existential_deposit: u128,
 ) -> Result<(), String> {
-    if min_existential_deposit == 0 {
+    if min_existential_deposit == 0 || to_account_id.trim().starts_with("__m4_escrow_beacon_oc__:")
+    {
         return Ok(());
     }
     let already_active = existing_account

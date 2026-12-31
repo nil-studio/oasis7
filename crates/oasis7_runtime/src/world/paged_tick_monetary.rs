@@ -290,9 +290,14 @@ impl StarterRows<'_> {
         Ok(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Paged monetary read binds world tick clock separately from governance policy epoch."
+    )]
     fn with_monetary_read<T, C: FnMut() -> bool>(
         &self,
         now: u64,
+        policy_epoch: u64,
         expected_chain_id: Option<&str>,
         committed_at_unix_ms: Option<i64>,
         enforce_public_chain_guards: bool,
@@ -312,6 +317,7 @@ impl StarterRows<'_> {
         Ok(f(MonetaryRead {
             base: state,
             now,
+            policy_epoch,
             edits: &self.monetary,
             supply: self.supply(ctx)?,
             account: &account,
@@ -337,6 +343,7 @@ impl StarterRows<'_> {
         selected: &ActionEnvelope,
         proposal: Option<&crate::Proposal>,
         now: u64,
+        policy_epoch: u64,
         expected_chain_id: Option<&str>,
         committed_at_unix_ms: Option<i64>,
         enforce_public_chain_guards: bool,
@@ -350,6 +357,7 @@ impl StarterRows<'_> {
         let (event, delta) = self
             .with_monetary_read(
                 now,
+                policy_epoch,
                 expected_chain_id,
                 committed_at_unix_ms,
                 enforce_public_chain_guards,
@@ -387,7 +395,7 @@ impl StarterRows<'_> {
             )?,
         )? as u64;
         ctx.charge_work(count.saturating_mul(2), count.saturating_mul(16))?;
-        let outcome = self.with_monetary_read(epoch, None, None, false, ctx, |read| {
+        let outcome = self.with_monetary_read(epoch, epoch, None, None, false, ctx, |read| {
             let ratio = default_endogenous_stake_ratio_bps(&read, epoch);
             evaluate_endogenous_epoch_issuance(read, epoch, ratio)
         })?;
@@ -607,6 +615,7 @@ impl StarterRows<'_> {
         &mut self,
         event: &DomainEvent,
         now: u64,
+        policy_epoch: u64,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<()> {
@@ -622,7 +631,7 @@ impl StarterRows<'_> {
         else {
             return Err(invalid());
         };
-        let action = Action::TransferMainToken {
+        let probe = Action::TransferMainToken {
             from_account_id: f.clone(),
             to_account_id: t.clone(),
             amount: *amount,
@@ -640,14 +649,13 @@ impl StarterRows<'_> {
             client_request_id: None,
             priority_tip: None,
         };
-        let env = ActionEnvelope {
-            id: 0,
-            action,
-            governance_authorization: None,
-            committed_recipe_origin: None,
-        };
-        let (_, changes) = self.decide_money(&env, None, now, None, None, false, maximum, ctx)?;
-        self.install_money(changes.ok_or_else(invalid)?.0, maximum, ctx)
+        let _fee = self.monetary_scratch(&probe, maximum, ctx)?;
+        let delta = self
+            .with_monetary_read(now, policy_epoch, None, None, false, ctx, |read| {
+                read.decide(event)
+            })?
+            .map_err(|_| invalid())?;
+        self.install_money(delta, maximum, ctx)
     }
 }
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -681,6 +689,7 @@ where
                 selected,
                 proposal,
                 now,
+                policy_epoch,
                 self.base.bound_main_token_chain_id(),
                 self.base.committed_tick_unix_ms(),
                 true,

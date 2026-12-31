@@ -27,6 +27,7 @@ pub struct PreparedMainTokenMonetaryEvent {
     transfer_nonces: BTreeMap<String, u64>,
     issuance_records: BTreeMap<u64, MainTokenEpochIssuanceRecord>,
     treasury_balances: BTreeMap<String, u128>,
+    replace_treasury_balances: bool,
     world_materials: BTreeMap<String, i64>,
 }
 
@@ -46,6 +47,7 @@ pub struct MonetaryEdits {
 pub struct MonetaryRead<'a> {
     pub base: &'a WorldState,
     pub now: WorldTime,
+    pub policy_epoch: u64,
     pub edits: &'a MonetaryEdits,
     pub supply: &'a MainTokenSupplyState,
     pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
@@ -157,10 +159,19 @@ impl PreparedMainTokenMonetaryEvent {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        Self::prepare_for_epoch(state, event, now, now)
+    }
+    pub fn prepare_for_epoch(
+        state: &WorldState,
+        event: &DomainEvent,
+        now: WorldTime,
+        policy_epoch: u64,
+    ) -> Result<Self, WorldError> {
         Self::evaluate(
             &MonetaryRead {
                 base: state,
                 now,
+                policy_epoch,
                 edits: &MonetaryEdits::default(),
                 supply: &state.main_token_supply,
                 account: &|key| state.main_token_balances.get(key),
@@ -193,6 +204,7 @@ impl PreparedMainTokenMonetaryEvent {
             transfer_nonces: BTreeMap::new(),
             issuance_records: BTreeMap::new(),
             treasury_balances: BTreeMap::new(),
+            replace_treasury_balances: false,
             world_materials: if !hot {
                 BTreeMap::new()
             } else {
@@ -460,6 +472,7 @@ impl PreparedMainTokenMonetaryEvent {
             .collect();
         self.replace_balances = true;
         self.replace_genesis_buckets = true;
+        self.replace_treasury_balances = true;
         Ok(())
     }
 
@@ -959,8 +972,12 @@ impl PreparedMainTokenMonetaryEvent {
         state
             .main_token_epoch_issuance_records
             .extend(self.issuance_records);
-        if !self.treasury_balances.is_empty() {
+        if self.replace_treasury_balances {
             state.main_token_treasury_balances = self.treasury_balances;
+        } else {
+            state
+                .main_token_treasury_balances
+                .extend(self.treasury_balances);
         }
         state.materials = self.world_materials.clone();
         state

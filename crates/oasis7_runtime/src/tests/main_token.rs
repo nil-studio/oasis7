@@ -315,6 +315,7 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
         let read = MonetaryRead {
             base: &world.state,
             now: world.state.time,
+            policy_epoch: world.current_governance_epoch(),
             edits: &edits,
             supply: &world.state.main_token_supply,
             account: &account,
@@ -435,6 +436,7 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
         MonetaryRead {
             base: &world.state,
             now: world.state.time,
+            policy_epoch: world.current_governance_epoch(),
             edits: &edits,
             supply: &world.state.main_token_supply,
             account: &account,
@@ -533,4 +535,98 @@ fn endogenous_epoch_issuance_rejects_future_epoch_and_is_idempotent_per_epoch() 
         .apply_endogenous_main_token_epoch_issuance(target_epoch, 3_000)
         .unwrap();
     assert!(duplicate.is_none());
+}
+
+#[test]
+fn fee_paying_transfer_preserves_unrelated_treasuries_and_uses_governance_epoch_for_scheduled_fee_policy()
+ {
+    let sender = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+    let recipient = "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
+    let mut world = World::new();
+    world.set_chain_id_for_tests("oasis7-mainnet-1");
+    let mut base_cfg = production_hardened_main_token_config();
+    base_cfg.tx_base_fee = Some(1_000_000);
+    base_cfg.min_account_existential_deposit = Some(10_000_000);
+    world.set_main_token_config(base_cfg.clone());
+    world.state.main_token_treasury_balances.insert(
+        MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.to_string(),
+        777_000_000,
+    );
+    world.state.main_token_treasury_balances.insert(
+        MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD.to_string(),
+        333_000_000,
+    );
+    world.state.main_token_balances.insert(
+        sender.to_string(),
+        MainTokenAccountBalance {
+            account_id: sender.to_string(),
+            liquid_balance: 100_000_000,
+            vested_balance: 0,
+            restricted_starter_claim_balance: 0,
+        },
+    );
+    world.state.main_token_supply = MainTokenSupplyState {
+        total_supply: 1_210_000_000,
+        circulating_supply: 100_000_000,
+        total_issued: 0,
+        total_burned: 0,
+    };
+
+    // Schedule a higher tx_base_fee (5_000_000) for governance epoch 3.
+    let mut future_cfg = base_cfg;
+    future_cfg.tx_base_fee = Some(5_000_000);
+    world.state.main_token_scheduled_policy_updates.insert(
+        3,
+        MainTokenScheduledPolicyUpdate {
+            proposal_id: 99,
+            effective_epoch: 3,
+            next_config: future_cfg,
+        },
+    );
+
+    // Advance world.state.time to tick 120 (epoch 1 when default epoch_length_ticks >= 100, still < epoch 3).
+    let epoch_len = world
+        .governance_execution_policy()
+        .epoch_length_ticks
+        .max(100);
+    world.state.time = epoch_len;
+    assert_eq!(world.current_governance_epoch(), 1);
+
+    // A transfer offering max_fee = 1_000_000 must succeed at tick = epoch_len (epoch 1 < 3)
+    // and must NOT erase unrelated ecosystem/staking treasury buckets.
+    world.submit_action(Action::TransferMainToken {
+        from_account_id: sender.to_string(),
+        to_account_id: recipient.to_string(),
+        amount: 20_000_000,
+        nonce: 1,
+        asset_id: Some("main_token".to_string()),
+        memo: None,
+        chain_id: Some("oasis7-mainnet-1".to_string()),
+        network_id: Some("mainnet".to_string()),
+        tx_version: Some(2),
+        tx_type: Some("asset_transfer".to_string()),
+        valid_until_unix_ms: None,
+        max_fee: Some(1_000_000),
+        fee_asset_id: Some("main_token".to_string()),
+        application_payload_hash: None,
+        client_request_id: None,
+        priority_tip: None,
+    });
+    world.step().expect("transfer at epoch 1");
+
+    assert_eq!(
+        world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
+        777_000_000
+    );
+    assert_eq!(
+        world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD),
+        333_000_000
+    );
+    assert_eq!(
+        world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE),
+        700_000
+    );
+    assert_eq!(world.main_token_supply().total_burned, 300_000);
+    assert_eq!(world.main_token_liquid_balance(sender), 79_000_000);
+    assert_eq!(world.main_token_liquid_balance(recipient), 20_000_000);
 }

@@ -16,14 +16,16 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
         }
         _ => None,
     };
+    let policy_epoch = world.current_governance_epoch();
     let now = if matches!(action, Action::UpdateMainTokenPolicy { .. }) {
-        world.current_governance_epoch()
+        policy_epoch
     } else {
         state.time
     };
     let read = MonetaryRead {
         base: state,
         now,
+        policy_epoch,
         edits: &MonetaryEdits::default(),
         supply: &state.main_token_supply,
         account: &|key| state.main_token_balances.get(key),
@@ -306,7 +308,7 @@ impl MonetaryEvaluator<'_, '_> {
         &self,
         (priority_tip, max_fee): (Option<u128>, Option<u128>),
     ) -> Result<TxEventFeeTriplet, String> {
-        let cfg = self.resolve_main_token_effective_config_for_epoch(self.read.now);
+        let cfg = self.resolve_main_token_effective_config_for_epoch(self.read.policy_epoch);
         let q = oasis7_world_state::quote_main_token_tx_fee(
             cfg.effective_tx_base_fee(),
             priority_tip,

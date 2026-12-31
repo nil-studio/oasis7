@@ -450,7 +450,10 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
             hot.state.apply_domain_event(&transfer, now).unwrap();
             let (ctrl, tok) = (frame.control, &mut frame.starter_claims);
             ctrl.with_io(|tx, _, _, ctx| {
-                tx.contribute(|_| tok.apply_recorded_main_token_transfer(&transfer, now, MAX, ctx))
+                let ep = hot.current_governance_epoch();
+                tx.contribute(|_| {
+                    tok.apply_recorded_main_token_transfer(&transfer, now, ep, MAX, ctx)
+                })
             })
             .unwrap();
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();

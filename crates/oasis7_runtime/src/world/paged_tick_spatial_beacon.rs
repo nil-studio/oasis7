@@ -559,10 +559,11 @@ where
                 edits.into_iter().for_each(|e| e.apply(ag));
             }
             DomainEvent::MainTokenTransferred { .. } => {
+                let policy_epoch = self.claim_due_epoch();
                 let (tok, ag) = (&mut self.starter_claims, &mut self.agents);
                 let mats = &mut self.materials;
                 paid_io!(ctrl, |c| {
-                    tok.apply_recorded_main_token_transfer(&event, now, max, c)?;
+                    tok.apply_recorded_main_token_transfer(&event, now, policy_epoch, max, c)?;
                     let n = mats.prepare_normalization(max, c)?;
                     ag.route_mailbox_data(&event, max, c).map(|()| n)
                 })?

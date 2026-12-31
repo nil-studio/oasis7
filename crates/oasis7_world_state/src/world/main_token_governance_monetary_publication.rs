@@ -37,6 +37,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             &MonetaryRead {
                 base: state,
                 now,
+                policy_epoch: now,
                 edits: &MonetaryEdits::default(),
                 supply: &state.main_token_supply,
                 account: &|key| state.main_token_balances.get(key),

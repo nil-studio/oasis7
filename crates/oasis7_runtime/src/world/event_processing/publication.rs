@@ -396,7 +396,7 @@ impl World {
                 | DomainEvent::MainTokenFeeSettled { .. }
                 | DomainEvent::MainTokenTreasuryFunded { .. })) => {
                 Some(PreparedEventStateDelta::MainTokenMonetary(
-                    super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(&self.state, event, self.state.time)?,
+                    super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare_for_epoch(&self.state, event, self.state.time, self.current_governance_epoch())?,
                 ))
             }
             WorldEventBody::Domain(event @ (DomainEvent::MainTokenPolicyUpdateScheduled { .. }

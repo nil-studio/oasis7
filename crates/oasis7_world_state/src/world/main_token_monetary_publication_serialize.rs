@@ -96,19 +96,19 @@ impl PreparedMainTokenMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        if self.treasury_balances.is_empty() {
-            out.serialize_field(
-                "main_token_treasury_balances",
-                &crate::world::economy_data_publication::DecimalU128MapView(
-                    &state.main_token_treasury_balances,
-                ),
-            )
-        } else {
+        if self.replace_treasury_balances {
             out.serialize_field(
                 "main_token_treasury_balances",
                 &crate::world::economy_data_publication::DecimalU128MapView(
                     &self.treasury_balances,
                 ),
+            )
+        } else {
+            crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
+                out,
+                "main_token_treasury_balances",
+                &state.main_token_treasury_balances,
+                &self.treasury_balances,
             )
         }
     }

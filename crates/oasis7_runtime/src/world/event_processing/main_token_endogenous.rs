@@ -130,9 +130,11 @@ impl World {
     fn with_endogenous_read<T>(&self, f: impl FnOnce(MonetaryRead<'_>) -> T) -> T {
         let state = &self.state;
         let edits = MonetaryEdits::default();
+        let policy_epoch = self.current_governance_epoch();
         f(MonetaryRead {
             base: state,
-            now: self.current_governance_epoch(),
+            now: policy_epoch,
+            policy_epoch,
             edits: &edits,
             supply: &state.main_token_supply,
             account: &|key| state.main_token_balances.get(key),

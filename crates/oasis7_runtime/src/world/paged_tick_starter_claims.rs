@@ -175,18 +175,26 @@ impl<'a> StarterRows<'a> {
         Ok(self.base.main_token_balances.get(key))
     }
 
-    pub(super) fn accepted_account<C: FnMut() -> bool>(
+    pub(super) fn accepted_account_update<C: FnMut() -> bool>(
         &self,
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<&MainTokenAccountBalance>> {
+    ) -> Result<Option<Option<&MainTokenAccountBalance>>> {
         self.qualify(ctx)?;
         pay_lookup(self.accounts.len(), key, ctx)?;
         let Some(row) = self.accounts.get(key) else {
             return Ok(None);
         };
         Self::check_row(row, ctx)?;
-        Ok(row.value.as_ref())
+        Ok(Some(row.value.as_ref()))
+    }
+
+    pub(super) fn accepted_account<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&MainTokenAccountBalance>> {
+        self.accepted_account_update(key, ctx).map(Option::flatten)
     }
 
     fn has_staged_account_entry<C: FnMut() -> bool>(
