@@ -261,6 +261,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "emergency.minimum_service",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_minimum_service.rs",
+    ),
+    (
+        "industrial.order_eligibility",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial_validation.rs",
+    ),
+    (
+        "organization.notice",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
         "currency.vesting",
         "0.1.0",
         "currency",
