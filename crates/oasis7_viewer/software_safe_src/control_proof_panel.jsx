@@ -169,11 +169,24 @@ export function ControlProofPanel(props) {
     return raw;
   };
   const hasPrimaryIntentEvidence = () => Boolean(model().intentId || model().status !== "unavailable" || model().reason || model().recentReceipt);
+  const hasPredictionEvidence = () => Boolean(
+    model().prediction || model().stakes || model().alternatives.length
+    || model().evidence.length || model().correctionRefs.length
+    || model().interruptionRefs.length || model().ownerControlRefs.length,
+  );
+  const hasBoundaryEvidence = () => Boolean(model().dissent || model().overrideActor || model().hardBoundary);
   const hasSecondaryEvidence = () => model().status !== "unavailable"
-    || Boolean(model().receiptId || model().recentReceipt || model().prediction || model().stakes || model().alternatives.length
-      || model().evidence.length || model().correctionRefs.length || model().interruptionRefs.length
-      || model().ownerControlRefs.length || model().authorizations.length || model().receiptAuthorization
-      || model().dissent || model().overrideActor || model().hardBoundary || model().memory || model().corrections.length);
+    || Boolean(model().receiptId || model().recentReceipt || hasPredictionEvidence()
+      || model().authorizations.length || model().receiptAuthorization
+      || hasBoundaryEvidence() || model().memory || model().corrections.length);
+  const collapsedAuditGroups = () => {
+    const groups = [];
+    if (!hasPredictionEvidence()) groups.push(tr("预测与引用", "Prediction & refs"));
+    if (!model().authorizations.length) groups.push(tr("当前授权", "Current authorization"));
+    if (!hasBoundaryEvidence()) groups.push(tr("异议与边界", "Dissent & boundary"));
+    if (!model().memory) groups.push(tr("已引用记忆", "Referenced memory"));
+    return groups;
+  };
   const correctionStatus = (state) => ({
     accepted: tr("已接受，等待后续决定", "Accepted; awaiting next decision"),
     applied: tr("纠正上下文已用于提交决定", "Corrected context used in committed decision"),
@@ -182,7 +195,7 @@ export function ControlProofPanel(props) {
   })[state];
   return <div class="event-card control-proof-card" data-testid="control-proof-panel" data-proof-status={model().status}>
     <div class="event-card__title"><span>{tr("控制证明", "Control Proof")}</span><span class="badge">{status()}</span></div>
-    <div class="event-card__meta">{tr("玩家意图、Agent 预测与运行时世界结果分别展示。", "Player intent, Agent predictions and runtime world results are shown separately.")}</div>
+    <div class="event-card__meta">{tr("玩家意图、Agent 预测与世界结果分列展示。", "Player intent, Agent predictions, and world outcomes are separated.")}</div>
     <Show when={props.fixture}><div class="feedback-detail">{tr("展示测试样本：不代表真实运行时执行。", "Display fixture: no runtime execution evidence.")}</div></Show>
     <div class="feedback-summary">{summaryText()}</div>
     <details class="diagnostic control-proof__primary-details" data-testid="control-proof-primary-details" open={hasPrimaryIntentEvidence()}>
@@ -227,15 +240,17 @@ export function ControlProofPanel(props) {
           <Metric label={tr("领域事件引用", "Domain event references")} value={joined(model().events)} />
           <Metric label={tr("效果意图引用", "Effect intent reference")} value={value(model().effectIntentId)} />
         </div></Show>
-        <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }} data-testid="control-proof-prediction">
-          <Metric label={tr("Agent 预测（未经验证）", "Agent prediction (unverified)")} value={value(model().prediction)} />
-          <Metric label={tr("Agent 利害说明（未经验证）", "Agent stakes (unverified)")} value={value(model().stakes)} />
-          <Metric label={tr("Agent 替代方案（未经验证）", "Agent alternatives (unverified)")} value={joined(model().alternatives)} />
-          <Metric label={tr("证据引用", "Evidence references")} value={joined(model().evidence)} />
-          <Metric label={tr("纠正引用", "Correction references")} value={joined(model().correctionRefs)} />
-          <Metric label={tr("中断引用", "Interruption references")} value={joined(model().interruptionRefs)} />
-          <Metric label={tr("所有者控制引用", "Owner control references")} value={joined(model().ownerControlRefs)} />
-        </div>
+        <Show when={hasPredictionEvidence()}>
+          <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }} data-testid="control-proof-prediction">
+            <Show when={model().prediction}><Metric label={tr("Agent 预测（未经验证）", "Agent prediction (unverified)")} value={value(model().prediction)} /></Show>
+            <Show when={model().stakes}><Metric label={tr("Agent 利害说明（未经验证）", "Agent stakes (unverified)")} value={value(model().stakes)} /></Show>
+            <Show when={model().alternatives.length}><Metric label={tr("Agent 替代方案（未经验证）", "Agent alternatives (unverified)")} value={joined(model().alternatives)} /></Show>
+            <Show when={model().evidence.length}><Metric label={tr("证据引用", "Evidence references")} value={joined(model().evidence)} /></Show>
+            <Show when={model().correctionRefs.length}><Metric label={tr("纠正引用", "Correction references")} value={joined(model().correctionRefs)} /></Show>
+            <Show when={model().interruptionRefs.length}><Metric label={tr("中断引用", "Interruption references")} value={joined(model().interruptionRefs)} /></Show>
+            <Show when={model().ownerControlRefs.length}><Metric label={tr("所有者控制引用", "Owner control references")} value={joined(model().ownerControlRefs)} /></Show>
+          </div>
+        </Show>
         <For each={model().authorizations}>{(authorization) => <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }} data-testid="control-proof-authorization">
           <Metric label={tr("授权来源 / 签发者", "Grant source / issuer")} value={`${value(authorization.grant.source_id)} · ${value(authorization.grant.issuer_id)}`} />
           <Metric label={tr("授权身份 / 版本", "Grant identity / revision")} value={`${value(authorization.grant.grant_id)} · ${value(authorization.grant.revision)}`} />
@@ -244,14 +259,15 @@ export function ControlProofPanel(props) {
           <Metric label={tr("电力累计支出 / 剩余 / 上限", "Electricity spent / remaining / limit")} value={`${value(authorization.spent_units)} / ${value(authorization.remaining_units)} / ${value(authorization.grant.limit_units)} ${budgetUnit(authorization.grant.resource_kind)}`} />
           <Metric label={tr("授权状态", "Grant status")} value={authorization.grant.revoked ? tr("已撤销", "Revoked") : tr("以运行时授权状态为准", "Read runtime grant state")} />
         </div>}</For>
-        <Show when={!model().authorizations.length}><Metric label={tr("当前授权", "Current authorization")} value={unavailable()} /></Show>
         <Show when={model().receiptAuthorization}><Metric label={tr("本回执授权电力成本", "This receipt's authorized electricity cost")} value={`${value(model().receiptAuthorization.cost_units)} ${budgetUnit(model().receiptAuthorization.grant?.resource_kind)}`} /></Show>
-        <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
-          <Metric label={tr("Agent 异议", "Agent dissent")} value={value(model().dissent)} />
-          <Metric label={tr("Override 来源", "Override actor")} value={value(model().overrideActor)} />
-          <Metric label={tr("不可越过的边界", "Hard boundary")} value={value(model().hardBoundary)} />
-        </div>
-        <Show when={model().memory} fallback={<Metric label={tr("已引用记忆", "Referenced memory")} value={unavailable()} />}>
+        <Show when={hasBoundaryEvidence()}>
+          <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }} data-testid="control-proof-boundary">
+            <Show when={model().dissent}><Metric label={tr("Agent 异议", "Agent dissent")} value={value(model().dissent)} /></Show>
+            <Show when={model().overrideActor}><Metric label={tr("Override 来源", "Override actor")} value={value(model().overrideActor)} /></Show>
+            <Show when={model().hardBoundary}><Metric label={tr("不可越过的边界", "Hard boundary")} value={value(model().hardBoundary)} /></Show>
+          </div>
+        </Show>
+        <Show when={model().memory}>
           <div data-testid="control-proof-memory">
             <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
               <Metric label={tr("记忆范围 / 版本", "Memory scope / revision")} value={`${value(model().memory?.scope)} · ${value(model().memory?.revision)}`} />
@@ -273,6 +289,11 @@ export function ControlProofPanel(props) {
           <Metric label={tr("实际提交请求摘要", "Committed request digest")} value={value(correction.committedDigest)} />
           <Metric label={tr("纠正关联回执 / 动作", "Correction receipt / action")} value={`${value(correction.receipt)} · ${value(correction.action)}`} />
         </div>}</For>
+        <Show when={collapsedAuditGroups().length > 0}>
+          <div class="feedback-detail" data-testid="control-proof-unpublished-summary">
+            {`${tr("未发布审计项已折叠", "Unpublished audit fields collapsed")}: ${collapsedAuditGroups().join(" · ")}`}
+          </div>
+        </Show>
       </div>
     </details>
   </div>;
