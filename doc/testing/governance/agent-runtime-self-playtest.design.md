@@ -63,6 +63,15 @@ Trace refs: O7-REQ-a5bbf6e4-3e71-4d48-9eba-68c50867c95c, O7-REQ-7283b901-ea06-49
 
 独立上下文不自动等于安全隔离：实际 runner 应只给试玩子进程挂载玩家文档、受限工具和本轮输出目录，屏蔽源码、Git diff、服务日志、fixture seed 的答案、owner/model secrets。无法隔离时记录 `isolation=instruction_only` 或 `source_visible`，不得声称 source-blind 或安全隔离。父对话、隐藏判据和修复结论不应整段继承；给可理解的目标，不给固定动作解法。
 
+<a id="selftest-account-positioning"></a>
+### 4.1 测试账号与入口定位拆分
+
+开发自测与受控外部模型评测在账号与入口上分工明确，完整定义见[测试账号与入口定位拆分](../../p2p/blockchain/hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-positioning)：
+
+- **日常开发／预览闭环回归**（覆盖 `self-entry`、Starter、建厂、排产、Viewer UI 等完整玩法）：直接经正式玩家入口执行，在测试侧优先复用少量固定测试账号，仅在明确验证首次注册或冷入场路径时创建新账号，防止反复开临时号耗尽预览世界的 `max_participants` 配额；不以未部署 `dev-test-accounts-v1` 守护进程为阻断。
+- **受控外部模型多账号评测**（`DA-01～06 / AC-DEV-01～06`）：仅在宿主显式提供 `dev-test-accounts-v1` 私有服务／连接器与受限授权时启用，用于验证凭据隔离、多账号防串号、有限额度账本与原件恢复；日常回归结果不代签该组验收。
+- **人工运维管理面**（如挂接交互式 Cloudflare Access 登录墙的管理站点）：仅面向可信人工运维，不作为无交互远程测试 Agent 的默认依赖；如需机器接入，须独立配置受限 Service Token 并明确权限边界。
+
 ## 5. 关键运行流程
 
 <a id="selftest-skill-entry"></a>
