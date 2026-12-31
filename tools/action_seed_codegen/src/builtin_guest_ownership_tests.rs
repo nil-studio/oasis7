@@ -387,6 +387,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_kernel/src/world/threat_heatmap.rs",
     ),
     (
+        "agent.claim_bond_settlement",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime_kernel/src/world/claim_due_decision.rs",
+    ),
+    (
+        "organization.remedy_admission",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_remedy_replay.rs",
+    ),
+    (
+        "industrial.progression_stage",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/industry_transition/mod.rs",
+    ),
+    (
         "logistics.dispatch",
         "0.1.0",
         "logistics",
