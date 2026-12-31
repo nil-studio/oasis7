@@ -139,13 +139,14 @@ where
         // There is no protected tail on this path. Borrow the continuing
         // page once for the closed CBOR sizing pass, not once per byte.
         // The loan must end before the worker or consumer can re-enter.
-        let (reserved, bound) = self.control.with_io(|_, _, _, ctx| {
+        let (reserved, bound, metadata) = self.control.with_io(|_, _, _, ctx| {
             let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;
             let bound = upper(&mut scope, request, self.stop, work)?;
             if !scope.try_reserve_parallel_logical(self.stop, bound, false)? {
                 return Err(Failure::Budget(PortError::Limit.into()));
             }
-            Ok((scope.into_ledger(), bound))
+            // Retain the paid metadata while releasing the control loan.
+            Ok((scope.ledger, bound, scope._metadata))
         })?;
         check(self.stop)?;
         let (outcome, receipt) = audited_ordinary_worker(self.control, request, worker)?;
@@ -164,13 +165,21 @@ where
         }
         let value = consume(output.output()).ok_or(Failure::Invalid)?;
         drop(output);
+        check(self.stop)?;
+        if self.control.has_failure() {
+            return Err(Failure::Invalid);
+        }
         let actual = LogicalUsage {
             fuel: usage.fuel_used,
             output_bytes: usage.output_bytes,
             ..bound
         };
         let next = self.control.with_io(|_, _, _, ctx| {
-            let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, reserved)?;
+            let mut scope = PaidRuleBudgetScope {
+                ctx,
+                ledger: reserved,
+                _metadata: metadata,
+            };
             scope.settle_parallel_logical(self.stop, bound, actual)?;
             Ok::<_, PaidRuleBudgetError>(scope.into_ledger())
         })?;
