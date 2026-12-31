@@ -1,6 +1,21 @@
 use super::*;
+
+enum RotationPhase {
+    Insert,
+    Delete,
+}
+
 #[test]
-fn marketplace_bid_index_rotations_match_independent_vec_and_node_oracles() {
+fn marketplace_bid_index_insert_rotations_match_independent_vec_and_node_oracles() {
+    exercise_bid_rotations(RotationPhase::Insert);
+}
+
+#[test]
+fn marketplace_bid_index_delete_rotations_match_independent_vec_and_node_oracles() {
+    exercise_bid_rotations(RotationPhase::Delete);
+}
+
+fn exercise_bid_rotations(phase: RotationPhase) {
     let memory = MemoryBudget::new(256 << 20, 16 << 20).unwrap();
     let (mut values, parent, state_pages, mut expected) = bid_overlay_parent(&memory, 0);
     let live = parent.fence().unwrap();
@@ -68,6 +83,11 @@ fn marketplace_bid_index_rotations_match_independent_vec_and_node_oracles() {
         )
         .unwrap();
         expected_ids.insert(ordinal as usize, stable_id as u64);
+        // Rebuild the same unsealed transaction for deletion. Its initial
+        // tree must match both oracles before removing the first element.
+        if matches!(phase, RotationPhase::Delete) && expected_ids.len() < insert_ranks.len() {
+            continue;
+        }
         let child = expected
             .validate_binding(
                 &ModuleMarketplaceFieldV1::ArtifactBids.schema(),
@@ -83,7 +103,11 @@ fn marketplace_bid_index_rotations_match_independent_vec_and_node_oracles() {
     }
 
     let delete_ranks = [0, 17, 8, 3, 13, 1, 10, 5, 0, 6, 2, 4, 3, 0, 2, 1, 0, 0, 0];
-    for ordinal in delete_ranks {
+    let removals: &[usize] = match phase {
+        RotationPhase::Insert => &[],
+        RotationPhase::Delete => &delete_ranks,
+    };
+    for &ordinal in removals {
         let stable_id = expected_ids[ordinal];
         let order_id = 10_000 + stable_id;
         let bidder_agent_id = format!("rotation/{stable_id}");
@@ -137,6 +161,7 @@ fn marketplace_bid_index_rotations_match_independent_vec_and_node_oracles() {
     .verify(&prepared.record)
     .unwrap();
 }
+
 #[test]
 fn marketplace_bid_overlay_keeps_vec_order_and_removes_duplicate_matches_one_at_a_time() {
     let memory = MemoryBudget::new(128 << 20, 4 << 20).unwrap();
