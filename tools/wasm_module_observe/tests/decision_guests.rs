@@ -695,6 +695,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/lifecycle_claim_grant.rs"]
+    mod lifecycle_claim_grant;
+    register(lifecycle_claim_grant::cases());
     register(json!([
         ["logistics.dispatch", {
             "action": {
