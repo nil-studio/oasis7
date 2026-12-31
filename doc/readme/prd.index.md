@@ -45,7 +45,7 @@
 - `doc/readme/governance/readme-project-overview-whitepaper-2026-04-25.md`：面向第一次接触仓库读者的白皮书式项目总览，适合先理解“项目是什么、为什么存在、当前做到哪一步”，再下钻正式真值源。
 - `doc/readme/governance/readme-moltbook-liveops-runbook.md`：Moltbook 持续运营 canonical runbook；产品 claim 由发行沟通产品分册拥有。
 - `doc/readme/governance/readme-moltbook-post-pack.md`：可复用帖文与回复素材库；每次发布前必须重新绑定当前 claim 与 publication evidence。
-- `doc/readme/governance/readme-xiaohongshu-liveops-runbook-2026-03-23.md`：小红书持续运营 SOP，不并入下方模块 PRD 三件套长表。
+- `doc/readme/governance/readme-xiaohongshu-liveops-runbook-2026-03-23.md`：小红书持续运营 SOP，不并入下方模块专题索引长表。
 - `site/social/xiaohongshu/README.md`：小红书内容包目录规范，适合查找每篇内容的文案、视觉源文件、导出图与 package manifest。
 - `site/social/xiaohongshu/token-usage/token-usage-post-pack-2026-04-20.md`：小红书第十四篇素材包入口，已收口为“项目累计 token 用量不是炫账单，而是研发流程参与成本”版本，适合直接判断标题、正文、短版 caption、评论区引导、事实基线与禁滑坡边界。
 - `site/social/xiaohongshu/future-ownership/future-ownership-post-pack-2026-04-13.md`：小红书第十三篇素材包入口，现已收口为“开发者、玩家和认真把它讲出去的人一起参与把游戏做起来”的版本，并补齐共同参与主题封面与 4 页轮播入口，适合直接判断正文、评论区问题、封面/轮播资产与禁滑坡边界。
@@ -56,7 +56,7 @@
 - 本页首屏只负责分流，不再要求读者从第一行开始顺扫完整长表。
 - README 不再平铺“当前推荐入口”或“近期专题”长名单；完整清单继续保留在下方，用于精确文件名检索和互链可达性。
 - 已完成且只承担历史证据职责的治理微专题进入“历史压缩专题清单”，不再计入默认活跃阅读面。
-- runbook、material 与 execution_log 仍保留可检索性，但默认不与模块 PRD 三件套一起暴露在首屏。
+- runbook、material 与 execution_log 仍保留可检索性，但默认不与模块正式专题一起暴露在首屏。
 
 ## 索引分层
 - `canonical`：维护现行需求和设计的正式文档；Git、PR、实际 CI 与评审记录承载交付事实，Issue/Project 按需。历史专题不因成对文件仍在就自动成为当前权威。
@@ -66,16 +66,16 @@
 
 ## 覆盖规则
 - 纳入规则：纳入 `doc/readme/**` 下所有 `*.prd.md` 与相关 PR 和实际验证记录。
-- 活跃补充：仍被当前模块 PRD / 项目态直接引用的 `runbook`、`material`、`execution_log` supporting doc，可在“活跃补充文档”区定向列出，但不并入下方三件套长表。
+- 活跃补充：仍被当前模块 PRD / 项目态直接引用的 `runbook`、`material`、`execution_log` supporting doc，可在“活跃补充文档”区定向列出，但不并入下方专题索引长表。
 - 历史压缩：已完成、无下一步、且当前治理入口已由脚本/现行专业 authority/后续复核专题覆盖的专题，保留文件原址和互链，但从默认活跃清单降级到历史压缩清单。
-- 排除规则：不纳入 其他非 PRD 配对文档。
+- 排除规则：不纳入其他非 PRD 配对文档。
 - 按需进入：素材包、执行记录、帖子草案、审计 checklist 与历史收口材料继续保留可检索性；除非它们重新成为当前 operator 或 owner 的直接入口，否则不进入默认首屏。
 
 ## 当前默认活跃专题清单（按文件名精确检索）
-| 专题 PRD | 专题设计文档 | 专题项目文档 |
+| 专题 PRD | 专题设计文档 | 执行/补充入口 |
 | --- | --- | --- |
 | `doc/readme/governance/readme-quarterly-review-cycle-2026-03-11.prd.md` | `doc/readme/governance/readme-quarterly-review-template-2026-03-11.md` | `doc/readme/governance/readme-remediation-log-template-2026-03-11.md` |
-| `site/social/xiaohongshu/wechat-promoter-oasis-coin-incentive/wechat-promoter-oasis-coin-incentive-pack-2026-04-12.prd.md` | `site/social/xiaohongshu/wechat-promoter-oasis-coin-incentive/wechat-promoter-oasis-coin-incentive-pack-2026-04-12.design.md` | PR、实际 CI 与评审记录（Issue 按需） |
+| `site/social/xiaohongshu/wechat-promoter-oasis-coin-incentive/wechat-promoter-oasis-coin-incentive-pack-2026-04-12.prd.md` | `site/social/xiaohongshu/wechat-promoter-oasis-coin-incentive/wechat-promoter-oasis-coin-incentive-pack-2026-04-12.design.md` | Git、PR、实际 CI 与评审记录（Issue 按需） |
 
 ## 当前活跃 PRD-only 治理专题
 
@@ -134,5 +134,5 @@
 - ROUND-002 的 Gap 主从关系仅作历史定位；当前节点、复制、WASM 和拓扑操作从两份历史 PRD 的“现行去向”进入专业文档。
 - `material` 与 `execution_log` 仅是补充入口，不替代 `canonical` 权威口径；当二者与正式 PRD 有冲突时，以 `canonical` 为准。
 - `doc/readme/governance/README.md` 是热点子域 landing page，不替代本页的完整长表索引。
-- 已删除的 README 顶层链接检查与根 README 公开状态对齐一次性专题不再保留原址；当前分别由 `scripts/readme-link-check.sh`、根 `README.md`、`doc/readme/prd.md`、一致性 checklist、季度复核专题、release communication surfaces、git history 与 PR、实际 CI 与评审记录（Issue 按需） 追溯。
+- 已删除的 README 顶层链接检查与根 README 公开状态对齐一次性专题不再保留原址；当前分别由 `scripts/readme-link-check.sh`、根 `README.md`、`doc/readme/prd.md`、一致性 checklist、季度复核专题、release communication surfaces、git history 与 PR、实际 CI 与评审记录（Issue 按需）追溯。
 - 旧 `TASK-README-014/015` Moltbook 一次性 role handoff briefs 已退役删除；当前渠道方法与素材从 `doc/readme/governance/readme-moltbook-liveops-runbook.md` 和 `doc/readme/governance/readme-moltbook-post-pack.md` 进入；旧 promotion 与 handoff 从 Git history 与实际 PR/已有 Task 追溯，不依赖退役 `.pm`。

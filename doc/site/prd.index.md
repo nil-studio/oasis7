@@ -35,7 +35,7 @@
 | 子域 | 文件数 | 适合回答的问题 |
 | --- | --- | --- |
 | `github-pages/` 当前补充设计 | 动态统计 | 公开首页页面级层级、首屏内容与后果链节奏；当前合同回到模块 root authority |
-| `github-pages/` 已退役删除旧专题 | 见下方清单 | 完成态公告占位、CTA、视觉打磨与 dated batch 增量已删除；只从当前入口、PR、实际 CI 与评审记录（Issue 按需） 与 git history 追溯 |
+| `github-pages/` 已退役删除旧专题 | 见下方清单 | 完成态公告占位、CTA、视觉打磨与 dated batch 增量已删除；只从当前入口、PR、实际 CI 与评审记录（Issue 按需）与 git history 追溯 |
 | `manual/` 路由、专题 PRD 与共享设计 | 动态统计 | 静态 docs hub、Viewer 手册镜像与 canonical/manual 映射 |
 | 模块根入口 | 5 | 模块目标态、执行台账、设计总览与文件级精确检索 |
 
@@ -55,9 +55,9 @@
 ## 覆盖规则
 - 纳入规则：列出适用专题 PRD、实际承接的独立或共享设计及相关交付记录；本次 manual 专题直接使用 root design 的静态手册章节，不要求复制同名设计正文。
 - 活跃补充：仍承担当前公开边界判断职责的高频专题，可在“活跃补充文档”区定向列出，但不再替代完整清单。
-- 历史压缩：已完成、无下一步、由模块 project 或后续主专题覆盖当前真值的专题，可先从默认活跃清单降级；当当前入口、task evidence 与 git history 足以追溯时，继续删除旧专题文件并转入“已退役删除的旧专题”。
+- 历史压缩：已完成、无下一步、由后续主专题或正式执行记录覆盖当前真值的专题，可先从默认活跃清单降级；当当前入口、task evidence 与 git history 足以追溯时，继续删除旧专题文件并转入“已退役删除的旧专题”。
 - 排除规则：`site/**` 下的公开 HTML 页面、同步脚本与镜像产物不并入下方正式专题索引长表，只在补充入口中定向说明。
-- 按需进入：当 `README.md` 与 PR、实际 CI 与评审记录（Issue 按需） 已能完成首读分流时，本页只承担精确检索与补充路由职责。
+- 按需进入：当 `README.md` 与 PR、实际 CI 与评审记录（Issue 按需）已能完成首读分流时，本页只承担精确检索与补充路由职责。
 
 ## 当前默认活跃专题清单（按文件名精确检索）
 | 专题 / 产品需求 | 产品体验与视觉设计 | 系统实现设计 | 执行与验证记录 |
@@ -82,9 +82,9 @@
 ## 已退役删除的旧专题
 | 旧专题 | 当前入口 |
 | --- | --- |
-| `github-pages-hero-cta-simplify-2026-02-26` | 该完成态 CTA 微专题三件套已删除；当前首页叙事、CTA 与下载入口真值以 `doc/site/prd.md`、`site/index.html` 与 `site/en/index.html` 为准，历史细节从 PR、实际 CI 与评审记录（Issue 按需） 与 git history 追溯。 |
-| `github-pages-release-communication-placeholder-2026-03-11` | 该完成态公告占位三件套已删除；当前公开公告准备态与 technical preview 边界以 `doc/site/prd.md`、`site/index.html` 与 `site/doc/cn/index.html` 为准，历史细节从 PR、实际 CI 与评审记录（Issue 按需） 与 git history 追溯。 |
-| `viewer-manual-content-migration-2026-02-15` | 该完成态 Viewer 手册搬迁三件套已删除；玩家模式承诺以 `doc/product/player-entry-distribution/access-modes-and-release-readiness.prd.md` 为准，当前操作及退役边界以 `doc/world-simulator/viewer/viewer-manual.manual.md` 为准，CN/EN 镜像治理以 `doc/site/manual/site-manual-static-docs.*` 为准，任务过程从 PR、实际 CI 与评审记录（Issue 按需） 与 git history 追溯。 |
+| `github-pages-hero-cta-simplify-2026-02-26` | 该完成态 CTA 微专题三件套已删除；当前首页叙事、CTA 与下载入口真值以 `doc/site/prd.md`、`site/index.html` 与 `site/en/index.html` 为准，历史细节从 PR、实际 CI 与评审记录（Issue 按需）与 git history 追溯。 |
+| `github-pages-release-communication-placeholder-2026-03-11` | 该完成态公告占位三件套已删除；当前公开公告准备态与 technical preview 边界以 `doc/site/prd.md`、`site/index.html` 与 `site/doc/cn/index.html` 为准，历史细节从 PR、实际 CI 与评审记录（Issue 按需）与 git history 追溯。 |
+| `viewer-manual-content-migration-2026-02-15` | 该完成态 Viewer 手册搬迁三件套已删除；玩家模式承诺以 `doc/product/player-entry-distribution/access-modes-and-release-readiness.prd.md` 为准，当前操作及退役边界以 `doc/world-simulator/viewer/viewer-manual.manual.md` 为准，CN/EN 镜像治理以 `doc/site/manual/site-manual-static-docs.*` 为准，任务过程从 PR、实际 CI 与评审记录（Issue 按需）与 git history 追溯。 |
 | `github-pages-content-sync-2026-02-12` | 该完成态内容状态同步三件套已删除；当前 site 真值以 `doc/site/prd.md` 为准，当前公开面以 `site/**` 现行文件追溯，任务过程以 GitHub task #2518 evidence comments 与 git history 追溯。 |
 | `github-pages-content-sync-2026-02-25` | 该完成态内容状态同步三件套已删除；当前公开发现与双语 claim 规则以 `doc/product/player-entry-distribution/release-communications-and-public-claims.prd.md` 为准，Viewer 手册以 `doc/world-simulator/viewer/viewer-manual.manual.md` 为准，CN/EN 静态镜像治理以 `doc/site/manual/site-manual-static-docs.*` 为准，当前 site 真值以 `doc/site/prd.md` 为准，任务过程以 GitHub task #2522 evidence comments 与 git history 追溯。 |
 | `github-pages-visual-polish-v2-2026-02-12` | 该完成态视觉增量三件套已删除；当前站点视觉层级、双语同构、响应式与 reduced-motion 约束以 `doc/site/prd.md` 与现行 `site/**` 为准，历史截图与 cargo check 记录以 GitHub task #2524 evidence comments 与 git history 追溯。 |

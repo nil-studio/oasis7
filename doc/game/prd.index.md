@@ -71,8 +71,8 @@
 - `doc/game/gameplay/gameplay-agent-claim-restricted-grant-liveops-runbook-2026-03-29.md`：restricted grant 发放、撤销、过期与 incident 处理 runbook。
 
 ## 默认阅读面边界
-- 本页首屏只负责分流，不再要求读者先顺扫所有 gameplay 专题三件套与补充材料。
-- runbook、evidence、checklist 与仍承担当前追溯职责的补充材料继续保留可检索性，但默认不与主专题三件套同屏平铺成长名单；一次性 handoff brief 若已被 topic project / evidence / PR、实际 CI 与评审记录（Issue 按需） 覆盖，应退役删除。
+- 本页首屏只负责分流，不再要求读者先顺扫所有 gameplay 专题与补充材料。
+- runbook、evidence、checklist 与仍承担当前追溯职责的补充材料继续保留可检索性，但默认不与主专题同屏平铺成长名单；一次性 handoff brief 若已被 topic project / evidence / PR、实际 CI 与评审记录（Issue 按需）覆盖，应退役删除。
 - 完整活跃专题清单与补充入口继续保留在下方，用于精确文件名检索和互链可达性。
 
 ## 覆盖规则
@@ -82,8 +82,8 @@
 - 按需进入：当 README 已经完成首读分流时，本页只承担精确检索与补充路由职责。
 
 ## 完整活跃专题清单（按文件名精确检索）
-| 专题 PRD | 专题设计文档 | 专题项目文档 |
-| --- | --- | --- |
+| 专题 PRD | 专题设计文档 |
+| --- | --- |
 | `doc/game/gameplay/gameplay-agent-claim-economy-contract.prd.md` | `doc/game/gameplay/gameplay-agent-claim-economy-contract.design.md` |
 | `doc/game/gameplay/gameplay-indirect-control-agency-contract.prd.md` | `doc/game/gameplay/gameplay-indirect-control-agency-contract.design.md` |
 | `doc/game/gameplay/gameplay-industrial-backpressure-recovery-contract.prd.md` | PRD-only；本专题只承载玩家选择、节奏、机会成本与验收，不新增实现结构 |
@@ -114,8 +114,8 @@
 | 历史 closure 专题 | 当前追溯入口 |
 | --- | --- |
 | lifecycle rules、war/governance/crisis/meta、module-driven production 历史 closure（正文已退役） | 玩家合同与生产落地证据已收敛到 `doc/game/gameplay/gameplay-top-level-design.prd.md`、战争/政治数值基线及 `doc/world-runtime/prd.md#gameplay-生命周期协议边界`；历史审读见 Git history 与 GitHub task issue evidence。 |
-| `gameplay-release-gap-closure-2026-02-21` | 正文已退役；历史内容从 Git history、core review logs 与 PR、实际 CI 与评审记录（Issue 按需） 追溯。 |
-| gameplay release-production、runtime-governance 与 base-runtime/WASM split closure | 正文已吸收到 gameplay top-level、world-runtime/WASM 专业权威；历史过程从 Git history 与 PR 与实际验证记录 追溯。 |
+| `gameplay-release-gap-closure-2026-02-21` | 正文已退役；历史内容从 Git history、core review logs 与 PR、实际 CI 与评审记录（Issue 按需）追溯。 |
+| gameplay release-production、runtime-governance 与 base-runtime/WASM split closure | 正文已吸收到 gameplay top-level、world-runtime/WASM 专业权威；历史过程从 Git history、PR 与实际验证记录追溯。 |
 
 上述 closure 均不作为 active gameplay truth；已完成语义收敛的正文直接退役，不保留 redirect 或占位文件，尚未完成逐文件迁移审计的旧 closure 仅保留为非首读 provenance。
 
