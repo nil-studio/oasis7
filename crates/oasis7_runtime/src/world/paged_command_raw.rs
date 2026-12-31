@@ -336,6 +336,70 @@ pub(in crate::world) fn run_ordinary_raw_call<
     )
 }
 
+#[cfg(all(
+    test,
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(in crate::world) fn audited_ordinary_worker<
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    request: &ModuleCallRequest,
+    worker: RawCommandWorker<'_>,
+) -> Result<PaidRawModuleOutcome, StageError> {
+    use oasis7_wasm_executor::bounded_worker::MeteredWorkerOutcomeV1;
+
+    let allocator = InvocationAllocator { control };
+    let mut host = BoundedWorkerSandboxV1 {
+        executable: worker.executable,
+        allocator: &allocator,
+        limits: worker.limits,
+        cancelled: worker.cancelled,
+    };
+    let mut delivered = None;
+    let outcome = run_ordinary_raw_call(
+        control,
+        request,
+        worker.maximum_owned,
+        &mut |sink, poll, work| {
+            let receipt = host.call_to_audited_usage_v1(
+                request,
+                sink,
+                &mut || poll(),
+                &mut |v, b| work(v, b),
+            );
+            match receipt {
+                MeteredWorkerOutcomeV1::Delivered(frame) => {
+                    assert!(delivered.replace(frame.usage).is_none());
+                    Ok(())
+                }
+                MeteredWorkerOutcomeV1::Failed(failure) => {
+                    assert!(failure.undelivered.is_none());
+                    assert!(failure.trap_fuel.is_none());
+                    Err(failure.cause)
+                }
+            }
+        },
+    )?;
+    match &outcome {
+        PaidRawModuleOutcome::Output(output) => {
+            let usage = delivered.expect("missing sealed worker usage");
+            assert_eq!(usage.fuel_limit, request.limits.max_gas);
+            assert!((1..usage.fuel_limit).contains(&usage.fuel_used));
+            assert_eq!(usage.output_bytes, output.output().output_bytes);
+        }
+        PaidRawModuleOutcome::Vm(failure) => {
+            assert!(delivered.is_none());
+            assert_eq!(failure.failure().code, ModuleCallErrorCode::OutOfFuel);
+        }
+    }
+    Ok(outcome)
+}
+
 fn run_raw<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     request: &ModuleCallRequest,

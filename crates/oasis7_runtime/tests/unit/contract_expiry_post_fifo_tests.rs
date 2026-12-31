@@ -11,7 +11,9 @@ use crate::domains::institutions::economic_contract_expiry::{
 use crate::world::capability_authorization_command_stage::{
     PaidRawModuleOutcome, run_ordinary_raw_call,
 };
+use crate::world::paged_actions::tests::Pages;
 use crate::{EconomicContractFulfillmentKind, WorldEventBody};
+use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallRequest,
     module_raw_output::{ModuleSandboxRawOutputV1, validate_module_output_limits_v1},
@@ -54,13 +56,13 @@ fn contract(id: &str) -> EconomicContractState {
 
 #[test]
 fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
-    exercise(Tail::Trap);
+    exercise(Tail::Trap, false);
 }
 
 #[test]
 fn guest_expiries_publish_and_replay_after_a_failed_scan() {
-    exercise(Tail::Guest);
-    exercise(Tail::Native);
+    exercise(Tail::Guest, false);
+    exercise(Tail::Native, false);
 }
 
 enum Tail {
@@ -92,7 +94,44 @@ fn replay_tail(mut replay: crate::World, published: &crate::World) {
     );
 }
 
-fn exercise(tail: Tail) {
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn sealed_worker_expiries_publish_and_replay_after_a_failed_scan() {
+    exercise(Tail::Guest, true);
+}
+
+fn expiry_frame(
+    source: crate::World,
+    sealed: bool,
+    cancelled: fn() -> bool,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool>>,
+        &MemoryBudget,
+        Option<&std::fs::File>,
+    ),
+) {
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    if sealed {
+        use super::super::super::build_factory::tests::with_live_owner_frame;
+        use super::super::super::rule_plan::tests::{bootstrap_paged_owner, with_installed_worker};
+
+        return with_installed_worker(|memory, file| {
+            let (owner, _pages) = bootstrap_paged_owner(source, memory);
+            let installed = Some(file);
+            with_live_owner_frame(owner, cancelled, |f, m| run(f, m, installed));
+        });
+    }
+    assert!(!sealed);
+    with_frame(source, cancelled, |f, m| run(f, m, None));
+}
+
+fn exercise(tail: Tail, sealed: bool) {
     let Some((mut executor, mut req)) = guest() else {
         return;
     };
@@ -117,10 +156,11 @@ fn exercise(tail: Tail) {
         source.submit_action(action);
     }
     let mut hot = source.clone();
-    with_frame(
+    expiry_frame(
         source,
+        sealed,
         || false,
-        |frame, memory| {
+        |frame, memory, file| {
             let now = frame.clock.time();
             assert_eq!(now, 1);
             hot.state.time = now;
@@ -203,15 +243,40 @@ fn exercise(tail: Tail) {
                         &candidate.input(),
                     );
                     let used = memory.used();
-                    let outcome =
-                        run_ordinary_raw_call(frame.control, &req, MAX, &mut |sink, poll, work| {
-                            assert!(!poll());
-                            assert!(work(1, req.input.len() as u64));
-                            executor
-                                .call_to(&req, sink)
-                                .map_err(WorkerExecutionErrorV1::Vm)
-                        })
-                        .unwrap();
+                    let outcome = match file {
+                        #[cfg(all(
+                            target_os = "linux",
+                            any(target_arch = "x86_64", target_arch = "aarch64")
+                        ))]
+                        Some(file) => {
+                            use super::super::super::rule_plan::tests::raw_worker;
+                            use crate::world::capability_authorization_command_stage as stage;
+
+                            let stop = std::sync::atomic::AtomicBool::new(false);
+                            let mut worker = raw_worker(file, &stop);
+                            worker.limits.max_request_bytes = 2 << 20;
+                            worker.limits.wall_time_ms = 30_000;
+                            stage::audited_ordinary_worker(frame.control, &req, worker)
+                        }
+                        #[cfg(not(all(
+                            target_os = "linux",
+                            any(target_arch = "x86_64", target_arch = "aarch64")
+                        )))]
+                        Some(_) => unreachable!(),
+                        None => run_ordinary_raw_call(
+                            frame.control,
+                            &req,
+                            MAX,
+                            &mut |sink, poll, work| {
+                                assert!(!poll());
+                                assert!(work(1, req.input.len() as u64));
+                                executor
+                                    .call_to(&req, sink)
+                                    .map_err(WorkerExecutionErrorV1::Vm)
+                            },
+                        ),
+                    }
+                    .unwrap();
                     assert!(memory.used() > used);
                     match outcome {
                         PaidRawModuleOutcome::Output(output) => {
