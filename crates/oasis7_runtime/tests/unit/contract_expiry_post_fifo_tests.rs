@@ -535,14 +535,9 @@ impl<'a> PaidProbe<'a> {
         // Independent wire oracle. Never supply a decision or change the row.
         let mut oracle = req.clone();
         oracle.limits.max_gas = cap;
-        self.encoded = decision_guest::encode(
-            &oracle,
-            VERSION,
-            "contract-expiry",
-            now,
-            &candidate.input(),
-        )
-        .len() as u64;
+        self.encoded =
+            decision_guest::encode(&oracle, VERSION, "contract-expiry", now, &candidate.input())
+                .len() as u64;
         cap
     }
 
