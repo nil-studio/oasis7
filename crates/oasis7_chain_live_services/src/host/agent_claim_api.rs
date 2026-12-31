@@ -254,15 +254,15 @@ fn build_signed_claim_action(request: ChainAgentClaimSubmitRequest) -> Result<Ac
     }
     let public_key = normalize_required_claim_field(&request.public_key, "public_key")?;
     let signature = normalize_required_claim_field(&request.signature, "signature")?;
-    Ok(Action::ClaimAgent {
+    Ok(oasis7_client_api::build_claim_agent_signed_action(
         claimer_agent_id,
         target_agent_id,
-        owner_account_id: Some(owner_account_id),
-        chain_id: Some(chain_id),
-        nonce: Some(request.nonce),
-        public_key: Some(public_key),
-        signature: Some(signature),
-    })
+        owner_account_id,
+        chain_id,
+        request.nonce,
+        public_key,
+        signature,
+    ))
 }
 
 fn build_signed_release_action(

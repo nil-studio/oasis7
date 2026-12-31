@@ -955,14 +955,13 @@
   font-weight: 600;
   cursor: pointer;
 }
-.dilemma-stage-pill--blocked {
-  border-color: rgba(229, 143, 118, 0.42);
-}
+.dilemma-stage-pill--blocked { border-color: rgba(229, 143, 118, 0.42); }
 .dilemma-stage-pill--active {
   border-color: rgba(244, 193, 93, 0.84);
   background: rgba(208, 168, 91, 0.22);
   color: #fffbeb;
 }
+@media (max-width: 640px), (pointer: coarse) { .dilemma-stage-pill { min-height: 44px; padding-inline: 10px; } }
 .dilemma-stage-pill__count {
   padding: 1px 7px;
   border-radius: 999px;

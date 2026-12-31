@@ -52,8 +52,6 @@ pub use oasis7_world_incremental_runtime::incremental_cognition_lifecycle_index_
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_runtime::incremental_cognition_lifecycle_qualification_v2;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_world_incremental_runtime::incremental_cognition_lifecycle_row_v2;
-#[cfg(not(target_arch = "wasm32"))]
 // dark: #8600
 pub mod incremental_cognition_proof_binding;
 #[cfg(not(target_arch = "wasm32"))]
@@ -78,8 +76,6 @@ pub use oasis7_world_incremental_core::incremental_durable_effect_outbox;
 pub use oasis7_world_incremental_domains::incremental_diplomacy;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_domain_event_proof;
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_world_incremental_core::incremental_effect_intent_cbor;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_escrow_holds;
 #[cfg(not(target_arch = "wasm32"))]
@@ -154,8 +150,6 @@ pub use oasis7_world_incremental_core::incremental_pending_action_reference;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_projection;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_world_incremental_core::incremental_record_columns_read;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_world_incremental_core::incremental_record_tree;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_domains::incremental_reward_budget_records;
@@ -183,8 +177,6 @@ pub use oasis7_world_incremental_runtime::incremental_runtime_effect_records;
 pub mod incremental_runtime_history_index;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_runtime_history_manifest;
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_world_incremental_core::incremental_runtime_module_authorization;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_scheduler_fields;
 #[cfg(not(target_arch = "wasm32"))]
@@ -218,8 +210,7 @@ pub use oasis7_world_incremental_domains::incremental_world_rule_effects;
 pub use oasis7_world_incremental_domains::incremental_world_rule_lineages;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_domains::incremental_world_rule_organization;
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use oasis7_world_incremental_domains::incremental_world_rule_parent;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_domains::incremental_world_rule_shipments;

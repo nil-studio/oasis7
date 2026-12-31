@@ -38,11 +38,8 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
 use std::collections::BTreeSet;
 
-#[allow(unused_imports)]
 pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::constants::{
-    GOVERNANCE_MAX_PASS_THRESHOLD_BPS, GOVERNANCE_MAX_VOTING_WINDOW_TICKS,
-    GOVERNANCE_MIN_PASS_THRESHOLD_BPS, GOVERNANCE_MIN_VOTING_WINDOW_TICKS,
-    WAR_MAX_ALLIANCE_MEMBERS, WAR_MAX_INTENSITY, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id,
+    WAR_MAX_ALLIANCE_MEMBERS, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id,
     war_mobilization_costs,
 };
 pub(crate) const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
@@ -54,8 +51,6 @@ pub(crate) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
-#[allow(unused_imports)]
-pub(crate) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
 pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;

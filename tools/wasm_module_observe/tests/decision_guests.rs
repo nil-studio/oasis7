@@ -141,6 +141,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             assert!(cases.insert(id, case).is_none(), "duplicate guest case");
         }
     };
+    #[path = "decision_guests/capacity_observation_successor.rs"]
+    mod capacity_observation_successor;
+    register(capacity_observation_successor::cases());
     register(json!([
         ["organization.alliance_admission", {
             "action": {
@@ -253,6 +256,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/power_rewards_transit.rs"]
+    mod power_rewards_transit;
+    register(power_rewards_transit::cases());
     register(json!([
         ["gameplay.proposal_admission", {
             "action": {
@@ -692,6 +698,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/lifecycle_claim_grant.rs"]
+    mod lifecycle_claim_grant;
+    register(lifecycle_claim_grant::cases());
     register(json!([
         ["logistics.dispatch", {
             "action": {

@@ -213,8 +213,6 @@ pub use persistence::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use persistence::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
 mod policy;
-#[allow(unused_imports)]
-pub(crate) use oasis7_runtime_kernel::world::product_stack_admission;
 mod release_manifest;
 mod resources;
 mod rollback;

@@ -125,23 +125,25 @@ pub fn build_transfer_submit_action_payload(
 }
 
 pub fn build_transfer_submit_action(request: &ChainTransferSubmitRequest) -> Action {
-    Action::TransferMainToken {
-        from_account_id: request.from_account_id.clone(),
-        to_account_id: request.to_account_id.clone(),
-        amount: request.amount,
-        nonce: request.nonce,
-        asset_id: request.asset_id.clone(),
-        memo: request.memo.clone(),
-        chain_id: request.chain_id.clone(),
-        network_id: request.network_id.clone(),
-        tx_version: request.tx_version,
-        tx_type: request.tx_type.clone(),
-        valid_until_unix_ms: request.valid_until_unix_ms,
-        max_fee: request.max_fee,
-        fee_asset_id: request.fee_asset_id.clone(),
-        application_payload_hash: request.application_payload_hash.clone(),
-        client_request_id: request.client_request_id.clone(),
-    }
+    oasis7_client_api::build_transfer_main_token_action(
+        request.from_account_id.clone(),
+        request.to_account_id.clone(),
+        request.amount,
+        request.nonce,
+        oasis7_client_api::MainTokenTransferActionMeta {
+            asset_id: request.asset_id.clone(),
+            memo: request.memo.clone(),
+            chain_id: request.chain_id.clone(),
+            network_id: request.network_id.clone(),
+            tx_version: request.tx_version,
+            tx_type: request.tx_type.clone(),
+            valid_until_unix_ms: request.valid_until_unix_ms,
+            max_fee: request.max_fee,
+            fee_asset_id: request.fee_asset_id.clone(),
+            application_payload_hash: request.application_payload_hash.clone(),
+            client_request_id: request.client_request_id.clone(),
+        },
+    )
 }
 
 pub fn build_transfer_submit_auth_proof(
