@@ -20,6 +20,9 @@ use oasis7_wasm_abi::{
 use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
 use std::cell::RefCell;
 
+#[path = "paid_decision_release.rs"]
+pub(in crate::world) mod release;
+
 #[path = "paid_decision_input.rs"]
 mod input;
 
@@ -161,10 +164,11 @@ where
         stop: &'a AtomicBool,
         ledger: LogicalBudgetArithmetic,
         admission: Admission<'a>,
+        release: release::Release<'_>,
         template: &'a ModuleCallRequest,
     ) -> Result<Self, Failure> {
         check(stop)?;
-        if control.has_failure() {
+        if control.has_failure() || !release.view.has_overlay() {
             return Err(Failure::Invalid);
         }
         control
@@ -174,7 +178,13 @@ where
             .reserve_owned(size_of::<Self>())
             .map_err(StageError::from)?;
         check(stop)?;
-        control.with_io(|_, _, _, ctx| admission.verify::<D>(ctx, template))?;
+        control.with_io(|_, _, _, ctx| {
+            admission.verify::<D>(ctx, template)?;
+            check(stop)?;
+            release
+                .verify(ctx, admission, template)
+                .map_err(release::failure)
+        })?;
         check(stop)?;
         Ok(Self {
             admission,
@@ -198,13 +208,16 @@ where
         let ledger = self.ledger.take().ok_or(Failure::Invalid)?;
         check(self.stop)?;
         if self.control.has_failure()
-            || !self.admission.matches::<D>()
             || !std::ptr::eq(self.stop, worker.cancelled)
             || !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_))
         {
             return Err(Failure::Invalid);
         }
         let paid = self.control.with_io(|_, _, _, ctx| {
+            ctx.charge_work(3, 2 * 3 * 256)?;
+            if !self.admission.matches::<D>() {
+                return Err(Failure::Invalid);
+            }
             input::prepare(ctx, self.template, fuel, &decision, self.stop)
         })?;
         let request = &*paid;

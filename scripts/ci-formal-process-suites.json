@@ -301,6 +301,7 @@
     },
     "slow_runtime_scheduling_floor_ms": 85000,
     "ordinary_exclusive_runtime_cases": [
+      "world::paged_actions::commands::authorization::tick::factory_wear_cutover::tests::paid_tail::private_paid_tail_inherits_stage_remainder_across_pause",
       "world::paged_actions::commands::authorization::tick::economic_contracts::expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan",
       "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two",
       "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit",

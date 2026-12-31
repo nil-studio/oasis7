@@ -18,21 +18,16 @@ serde.workspace = true
 serde_json.workspace = true
 serde_cbor.workspace = true
 hex.workspace = true
-base64 = "0.22"
 getrandom = "0.4"
 ed25519-dalek = "3"
 reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
 zeroize = "1"
-# This client uses the 0.10 API; the workspace intentionally provides 0.11.
-sha2 = "0.10"
 blake3 = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 url = "2"
 
 [target.'cfg(unix)'.dependencies]
-cap-std = "4"
-cap-fs-ext = "4"
 libc = "0.2"
 
 [lints]

@@ -203,8 +203,9 @@ mod tests {
     #[test]
     fn private_machine_category_is_strict_bounded_and_quote_path_only() {
         use oasis7_client_api::world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH;
+        use oasis7_game_client_formal::quote_error_category;
         let classify =
-            |path, status, body: &[u8]| crate::quote_error_category(path, status, &mut &body[..]);
+            |path, status, body: &[u8]| quote_error_category(path, status, &mut &body[..]);
         assert_eq!(
             classify(
                 TASK_FACTORY_QUOTE_PATH,

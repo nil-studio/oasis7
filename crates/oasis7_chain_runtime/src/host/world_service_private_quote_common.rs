@@ -12,14 +12,16 @@ pub(super) fn process_private_quote(
     let binding = proof.binding();
     let context_proof = binding.context;
     let fence = &context_proof.request.context.fence;
+    let pin_begin = crate::cognition_authority_diagnostic::timestamp();
     let pinned = service.pin(None)?;
+    let pin_end = crate::cognition_authority_diagnostic::timestamp();
     let task = validate_pinned_task(service, &pinned, fence, binding.subject, true)?;
     let pinned = task.pinned;
     let captured = load_captured(service, store, context_proof, &task)?;
-    let current_base_binding = pinned
-        .world
-        .current_cognition_base_binding()
-        .map_err(|_| PrivateError::Unavailable)?;
+    let current_base_binding = captured
+        .current_public_context
+        .captured_base_binding
+        .clone();
     if !oasis7_client_api::world_service::task_context::task_fenced_base_binding_compatible(
         binding.base,
         &current_base_binding,
@@ -61,6 +63,14 @@ pub(super) fn process_private_quote(
     if fresh_task.pinned.commit != pinned.commit {
         return Err(PrivateError::QuoteDeliveryDrift);
     }
+    crate::cognition_authority_diagnostic::observe(
+        "quote_delivery",
+        &captured.prepared.identity.request_commitment,
+        &current_base_binding,
+        &fresh_task.pinned.world,
+        None,
+        pin_begin.zip(pin_end),
+    );
     service
         .signed(binding.target.path(), &proof, output)
         .map_err(PrivateError::from)

@@ -102,7 +102,6 @@ ci_formal_required_features = [
 ci_storage_acceptance = ["oasis7_chain_execution_bridge/ci_storage_acceptance"]
 
 [dev-dependencies]
-oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
 url = "2"
 # Signed History fixtures use the existing test authority; no production feature changes.
