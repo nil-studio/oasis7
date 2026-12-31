@@ -1,5 +1,5 @@
 //! Compare private decisions at the end of the ordinary action queue.
-//! No registry changes and no publication from the candidate scan.
+//! Only private test frames publish the candidate batch.
 use super::super::super::build_factory::tests::with_frame;
 use super::super::tests::{CREATOR, PEER, accept, open, settle, world};
 use super::*;
@@ -54,6 +54,45 @@ fn contract(id: &str) -> EconomicContractState {
 
 #[test]
 fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
+    exercise(Tail::Trap);
+}
+
+#[test]
+fn guest_expiries_publish_and_replay_after_a_failed_scan() {
+    exercise(Tail::Guest);
+    exercise(Tail::Native);
+}
+
+enum Tail {
+    Trap,
+    Guest,
+    Native,
+}
+
+fn replay_tail(mut replay: crate::World, published: &crate::World) {
+    let start = replay.journal.events.len();
+    let suffix = &published.journal.events[start..];
+    assert_eq!(suffix.len(), 2);
+    replay.journal.events.extend_from_slice(suffix);
+    replay.replay_from(start).unwrap();
+    assert_eq!(replay.journal.events, published.journal.events);
+    assert_eq!(replay.next_event_id, published.next_event_id);
+    assert_eq!(replay.next_event_id_era, published.next_event_id_era);
+    assert_eq!(
+        replay.state.economic_contracts,
+        published.state.economic_contracts
+    );
+    assert_eq!(
+        replay.state.reputation_scores,
+        published.state.reputation_scores
+    );
+    assert_eq!(
+        replay.current_state_root_hash().unwrap(),
+        published.current_state_root_hash().unwrap()
+    );
+}
+
+fn exercise(tail: Tail) {
     let Some((mut executor, mut req)) = guest() else {
         return;
     };
@@ -148,7 +187,7 @@ fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
             // Never call a provider inside frame.contribute: the raw callback
             // itself charges and decodes through this frame's indexed control.
             let fuel = req.limits.max_gas;
-            for cut in [None, Some(2), None] {
+            for (cut, retry) in [(None, false), (Some(2), false), (None, true)] {
                 let mut attempts = 0;
                 let mut selected = 0;
                 let mut reader = &*frame;
@@ -201,6 +240,35 @@ fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
                     assert_eq!(due.len(), events.len());
                     for (item, expected) in due.iter().zip(&events) {
                         assert_eq!(&*item.event, expected);
+                    }
+                    if retry && !matches!(tail, Tail::Trap) {
+                        // The FIFO helpers install row overlays without appending
+                        // action receipts. Compare only the newly published tail.
+                        let snapshot = hot.clone();
+                        let start = hot.journal.events.len();
+                        let stage = frame.commands.stage.as_ref().unwrap();
+                        let offset = stage.private_event_count();
+                        for item in due.iter() {
+                            let body = WorldEventBody::Domain((*item.event).clone());
+                            hot.append_event(body, None).unwrap();
+                        }
+                        match tail {
+                            Tail::Guest => frame.publish_selected_expiries(now, MAX, due).unwrap(),
+                            Tail::Native => {
+                                drop(due);
+                                frame.publish_expiries(MAX).unwrap();
+                            }
+                            Tail::Trap => unreachable!(),
+                        }
+                        let stage = frame.commands.stage.as_ref().unwrap();
+                        let published = stage.indexed_lifecycle_fields_for_test().2;
+                        assert_eq!(&published[offset..], &hot.journal.events[start..]);
+                        assert_eq!(
+                            &*frame.prefix_state_root(MAX).unwrap(),
+                            &hot.current_state_root_hash().unwrap()
+                        );
+                        replay_tail(snapshot, &hot);
+                        return;
                     }
                 }
                 assert_eq!(memory.used(), baseline);
