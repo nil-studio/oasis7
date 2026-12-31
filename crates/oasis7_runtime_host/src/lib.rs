@@ -79,7 +79,10 @@ pub(crate) mod simulator {
     pub use oasis7_simulator::*;
 
     #[cfg(test)]
-    pub use crate::simulator_archive::kernel_host::{WorldKernel, initialize_kernel};
+    pub use crate::simulator_archive::kernel_host::WorldKernel;
+
+    #[cfg(all(test, feature = "test_tier_full"))]
+    pub use crate::simulator_archive::kernel_host::initialize_kernel;
     #[cfg(test)]
     pub use crate::simulator_archive::persist::{
         PlayerGameplayCausalityKind, PlayerGameplayExecutionState, PlayerGameplayGoalKind,
