@@ -896,6 +896,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/bond_remedy_progression.rs"]
     mod bond_remedy_progression;
     register(bond_remedy_progression::cases());
+    #[path = "decision_guests/power_movement_review.rs"]
+    mod power_movement_review;
+    register(power_movement_review::cases());
     #[path = "decision_guests/remedy_package_rings.rs"]
     mod remedy_package_rings;
     register(remedy_package_rings::cases());
