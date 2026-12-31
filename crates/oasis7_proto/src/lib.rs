@@ -17,8 +17,7 @@ pub mod viewer;
 pub mod world_error;
 
 pub use distributed_checkpoint_lineage::{
-    CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1, CHECKPOINT_LINEAGE_DESCRIPTOR_BINDING_DOMAIN_V1,
-    CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1, CHECKPOINT_LINEAGE_VOTE_DOMAIN_V1,
+    CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1, CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1,
     CheckpointLineageCheckpointV1, CheckpointLineageEnvelopeV1, CheckpointLineageHeadV1,
     CheckpointLineageValidatorV1, CheckpointLineageVoteV1, checkpoint_lineage_descriptor_digest,
     checkpoint_lineage_vote_signing_payload,

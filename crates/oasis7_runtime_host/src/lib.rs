@@ -54,7 +54,6 @@ pub(crate) mod geometry {
     pub use oasis7_agent_api::world_geometry::space_distance_cm;
 }
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
 pub(crate) mod simulator {
     pub use crate::agent::*;
     pub use crate::agent_execution::async_agent_runner::*;
@@ -64,7 +63,6 @@ pub(crate) mod simulator {
         ContinuousAgentResponseContextV1,
     };
     pub use crate::agent_execution::llm_agent::*;
-    pub use crate::agent_execution::runner::*;
     pub use crate::cognition_policy::*;
     pub use crate::decision_provider::*;
     pub use crate::decision_provider::{DecisionResponse, FeedbackEnvelope, ProviderDecision};
@@ -73,14 +71,20 @@ pub(crate) mod simulator {
     pub use crate::provider_loopback_http::*;
     pub use crate::provider_material_capture::*;
     pub use crate::simulator_archive::archive::WorldEvent;
-    pub use crate::simulator_archive::kernel_host::{WorldKernel, initialize_kernel};
     pub use crate::simulator_archive::persist::{
-        PlayerGameplayAction, PlayerGameplayCausalityKind, PlayerGameplayExecutionState,
-        PlayerGameplayGoalKind, PlayerGameplayRecentFeedback, PlayerGameplaySnapshot,
-        PlayerGameplayStageId, PlayerGameplayStageStatus, WorldJournal, WorldSnapshot,
+        PlayerGameplayAction, PlayerGameplayRecentFeedback, PlayerGameplaySnapshot,
+        PlayerGameplayStageStatus, WorldSnapshot,
     };
     pub use oasis7_agent_harness::{BudgetContractV1, cognition_response_digest};
     pub use oasis7_simulator::*;
+
+    #[cfg(test)]
+    pub use crate::simulator_archive::kernel_host::WorldKernel;
+    #[cfg(test)]
+    pub use crate::simulator_archive::persist::{
+        PlayerGameplayCausalityKind, PlayerGameplayExecutionState, PlayerGameplayGoalKind,
+        PlayerGameplayStageId, WorldJournal,
+    };
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_runtime as runtime;

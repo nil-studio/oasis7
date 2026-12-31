@@ -82,9 +82,7 @@ pub use micro_depot::{
     compute_micro_depot_proposal_hash, evaluate_micro_depot_quote_with_module,
 };
 pub use micro_depot_install_quote::MicroDepotInstallQuote;
-#[allow(unused_imports)]
 pub use step::{IntentBatchReport, IntentConflictResolution};
-#[allow(unused_imports)]
 pub use types::{
     ChunkGenerationCause, FragmentReplenishedEntry, KernelRuleCost, KernelRuleDecision,
     KernelRuleDecisionMergeError, KernelRuleModuleContext, KernelRuleModuleInput,
