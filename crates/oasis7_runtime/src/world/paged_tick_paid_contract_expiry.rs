@@ -96,6 +96,12 @@ where
             return Err(Error::Decision(error));
         }
         let due = scan.map_err(Error::Scan)?;
+        #[cfg(test)]
+        if probe.cancel_before_finish {
+            worker
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
         let settled = batch.finish().map_err(Error::Decision)?;
         self.publish_selected_expiries(now, maximum, due)
             .map_err(Error::Publication)?;

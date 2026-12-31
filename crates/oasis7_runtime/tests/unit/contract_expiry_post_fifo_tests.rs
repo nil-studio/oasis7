@@ -378,6 +378,8 @@ fn exercise(tail: Tail, sealed: bool) {
 ))]
 #[test]
 fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
+    use super::super::super::rule_plan::tests::raw_worker;
+    use crate::world::paid_rule_budget_scope::PaidRuleBudgetError;
     use crate::world::paid_rule_budget_scope::decision_batch::{
         Batch, Failure,
         release::tests::{install, template},
@@ -397,9 +399,9 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
     let stop = AtomicBool::new(false);
     expiry_frame(
         source,
-        false,
+        true,
         || false,
-        |frame, memory, _| {
+        |frame, memory, file| {
             let control = frame.control;
             for version in [Some(VERSION), None, Some("stale"), Some(VERSION)] {
                 control
@@ -424,6 +426,41 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 }
                 assert_eq!(memory.used(), baseline);
             }
+
+            // Once the correct version is back, even an empty selection must
+            // settle. Cancel after scanning and retry on the very same frame.
+            let before = frame.prefix_state_root(MAX).unwrap();
+            let baseline = memory.used();
+            for cancel in [true, false] {
+                stop.store(false, std::sync::atomic::Ordering::Release);
+                let delivery = paid::Delivery {
+                    admission: pin,
+                    release,
+                    request: &req,
+                    worker: raw_worker(file.unwrap(), &stop),
+                    work: cbor_work(),
+                };
+                let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
+                let mut probe = PaidProbe::new(memory, None, &req);
+                probe.cancel_before_finish = cancel;
+                let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
+                assert_eq!(probe.attempts, 0);
+                if cancel {
+                    let expected = oasis7_wasm_orchestrator::PortError::Cancelled;
+                    assert!(matches!(
+                        result,
+                        Err(paid::Error::Decision(Failure::Budget(
+                            PaidRuleBudgetError::Logical(code)
+                        ))) if code == expected
+                    ));
+                } else {
+                    let settled = result.unwrap();
+                    assert_eq!(settled.used(), LogicalUsage::default());
+                    assert_eq!(settled.outstanding(), LogicalUsage::default());
+                }
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+            }
         },
     );
 }
@@ -436,6 +473,7 @@ type HotResult<T> = std::result::Result<T, WorldError>;
 ))]
 pub(in super::super::super) struct PaidProbe<'a> {
     memory: &'a MemoryBudget,
+    pub(super) cancel_before_finish: bool,
     cut: Option<usize>,
     attempts: usize,
     selected: usize,
@@ -450,7 +488,36 @@ pub(in super::super::super) struct PaidProbe<'a> {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-impl PaidProbe<'_> {
+fn cbor_work() -> oasis7_wasm_abi::CanonicalCborWorkV1 {
+    oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 64_000_000,
+        bytes_remaining: 64 << 20,
+        max_depth: 32,
+        max_map_keys: 256,
+        max_key_bytes: 256,
+    }
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+impl<'a> PaidProbe<'a> {
+    fn new(memory: &'a MemoryBudget, cut: Option<usize>, req: &ModuleCallRequest) -> Self {
+        Self {
+            memory,
+            cancel_before_finish: false,
+            cut,
+            attempts: 0,
+            selected: 0,
+            used: 0,
+            encoded: 0,
+            fuel: req.limits.max_gas,
+            wasm_bytes: req.wasm_bytes.len() as u64,
+            total: Default::default(),
+        }
+    }
+
     pub(super) fn before(
         &mut self,
         req: &ModuleCallRequest,
@@ -552,25 +619,9 @@ fn exercise_sealed(
             release,
             request: &req,
             worker,
-            work: oasis7_wasm_abi::CanonicalCborWorkV1 {
-                visits_remaining: 64_000_000,
-                bytes_remaining: 64 << 20,
-                max_depth: 32,
-                max_map_keys: 256,
-                max_key_bytes: 256,
-            },
+            work: cbor_work(),
         };
-        let mut probe = PaidProbe {
-            memory,
-            cut,
-            attempts: 0,
-            selected: 0,
-            used: 0,
-            encoded: 0,
-            fuel,
-            wasm_bytes: req.wasm_bytes.len() as u64,
-            total: LogicalUsage::default(),
-        };
+        let mut probe = PaidProbe::new(memory, cut, &req);
         let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
         let PaidProbe {
             attempts,
