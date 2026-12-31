@@ -1,5 +1,7 @@
 import { createSignal } from "solid-js";
 
+let refineQuoteErrorSeq = 0;
+
 function displayValue(value) {
   if (value === null || value === undefined || value === "") return "-";
   return String(value);
@@ -143,29 +145,54 @@ export function RefineQuotePreflightCard(props) {
 }
 
 export function RefineQuotePreflightPanel(props) {
+  const errorId = `refine-quote-error-${++refineQuoteErrorSeq}`;
   const [compoundMassG, setCompoundMassG] = createSignal("40");
   const [requesting, setRequesting] = createSignal(false);
   const [requestError, setRequestError] = createSignal("");
+  const [localErrorCode, setLocalErrorCode] = createSignal("");
   const [requestStatus, setRequestStatus] = createSignal("");
+  const [inputRevision, setInputRevision] = createSignal(0);
+  const [submittedRevision, setSubmittedRevision] = createSignal(0);
   const locale = () => props.locale;
   const tr = props.tr;
   const remoteRequestState = () => props.requestState || {};
+  const pending = () => requesting() || remoteRequestState().status === "pending";
+  const stale = () => Boolean(props.quote) && inputRevision() !== submittedRevision();
+  const effectiveErrorCode = () => (remoteRequestState().status === "error" ? remoteRequestState().errorCode : localErrorCode());
   const visibleError = () => quoteRequestErrorCopy(
     remoteRequestState().status === "error" ? remoteRequestState().error : requestError(),
-    remoteRequestState().errorCode,
+    effectiveErrorCode(),
     locale(),
     tr,
   );
   const safeErrorCode = () => remoteRequestState().status === "error"
     ? (Object.hasOwn(QUOTE_ERROR_RECOVERY, remoteRequestState().errorCode) ? remoteRequestState().errorCode : "unknown_error") : null;
-  const visibleStatus = () => remoteRequestState().status === "received"
-    ? tr(locale(), "预估已返回，请查看报价结果。", "Quote received; review the estimate below.")
-    : requestStatus();
+  const visibleStatus = () => {
+    if (remoteRequestState().status === "pending") {
+      return tr(locale(), "正在刷新预估；旧预估已失效。", "Refreshing the quote; the previous quote is no longer current.");
+    }
+    if (stale()) return "";
+    if (remoteRequestState().status === "received") {
+      return tr(locale(), "预估已返回，请查看报价结果。", "Quote received; review the estimate below.");
+    }
+    return requestStatus();
+  };
 
   async function requestQuote(event) {
     event.preventDefault();
+    if (pending()) return;
+    const rawMass = String(compoundMassG() ?? "").trim();
+    const parsedMass = Number(rawMass);
+    if (!rawMass || !/^\d+$/.test(rawMass) || !Number.isSafeInteger(parsedMass) || parsedMass <= 0) {
+      setLocalErrorCode("invalid_amount");
+      setRequestError("invalid_amount");
+      setRequestStatus("");
+      return;
+    }
     setRequestError("");
+    setLocalErrorCode("");
     setRequestStatus("");
+    setSubmittedRevision(inputRevision());
     setRequesting(true);
     try {
       const result = await props.requestRefineQuote(compoundMassG());
@@ -203,17 +230,29 @@ export function RefineQuotePreflightPanel(props) {
               step="1"
               inputmode="numeric"
               value={compoundMassG()}
-              onInput={(event) => setCompoundMassG(event.currentTarget.value)}
+              aria-invalid={visibleError() ? "true" : undefined}
+              aria-describedby={visibleError() ? errorId : undefined}
+              onInput={(event) => {
+                setCompoundMassG(event.currentTarget.value);
+                setRequestError("");
+                setLocalErrorCode("");
+                setInputRevision((rev) => rev + 1);
+              }}
             />
           </label>
-          <button type="submit" class="button button--secondary" disabled={requesting()}>
-            {requesting() ? tr(locale(), "正在请求预估…", "Requesting quote…") : tr(locale(), "请求预估", "Request quote")}
+          <button type="submit" class="button button--secondary" disabled={pending()} aria-busy={pending() ? "true" : undefined}>
+            {pending() ? tr(locale(), "正在请求预估…", "Requesting quote…") : tr(locale(), "请求预估", "Request quote")}
           </button>
         </form>
-        {visibleError() ? <div class="feedback-summary feedback-summary--error" role="alert">{visibleError()}</div> : null}
+        {visibleError() ? <div id={errorId} class="feedback-summary feedback-summary--error" role="alert">{visibleError()}</div> : null}
         {safeErrorCode() ? <details class="feedback-summary"><summary>{tr(locale(), "安全诊断", "Safe diagnostics")}</summary><code>{safeErrorCode()}</code></details> : null}
         {visibleStatus() ? <div class="feedback-summary" role="status">{visibleStatus()}</div> : null}
-        {props.quote ? <RefineQuotePreflightCard quote={props.quote} locale={locale()} tr={tr} /> : null}
+        {stale() && remoteRequestState().status !== "pending" ? (
+          <div class="feedback-summary feedback-summary--warn" role="status" data-testid="refine-quote-stale">
+            {tr(locale(), "输入已变更；当前预估已过期。请重新请求预估后再继续。", "Inputs changed; this quote is stale. Request a new quote before proceeding.")}
+          </div>
+        ) : null}
+        {props.quote && remoteRequestState().status !== "pending" ? <RefineQuotePreflightCard quote={props.quote} locale={locale()} tr={tr} /> : null}
       </div>
     </section>
   );

@@ -31,9 +31,9 @@ function formatWorldCoords(pos) {
 
 function resolveNearestControllableAgents(targetPos, isZh) {
   const model = core.state.snapshot?.model || {};
-  const allAgents = Object.values(model.agents || {});
-  const visible = allAgents.filter((a) => a?.id && core.isAgentVisibleToCurrentSession(a.id));
-  const pool = visible.length > 0 ? visible : allAgents.filter((a) => a?.id);
+  const allAgents = Object.values(model.agents || {}).filter((a) => a?.id);
+  const visible = allAgents.filter((a) => core.isAgentVisibleToCurrentSession(a.id));
+  const pool = visible.length > 0 ? visible : allAgents;
   const rows = pool.map((agent) => {
     const distCm = targetPos && agent?.pos
       ? Math.hypot(Number(agent.pos.x_cm) - Number(targetPos.x_cm), Number(agent.pos.y_cm) - Number(targetPos.y_cm))
@@ -44,6 +44,7 @@ function resolveNearestControllableAgents(targetPos, isZh) {
       label: pixelWorldReadableAgentLabel(agent, agent.id, isZh),
       distCm,
       distText: Number.isFinite(distCm) ? formatAxisKm(distCm) : "",
+      isControllable: Boolean(core.isAgentVisibleToCurrentSession(agent.id)),
     };
   });
   rows.sort((a, b) => (a.distCm ?? Infinity) - (b.distCm ?? Infinity));
@@ -124,7 +125,7 @@ export function BeaconCrisisInspectorCard(props) {
 
           const handleDraftFulfill = () => {
             const rover = nearest();
-            if (!rover) return;
+            if (!rover?.isControllable) return;
             const actionVerb = summary().isBuy
               ? tr("交割交付", "deliver & fulfill")
               : tr("采购提货", "procure & pick up");
@@ -188,19 +189,37 @@ export function BeaconCrisisInspectorCard(props) {
 
               <Show when={nearest()}>
                 {(rover) => (
-                  <div class="beacon-crisis-rover-bar" data-beacon-nearest-rover={rover().id}>
+                  <div
+                    class="beacon-crisis-rover-bar"
+                    data-beacon-nearest-rover={rover().id}
+                    data-beacon-rover-controllable={rover().isControllable ? "true" : "false"}
+                  >
                     <span>
-                      {tr(
-                        `最近可控行动体：${rover().label}${rover().distText ? ` · 距此 ${rover().distText}` : ""}`,
-                        `Nearest controllable rover: ${rover().label}${rover().distText ? ` · ${rover().distText}` : ""}`,
-                      )}
+                      {rover().isControllable
+                        ? tr(
+                          `最近可控行动体：${rover().label}${rover().distText ? ` · 距此 ${rover().distText}` : ""}`,
+                          `Nearest controllable rover: ${rover().label}${rover().distText ? ` · ${rover().distText}` : ""}`,
+                        )
+                        : tr(
+                          `最近可见行动体（只读，尚未绑定控制权）：${rover().label}${rover().distText ? ` · 距此 ${rover().distText}` : ""}`,
+                          `Nearest observed rover (read-only; bind your Agent to dispatch): ${rover().label}${rover().distText ? ` · ${rover().distText}` : ""}`,
+                        )}
                     </span>
                   </div>
                 )}
               </Show>
 
               <div class="beacon-crisis-actions">
-                <Show when={nearest()}>
+                <Show
+                  when={nearest()?.isControllable}
+                  fallback={(
+                    <Show when={nearest()}>
+                      <span class="feedback-detail" data-testid="beacon-readonly-rover-hint">
+                        {tr("当前会话未绑定可控行动体，暂不支持拟定调度草稿。", "No controllable rover bound in this session; order drafting is unavailable.")}
+                      </span>
+                    </Show>
+                  )}
+                >
                   <button
                     type="button"
                     class="beacon-crisis-draft-btn beacon-crisis-draft-btn--primary"
@@ -233,14 +252,14 @@ export function BeaconCrisisInspectorCard(props) {
           const coords = () => formatWorldCoords(crisis().pos);
           const rovers = () => resolveNearestControllableAgents(crisis().pos, isZh());
           const exposedRovers = () => rovers().filter((r) => Number.isFinite(r.distCm) && r.distCm <= 2_200_000);
-          const primaryRover = () => exposedRovers()[0] || rovers()[0] || null;
+          const primaryRover = () => exposedRovers().find((r) => r.isControllable) || rovers().find((r) => r.isControllable) || exposedRovers()[0] || rovers()[0] || null;
           const lead = () => Number(crisis().remaining_lead_ticks);
           const dur = () => Number(crisis().expected_active_duration_ticks);
           const sev = () => Number(crisis().severity) || 3;
 
           const handleDraftEvac = () => {
             const rover = primaryRover();
-            if (!rover) return;
+            if (!rover?.isControllable) return;
             const timing = Number.isFinite(lead()) && lead() > 0
               ? tr(`将在 ${lead()} Tick 后抵达`, `arrives in ${lead()} ticks`)
               : tr("已进入生效期", "is currently active");
@@ -350,7 +369,16 @@ export function BeaconCrisisInspectorCard(props) {
               </Show>
 
               <div class="beacon-crisis-actions">
-                <Show when={primaryRover()}>
+                <Show
+                  when={primaryRover()?.isControllable}
+                  fallback={(
+                    <Show when={primaryRover()}>
+                      <span class="feedback-detail" data-testid="crisis-readonly-rover-hint">
+                        {tr("当前会话未绑定可控行动体，暂不支持拟定避险草稿。", "No controllable rover bound in this session; order drafting is unavailable.")}
+                      </span>
+                    </Show>
+                  )}
+                >
                   <button
                     type="button"
                     class="beacon-crisis-draft-btn beacon-crisis-draft-btn--warn"

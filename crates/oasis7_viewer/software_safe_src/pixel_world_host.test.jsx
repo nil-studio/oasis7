@@ -677,6 +677,7 @@ describe("pixel world host", () => {
 
     screen.getByText("Renderer Diagnostics").closest("details").open = true;
     fireEvent.click(screen.getByRole("button", { name: "Simulate Renderer Fatal" }));
+    fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
       const fallback = document.querySelector('[data-viewer-overlay="renderer-unavailable"]');
