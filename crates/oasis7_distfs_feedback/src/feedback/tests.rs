@@ -799,6 +799,13 @@ fn feedback_rate_limit_keeps_distinct_identities_separate() {
 fn feedback_root_path_and_token_validation_reject_short_overlap_and_traversal() {
     assert!(!is_feedback_root_path("feedback/records/root.json"));
     assert!(!is_feedback_root_path("feedback/records//root.json"));
+    assert!(!is_feedback_root_path("feedback/records/./root.json"));
+    assert!(!is_feedback_root_path("feedback/records/../root.json"));
+    assert!(!is_feedback_root_path("feedback/records/a/b/root.json"));
+    assert!(!is_feedback_root_path("feedback/records/ fb-1/root.json"));
+    assert!(!is_feedback_root_path("feedback/records/fb-1 /root.json"));
+    assert!(!is_feedback_root_path("feedback/records/fb\0id/root.json"));
+    assert!(!is_feedback_root_path("feedback/records/fb\nid/root.json"));
     assert!(is_feedback_root_path("feedback/records/fb-123/root.json"));
 
     assert!(extract_feedback_id_from_root_path("feedback/records/root.json").is_err());
@@ -861,6 +868,64 @@ fn verify_signed_request_rejects_weak_ed25519_public_key() {
         err,
         WorldError::DistributedValidationFailed { ref reason }
             if reason == "weak feedback Ed25519 public key"
+    ));
+}
+
+#[test]
+fn verify_signed_request_enforces_strict_ed25519_verification() {
+    let signing_key = SigningKey::from_bytes(&[19_u8; 32]);
+    let actor_pub = hex::encode(signing_key.verifying_key().to_bytes());
+    let content_hash = "ab".repeat(32);
+    let payload = FeedbackSignedPayload {
+        version: 1,
+        action: "create",
+        feedback_id: "fb-strict-1",
+        actor_public_key_hex: actor_pub.as_str(),
+        content_hash: content_hash.as_str(),
+        nonce: "nonce-strict-1",
+        timestamp_ms: 1_000,
+        expires_at_ms: 61_000,
+    };
+    let payload_bytes = to_canonical_cbor(&payload).expect("encode signed feedback payload");
+    let valid_sig = signing_key.sign(payload_bytes.as_slice());
+    let valid_sig_hex = hex::encode(valid_sig.to_bytes());
+    validation::verify_signed_request(
+        FeedbackSignedPayload {
+            version: 1,
+            action: "create",
+            feedback_id: "fb-strict-1",
+            actor_public_key_hex: actor_pub.as_str(),
+            content_hash: content_hash.as_str(),
+            nonce: "nonce-strict-1",
+            timestamp_ms: 1_000,
+            expires_at_ms: 61_000,
+        },
+        valid_sig_hex.as_str(),
+    )
+    .expect("canonical feedback signature must pass strict verification");
+
+    let mut bad_sig = valid_sig.to_bytes();
+    bad_sig[..32].fill(0);
+    bad_sig[0] = 1;
+    let bad_sig_hex = hex::encode(bad_sig);
+    let err = validation::verify_signed_request(
+        FeedbackSignedPayload {
+            version: 1,
+            action: "create",
+            feedback_id: "fb-strict-1",
+            actor_public_key_hex: actor_pub.as_str(),
+            content_hash: content_hash.as_str(),
+            nonce: "nonce-strict-1",
+            timestamp_ms: 1_000,
+            expires_at_ms: 61_000,
+        },
+        bad_sig_hex.as_str(),
+    )
+    .expect_err("small-order R feedback signature must fail strict verification");
+    assert!(matches!(
+        err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason.starts_with("feedback signature verify failed: ")
     ));
 }
 

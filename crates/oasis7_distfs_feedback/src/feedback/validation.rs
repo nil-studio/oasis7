@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Serialize;
 
 use super::*;
@@ -155,7 +155,7 @@ pub(super) fn verify_signed_request(
     }
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
-        .verify(payload_bytes.as_slice(), &signature)
+        .verify_strict(payload_bytes.as_slice(), &signature)
         .map_err(|err| WorldError::DistributedValidationFailed {
             reason: format!("feedback signature verify failed: {err}"),
         })
@@ -416,7 +416,7 @@ pub(super) fn is_feedback_root_path(path: &str) -> bool {
     let prefix = format!("{FEEDBACK_NAMESPACE}/{FEEDBACK_RECORDS_DIR}/");
     path.strip_prefix(prefix.as_str())
         .and_then(|rest| rest.strip_suffix("/root.json"))
-        .is_some_and(|inner| !inner.is_empty())
+        .is_some_and(|inner| validate_token(inner, "feedback_id").is_ok())
 }
 
 pub(super) fn extract_feedback_id_from_root_path(path: &str) -> Result<String, WorldError> {
