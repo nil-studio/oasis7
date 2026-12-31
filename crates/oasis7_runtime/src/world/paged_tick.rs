@@ -48,6 +48,13 @@ mod claims;
 pub(in crate::world) mod collect_data;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "paged_tick_decision_source.rs"]
+pub(in crate::world) mod decision_source;
 #[path = "paged_tick_economic_contracts.rs"]
 mod economic_contracts;
 #[path = "paged_tick_expand_actions.rs"]
@@ -96,8 +103,6 @@ pub(in crate::world) mod module_failure;
 mod module_instance_prepare;
 #[path = "paged_tick_module_instance_publication.rs"]
 mod module_instance_publication;
-#[path = "paged_tick_decision_source.rs"]
-pub(in crate::world) mod decision_source;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_registry.rs"]

@@ -218,7 +218,7 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
     record.manifest.name.push('x');
     assert_eq!(check(&stale), Err(NodeManifestError::ManifestHash));
     let mut stale = world.clone();
-    let mut changed = bytes.to_vec();
+    let mut changed = req.wasm_bytes.to_vec();
     changed[0] ^= 1;
     stale
         .module_artifact_bytes

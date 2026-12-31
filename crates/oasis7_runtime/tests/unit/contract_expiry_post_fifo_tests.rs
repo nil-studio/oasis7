@@ -372,6 +372,10 @@ fn exercise(tail: Tail, sealed: bool) {
     );
 }
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
     use crate::world::paid_rule_budget_scope::decision_batch::{
