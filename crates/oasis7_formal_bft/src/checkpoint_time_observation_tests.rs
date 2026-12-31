@@ -598,3 +598,54 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
         prepared.status_digest()
     );
 }
+
+#[test]
+fn checkpoint_trust_policy_rejects_whitespace_padded_control_char_and_weak_keys() {
+    let weak_identity_hex = "01".to_string() + &"00".repeat(31);
+    let mut weak_root_policy = policy();
+    weak_root_policy.renewal_root_public_key = weak_identity_hex.clone();
+    assert_eq!(
+        weak_root_policy.validate_configuration().unwrap_err(),
+        "weak renewal public key"
+    );
+
+    let mut weak_clock_policy = policy();
+    weak_clock_policy.clock_profile.time_public_key = weak_identity_hex;
+    assert_eq!(
+        weak_clock_policy.validate_configuration().unwrap_err(),
+        "weak renewal public key"
+    );
+
+    let mut blank_id = policy();
+    blank_id.policy_id = "   ".into();
+    assert_eq!(
+        blank_id.validate_configuration().unwrap_err(),
+        "renewal ID must not be empty"
+    );
+
+    for bad in [
+        " fixture",
+        "fixture ",
+        "fix\0ture",
+        "fix\nture",
+        "fix\x1bture",
+    ] {
+        let bad = bad
+            .replace("\\0", "\0")
+            .replace("\\n", "\n")
+            .replace("\\x1b", "\x1b");
+        let mut bad_policy = policy();
+        bad_policy.policy_id = bad.clone();
+        assert_eq!(
+            bad_policy.validate_configuration().unwrap_err(),
+            "renewal ID must not contain leading/trailing whitespace or control characters"
+        );
+
+        let mut bad_clock = policy();
+        bad_clock.clock_profile.time_source_id = bad;
+        assert_eq!(
+            bad_clock.validate_configuration().unwrap_err(),
+            "renewal ID must not contain leading/trailing whitespace or control characters"
+        );
+    }
+}

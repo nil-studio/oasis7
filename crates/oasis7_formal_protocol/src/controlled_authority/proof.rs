@@ -86,6 +86,9 @@ pub fn verify_local_decision_proof(
         .try_into()
         .map_err(|_| invalid("signature size"))?;
     let key = VerifyingKey::from_bytes(&key).map_err(|e| invalid(e.to_string()))?;
+    if key.is_weak() {
+        return Err(invalid("weak signer public key"));
+    }
     key.verify_strict(
         &domain_bytes(SIGNING_DOMAIN, body)?,
         &Signature::from_bytes(&signature),
@@ -95,4 +98,55 @@ pub fn verify_local_decision_proof(
         position: body.position,
         proof_hash: domain_hash(HASH_DOMAIN, proof)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_local_decision_proof_rejects_weak_ed25519_signer_public_key() {
+        let h = "22".repeat(32);
+        let weak_pk_hex = "01".to_string() + &"00".repeat(31);
+        let trusted = TrustedLocalAuthority {
+            world_id: "world-1".to_string(),
+            chain_id: "chain-1".to_string(),
+            genesis_digest: h.clone(),
+            signer_public_key_hex: weak_pk_hex,
+            authority_epoch: 1,
+            source_binding: LocalSourceBinding {
+                execution_engine_ref: "engine-v1".to_string(),
+                governing_rules_ref: "rules-v1".to_string(),
+            },
+        };
+        let genesis = trusted.genesis_anchor().unwrap();
+        let proof = ControlledAuthorityLocalDecisionProofV1 {
+            decision: LocalDecisionBodyV1 {
+                schema_version: LOCAL_DECISION_SCHEMA,
+                profile: LOCAL_AUTHORITY_PROFILE.to_string(),
+                scope: LOCAL_DECISION_SCOPE.to_string(),
+                authority: trusted.clone(),
+                position: 1,
+                parent_hash: genesis.proof_hash.clone(),
+                request: LocalRequestIdentity {
+                    verified_subject: "subject-1".to_string(),
+                    operation_domain: "domain-1".to_string(),
+                    nonce_scope: "nonce-1".to_string(),
+                    request_id: "req-1".to_string(),
+                },
+                prepared: PreparedLocalDecision {
+                    payload_digest: h.clone(),
+                    execution_block_hash: h.clone(),
+                    state_root: h.clone(),
+                    snapshot_ref: h.clone(),
+                    journal_ref: h,
+                },
+            },
+            signature_hex: "00".repeat(64),
+        };
+        assert_eq!(
+            verify_local_decision_proof(&proof, &trusted, &genesis).unwrap_err(),
+            LocalJournalError::Invalid("weak signer public key".to_string())
+        );
+    }
 }

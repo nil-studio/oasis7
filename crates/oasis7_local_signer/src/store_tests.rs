@@ -555,6 +555,31 @@ fn signing_rejects_unbound_caller_purpose_payload_context_and_expiry() {
     assert!(!payload.is_empty());
 }
 
+#[test]
+fn verify_response_signature_rejects_weak_ed25519_public_key() {
+    let mut weak_public = [0u8; 32];
+    weak_public[0] = 1;
+    let weak_result = SignResult {
+        schema_version: IPC_SCHEMA.to_owned(),
+        request_id: "req-weak".to_owned(),
+        operation_key: ExplicitNull(Some("op-weak".to_owned())),
+        status: "committed".to_owned(),
+        public_key_base64: ExplicitNull(Some(
+            base64::engine::general_purpose::STANDARD.encode(weak_public),
+        )),
+        signature_base64: ExplicitNull(Some(
+            base64::engine::general_purpose::STANDARD.encode([0u8; 64]),
+        )),
+        provider_attestation: ExplicitNull(None),
+        audit_digest: ExplicitNull(Some("11".repeat(32))),
+        error_code: ExplicitNull(None),
+    };
+    assert!(matches!(
+        verify_response_signature(&weak_result, &sha256_hex(&weak_public), b"payload"),
+        Err(SignerError::RecoveryRequired)
+    ));
+}
+
 #[path = "store_request_recovery_and_fault_tests.rs"]
 mod request_recovery_and_fault_tests;
 
