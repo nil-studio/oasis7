@@ -216,3 +216,34 @@ fn assert_orthogonal_intent_err<T, E: std::fmt::Debug>(
         "{context}: empty error debug"
     );
 }
+
+#[test]
+fn session_delegation_and_revocation_reject_weak_ed25519_public_keys() {
+    let mut weak_actor = [0_u8; 32];
+    weak_actor[0] = 1;
+    let session = SigningKey::from_bytes(&[7; 32]);
+    let cert = SessionDelegationCert {
+        world_id: [1; 16],
+        actor_id: weak_actor,
+        session_pubkey: session.verifying_key().to_bytes(),
+        session_epoch: 4,
+        issued_at_tick: 10,
+        expires_at_tick: 20,
+        allowed_scope_mask: 3,
+        max_quota_spend: 50,
+        master_signature: [0; 64],
+    };
+    assert_eq!(cert.verify(11, 4, 1, 1), Err(WireError::Signature));
+    let encoded = cert.encode();
+    let borrowed = SessionDelegationCert::decode_borrowed(&encoded).unwrap();
+    assert_eq!(borrowed.verify(11, 4, 1, 1), Err(WireError::Signature));
+
+    let revoke = SessionRevocation {
+        world_id: [1; 16],
+        actor_id: weak_actor,
+        revoked_epoch: 2,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    assert_eq!(revoke.verify_signature(), Err(WireError::Signature));
+}

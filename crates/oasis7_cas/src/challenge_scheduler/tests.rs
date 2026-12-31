@@ -337,3 +337,31 @@ fn advance_probe_cursor_state_applies_reason_multiplier_from_dominant_reason() {
     assert_eq!(state.last_backoff_reason.as_deref(), Some("TIMEOUT"));
     assert_eq!(state.last_backoff_multiplier, 2);
 }
+
+#[test]
+fn probe_with_cursor_rejects_whitespace_padded_and_control_char_identities() {
+    let dir = temp_dir("padded-or-control-probe");
+    let store = LocalCasStore::new(&dir);
+    let _ = store.put_bytes(blob(64).as_slice()).expect("put blob");
+    let config = StorageChallengeProbeConfig {
+        max_sample_bytes: 16,
+        challenges_per_tick: 1,
+        challenge_ttl_ms: 200,
+        allowed_clock_skew_ms: 10,
+    };
+    let mut state = StorageChallengeProbeCursorState::default();
+
+    for (world_id, node_id) in [(" w1 ", "node-a"), ("w1", "node\0a")] {
+        let err = store
+            .probe_storage_challenges_with_cursor(world_id, node_id, 1_000, &config, &mut state)
+            .expect_err("padded or control-character probe identity must be rejected");
+        assert!(matches!(
+            err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason.contains("leading/trailing whitespace or control characters")
+        ));
+        assert_eq!(state.rounds_executed, 0);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

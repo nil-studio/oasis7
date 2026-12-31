@@ -298,3 +298,48 @@ fn raw_collect_data_action_uses_original_signature_with_caller_work_limits() {
         assert_eq!(meter.memory.used(), 0);
     }
 }
+
+#[test]
+fn verify_authorization_with_work_v1_rejects_weak_public_key_and_releases_memory() {
+    use crate::collect_data_auth::{
+        COLLECT_DATA_SUBMIT_OPERATION, CollectDataAuthorizationV1, verify_authorization,
+        verify_authorization_with_work_v1,
+    };
+    let mut weak_key = [0_u8; 32];
+    weak_key[0] = 1;
+    let weak_public_hex = hex::encode(weak_key);
+    let dummy_sig = format!("{}{}", oasis7_proto_prefix_for_test(), "00".repeat(64));
+    let request = CollectDataAuthorizationV1 {
+        operation: COLLECT_DATA_SUBMIT_OPERATION,
+        electricity_cost: 11,
+        data_amount: 13,
+        player_id: "player",
+        public_key: &weak_public_hex,
+        nonce: 17,
+        signature: &dummy_sig,
+    };
+    let expected = verify_authorization(
+        request.operation,
+        request.electricity_cost,
+        request.data_amount,
+        request.player_id,
+        request.public_key,
+        request.nonce,
+        request.signature,
+    )
+    .expect_err("legacy verifier must reject weak public key");
+    assert_eq!(expected, "auth public key is weak");
+
+    let meter = Meter::new(usize::MAX, false);
+    let refusal = verify_authorization_with_work_v1(request, &meter)
+        .expect_err("metered verifier must reject weak public key");
+    assert!(matches!(&refusal, PlayerAuthWorkErrorV1::Protocol(_)));
+    assert_eq!(refusal.to_string(), expected);
+    assert!(meter.memory.used() > 0);
+    drop(refusal);
+    assert_eq!(meter.memory.used(), 0);
+}
+
+fn oasis7_proto_prefix_for_test() -> &'static str {
+    crate::player_auth::VIEWER_PLAYER_AUTH_SIGNATURE_V1_PREFIX
+}

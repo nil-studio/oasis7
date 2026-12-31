@@ -422,3 +422,33 @@ fn issue_storage_challenge_rejects_invalid_request() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn issue_storage_challenge_rejects_whitespace_padded_and_control_char_fields() {
+    let dir = temp_dir("padded-or-control-request");
+    let store = LocalCasStore::new(&dir);
+    let content_hash = store.put_bytes(b"ok").expect("put bytes");
+
+    for (challenge_id, node_id) in [(" challenge-1 ", "node-1"), ("challenge-1", "node\n1")] {
+        let request = StorageChallengeRequest {
+            challenge_id: challenge_id.to_string(),
+            world_id: "world-1".to_string(),
+            node_id: node_id.to_string(),
+            content_hash: content_hash.clone(),
+            max_sample_bytes: 16,
+            issued_at_unix_ms: 1_000,
+            challenge_ttl_ms: 100,
+            vrf_seed: "seed-1".to_string(),
+        };
+        let err = store
+            .issue_storage_challenge(&request)
+            .expect_err("padded or control-character identifier must be rejected");
+        assert!(matches!(
+            err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason.contains("leading/trailing whitespace or control characters")
+        ));
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

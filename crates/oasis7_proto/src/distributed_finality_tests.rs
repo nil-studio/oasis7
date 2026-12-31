@@ -893,3 +893,19 @@ fn world_finality_proof_v1_rejects_u64_max_anchor_and_transition_heights_without
         "{err}"
     );
 }
+
+#[test]
+fn world_finality_verify_ed25519_signature_rejects_weak_public_key() {
+    let mut weak_key = [0_u8; 32];
+    weak_key[0] = 1;
+    let weak_key_hex = hex::encode(weak_key);
+    let zero_sig_hex = "00".repeat(64);
+    let err = verify_ed25519_signature(
+        &weak_key_hex,
+        &zero_sig_hex,
+        b"world-finality-payload",
+        "finality vote",
+    )
+    .expect_err("weak Ed25519 identity point must be rejected");
+    assert!(err.contains("finality vote public key is weak"), "{err}");
+}
