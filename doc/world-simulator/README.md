@@ -10,7 +10,7 @@
 - 想确认 Viewer / player-facing surface 的统一视觉设计规范：`doc/world-simulator/viewer/viewer-visual-design-spec-2026-06-05.design.md`；涉及 brand book、token、icon/status、资产准入和截图矩阵时读 `doc/world-simulator/viewer/viewer-brand-system-2026-06-05.design.md`
 - 想按问题进入 Viewer 热点子域：`doc/world-simulator/viewer/README.md`
 - 想按问题进入 Launcher 热点子域：`doc/world-simulator/launcher/README.md`
-- 想先进入场景初始化、seed/location 或 asteroid-fragment 主题，而不是在场景专题三件套中逐项找：`doc/world-simulator/scenario/README.md`
+- 想先进入场景初始化、seed/location 或 asteroid-fragment 主题，而不是在场景专题 `PRD` / `design` 中逐项找：`doc/world-simulator/scenario/README.md`
 - 想执行 Viewer、走 Web 闭环或查操作步骤：`doc/world-simulator/viewer/viewer-manual.manual.md`
 - 想按子域或文件名继续查找：`doc/world-simulator/prd.index.md`
 - 想给仓库外读者分享公开可读手册：`site/doc/cn/viewer-manual.html` / `site/doc/en/viewer-manual.html`

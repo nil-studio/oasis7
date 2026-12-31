@@ -6,7 +6,7 @@
 
 | 需要回答的问题 | 首读专题 | 边界 |
 | --- | --- | --- |
-| 当前 `Oasis Coin / 绿洲币` 的创世总量、低流通、早期贡献奖励和 freeze gate 是什么？ | `mainchain-token-genesis-and-contributor-reward.prd.md` | 当前创世与贡献奖励口径；实际地址绑定、mint 与 release readiness 仍以对应 project、freeze sheet 和 P2P 模块状态为准。 |
+| 当前 `Oasis Coin / 绿洲币` 的创世总量、低流通、早期贡献奖励和 freeze gate 是什么？ | `mainchain-token-genesis-and-contributor-reward.prd.md` | 当前创世与贡献奖励口径；实际地址绑定、mint 与 release readiness 仍以对应 GitHub Issue / Project、freeze sheet 和 P2P 模块状态为准。 |
 | 创世 bucket、controller slot、签名策略与尚待绑定项在哪里追溯？ | `mainchain-token-genesis-freeze-sheet.md` | formal freeze companion；不是已完成 production mint 的声明。 |
 | 已有 runtime 的 Token 分配、治理 bridge 与 release 语义如何演进？ | `mainchain-token-allocation-mechanism.prd.md` | 已完成的基础分配机制与 release companion；不替代当前创世 freeze 口径。 |
 | 已实现的地址绑定、治理 gate 与 treasury 分发语义在哪里？ | `mainchain-token-allocation-mechanism.prd.md` | 当前 runtime 内部 Token 分配 authority；不等于外部钱包、custody、公开分发或 release readiness。 |
@@ -18,4 +18,4 @@
 - 每组 `*.prd.md`、`*.design.md`、GitHub Issue / GitHub Project 分别保存规格、设计和执行证据；本页只承担首次分流，不复制其参数、命令或状态台账。
 - 当前 P2P 模块总边界与活跃执行状态分别回到 `doc/p2p/prd.md` 与 GitHub Issue / GitHub Project；按精确文件名追溯使用 `doc/p2p/prd.index.md`。
 - 历史 release 仍可能有模块、测试或审计互链，不能仅因日期较早或已完成而删除。理想交易的 2026-06-08 源三件套已由 `mainchain-token-ideal-transaction.{prd,design}.md` 吸收；历史过程从 Git 与 GitHub task evidence 追溯，不构成当前 authority。
-- 新增 Token 专题时，先更新本页的分流/边界，再保留 `doc/p2p/prd.index.md` 的精确 triplet 行；共享目录规则以 `doc/engineering/doc-governance/doc-structure-standard.design.md` 为准。
+- 新增 Token 专题时，先更新本页的分流/边界，再同步维护 `doc/p2p/prd.index.md` 的精确专题索引行；共享目录规则以 `doc/engineering/doc-governance/doc-structure-standard.design.md` 为准。
