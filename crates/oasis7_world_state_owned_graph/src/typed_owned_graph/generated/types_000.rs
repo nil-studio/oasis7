@@ -231,6 +231,8 @@ ClaimMainTokenVesting{
 bucket_id:String,
 beneficiary:String,
 nonce:u64,
+priority_tip:Option<u128>,
+max_fee:Option<u128>,
 },
 TransferMainToken{
 from_account_id:String,
@@ -248,6 +250,7 @@ max_fee:Option<u128>,
 fee_asset_id:Option<String>,
 application_payload_hash:Option<String>,
 client_request_id:Option<String>,
+priority_tip:Option<u128>,
 },
 ApplyMainTokenEpochIssuance{
 epoch_index:u64,
@@ -292,6 +295,7 @@ chain_id:Option<String>,
 nonce:Option<u64>,
 public_key:Option<String>,
 signature:Option<String>,
+max_fee:Option<u128>,
 },
 ClaimStarterOc{
 agent_id:String,
@@ -555,6 +559,8 @@ target_bucket_id:String,
 amount:u128,
 nonce:u64,
 memo:Option<String>,
+priority_tip:Option<u128>,
+max_fee:Option<u128>,
 },
 });
 

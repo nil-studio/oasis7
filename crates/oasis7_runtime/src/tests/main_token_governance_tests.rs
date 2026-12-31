@@ -688,6 +688,8 @@ fn delayed_supply_cap_accounts_for_intervening_issuance_and_never_aborts_normal_
         bucket_id: "genesis_liquid".to_string(),
         beneficiary: "alice".to_string(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world
         .step()

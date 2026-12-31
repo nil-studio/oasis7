@@ -560,6 +560,8 @@ where
             bucket_id,
             beneficiary,
             nonce,
+            priority_tip,
+            max_fee,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[42],
@@ -567,6 +569,8 @@ where
                 bucket_id,
                 beneficiary,
                 nonce,
+                priority_tip,
+                max_fee,
             },
         ),
         Action::TransferMainToken {
@@ -585,6 +589,7 @@ where
             fee_asset_id,
             application_payload_hash,
             client_request_id,
+            priority_tip,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[43],
@@ -604,6 +609,7 @@ where
                 fee_asset_id,
                 application_payload_hash,
                 client_request_id,
+                priority_tip,
             },
         ),
         Action::ApplyMainTokenEpochIssuance {

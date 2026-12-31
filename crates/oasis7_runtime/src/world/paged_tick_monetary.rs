@@ -603,6 +603,7 @@ impl StarterRows<'_> {
             fee_asset_id: None,
             application_payload_hash: None,
             client_request_id: None,
+            priority_tip: None,
         };
         let env = ActionEnvelope {
             id: 0,

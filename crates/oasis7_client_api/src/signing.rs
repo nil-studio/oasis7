@@ -69,6 +69,12 @@ pub struct MainTokenTransfer {
     pub application_payload_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_request_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::main_token_wire_amount::option"
+    )]
+    pub priority_tip: Option<MainTokenWireAmount>,
 }
 
 pub type MainTokenTransferRequest = MainTokenTransfer;
@@ -97,6 +103,7 @@ impl MainTokenTransfer {
             fee_asset_id: None,
             application_payload_hash: None,
             client_request_id: None,
+            priority_tip: None,
         }
     }
 
@@ -236,6 +243,11 @@ pub(super) struct MainTokenTransferSigningData<'a> {
     application_payload_hash: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_request_id: Option<&'a str>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::main_token_wire_amount::option"
+    )]
+    priority_tip: Option<MainTokenWireAmount>,
 }
 
 impl<'a> From<&'a MainTokenTransfer> for MainTokenTransferSigningData<'a> {
@@ -256,6 +268,7 @@ impl<'a> From<&'a MainTokenTransfer> for MainTokenTransferSigningData<'a> {
             fee_asset_id: transfer.fee_asset_id.as_deref(),
             application_payload_hash: transfer.application_payload_hash.as_deref(),
             client_request_id: transfer.client_request_id.as_deref(),
+            priority_tip: transfer.priority_tip,
         }
     }
 }
@@ -280,6 +293,7 @@ impl<'a> MainTokenTransferSigningData<'a> {
             fee_asset_id,
             application_payload_hash,
             client_request_id,
+            priority_tip,
         } = action
         else {
             return None;
@@ -300,6 +314,7 @@ impl<'a> MainTokenTransferSigningData<'a> {
             fee_asset_id: fee_asset_id.as_deref(),
             application_payload_hash: application_payload_hash.as_deref(),
             client_request_id: client_request_id.as_deref(),
+            priority_tip: *priority_tip,
         })
     }
 
@@ -694,6 +709,7 @@ mod borrowed_transfer_tests {
             fee_asset_id: Some("main_token".into()),
             application_payload_hash: Some("payload".into()),
             client_request_id: Some("request".into()),
+            priority_tip: Some(1),
         };
         let view = MainTokenTransferSigningData::from_runtime_action(&action).unwrap();
         let Action::TransferMainToken {

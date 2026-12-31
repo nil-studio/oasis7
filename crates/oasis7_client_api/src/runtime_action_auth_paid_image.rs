@@ -270,11 +270,14 @@ mod tests {
                 fee_asset_id: None,
                 application_payload_hash: None,
                 client_request_id: Some("request".into()),
+                priority_tip: None,
             },
             runtime::Action::ClaimMainTokenVesting {
                 bucket_id: "bucket".into(),
                 beneficiary: "source".into(),
                 nonce: 9,
+                priority_tip: None,
+                max_fee: None,
             },
             runtime::Action::InitializeMainTokenGenesis {
                 allocations: vec![runtime::MainTokenGenesisAllocationPlan {
@@ -309,6 +312,8 @@ mod tests {
                 amount: 25,
                 nonce: 1,
                 memo: Some("bootstrap-topup".into()),
+                priority_tip: None,
+                max_fee: None,
             },
         ]
     }

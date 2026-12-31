@@ -253,6 +253,8 @@ fn direct_treasury_genesis_rejects_invalid_bucket_nonzero_vesting_and_vesting_cl
         bucket_id: "eco_direct".to_string(),
         beneficiary: "treasury:ecosystem_pool".to_string(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world
         .step()

@@ -32,7 +32,7 @@ use agent_claim::{
 pub use agent_claim::{
     MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX,
     MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX, extract_inline_agent_claim_auth_proof,
-    sign_claim_agent_action, sign_release_agent_claim_action,
+    sign_claim_agent_action, sign_claim_agent_action_with_max_fee, sign_release_agent_claim_action,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +150,16 @@ struct ClaimMainTokenVestingSigningData<'a> {
     bucket_id: &'a str,
     beneficiary: &'a str,
     nonce: u64,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::decimal_u128_wire::option"
+    )]
+    priority_tip: Option<u128>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::decimal_u128_wire::option"
+    )]
+    max_fee: Option<u128>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -189,6 +199,16 @@ struct FundMainTokenTreasurySigningData<'a> {
     nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     memo: Option<&'a str>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::decimal_u128_wire::option"
+    )]
+    priority_tip: Option<u128>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::decimal_u128_wire::option"
+    )]
+    max_fee: Option<u128>,
 }
 
 pub use oasis7_agent_api::world_action::main_token_action_auth_required;
@@ -711,11 +731,15 @@ fn build_main_token_action_signing_action(
             bucket_id,
             beneficiary,
             nonce,
+            priority_tip,
+            max_fee,
         } => Ok(MainTokenActionSigningPayload::ClaimMainTokenVesting(
             ClaimMainTokenVestingSigningData {
                 bucket_id: bucket_id.as_str(),
                 beneficiary: beneficiary.as_str(),
                 nonce: *nonce,
+                priority_tip: *priority_tip,
+                max_fee: *max_fee,
             },
         )),
         runtime::Action::InitializeMainTokenGenesis { allocations } => {
@@ -769,6 +793,8 @@ fn build_main_token_action_signing_action(
             amount,
             nonce,
             memo,
+            priority_tip,
+            max_fee,
         } => Ok(MainTokenActionSigningPayload::FundMainTokenTreasury(
             FundMainTokenTreasurySigningData {
                 funding_id: funding_id.as_str(),
@@ -777,12 +803,15 @@ fn build_main_token_action_signing_action(
                 amount: *amount,
                 nonce: *nonce,
                 memo: memo.as_deref(),
+                priority_tip: *priority_tip,
+                max_fee: *max_fee,
             },
         )),
         runtime::Action::ClaimAgent {
             claimer_agent_id,
             target_agent_id,
             owner_account_id,
+            max_fee,
             ..
         } => {
             let owner = owner_account_id.as_deref().ok_or_else(|| {
@@ -795,6 +824,7 @@ fn build_main_token_action_signing_action(
                     claimer_agent_id: claimer_agent_id.as_str(),
                     target_agent_id: target_agent_id.as_str(),
                     owner_account_id: owner,
+                    max_fee: *max_fee,
                 },
             ))
         }
@@ -823,208 +853,9 @@ fn build_main_token_action_signing_action(
     }
 }
 
-fn validate_main_token_action_account_binding(
-    action: &runtime::Action,
-    account_id: &str,
-    public_key: Option<&str>,
-) -> Result<(), MainTokenActionAuthError> {
-    match action {
-        runtime::Action::TransferMainToken {
-            from_account_id, ..
-        } => {
-            if account_id != from_account_id.trim() {
-                return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                    "main token auth account_id does not match transfer from_account_id: expected={} actual={account_id}",
-                    from_account_id.trim()
-                )));
-            }
-            let public_key = public_key.ok_or_else(|| {
-                MainTokenActionAuthError::InvalidRequest(
-                    "main token auth public key is required for transfer binding".to_string(),
-                )
-            })?;
-            let expected = main_token_account_id_from_node_public_key(public_key);
-            if account_id != expected {
-                return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                    "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
-                )));
-            }
-        }
-        runtime::Action::ClaimMainTokenVesting { beneficiary, .. } => {
-            if account_id != beneficiary.trim() {
-                return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                    "main token auth account_id does not match claim beneficiary: expected={} actual={account_id}",
-                    beneficiary.trim()
-                )));
-            }
-            if beneficiary.trim().starts_with("oc:pk:") {
-                let public_key = public_key.ok_or_else(|| {
-                    MainTokenActionAuthError::InvalidRequest(
-                        "main token auth public key is required for oc:pk claim binding"
-                            .to_string(),
-                    )
-                })?;
-                let expected = main_token_account_id_from_node_public_key(public_key);
-                if account_id != expected {
-                    return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                        "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
-                    )));
-                }
-            }
-        }
-        runtime::Action::InitializeMainTokenGenesis { .. }
-        | runtime::Action::DistributeMainTokenTreasury { .. } => {}
-        runtime::Action::TopUpRestrictedStarterClaimLiveopsPool {
-            controller_account_id,
-            ..
-        } => {
-            if account_id != controller_account_id.trim() {
-                return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                    "main token auth account_id does not match restricted claim liveops pool top-up controller_account_id: expected={} actual={account_id}",
-                    controller_account_id.trim()
-                )));
-            }
-        }
-        runtime::Action::UpdateRestrictedStarterClaimAdminRegistry {
-            controller_account_id,
-            ..
-        } => {
-            if account_id != controller_account_id.trim() {
-                return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                    "main token auth account_id does not match restricted grant admin registry controller_account_id: expected={} actual={account_id}",
-                    controller_account_id.trim()
-                )));
-            }
-        }
-        runtime::Action::FundMainTokenTreasury {
-            funder_account_id, ..
-        } => {
-            if account_id != funder_account_id.trim() {
-                return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                    "main token auth account_id does not match treasury funding funder_account_id: expected={} actual={account_id}",
-                    funder_account_id.trim()
-                )));
-            }
-            if funder_account_id.trim().starts_with("oc:pk:") {
-                let public_key = public_key.ok_or_else(|| {
-                    MainTokenActionAuthError::InvalidRequest(
-                        "main token auth public key is required for oc:pk treasury funding binding"
-                            .to_string(),
-                    )
-                })?;
-                let expected = main_token_account_id_from_node_public_key(public_key);
-                if account_id != expected {
-                    return Err(MainTokenActionAuthError::AccountMismatch(format!(
-                        "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
-                    )));
-                }
-            }
-        }
-        runtime::Action::ClaimAgent { .. } | runtime::Action::ReleaseAgentClaim { .. } => {
-            validate_agent_claim_account_and_inline_proof(action, account_id, public_key, None)?;
-        }
-        _ => {
-            return Err(MainTokenActionAuthError::UnsupportedAction(format!(
-                "main token auth is not supported for action {action:?}"
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn verify_main_token_action_signature(
-    action: &runtime::Action,
-    public_key_hex: &str,
-    signature: &str,
-    signing_payload: &[u8],
-) -> Result<(), MainTokenActionAuthError> {
-    let public_key_bytes = decode_hex_array::<32>(public_key_hex, "main token auth public key")?;
-    let prefix = main_token_action_signature_prefix(action)?;
-    let signature_hex = signature.strip_prefix(prefix).ok_or_else(|| {
-        MainTokenActionAuthError::InvalidSignature(format!(
-            "main token auth signature is not {prefix}"
-        ))
-    })?;
-    let signature_bytes = decode_hex_array::<64>(signature_hex, "main token auth signature")?;
-    let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|err| {
-        MainTokenActionAuthError::InvalidRequest(format!(
-            "parse main token auth public key failed: {err}"
-        ))
-    })?;
-    verifying_key
-        .verify(signing_payload, &Signature::from_bytes(&signature_bytes))
-        .map_err(|err| {
-            MainTokenActionAuthError::InvalidSignature(format!(
-                "verify main token auth signature failed: {err}"
-            ))
-        })
-}
-
-fn main_token_action_operation(
-    action: &runtime::Action,
-) -> Result<&'static str, MainTokenActionAuthError> {
-    match action {
-        runtime::Action::TransferMainToken { .. } => Ok("transfer_main_token"),
-        runtime::Action::ClaimMainTokenVesting { .. } => Ok("claim_main_token_vesting"),
-        runtime::Action::InitializeMainTokenGenesis { .. } => Ok("initialize_main_token_genesis"),
-        runtime::Action::DistributeMainTokenTreasury { .. } => Ok("distribute_main_token_treasury"),
-        runtime::Action::TopUpRestrictedStarterClaimLiveopsPool { .. } => {
-            Ok("top_up_restricted_starter_claim_liveops_pool")
-        }
-        runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
-            Ok("update_restricted_starter_claim_admin_registry")
-        }
-        runtime::Action::FundMainTokenTreasury { .. } => Ok("fund_main_token_treasury"),
-        runtime::Action::ClaimAgent { .. } => Ok("claim_agent"),
-        runtime::Action::ReleaseAgentClaim { .. } => Ok("release_agent_claim"),
-        _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
-            "main token auth is not supported for action {action:?}"
-        ))),
-    }
-}
-
-fn main_token_action_signature_prefix(
-    action: &runtime::Action,
-) -> Result<&'static str, MainTokenActionAuthError> {
-    match action {
-        runtime::Action::TransferMainToken { .. } => {
-            Ok(MainTokenTransferSigningData::from_runtime_action(action)
-                .expect("matched transfer")
-                .signature_prefix())
-        }
-        runtime::Action::ClaimMainTokenVesting { .. } => {
-            Ok(MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        runtime::Action::InitializeMainTokenGenesis { .. } => {
-            Ok(MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        runtime::Action::DistributeMainTokenTreasury { .. } => {
-            Ok(MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        runtime::Action::TopUpRestrictedStarterClaimLiveopsPool { .. } => {
-            Ok(MAIN_TOKEN_RESTRICTED_CLAIM_LIVEOPS_POOL_TOP_UP_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
-            Ok(MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        runtime::Action::FundMainTokenTreasury { .. } => {
-            Ok(MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        runtime::Action::ClaimAgent { .. } => Ok(MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX),
-        runtime::Action::ReleaseAgentClaim { .. } => {
-            Ok(MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX)
-        }
-        _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
-            "main token auth is not supported for action {action:?}"
-        ))),
-    }
-}
-
-fn ensure_main_token_action_supported(
-    action: &runtime::Action,
-) -> Result<(), MainTokenActionAuthError> {
-    main_token_action_operation(action).map(|_| ())
-}
+#[path = "runtime_action_auth_binding.rs"]
+mod binding;
+use binding::*;
 
 fn normalize_required_field(raw: &str, label: &str) -> Result<String, MainTokenActionAuthError> {
     crate::auth_field_support::normalize_required_field(raw, label)

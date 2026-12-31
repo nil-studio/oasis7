@@ -65,7 +65,6 @@ impl World {
                     };
                 }
             };
-
         let event = DomainEvent::NodePointsSettlementApplied {
             report: report.clone(),
             signer_node_id: signer_node_id.to_string(),
@@ -110,7 +109,6 @@ impl World {
                 report.epoch_index, treasury_balance, bridge_budget
             ));
         }
-
         let eligible = report
             .settlements
             .iter()
@@ -120,7 +118,6 @@ impl World {
         if eligible.is_empty() {
             return Ok((0, Vec::new()));
         }
-
         eligible
             .iter()
             .try_fold(0u64, |n, row| n.checked_add(row.awarded_points))
@@ -136,7 +133,6 @@ impl World {
                 amount: item.amount,
             });
         }
-
         Ok((total_amount, distributions))
     }
 
@@ -251,6 +247,7 @@ impl MonetaryEvaluator<'_, '_> {
                 bucket_id,
                 beneficiary,
                 nonce,
+                ..
             } => Some(self.evaluate_claim_main_token_vesting_action(
                 action_id,
                 bucket_id.as_str(),
@@ -285,6 +282,7 @@ impl MonetaryEvaluator<'_, '_> {
                 amount,
                 nonce,
                 memo,
+                ..
             } => Some(self.evaluate_fund_main_token_treasury_action(
                 action_id,
                 funding_id.as_str(),

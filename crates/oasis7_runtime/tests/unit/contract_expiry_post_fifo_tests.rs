@@ -373,12 +373,12 @@ fn exercise_sealed(
     frame: &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool>>,
     memory: &MemoryBudget,
     file: &std::fs::File,
-    mut req: ModuleCallRequest,
+    req: ModuleCallRequest,
     mut hot: crate::World,
     events: Vec<DomainEvent>,
 ) {
     use super::super::super::rule_plan::tests::raw_worker;
-    use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
+    use crate::world::paid_rule_budget_scope::decision_batch::{Admission, Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -388,6 +388,15 @@ fn exercise_sealed(
     let stage = frame.commands.stage.as_ref().unwrap();
     let offset = stage.private_event_count();
     let fuel = req.limits.max_gas;
+    // Fixture only. Live admission must come from the authorized release.
+    let admission = Admission {
+        module: "economic.contract_expiry",
+        version: VERSION,
+        origin: "contract-expiry",
+        digest: hex::decode(&req.wasm_hash).unwrap().try_into().unwrap(),
+        max_bytes: MAX,
+        limits: &req.limits,
+    };
     // Two calls through the fuel fault and four on the same-frame retry.
     for cut in [Some(2), None] {
         let stop = AtomicBool::new(false);
@@ -399,11 +408,12 @@ fn exercise_sealed(
             output_bytes: req.limits.max_output_bytes * 4,
             ..Default::default()
         });
-        let cancelled = Batch::new(frame.control, &stop, ledger).unwrap();
+        let open = || Batch::new::<Candidate<'_>>(frame.control, &stop, ledger, admission, &req);
+        let cancelled = open().unwrap();
         stop.store(true, Ordering::Release);
         assert!(cancelled.finish().is_err());
         stop.store(false, Ordering::Release);
-        let batch = Batch::new(frame.control, &stop, ledger).unwrap();
+        let batch = open().unwrap();
         let mut attempts = 0;
         let mut selected = 0;
         let mut total = LogicalUsage::default();
@@ -412,14 +422,16 @@ fn exercise_sealed(
             Some(batch),
             |session, candidate| {
                 attempts += 1;
-                req.limits.max_gas = if cut == Some(attempts) { 100 } else { fuel };
+                let cap = if cut == Some(attempts) { 100 } else { fuel };
                 let used = memory.used();
                 let mut worker = raw_worker(file, &stop);
                 worker.limits.max_request_bytes = 2 << 20;
                 worker.limits.wall_time_ms = 30_000;
                 // Only the wire oracle is built outside paid control.
+                let mut oracle = req.clone();
+                oracle.limits.max_gas = cap;
                 let expected = decision_guest::encode(
-                    &req,
+                    &oracle,
                     VERSION,
                     "contract-expiry",
                     now,
@@ -428,7 +440,7 @@ fn exercise_sealed(
                 let expected_size = expected.len() as u64;
                 drop(expected);
                 let result = session.as_mut().unwrap().call(
-                    &req,
+                    cap,
                     candidate,
                     worker,
                     oasis7_wasm_abi::CanonicalCborWorkV1 {

@@ -2892,6 +2892,14 @@
       "value": 0
     },
     {
+      "op": "skip_field",
+      "name": "priority_tip"
+    },
+    {
+      "op": "skip_field",
+      "name": "max_fee"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -2993,6 +3001,10 @@
     {
       "op": "skip_field",
       "name": "client_request_id"
+    },
+    {
+      "op": "skip_field",
+      "name": "priority_tip"
     },
     {
       "op": "struct_end"
@@ -3479,6 +3491,10 @@
     {
       "op": "skip_field",
       "name": "signature"
+    },
+    {
+      "op": "skip_field",
+      "name": "max_fee"
     },
     {
       "op": "struct_end"

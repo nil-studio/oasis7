@@ -25,6 +25,24 @@ pub fn build_transfer_main_token_action(
     nonce: u64,
     meta: MainTokenTransferActionMeta,
 ) -> Action {
+    build_transfer_main_token_action_with_priority_tip(
+        from_account_id,
+        to_account_id,
+        amount,
+        nonce,
+        None,
+        meta,
+    )
+}
+
+pub fn build_transfer_main_token_action_with_priority_tip(
+    from_account_id: impl Into<String>,
+    to_account_id: impl Into<String>,
+    amount: u128,
+    nonce: u64,
+    priority_tip: Option<u128>,
+    meta: MainTokenTransferActionMeta,
+) -> Action {
     Action::TransferMainToken {
         from_account_id: from_account_id.into(),
         to_account_id: to_account_id.into(),
@@ -41,6 +59,7 @@ pub fn build_transfer_main_token_action(
         fee_asset_id: meta.fee_asset_id,
         application_payload_hash: meta.application_payload_hash,
         client_request_id: meta.client_request_id,
+        priority_tip,
     }
 }
 
@@ -49,10 +68,22 @@ pub fn build_claim_main_token_vesting_action(
     beneficiary: impl Into<String>,
     nonce: u64,
 ) -> Action {
+    build_claim_main_token_vesting_action_with_fee(bucket_id, beneficiary, nonce, None, None)
+}
+
+pub fn build_claim_main_token_vesting_action_with_fee(
+    bucket_id: impl Into<String>,
+    beneficiary: impl Into<String>,
+    nonce: u64,
+    priority_tip: Option<u128>,
+    max_fee: Option<u128>,
+) -> Action {
     Action::ClaimMainTokenVesting {
         bucket_id: bucket_id.into(),
         beneficiary: beneficiary.into(),
         nonce,
+        priority_tip,
+        max_fee,
     }
 }
 
@@ -64,6 +95,29 @@ pub fn build_fund_main_token_treasury_action(
     nonce: u64,
     memo: Option<String>,
 ) -> Action {
+    build_fund_main_token_treasury_action_with_fee(
+        funding_id,
+        funder_account_id,
+        target_bucket_id,
+        amount,
+        nonce,
+        memo,
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_fund_main_token_treasury_action_with_fee(
+    funding_id: impl Into<String>,
+    funder_account_id: impl Into<String>,
+    target_bucket_id: impl Into<String>,
+    amount: u128,
+    nonce: u64,
+    memo: Option<String>,
+    priority_tip: Option<u128>,
+    max_fee: Option<u128>,
+) -> Action {
     Action::FundMainTokenTreasury {
         funding_id: funding_id.into(),
         funder_account_id: funder_account_id.into(),
@@ -71,6 +125,8 @@ pub fn build_fund_main_token_treasury_action(
         amount,
         nonce,
         memo,
+        priority_tip,
+        max_fee,
     }
 }
 
@@ -83,6 +139,29 @@ pub fn build_claim_agent_signed_action(
     public_key: String,
     signature: String,
 ) -> Action {
+    build_claim_agent_signed_action_with_fee(
+        claimer_agent_id,
+        target_agent_id,
+        owner_account_id,
+        chain_id,
+        nonce,
+        public_key,
+        signature,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_claim_agent_signed_action_with_fee(
+    claimer_agent_id: impl Into<String>,
+    target_agent_id: impl Into<String>,
+    owner_account_id: String,
+    chain_id: String,
+    nonce: u64,
+    public_key: String,
+    signature: String,
+    max_fee: Option<u128>,
+) -> Action {
     Action::ClaimAgent {
         claimer_agent_id: claimer_agent_id.into(),
         target_agent_id: target_agent_id.into(),
@@ -91,5 +170,6 @@ pub fn build_claim_agent_signed_action(
         nonce: Some(nonce),
         public_key: Some(public_key),
         signature: Some(signature),
+        max_fee,
     }
 }

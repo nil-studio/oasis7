@@ -72,6 +72,8 @@ fn fixtures() -> Vec<(World, DomainEvent)> {
             bucket_id: "vesting".into(),
             beneficiary: "alice".into(),
             nonce: 1,
+            priority_tip: None,
+            max_fee: None,
         },
         |event| matches!(event, DomainEvent::MainTokenVestingClaimed { .. }),
     );
@@ -106,6 +108,7 @@ fn fixtures() -> Vec<(World, DomainEvent)> {
             fee_asset_id: None,
             application_payload_hash: None,
             client_request_id: None,
+            priority_tip: None,
         },
         |event| matches!(event, DomainEvent::MainTokenTransferred { .. }),
     );
@@ -536,6 +539,7 @@ fn monetary_events_normalize_material_forms_and_action_matches_raw_projection() 
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     };
     let mut raw = base.clone();
     raw.step().unwrap();

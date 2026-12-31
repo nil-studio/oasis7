@@ -25,6 +25,8 @@ fn vest() -> Action {
         beneficiary: ALICE.into(),
         bucket_id: "vesting".into(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     }
 }
 fn send(from: &str, to: &str, amount: u128, nonce: u64) -> Action {
@@ -44,6 +46,7 @@ fn send(from: &str, to: &str, amount: u128, nonce: u64) -> Action {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     }
 }
 fn world() -> World {
@@ -189,6 +192,8 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
             amount: 10,
             nonce: 1,
             memo: None,
+            priority_tip: None,
+            max_fee: None,
         },
         policy.clone(),
         policy,
@@ -269,6 +274,8 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
             bucket_id: "eco".into(),
             beneficiary: "treasury:ecosystem_pool".into(),
             nonce: 1,
+            priority_tip: None,
+            max_fee: None,
         },
         Action::ClaimStarterOc {
             agent_id: "starter".into(),
@@ -331,6 +338,8 @@ fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
         amount,
         nonce,
         memo: Some(" seed ".into()),
+        priority_tip: None,
+        max_fee: None,
     };
     for action in [
         genesis(),

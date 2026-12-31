@@ -437,6 +437,8 @@ fn main_token_claim_vesting_action_releases_unlocked_balance_and_rejects_nonce_r
         bucket_id: "core_contributor_vesting".to_string(),
         beneficiary: "player:alice".to_string(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world.step().expect("claim vesting");
 
@@ -459,6 +461,8 @@ fn main_token_claim_vesting_action_releases_unlocked_balance_and_rejects_nonce_r
         bucket_id: "core_contributor_vesting".to_string(),
         beneficiary: "player:alice".to_string(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world.step().expect("nonce replay should be rejected");
 
@@ -519,6 +523,7 @@ fn main_token_transfer_action_moves_liquid_balance_and_updates_nonce() {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     });
     world.step().expect("transfer main token");
 
@@ -615,6 +620,7 @@ fn main_token_transfer_action_rejects_insufficient_balance_without_mutation() {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     });
     world
         .step()
@@ -696,6 +702,7 @@ fn main_token_transfer_action_rejects_nonce_replay() {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     });
     world.step().expect("first transfer");
     assert_eq!(
@@ -723,6 +730,7 @@ fn main_token_transfer_action_rejects_nonce_replay() {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     });
     world.step().expect("replay transfer should be rejected");
 

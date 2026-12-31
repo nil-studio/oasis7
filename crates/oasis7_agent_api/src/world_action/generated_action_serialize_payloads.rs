@@ -360,6 +360,12 @@ pub(super) struct ClaimMainTokenVestingPayload<'a> {
     pub(super) bucket_id: &'a String,
     pub(super) beneficiary: &'a String,
     pub(super) nonce: &'a u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) priority_tip: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) max_fee: &'a Option<u128>,
 }
 
 #[derive(Serialize)]
@@ -393,6 +399,9 @@ pub(super) struct TransferMainTokenPayload<'a> {
     pub(super) application_payload_hash: &'a Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) client_request_id: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) priority_tip: &'a Option<u128>,
 }
 
 #[derive(Serialize)]
@@ -469,6 +478,9 @@ pub(super) struct ClaimAgentPayload<'a> {
     pub(super) public_key: &'a Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) signature: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) max_fee: &'a Option<u128>,
 }
 
 #[derive(Serialize)]
@@ -865,4 +877,10 @@ pub(super) struct FundMainTokenTreasuryPayload<'a> {
     pub(super) nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) memo: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) priority_tip: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) max_fee: &'a Option<u128>,
 }
