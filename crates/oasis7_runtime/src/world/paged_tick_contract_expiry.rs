@@ -166,6 +166,15 @@ where
     pub(in super::super) fn publish_expiries(&mut self, maximum: usize) -> Result<()> {
         let now = self.clock.time();
         let due = self.contribute(|ctx| self.contracts.due(now, maximum, ctx))?;
+        self.publish_selected_expiries(now, maximum, due)
+    }
+
+    fn publish_selected_expiries(
+        &mut self,
+        now: u64,
+        maximum: usize,
+        due: ReservedValue<Vec<Due>>,
+    ) -> Result<()> {
         for item in due.iter() {
             let body = &*item.event;
             let DomainEvent::EconomicContractExpired {
