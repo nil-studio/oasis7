@@ -90,11 +90,62 @@ fn upper<B: PaidControlBacking>(
     })
 }
 
+/// Comparison input supplied by the owner, never derived from a row.
+/// Matching these fields is not proof of activation or release authority.
+#[derive(Clone, Copy)]
+pub(in crate::world) struct Admission<'a> {
+    pub module: &'static str,
+    pub version: &'static str,
+    pub origin: &'static str,
+    pub digest: [u8; 32],
+    pub max_bytes: usize,
+    pub limits: &'a oasis7_wasm_abi::ModuleLimits,
+}
+
+impl Admission<'_> {
+    fn matches<D: SystemDecision>(&self) -> bool {
+        self.module == D::MODULE && self.version == D::VERSION && self.origin == D::ORIGIN
+    }
+
+    fn verify<D: SystemDecision>(
+        &self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+        template: &ModuleCallRequest,
+    ) -> Result<(), Failure> {
+        use crate::world::rule_plan_candidate::{check_artifact_bytes, matches_hex};
+        use crate::world::rule_plan_compile_candidate::PlanCandidateError;
+
+        let width = 4 * 256 + 64 + size_of::<oasis7_wasm_abi::ModuleLimits>();
+        ctx.charge_work(12, 2 * width as u64)?;
+        if self.module.len() > 256
+            || self.origin.len() > 256
+            || self.version.len() > 256
+            || !self.matches::<D>()
+            || template.module_id != self.module
+            || template.entrypoint != "call"
+            || template.trace_id.is_empty()
+            || !template.input.is_empty()
+            || &template.limits != self.limits
+            || self.limits.max_gas == 0
+            || !matches_hex(&template.wasm_hash, &self.digest)
+        {
+            return Err(Failure::Invalid);
+        }
+        match check_artifact_bytes(&self.digest, &template.wasm_bytes, self.max_bytes, ctx) {
+            Ok(()) => Ok(()),
+            Err(PlanCandidateError::Control(error)) => Err(error.into()),
+            Err(_) => Err(Failure::Invalid),
+        }
+    }
+}
+
 /// The ledger is private until the entire scan and its last cancellation
 /// point succeed. Never install an individual row or refund physical work.
 pub(in crate::world) struct Batch<'a, 'io, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
     stop: &'a AtomicBool,
+    admission: Admission<'a>,
+    template: &'a ModuleCallRequest,
     ledger: Option<LogicalBudgetArithmetic>,
     _fee: MemoryReservation,
 }
@@ -105,10 +156,12 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    pub(in crate::world) fn new(
+    pub(in crate::world) fn new<D: SystemDecision>(
         control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
         stop: &'a AtomicBool,
         ledger: LogicalBudgetArithmetic,
+        admission: Admission<'a>,
+        template: &'a ModuleCallRequest,
     ) -> Result<Self, Failure> {
         check(stop)?;
         if control.has_failure() {
@@ -121,7 +174,11 @@ where
             .reserve_owned(size_of::<Self>())
             .map_err(StageError::from)?;
         check(stop)?;
+        control.with_io(|_, _, _, ctx| admission.verify::<D>(ctx, template))?;
+        check(stop)?;
         Ok(Self {
+            admission,
+            template,
             control,
             stop,
             ledger: Some(ledger),
@@ -133,7 +190,7 @@ where
     /// Its return value and all effects remain private until finish.
     pub(in crate::world) fn call<D: SystemDecision>(
         &mut self,
-        template: &ModuleCallRequest,
+        fuel: u64,
         decision: D,
         worker: RawCommandWorker<'_>,
         work: CanonicalCborWorkV1,
@@ -141,14 +198,15 @@ where
         let ledger = self.ledger.take().ok_or(Failure::Invalid)?;
         check(self.stop)?;
         if self.control.has_failure()
+            || !self.admission.matches::<D>()
             || !std::ptr::eq(self.stop, worker.cancelled)
             || !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_))
         {
             return Err(Failure::Invalid);
         }
-        let paid = self
-            .control
-            .with_io(|_, _, _, ctx| input::prepare(ctx, template, &decision, self.stop))?;
+        let paid = self.control.with_io(|_, _, _, ctx| {
+            input::prepare(ctx, self.template, fuel, &decision, self.stop)
+        })?;
         let request = &*paid;
         // There is no protected tail on this path. Borrow the continuing
         // page once for the closed CBOR sizing pass, not once per byte.
