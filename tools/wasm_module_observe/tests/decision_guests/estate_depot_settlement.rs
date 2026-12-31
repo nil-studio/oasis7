@@ -89,7 +89,8 @@ pub(super) fn cases() -> Value {
                     {
                         "kind": "final_work"
                     }
-                ]
+                ],
+                "success": true
             },
             "expected": {
                 "kind": "settle",

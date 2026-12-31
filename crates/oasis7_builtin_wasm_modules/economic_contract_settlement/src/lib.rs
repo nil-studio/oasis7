@@ -60,7 +60,8 @@ fn bound_cbor_call_returns_one_private_decision() {
                 {
                     "kind": "final_work"
                 }
-            ]
+            ],
+            "success": true
         }),
         json!({
             "kind": "settle",

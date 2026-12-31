@@ -33,13 +33,15 @@ enum Read {
     Treasury { value: i64 },
     Reputation { party: Party, value: i64 },
     Window { party: Party, value: Window },
-    FinalWork,
+    FinalWork {},
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     now: u64,
+    // Recorded event flag, or true from the admitted Paged Settle variant.
+    success: bool,
     transfer: i64,
     tax: i64,
     reward_creator: i64,
@@ -62,6 +64,7 @@ pub enum Decision {
     InvalidStatus,
     MissingOperator,
     ServiceUnavailable,
+    SuccessRequired,
     InvalidTransfer,
     InvalidTax,
     DebitOverflow,
@@ -156,6 +159,9 @@ fn settle(i: Input, reads: &mut Reads) -> Step<Decision> {
     if service {
         return Err(ServiceUnavailable);
     }
+    if !i.success {
+        return Err(SuccessRequired);
+    }
     if i.transfer <= 0 {
         return Err(InvalidTransfer);
     }
@@ -190,7 +196,7 @@ fn settle(i: Input, reads: &mut Reads) -> Step<Decision> {
     let second = window(reads, Counterparty, i.reward_counterparty, prior, i.now)?;
     match reads.next() {
         None => return Err(ChargeFinalWork),
-        Some(Read::FinalWork) => {}
+        Some(Read::FinalWork {}) => {}
         _ => return Err(InvalidPrefix),
     }
     Ok(Settle {
@@ -226,6 +232,7 @@ mod tests {
     fn input() -> Input {
         Input {
             now: 30,
+            success: true,
             transfer: 10,
             tax: 2,
             reward_creator: 0,
@@ -280,7 +287,7 @@ mod tests {
             Compared { equal: false },
             other(Some(-14)),
             Treasury { value: 0 },
-            FinalWork,
+            FinalWork {},
         ]);
         assert_eq!(decide(i), Settle {
             creator: Writes { balance: Some(5), reputation: None, window: None },
@@ -304,7 +311,7 @@ mod tests {
                 party: Creator,
                 value: super::Window { started_at: Some(10), awarded: i64::MAX },
             },
-            FinalWork,
+            FinalWork {},
         ]);
         assert_eq!(decide(i), Settle {
             creator: Writes {
@@ -346,5 +353,25 @@ mod tests {
         let mut i = input();
         i.reads.push(Treasury { value: 8 });
         assert_eq!(decide(i), InvalidPrefix);
+    }
+
+    #[test]
+    fn recorded_failure_is_rejected_after_service_and_before_transfer() {
+        let check = |service| {
+            let mut i = input();
+            i.success = false;
+            i.transfer = 0;
+            i.reads[0] = Contract { found: true, accepted: true, service };
+            i.reads.truncate(2);
+            decide(i)
+        };
+        assert_eq!(check(true), ServiceUnavailable);
+        assert_eq!(check(false), SuccessRequired);
+    }
+
+    #[test]
+    fn reject_extra_fields_on_work_receipts() {
+        let bad = serde_json::json!({"kind":"final_work","amount":1});
+        assert!(serde_json::from_value::<super::Read>(bad).is_err());
     }
 }
