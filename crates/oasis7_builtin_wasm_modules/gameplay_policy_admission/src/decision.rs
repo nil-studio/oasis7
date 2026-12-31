@@ -53,7 +53,7 @@ pub enum Decision {
 }
 
 pub fn decide(input: Input) -> Decision {
-    use Decision::*;
+    use self::Decision::*;
     match input {
         Input::Operator { exists: false } => MissingOperator,
         Input::Operator { exists: true } => ReadProposal,
