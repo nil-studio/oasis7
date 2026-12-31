@@ -86,6 +86,31 @@ impl<'a> Candidate<'a> {
     }
 }
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+impl<'a> crate::domains::SystemDecision for Candidate<'a> {
+    const MODULE: &'static str = MODULE_ID;
+    const VERSION: &'static str = self::VERSION;
+    const ORIGIN: &'static str = "contract-expiry";
+    type Input = ExpiryInput;
+    type Output = Option<Expiry<'a>>;
+
+    fn time(&self) -> u64 {
+        self.now
+    }
+
+    fn input(&self) -> Self::Input {
+        Candidate::input(self)
+    }
+
+    fn accept(self, output: &ModuleOutput) -> Option<Self::Output> {
+        self.consume(output).ok()
+    }
+}
+
 pub(crate) struct Expiry<'a> {
     row: &'a EconomicContractState,
     creator_reputation_delta: i64,

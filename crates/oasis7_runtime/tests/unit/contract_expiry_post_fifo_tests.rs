@@ -284,13 +284,15 @@ fn exercise(tail: Tail, sealed: bool) {
                     attempts += 1;
                     let candidate = Candidate::new(row, now);
                     req.limits.max_gas = if cut == Some(attempts) { 100 } else { fuel };
-                    req.input = decision_guest::encode(
-                        &req,
-                        VERSION,
-                        "contract-expiry",
-                        now,
-                        &candidate.input(),
-                    );
+                    if !sealed {
+                        req.input = decision_guest::encode(
+                            &req,
+                            VERSION,
+                            "contract-expiry",
+                            now,
+                            &candidate.input(),
+                        );
+                    }
                     let used = memory.used();
                     let outcome = match file {
                         #[cfg(all(
@@ -304,8 +306,20 @@ fn exercise(tail: Tail, sealed: bool) {
                             let mut worker = raw_worker(file, &stop);
                             worker.limits.max_request_bytes = 2 << 20;
                             worker.limits.wall_time_ms = 30_000;
+                            // An independent wire oracle only. The dispatched
+                            // input is prepared inside the paid batch.
+                            let expected = decision_guest::encode(
+                                &req,
+                                VERSION,
+                                "contract-expiry",
+                                now,
+                                &candidate.input(),
+                            );
+                            let expected_size = expected.len() as u64;
+                            drop(expected);
                             let result = batch.as_mut().unwrap().call(
                                 &req,
+                                candidate,
                                 worker,
                                 oasis7_wasm_abi::CanonicalCborWorkV1 {
                                     visits_remaining: 64_000_000,
@@ -313,10 +327,6 @@ fn exercise(tail: Tail, sealed: bool) {
                                     max_depth: 32,
                                     max_map_keys: 256,
                                     max_key_bytes: 256,
-                                },
-                                |output| {
-                                    assert!(memory.used() > used);
-                                    candidate.consume(output).ok()
                                 },
                             );
                             let (decision, usage) = match result {
@@ -333,7 +343,8 @@ fn exercise(tail: Tail, sealed: bool) {
                             };
                             assert_eq!(memory.used(), used);
                             assert_eq!(usage.calls, 1);
-                            assert_eq!(usage.input_bytes, req.input.len() as u64);
+                            assert!(req.input.is_empty());
+                            assert_eq!(usage.input_bytes, expected_size);
                             assert!((1..fuel).contains(&usage.fuel));
                             assert!(usage.output_bytes > 0);
                             assert!(usage.request_bytes > req.wasm_bytes.len() as u64);
