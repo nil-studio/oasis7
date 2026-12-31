@@ -142,6 +142,52 @@ fn decision_cases() -> BTreeMap<String, Case> {
         }
     };
     register(json!([
+        ["organization.alliance_admission", {
+            "action": {
+                "kind": "row",
+                "scan": "joiner",
+                "actor": "member",
+                "current": " member"
+            },
+            "expected": {
+                "kind": "read_next"
+            }
+        }],
+        ["economic.contract_admission", {
+            "action": {
+                "balance": {
+                    "transfer": 120,
+                    "stake": 6,
+                    "rate": {
+                        "electricity": {
+                            "tax_bps": 9500,
+                            "fee_bps": 800
+                        }
+                    },
+                    "available": 240
+                }
+            },
+            "expected": {
+                "kind": "read_creator_window",
+                "tax": 120,
+                "base": 6
+            }
+        }],
+        ["logistics.route_registration", {
+            "action": {
+                "kind": "terms",
+                "raw_kind": "　ÄORE  Fe ",
+                "distance_km": 10000,
+                "capacity_units": 1,
+                "tariff_electricity_per_unit": 0
+            },
+            "expected": {
+                "kind": "hash_route",
+                "normalized_kind": "Äore  fe"
+            }
+        }]
+    ]));
+    register(json!([
         ["industrial.profile_validation", {
             "action": {
                 "kind": "factory",
