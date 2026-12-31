@@ -707,6 +707,14 @@ fn validate_non_empty_field(value: &str, field_name: &str) -> Result<(), WorldEr
             reason: format!("storage challenge field {} cannot be empty", field_name),
         });
     }
+    if value != value.trim() || value.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "storage challenge field {} cannot contain leading/trailing whitespace or control characters",
+                field_name
+            ),
+        });
+    }
     Ok(())
 }
 

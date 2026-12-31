@@ -283,6 +283,14 @@ fn validate_non_empty(value: &str, field: &str) -> Result<(), WorldError> {
             reason: format!("probe field {} cannot be empty", field),
         });
     }
+    if value != value.trim() || value.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!(
+                "probe field {} cannot contain leading/trailing whitespace or control characters",
+                field
+            ),
+        });
+    }
     Ok(())
 }
 

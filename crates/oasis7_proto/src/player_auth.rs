@@ -1,6 +1,6 @@
 //! Pure signed player-request contracts shared by clients and Runtime admission.
 use crate::viewer::{AgentChatRequest, GameplayActionRequest, PlayerAuthProof, PlayerAuthScheme};
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::Serialize;
 const VIEWER_PLAYER_AUTH_PAYLOAD_VERSION: u8 = 1;
 pub const VIEWER_PLAYER_AUTH_SIGNATURE_V1_PREFIX: &str = "awviewauth:v1:";

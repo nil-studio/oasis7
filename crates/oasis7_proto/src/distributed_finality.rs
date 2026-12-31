@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 use crate::distributed::WorldHeadProofV1;
@@ -797,9 +797,12 @@ pub(crate) fn verify_ed25519_signature(
         decode_hex_array::<64>(signature_hex, format!("{label} signature").as_str())?;
     let verifying_key = VerifyingKey::from_bytes(&public_key_bytes)
         .map_err(|err| format!("{label} public key invalid: {err}"))?;
+    if verifying_key.is_weak() {
+        return Err(format!("{label} public key is weak"));
+    }
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
-        .verify(payload, &signature)
+        .verify_strict(payload, &signature)
         .map_err(|err| format!("{label} verification failed: {err}"))
 }
 

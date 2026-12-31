@@ -291,13 +291,16 @@ impl<'a, A: CapabilityCanonicalWorkV1> Phase<'a, A> {
                 return self.fail_with(512, || format!("parse auth public key failed: {error}"));
             }
         };
+        if key.is_weak() {
+            return self.fail("auth public key is weak");
+        }
         self.source
             .charge_work(
                 1 + (payload.len() as u64).div_ceil(128),
                 payload.len() as u64 + 96,
             )
             .map_err(PlayerAuthWorkErrorV1::Work)?;
-        match key.verify(payload, &Signature::from_bytes(signature)) {
+        match key.verify_strict(payload, &Signature::from_bytes(signature)) {
             Ok(()) => Ok(()),
             Err(error) => self.fail_with(512, || format!("verify auth signature failed: {error}")),
         }

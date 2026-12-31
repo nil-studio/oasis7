@@ -271,8 +271,11 @@ impl BorrowedSessionDelegationCert<'_> {
 }
 
 fn verify(key: [u8; 32], bytes: &[u8], signature: [u8; 64]) -> Result<(), WireError> {
-    VerifyingKey::from_bytes(&key)
-        .map_err(|_| WireError::Signature)?
+    let verifying_key = VerifyingKey::from_bytes(&key).map_err(|_| WireError::Signature)?;
+    if verifying_key.is_weak() {
+        return Err(WireError::Signature);
+    }
+    verifying_key
         .verify_strict(bytes, &Signature::from_bytes(&signature))
         .map_err(|_| WireError::Signature)
 }
