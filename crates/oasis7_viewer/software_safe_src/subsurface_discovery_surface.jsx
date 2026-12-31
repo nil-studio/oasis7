@@ -111,14 +111,13 @@ export function SubsurfaceDiscoverySurface(props) {
   };
   const surveyKey = (agentId, siteId) => `${agentId}::${siteId}`;
 
-  let lastScopeKey;
+  let lastWorldId;
   createEffect(() => {
     const worldId = String(props.core?.state?.worldId ?? snapshot()?.world_id ?? "");
-    const nextScopeKey = `${worldId}::${resolveActiveAgentId()}`;
-    if (lastScopeKey !== undefined && nextScopeKey !== lastScopeKey) {
+    if (lastWorldId !== undefined && worldId !== lastWorldId) {
       surveyStore.resetScope();
     }
-    lastScopeKey = nextScopeKey;
+    lastWorldId = worldId;
   });
 
   const handleDispatchSurvey = async (siteId) => {

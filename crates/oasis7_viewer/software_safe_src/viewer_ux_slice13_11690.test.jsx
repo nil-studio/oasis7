@@ -155,7 +155,6 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     const f2 = buildFirstSessionFixture({ canTransfer: true });
     const scheduleBtn = await screen.findByRole("button", { name: "Review one-batch authority and full quote" });
 
-    // Stage draft via Review material transfer -> focuses draft heading & Cancel clears draft + consent
     fireEvent.click(screen.getByRole("button", { name: "Review material transfer" }));
     const draftHeading = await screen.findByTestId("first-session-draft-heading");
     await waitFor(() => expect(document.activeElement).toBe(draftHeading));
@@ -168,7 +167,6 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     fireEvent.click(screen.getByTestId("first-session-draft-cancel"));
     expect(screen.queryByTestId("first-session-draft-heading")).toBeNull();
 
-    // Busy aria-busy during async quote fetch + staged preview focus & Cancel
     f2.driver.preview.mockImplementationOnce(
       () => new Promise((resolve) => {
         resolvePreview = resolve;
@@ -231,7 +229,6 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     expect(rootDetails).not.toHaveAttribute("aria-live");
     expect(container.querySelector("[data-world-feed-summary-status]")).toHaveAttribute("aria-live", "polite");
 
-    // Select crisis filter (0 matching events), then drop total events to 1 -> filter bar stays visible + reset pill works
     fireEvent.click(container.querySelector('[data-world-feed-filter="crisis"]'));
     fireEvent.click(screen.getByTestId("world-feed-order-toggle"));
     setFeed({
@@ -245,7 +242,6 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     fireEvent.click(resetBtn);
     expect(container.querySelectorAll("[data-world-feed-event]")).toHaveLength(1);
 
-    // Re-activate filter + newestFirst, then switch worldId -> resets to all & oldest-first
     setFeed({
       status: "ready",
       worldId: "world-alpha",
@@ -270,7 +266,7 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     expect(screen.getByTestId("world-feed-order-toggle")).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("V23: ignores non-agent selectedId, scopes ARIA live/busy/describedby to survey button & receipt/error, and resets scope on world/agent switch", async () => {
+  it("V23: ignores non-agent selectedId, preserves per-agent survey locks across agent switches, scopes ARIA live/busy/describedby, and resets on worldId change", async () => {
     const calls = [];
     let resolveSurvey;
     const [coreState, setCoreState] = createSignal({
@@ -306,8 +302,31 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     const surveyBtn = container.querySelector('[data-subsurface-survey-btn="site.alpha"]');
     fireEvent.click(surveyBtn);
     await waitFor(() => expect(surveyBtn).toHaveAttribute("aria-busy", "true"));
-    // Because selectedKind === "location", active agent falls back to first model agent ("agent-rover-1"), NOT "loc-not-an-agent"
     expect(calls[0][0]).toBe("agent-rover-1");
+
+    // Switch to agent-rover-2 while agent-rover-1 is pending -> agent-rover-2 is unlocked & clean
+    setCoreState({
+      ...coreState(),
+      selectedKind: "agent",
+      selectedId: "agent-rover-2",
+    });
+    await waitFor(() => {
+      expect(surveyBtn).toBeEnabled();
+      expect(surveyBtn).not.toHaveAttribute("aria-busy");
+    });
+
+    // Switch back to agent-rover-1 -> pending lock is preserved (no duplicate dispatch allowed)
+    setCoreState({
+      ...coreState(),
+      selectedKind: "agent",
+      selectedId: "agent-rover-1",
+    });
+    await waitFor(() => {
+      expect(surveyBtn).toBeDisabled();
+      expect(surveyBtn).toHaveAttribute("aria-busy", "true");
+    });
+    fireEvent.click(surveyBtn);
+    expect(calls).toHaveLength(1);
 
     resolveSurvey({ ok: true });
     await waitFor(() => expect(surveyBtn).not.toHaveAttribute("aria-busy"));
@@ -327,18 +346,27 @@ describe("Slice UX-13 (Issue #11690): V19-V24 First-Factory Workspace, World Fee
     });
   });
 
-  it("V24: enforces >= 44px coarse/mobile touch targets across collapse, subsurface, world-feed filter, and dilemma stage pills within <= 1200 line budgets", () => {
+  it("V24: enforces >= 44px coarse/mobile touch targets in cascade order after base declarations within soft-ratchet line budgets", () => {
     const viewerDir = path.resolve(import.meta.dirname, "..");
+    const baseCss = fs.readFileSync(path.join(viewerDir, "viewer_base.css"), "utf8");
+    expect(baseCss.indexOf('./viewer_base_tokens.css')).toBeLessThan(baseCss.indexOf('./viewer_base_layout.css'));
+
+    const layoutCss = fs.readFileSync(path.join(viewerDir, "viewer_base_layout.css"), "utf8");
+    const basePillIdx = layoutCss.indexOf(".dilemma-stage-pill {");
+    const touchOverrideIdx = layoutCss.indexOf("@media (max-width: 640px), (pointer: coarse) { .dilemma-stage-pill { min-height: 44px;");
+    expect(basePillIdx).toBeGreaterThanOrEqual(0);
+    expect(touchOverrideIdx).toBeGreaterThan(basePillIdx);
+
     const checks = [
-      ["viewer_terminal_shell_base.css", ".world-feed__collapse-btn, .subsurface-action-btn { min-height: 44px;"],
-      ["viewer_terminal_shell_panels.css", ".world-feed__filter-pill { min-height: 44px;"],
-      ["viewer_base_tokens.css", ".dilemma-stage-pill { min-height: 44px;"],
+      ["viewer_terminal_shell_base.css", ".world-feed__collapse-btn, .subsurface-action-btn { min-height: 44px;", 1169],
+      ["viewer_terminal_shell_panels.css", ".world-feed__filter-pill { min-height: 44px;", 1185],
+      ["viewer_base_layout.css", ".dilemma-stage-pill { min-height: 44px;", 1181],
     ];
-    for (const [filename, expectedRule] of checks) {
+    for (const [filename, expectedRule, maxLines] of checks) {
       const content = fs.readFileSync(path.join(viewerDir, filename), "utf8");
       const lineCount = content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
       expect(content).toContain(expectedRule);
-      expect(lineCount).toBeLessThanOrEqual(1200);
+      expect(lineCount).toBeLessThanOrEqual(maxLines);
     }
   });
 });
