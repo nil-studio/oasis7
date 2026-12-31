@@ -417,6 +417,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/mining_power_progression.rs",
     ),
     (
+        "organization.estate_settlement",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs",
+    ),
+    (
+        "agent.micro_depot",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
+        "economic.contract_settlement",
+        "0.1.0",
+        "contracts",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_settlement.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
