@@ -487,6 +487,8 @@ fn exercise(tail: Tail, sealed: bool) {
     );
 }
 
+type HotResult<T> = std::result::Result<T, WorldError>;
+
 struct HotGuest<'a> {
     executor: &'a mut WasmExecutor,
     request: &'a mut ModuleCallRequest,
@@ -494,14 +496,14 @@ struct HotGuest<'a> {
 }
 
 impl Source for HotGuest<'_> {
-    fn decide<'a>(&mut self, row: Candidate<'a>) -> Result<Option<Expiry<'a>>, WorldError> {
+    fn decide<'a>(&mut self, row: Candidate<'a>) -> HotResult<Option<Expiry<'a>>> {
         self.calls += 1;
         let result = invoke(self.executor, self.request, &row);
         let output = result.map_err(|_| WorldError::JournalMismatch)?;
         row.consume(&output).map_err(|_| WorldError::JournalMismatch)
     }
 
-    fn finish(self) -> Result<(), WorldError> {
+    fn finish(self) -> HotResult<()> {
         assert_eq!(self.calls, 4);
         Ok(())
     }
@@ -516,7 +518,7 @@ struct Probe {
 }
 
 impl Source for Probe {
-    fn decide<'a>(&mut self, row: Candidate<'a>) -> Result<Option<Expiry<'a>>, WorldError> {
+    fn decide<'a>(&mut self, row: Candidate<'a>) -> HotResult<Option<Expiry<'a>>> {
         self.calls += 1;
         if self.fail_on == Some(self.calls) {
             return Err(WorldError::JournalMismatch);
@@ -538,7 +540,7 @@ impl Source for Probe {
         row.consume(&output).map_err(|_| WorldError::JournalMismatch)
     }
 
-    fn finish(self) -> Result<(), WorldError> {
+    fn finish(self) -> HotResult<()> {
         assert!(self.fail_on.is_none());
         if self.close {
             Ok(())
