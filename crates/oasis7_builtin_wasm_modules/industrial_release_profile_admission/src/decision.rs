@@ -48,7 +48,7 @@ pub enum Decision {
 }
 
 pub fn decide(input: Input) -> Decision {
-    use Decision::*;
+    use self::Decision::*;
     let mut reads = input.reads.into_iter();
     let finish = |decision, rest: &mut std::vec::IntoIter<Read>| {
         if rest.next().is_some() {
@@ -92,7 +92,7 @@ pub fn decide(input: Input) -> Decision {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decision::*, Family::*, *};
+    use super::{Decision, Decision::*, Family::*, Input, decide};
     use serde_json::{Value, json};
 
     fn check(products: u64, recipes: u64, factories: u64, reads: Value) -> Decision {
