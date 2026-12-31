@@ -91,6 +91,8 @@ pub enum Decision {
     InsertSite,
     InsertFactory,
     ValidateExactSlot,
+    // Read the supplier ledger once, even for an empty materials map.
+    OpenLedger,
     NextMaterial,
     ReadStock { required: i64 },
     Admit,
@@ -180,7 +182,7 @@ pub fn decide(input: Input) -> Decision {
         Input::Supplier { total, electricity } => match electricity {
             None => SupplierMissing,
             Some(value) if value < total => SupplierPowerInsufficient,
-            Some(_) => NextMaterial,
+            Some(_) => OpenLedger,
         },
         Input::Material { slots, amount } => {
             if !(1..=128).contains(&slots) {
@@ -290,10 +292,15 @@ mod tests {
 
     #[test]
     fn power_then_materials_use_inclusive_balances_and_missing_stock_is_zero() {
-        let power = |electricity| decide(Input::Supplier { total: 3, electricity });
+        let power = |electricity| {
+            decide(Input::Supplier {
+                total: 3,
+                electricity,
+            })
+        };
         assert_eq!(power(None), SupplierMissing);
         assert_eq!(power(Some(2)), SupplierPowerInsufficient);
-        assert_eq!(power(Some(3)), NextMaterial);
+        assert_eq!(power(Some(3)), OpenLedger);
         let cost = |amount| decide(Input::Material { slots: 128, amount });
         assert_eq!(cost(i64::MAX), MaterialOverflow);
         assert_eq!(cost(2), ReadStock { required: 256 });
