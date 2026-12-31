@@ -26,7 +26,7 @@ LAUNCHER_OPTIONS = (
 )
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
-    'oasis7_chain_runtime': ('oasis7_chain_runtime', {'wasmtime'}),
+    'oasis7_chain_runtime': ('oasis7_chain_entry', {'wasmtime'}),
     'oasis7_game_launcher': ('oasis7_launcher_backend', set()),
 }
 

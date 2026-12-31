@@ -542,7 +542,7 @@ run_cargo() {
             executables = {}
             artifacts = {}
             packages = {
-                'oasis7_chain_runtime': ('oasis7_chain_runtime', ['default', 'node-libp2p', 'wasmtime']),
+                'oasis7_chain_runtime': ('oasis7_chain_entry', ['default', 'node-libp2p', 'wasmtime']),
                 'oasis7_game_launcher': ('oasis7_launcher_backend', ['default']),
             }
 

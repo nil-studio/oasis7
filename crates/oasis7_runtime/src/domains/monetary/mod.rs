@@ -467,6 +467,10 @@ impl SubsystemDelta for MonetaryDomainDelta {
 }
 
 #[cfg(test)]
+mod cognition_lease_tests;
+#[cfg(test)]
+mod publication_and_catalog_tests;
+#[cfg(test)]
 mod tests;
 
 impl crate::World {
