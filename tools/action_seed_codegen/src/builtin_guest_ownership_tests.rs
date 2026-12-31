@@ -417,6 +417,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/mining_power_progression.rs",
     ),
     (
+        "organization.estate_settlement",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs",
+    ),
+    (
+        "agent.micro_depot",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
+        "economic.contract_settlement",
+        "0.1.0",
+        "contracts",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_settlement.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
@@ -493,6 +511,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "starter_claims",
         "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "currency.policy_schedule",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/monetary_policy.rs",
+    ),
+    (
+        "emergency.supply_evidence",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_types.rs",
+    ),
+    (
+        "industrial.release_profile_admission",
+        "0.1.0",
+        "profiles",
+        "crates/oasis7_runtime/src/world/module_actions/release_support.rs",
     ),
     (
         "logistics.dispatch",
