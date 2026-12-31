@@ -73,6 +73,8 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         bucket_id: "funder_seed".to_string(),
         beneficiary: funder_acct.clone(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world.submit_action(Action::ClaimStarterOc {
         agent_id: "starter-agent".to_string(),
@@ -95,6 +97,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     });
     world
         .step()
@@ -175,6 +178,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     };
     let transfer_proof = sign_main_token_runtime_action_auth_with_context(
         &transfer_out,
@@ -266,11 +270,15 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
         bucket_id: "owner_seed".to_string(),
         beneficiary: owner_acct.clone(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world.submit_action(Action::ClaimMainTokenVesting {
         bucket_id: "attacker_seed".to_string(),
         beneficiary: attacker_acct.clone(),
         nonce: 1,
+        priority_tip: None,
+        max_fee: None,
     });
     world
         .step()
@@ -416,6 +424,7 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
             fee_asset_id: None,
             application_payload_hash: None,
             client_request_id: None,
+            priority_tip: None,
         };
         let (ev, delta) = evaluate_monetary(read, 99, &bad_action, None).unwrap();
         assert!(delta.is_none(), "bad recipient {bad_to} must be rejected");

@@ -118,6 +118,10 @@
       "value": "request-sentinel"
     },
     {
+      "op": "skip_field",
+      "name": "priority_tip"
+    },
+    {
       "op": "struct_end"
     },
     {

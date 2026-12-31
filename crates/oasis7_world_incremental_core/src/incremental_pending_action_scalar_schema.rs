@@ -165,8 +165,6 @@ schema! {
         RevokeDataAccess { owner_agent_id, grantee_agent_id } = 38,
         RedeemPower { node_id, target_agent_id, redeem_credits, nonce } = 39,
         RedeemPowerSigned { node_id, target_agent_id, redeem_credits, nonce, signer_node_id, signature } = 40,
-        ClaimMainTokenVesting { bucket_id, beneficiary, nonce } = 43,
-        TransferMainToken { from_account_id, to_account_id, amount, nonce, asset_id, memo, chain_id, network_id, tx_version, tx_type, valid_until_unix_ms, max_fee, fee_asset_id, application_payload_hash, client_request_id } = 44,
         ApplyMainTokenEpochIssuance { epoch_index, actual_stake_ratio_bps } = 45,
         SettleMainTokenFee { fee_kind, amount } = 46,
         TopUpRestrictedStarterClaimLiveopsPool { controller_account_id, top_up_id, amount } = 49,
@@ -199,9 +197,17 @@ schema! {
         ScheduleRecipeWithModule { requester_agent_id, factory_id, recipe_id, module_id, desired_batches, deterministic_seed } = 84,
     }
     historical_restore_only {
+        43 => ClaimMainTokenVesting {
+            required { bucket_id, beneficiary, nonce }
+            default_none { priority_tip, max_fee }
+        },
+        44 => TransferMainToken {
+            required { from_account_id, to_account_id, amount, nonce, asset_id, memo, chain_id, network_id, tx_version, tx_type, valid_until_unix_ms, max_fee, fee_asset_id, application_payload_hash, client_request_id }
+            default_none { priority_tip }
+        },
         52 => ClaimAgent {
             required { claimer_agent_id, target_agent_id }
-            default_none { owner_account_id, chain_id, nonce, public_key, signature }
+            default_none { owner_account_id, chain_id, nonce, public_key, signature, max_fee }
         },
         54 => ReleaseAgentClaim {
             required { claimer_agent_id, target_agent_id }
@@ -305,6 +311,7 @@ mod tests {
                         nonce: None,
                         public_key: None,
                         signature: None,
+                        max_fee: None,
                     } if claimer_agent_id == "claimer-1" && target_agent_id == "target-1"
                 ));
             }

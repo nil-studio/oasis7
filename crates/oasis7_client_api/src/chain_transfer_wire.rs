@@ -248,6 +248,12 @@ pub struct ChainTransferSubmitRequest {
     pub application_payload_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_request_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "main_token_wire_amount::option"
+    )]
+    pub priority_tip: Option<MainTokenWireAmount>,
     pub public_key: String,
     pub signature: String,
 }
@@ -277,6 +283,7 @@ impl ChainTransferSubmitRequest {
             fee_asset_id: None,
             application_payload_hash: None,
             client_request_id: None,
+            priority_tip: None,
             public_key: public_key.into(),
             signature: signature.into(),
         }

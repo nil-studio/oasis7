@@ -31,6 +31,7 @@ fn missing_chain_id_transfer() -> MainTokenTransfer {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn v2_transfer() -> MainTokenTransfer {
         fee_asset_id: Some("main_token".into()),
         application_payload_hash: Some("sha256:payload-alpha".into()),
         client_request_id: Some("client-alpha".into()),
+        priority_tip: None,
     }
 }
 

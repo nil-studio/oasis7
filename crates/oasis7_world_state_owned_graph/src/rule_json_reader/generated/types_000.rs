@@ -231,6 +231,8 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     bucket_id:("bucket_id",String,required,required),
     beneficiary:("beneficiary",String,required,required),
     nonce:("nonce",u64,required,required),
+    priority_tip:("priority_tip",Option<u128>,default,default),
+    max_fee:("max_fee",Option<u128>,default,default),
 },
 "TransferMainToken"=>TransferMainToken{
     from_account_id:("from_account_id",String,required,required),
@@ -248,6 +250,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     fee_asset_id:("fee_asset_id",Option<String>,default,default),
     application_payload_hash:("application_payload_hash",Option<String>,default,default),
     client_request_id:("client_request_id",Option<String>,default,default),
+    priority_tip:("priority_tip",Option<u128>,default,default),
 },
 "ApplyMainTokenEpochIssuance"=>ApplyMainTokenEpochIssuance{
     epoch_index:("epoch_index",u64,required,required),
@@ -292,6 +295,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     nonce:("nonce",Option<u64>,default,default),
     public_key:("public_key",Option<String>,default,default),
     signature:("signature",Option<String>,default,default),
+    max_fee:("max_fee",Option<u128>,default,default),
 },
 "ClaimStarterOc"=>ClaimStarterOc{
     agent_id:("agent_id",String,required,required),
@@ -555,6 +559,8 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     amount:("amount",u128,required,required),
     nonce:("nonce",u64,required,required),
     memo:("memo",Option<String>,default,default),
+    priority_tip:("priority_tip",Option<u128>,default,default),
+    max_fee:("max_fee",Option<u128>,default,default),
 },
 });
 

@@ -172,7 +172,6 @@ impl World {
         artifact: LocalTestProviderModuleArtifact,
     ) -> Result<LocalTestProviderProvisioning, WorldError> {
         validate_local_test_config(self, &config, &artifact)?;
-
         let mut staged = self.clone();
         let persistence_dir = staged.persistence_dir.borrow().clone();
         *staged.persistence_dir.borrow_mut() = None;
@@ -228,7 +227,6 @@ impl World {
                 "local main-token funding requires a pristine token ledger",
             ));
         }
-
         let acct = Self::local_test_provider_main_token_account_id(&config.agent_id);
         let mut staged = self.clone();
         staged.set_main_token_config(MainTokenConfig {
@@ -245,11 +243,12 @@ impl World {
                 start_epoch: 0,
             }],
         })?;
-        staged.apply_local_test_main_token_action(Action::ClaimMainTokenVesting {
-            bucket_id: LOCAL_W3_STARTER_VESTING_BUCKET.to_string(),
-            beneficiary: acct,
-            nonce: LOCAL_W3_STARTER_CLAIM_NONCE,
-        })?;
+        let claim_act = oasis7_client_api::build_claim_main_token_vesting_action(
+            LOCAL_W3_STARTER_VESTING_BUCKET,
+            acct,
+            LOCAL_W3_STARTER_CLAIM_NONCE,
+        );
+        staged.apply_local_test_main_token_action(claim_act)?;
         *self = staged;
         Ok(())
     }
@@ -402,7 +401,6 @@ impl World {
                 }
             }
         };
-
         let wasm_hash = super::super::util::sha256_hex(&artifact.wasm_bytes);
         self.register_module_artifact(wasm_hash.clone(), &artifact.wasm_bytes)?;
         let module_manifest = local_test_provider_manifest(
