@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { localizeAuthSurfaceReason } from "./viewer_auth_notice_i18n.js";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatDeferredDossier, AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
@@ -265,13 +265,28 @@ export function InteractionPanel(props) {
   const selectedAgentStatus = () => describeAgentSessionStatus(agentId(), locale());
   const canControlSelectedAgent = () => selectedAgentStatus().isCurrentSessionAgent;
   const selectedAgentControlReason = () => selectedAgentStatus().detail;
-  const promptFeedback = () => {
+  const matchesSelectedAgentFeedback = (feedback) => {
+    if (!feedback) return false;
+    const fbAgent = normalizedId(feedback.agentId || feedback.targetAgentId || feedback.agent_id);
+    if (!fbAgent) return true;
+    const curAgent = normalizedId(agentId());
+    return Boolean(curAgent) && fbAgent === curAgent;
+  };
+  const rawPromptFeedback = () => {
     revision();
     return core.snapshotSemanticFeedback(core.state.lastPromptFeedback);
   };
-  const chatFeedback = () => {
+  const rawChatFeedback = () => {
     revision();
     return core.snapshotSemanticFeedback(core.state.lastChatFeedback);
+  };
+  const promptFeedback = () => {
+    const fb = rawPromptFeedback();
+    return matchesSelectedAgentFeedback(fb) ? fb : null;
+  };
+  const chatFeedback = () => {
+    const fb = rawChatFeedback();
+    return matchesSelectedAgentFeedback(fb) ? fb : null;
   };
   const promptFeedbackDisplay = () => core.describeSemanticFeedback(promptFeedback(), locale());
   const chatFeedbackDisplay = () => core.describeSemanticFeedback(chatFeedback(), locale());
@@ -280,8 +295,8 @@ export function InteractionPanel(props) {
     if (!selectedId) {
       return null;
     }
-    return [chatFeedback(), promptFeedback()]
-      .find((feedback) => normalizedId(feedback?.agentId || feedback?.agent_id) === selectedId) || null;
+    return [rawChatFeedback(), rawPromptFeedback()]
+      .find((feedback) => normalizedId(feedback?.agentId || feedback?.targetAgentId || feedback?.agent_id) === selectedId) || null;
   };
   const promptVersionState = () => core.describePromptVersionState(promptFeedback(), locale());
   const chatHistory = () => {
@@ -291,9 +306,13 @@ export function InteractionPanel(props) {
       .slice(0, 12);
   };
   const promptControlsEnabled = () => promptCapability().enabled && canControlSelectedAgent();
+  const isChatInFlight = () => {
+    revision();
+    return Boolean(core.isAgentChatInFlight());
+  };
   const chatControlsEnabled = () => {
     revision();
-    return chatCapability().enabled && canControlSelectedAgent() && !core.isAgentChatInFlight();
+    return chatCapability().enabled && canControlSelectedAgent() && !isChatInFlight();
   };
   const commandStarterOcAction = () => starterOcAction(gameplaySummary());
   const starterOcGateOpen = () => shouldShowStarterOcRequiredGate(gameplaySummary());
@@ -317,24 +336,18 @@ export function InteractionPanel(props) {
     promptOverridesVisible()
       ? tr(
           locale(),
-          "高级提示词设置已展开；你可以继续做预览、应用、回滚，页面也会显示最近一次反馈。",
-          "Advanced prompt settings are expanded; preview/apply/rollback and the latest prompt feedback are visible.",
+          "提示词覆盖已展开，可预览、应用或回滚版本。",
+          "Prompt Overrides are expanded for preview, apply, and rollback.",
         )
       : tr(
           locale(),
-          "提示词覆盖默认收起，避免把高阶参数控件堆在主对话入口；按需展开后可做预览、应用与版本回滚。",
-          "Prompt Overrides stay folded by default so operator parameters do not crowd primary chat; expand on demand to preview, apply, or roll back versions.",
+          "按需展开可预览、应用或回滚提示词版本。",
+          "Expand on demand to preview, apply, or roll back prompt versions.",
         );
   const promptSettingsButtonLabel = () =>
     promptOverridesVisible()
       ? tr(locale(), "收起提示词覆盖", "Hide Prompt Overrides")
       : tr(locale(), "显示提示词覆盖", "Show Prompt Overrides");
-  const playerSessionReadyCopy = () =>
-    tr(
-      locale(),
-      "当前 Agent 已绑定到你的本地玩家会话。可以直接发送第一条聊天指令；提示词和资产治理能力先收在后置区域。",
-      "This Agent is bound to your local player session. Send the first chat command here; prompt and asset/governance controls stay in the deferred area.",
-    );
   const commandBoundaryCopy = () =>
     canControlSelectedAgent()
       ? localizeAuthSurfaceReason(chatCapability().reason, locale(), chatCapability().code)
@@ -350,14 +363,33 @@ export function InteractionPanel(props) {
       && (feedback?.response?.value_visibility === "hidden" || !!String(feedback?.response?.next_step || "").trim());
   };
   const [draftRevision, setDraftRevision] = createSignal(0);
+  const [localSendError, setLocalSendError] = createSignal("");
+  createEffect(() => {
+    agentId();
+    setLocalSendError("");
+  });
   const chatDraftMessage = () => {
     revision();
     draftRevision();
     return String(core.state.chatDraft.message || "");
   };
+  const canSendChat = () => chatControlsEnabled() && chatDraftMessage().trim().length > 0;
   const updateChatDraft = (nextText) => {
+    if (localSendError()) setLocalSendError("");
     core.updateChatDraftIntent({ message: nextText });
     setDraftRevision((n) => n + 1);
+  };
+  const submitInteractionChat = () => {
+    const text = chatDraftMessage();
+    if (!text.trim()) {
+      setLocalSendError(tr(locale(), "请先输入聊天指令后再发送。", "Enter a chat command before sending."));
+      return;
+    }
+    setLocalSendError("");
+    const res = core.sendAgentChat(agentId(), core.state.chatDraft.message);
+    if (res && res.ok === false && res.reason) {
+      setLocalSendError(String(res.reason));
+    }
   };
   const quickChatPrompts = () => [
     {
@@ -563,6 +595,7 @@ export function InteractionPanel(props) {
           {(action) => (
             <div class="toolbar">
               <button
+                type="button"
                 class={gameplayActionButtonClass(action())}
                 aria-busy={gameplayActionButtonBusyAttrs(action())}
                 disabled={gameplayActionButtonDisabled(action(), gameplaySummary(), locale())}
@@ -605,23 +638,37 @@ export function InteractionPanel(props) {
               rows="2"
               placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
               disabled={!chatControlsEnabled()}
+              aria-invalid={localSendError() ? "true" : undefined}
+              aria-describedby={localSendError() ? "interaction-chat-send-error" : undefined}
               aria-keyshortcuts="Control+Enter Meta+Enter"
               value={chatDraftMessage()}
               onInput={(event) => updateChatDraft(event.currentTarget.value)}
               onKeyDown={(event) => handleAgentChatComposerKeyDown(event, {
-                enabled: chatControlsEnabled(),
-                onSubmit: () => core.sendAgentChat(agentId(), core.state.chatDraft.message),
+                enabled: canSendChat(),
+                onSubmit: submitInteractionChat,
               })}
             />
           </div>
+          <Show when={localSendError()}>
+            <div id="interaction-chat-send-error" role="alert" class="feedback-detail" data-testid="interaction-chat-send-error">
+              {localSendError()}
+            </div>
+          </Show>
           <div class="toolbar chat-submit-toolbar">
             <button
+              type="button"
               data-chat-send="1"
-              disabled={!chatControlsEnabled()}
-              onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
+              aria-busy={isChatInFlight() ? "true" : undefined}
+              disabled={!canSendChat()}
+              onClick={submitInteractionChat}
             >
               {tr(locale(), "发送聊天", "Send Chat")}
             </button>
+            <Show when={isChatInFlight()}>
+              <span class="badge badge--accent" role="status" data-testid="agent-chat-inflight-status">
+                {tr(locale(), "发送中…", "Sending…")}
+              </span>
+            </Show>
             <Show when={chatControlsEnabled() && chatDraftMessage().trim().length > 0}>
               <button
                 type="button"

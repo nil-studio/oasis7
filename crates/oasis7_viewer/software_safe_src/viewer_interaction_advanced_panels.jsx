@@ -115,9 +115,14 @@ export function InteractionAdvancedPanels(props) {
             </Show>
             <Badge class={promptOverridesVisible() ? "badge badge--good" : "badge"}>
               {promptOverridesVisible()
-                ? tr(locale(), "已展开", "state=expanded")
-                : tr(locale(), "默认收起", "state=hidden_by_default")}
+                ? tr(locale(), "已展开", "Expanded")
+                : tr(locale(), "默认收起", "Folded by default")}
             </Badge>
+            <Show when={!core.isLocaleZh(locale())}>
+              <span class="sr-only" data-testid="prompt-override-state-token">
+                {promptOverridesVisible() ? "state=expanded" : "state=hidden_by_default"}
+              </span>
+            </Show>
             <Show when={draftDirty()}>
               <Badge class="badge badge--warn">{tr(locale(), "草稿未应用", "Unsaved draft")}</Badge>
             </Show>
@@ -127,7 +132,9 @@ export function InteractionAdvancedPanels(props) {
           </Show>
           <div class="toolbar">
             <button
+              type="button"
               data-prompt-visibility-toggle="1"
+              aria-expanded={promptOverridesVisible() ? "true" : "false"}
               disabled={!canControlSelectedAgent()}
               onClick={() => core.togglePromptOverridesVisible()}
             >
@@ -230,6 +237,7 @@ export function InteractionAdvancedPanels(props) {
             </div>
             <div class="toolbar">
               <button
+                type="button"
                 data-prompt-action="preview"
                 disabled={!promptControlsEnabled()}
                 onClick={() => core.sendPromptControl("preview", null)}
@@ -237,6 +245,7 @@ export function InteractionAdvancedPanels(props) {
                 {tr(locale(), "预览提示词", "Preview Prompt")}
               </button>
               <button
+                type="button"
                 data-prompt-action="apply"
                 disabled={!promptControlsEnabled()}
                 onClick={() => core.sendPromptControl("apply", null)}
@@ -265,6 +274,7 @@ export function InteractionAdvancedPanels(props) {
                 when={confirmPromptRollback()}
                 fallback={
                   <button
+                    type="button"
                     data-prompt-action="rollback"
                     disabled={!promptControlsEnabled()}
                     onClick={() => setConfirmPromptRollback(true)}
@@ -327,18 +337,22 @@ export function InteractionAdvancedPanels(props) {
                   }
                 };
                 return (
-                  <EmptyState>
-                    {tr(
-                      locale(),
-                      `最近授权动作：${core.state.strongAuth.lastGrantActionId} · 有效期至：${formatGrantExpiry(core.state.strongAuth.lastGrantExpiresAtUnixMs, locale())}`,
-                      `Last grant: ${core.state.strongAuth.lastGrantActionId} · Expires at: ${formatGrantExpiry(core.state.strongAuth.lastGrantExpiresAtUnixMs, locale())}`,
-                    )}
-                  </EmptyState>
+                  <div role="status" data-testid="strong-auth-grant-status">
+                    <EmptyState>
+                      {tr(
+                        locale(),
+                        `最近授权动作：${core.state.strongAuth.lastGrantActionId} · 有效期至：${formatGrantExpiry(core.state.strongAuth.lastGrantExpiresAtUnixMs, locale())}`,
+                        `Last grant: ${core.state.strongAuth.lastGrantActionId} · Expires at: ${formatGrantExpiry(core.state.strongAuth.lastGrantExpiresAtUnixMs, locale())}`,
+                      )}
+                    </EmptyState>
+                  </div>
                 );
               })()}
             </Show>
             <Show when={core.state.strongAuth.lastGrantError}>
-              <EmptyState class="empty--danger">{core.state.strongAuth.lastGrantError}</EmptyState>
+              <div role="alert" data-testid="strong-auth-grant-error">
+                <EmptyState class="empty--danger">{core.state.strongAuth.lastGrantError}</EmptyState>
+              </div>
             </Show>
           </PanelSection>
         </Show>
