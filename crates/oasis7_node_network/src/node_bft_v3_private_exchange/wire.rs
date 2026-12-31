@@ -314,8 +314,11 @@ pub(super) fn verify_signature(key: &str, payload: &[u8], signature: &str) -> Re
         .map_err(|_| "private reader key size")?;
     let s = Signature::from_slice(&hex::decode(signature).map_err(|_| "private reader signature")?)
         .map_err(|_| "private reader signature size")?;
-    VerifyingKey::from_bytes(&k)
-        .map_err(|_| "private reader key encoding")?
+    let verifying_key = VerifyingKey::from_bytes(&k).map_err(|_| "private reader key encoding")?;
+    if verifying_key.is_weak() {
+        return Err("private reader key is weak".into());
+    }
+    verifying_key
         .verify_strict(payload, &s)
         .map_err(|_| "private reader signature mismatch".into())
 }

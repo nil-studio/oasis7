@@ -452,6 +452,11 @@ fn non_empty(label: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         return Err(format!("BFT {label} cannot be empty"));
     }
+    if value.trim() != value || value.chars().any(char::is_control) {
+        return Err(format!(
+            "BFT {label} must not contain leading/trailing whitespace or control characters"
+        ));
+    }
     Ok(())
 }
 
@@ -679,5 +684,34 @@ mod tests {
         let mut malformed_hash = request;
         malformed_hash.validator_set_hash = "not-a-hash".into();
         assert!(malformed_hash.validate().is_err());
+    }
+
+    #[test]
+    fn v1_identities_reject_surrounding_whitespace_and_control_characters() {
+        for bad in [
+            " world-a",
+            "world-a ",
+            "world\0a",
+            "world\na",
+            "world\u{7f}a",
+        ] {
+            let bad = bad
+                .replace("\\0", "\0")
+                .replace("\\n", "\n")
+                .replace("\\u{7f}", "\u{7f}");
+            let mut bad_scope = scope();
+            bad_scope.world_id = bad.clone();
+            assert_eq!(
+                bad_scope.validate().unwrap_err(),
+                "BFT world_id must not contain leading/trailing whitespace or control characters"
+            );
+
+            let mut vote = signed_vote();
+            vote.validator_id = bad;
+            assert_eq!(
+                vote.verify_signature().unwrap_err(),
+                "BFT validator_id must not contain leading/trailing whitespace or control characters"
+            );
+        }
     }
 }

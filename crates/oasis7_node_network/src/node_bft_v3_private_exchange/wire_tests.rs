@@ -470,4 +470,11 @@ fn explicit_schema3_candidate_binary_batches_keep_legacy_frames_and_request_auth
         decode_frame::<BatchBytes>(&malicious).unwrap_err(),
         "private CBOR string capacity"
     );
+
+    let weak_identity_point_key = "01".to_string() + &"00".repeat(31);
+    let zero_signature = "00".repeat(64);
+    assert_eq!(
+        verify_signature(&weak_identity_point_key, b"reader-payload", &zero_signature).unwrap_err(),
+        "private reader key is weak"
+    );
 }
