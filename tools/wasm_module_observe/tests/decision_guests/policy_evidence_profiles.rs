@@ -98,12 +98,12 @@ pub(super) fn cases() -> Value {
                     {
                         "kind": "checked",
                         "family": "recipe",
-                        "id": "r"
+                        "key": 1
                     },
                     {
                         "kind": "present",
                         "family": "recipe",
-                        "id": "r",
+                        "key": 1,
                         "exists": true
                     }
                 ]
@@ -111,7 +111,7 @@ pub(super) fn cases() -> Value {
             "expected": {
                 "kind": "overwrite",
                 "family": "recipe",
-                "id": "r"
+                "key": 1
             }
         }]
     ])

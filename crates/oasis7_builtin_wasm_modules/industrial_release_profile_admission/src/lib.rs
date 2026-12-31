@@ -17,12 +17,12 @@ fn bound_cbor_call_returns_one_private_decision() {
                 {
                     "kind": "checked",
                     "family": "recipe",
-                    "id": "r"
+                    "key": 1
                 },
                 {
                     "kind": "present",
                     "family": "recipe",
-                    "id": "r",
+                    "key": 1,
                     "exists": true
                 }
             ]
@@ -30,7 +30,7 @@ fn bound_cbor_call_returns_one_private_decision() {
         json!({
             "kind": "overwrite",
             "family": "recipe",
-            "id": "r"
+            "key": 1
         }),
     );
 }
