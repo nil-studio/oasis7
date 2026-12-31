@@ -6374,7 +6374,6 @@ dependencies = [
  "oasis7_proto",
  "reqwest 0.13.5",
  "serde",
- "serde_cbor_2",
  "serde_ignored",
  "serde_json",
  "url",
@@ -6387,7 +6386,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
- "ed25519-dalek",
  "getrandom 0.4.4",
  "hex",
  "libc",
@@ -7277,7 +7275,6 @@ dependencies = [
  "oasis7_world_incremental_domains",
  "oasis7_world_incremental_runtime",
  "oasis7_world_state",
- "serde",
  "serde_json",
 ]
 

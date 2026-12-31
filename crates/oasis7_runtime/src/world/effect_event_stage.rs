@@ -16,8 +16,7 @@ mod memory;
 #[path = "effect_event_replay.rs"]
 pub(super) mod replay;
 
-#[allow(unused_imports)]
-pub(crate) use oasis7_runtime_paged_domain_steps::paged_errors::{StageError, paid_world_error};
+pub(crate) use oasis7_runtime_paged_domain_steps::paged_errors::StageError;
 type StageResult<T> = Result<T, StageError>;
 fn add(a: usize, b: usize) -> StageResult<usize> {
     a.checked_add(b)
