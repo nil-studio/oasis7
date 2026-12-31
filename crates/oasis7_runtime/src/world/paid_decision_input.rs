@@ -93,7 +93,9 @@ pub(super) fn prepare<D: SystemDecision, C: FnMut() -> bool>(
     // before copying and retain it through worker delivery and consumption.
     ctx.charge_work(1, encoded.len() as u64)?;
     let mut input_fee = ctx.reserve_ordinary(encoded.len())?;
-    metadata.merge(&mut input_fee).map_err(|_| Failure::Invalid)?;
+    metadata
+        .merge(&mut input_fee)
+        .map_err(|_| Failure::Invalid)?;
     check(stop)?;
     let mut input = Vec::new();
     input
@@ -176,6 +178,27 @@ mod tests {
             drop(paid);
             assert_eq!(memory.used(), baseline);
         }
+    }
+
+    #[test]
+    fn input_preparation_does_not_escape_an_exhausted_pool() {
+        let limit = 1 << 20;
+        let memory = MemoryBudget::new(limit, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let baseline = memory.used();
+        let held = memory
+            .reserve(limit - baseline, MemoryClass::Ordinary)
+            .unwrap();
+        let stop = AtomicBool::new(false);
+        let result = prepare(&mut ctx, &template(), &Row(&[1]), &stop);
+        assert!(matches!(
+            result,
+            Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
+        ));
+        assert_eq!(memory.used(), limit);
+        drop(held);
+        assert_eq!(memory.used(), baseline);
     }
 
     #[test]

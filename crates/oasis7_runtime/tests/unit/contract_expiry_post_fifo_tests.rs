@@ -306,6 +306,17 @@ fn exercise(tail: Tail, sealed: bool) {
                             let mut worker = raw_worker(file, &stop);
                             worker.limits.max_request_bytes = 2 << 20;
                             worker.limits.wall_time_ms = 30_000;
+                            // An independent wire oracle only. The dispatched
+                            // input is prepared inside the paid batch.
+                            let expected = decision_guest::encode(
+                                &req,
+                                VERSION,
+                                "contract-expiry",
+                                now,
+                                &candidate.input(),
+                            );
+                            let expected_size = expected.len() as u64;
+                            drop(expected);
                             let result = batch.as_mut().unwrap().call(
                                 &req,
                                 candidate,
@@ -333,7 +344,7 @@ fn exercise(tail: Tail, sealed: bool) {
                             assert_eq!(memory.used(), used);
                             assert_eq!(usage.calls, 1);
                             assert!(req.input.is_empty());
-                            assert!((1..=65_536).contains(&usage.input_bytes));
+                            assert_eq!(usage.input_bytes, expected_size);
                             assert!((1..fuel).contains(&usage.fuel));
                             assert!(usage.output_bytes > 0);
                             assert!(usage.request_bytes > req.wasm_bytes.len() as u64);
