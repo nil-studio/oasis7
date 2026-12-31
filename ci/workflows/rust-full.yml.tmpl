@@ -3644,11 +3644,11 @@ jobs:
               if marker not in full_wf:
                   raise SystemExit(f"missing Tier-2 execution consumer marker in rust-full.yml: {marker}")
           formal_doc = json.loads(pathlib.Path("scripts/ci-formal-process-suites.json").read_text(encoding="utf-8"))
-          par_rt = (formal_doc.get("parallel_cases") or {}).get("runtime-tests") or {}
-          serial_leaves = {str(s.get("suite_id") or "").split("_", 3)[-1] for s in suites if isinstance(s, dict) and s.get("binary_name") == "runtime-tests"}
-          matched_par = [k for k in par_rt if any(str(s.get("suite_id") or "").endswith("_" + k.rsplit("::", 1)[-1]) for s in suites if isinstance(s, dict) and s.get("binary_name") == "runtime-tests")]
+          par_by_bin = formal_doc.get("parallel_cases") or {}
+          serial_leaves = {str(s.get("suite_id") or "").split("_", 3)[-1] for s in suites if isinstance(s, dict) and s.get("binary_name") in par_by_bin}
+          matched_par = [f"{b}::{k}" for b, cmap in par_by_bin.items() if isinstance(cmap, dict) for k in cmap if any(str(s.get("suite_id") or "").endswith("_" + k.rsplit("::", 1)[-1]) for s in suites if isinstance(s, dict) and s.get("binary_name") == b)]
           if not serial_leaves or not matched_par:
-              raise SystemExit("expected runtime-tests serial-timing-pool case overlap with formal parallel_cases to be detected for stripping")
+              raise SystemExit("expected formal binary serial-timing-pool case overlap with formal parallel_cases to be detected for stripping")
           PY_VERIFY_TIER2
             fi
           fi

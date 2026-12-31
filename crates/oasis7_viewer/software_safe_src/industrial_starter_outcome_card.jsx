@@ -16,7 +16,8 @@ export function IndustrialStarterOutcomeCard(props) {
       document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.focus?.();
     }
   };
-  const tr = (zh, en) => props.locale() === "zh" ? zh : en;
+  const localeCode = () => (String(typeof props.locale === "function" ? props.locale() : props.locale || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+  const tr = (zh, en) => localeCode() === "zh" ? zh : en;
   const materials = items => items.map(item => `${item.kind} × ${item.amount}`).join(" · ");
   const signedRate = rate => rate > 0 ? `+${rate}` : String(rate);
   return <Show when={props.profile}>
@@ -25,14 +26,14 @@ export function IndustrialStarterOutcomeCard(props) {
       <p>{props.profile.profileId} · revision {props.profile.profileRevision}</p>
       <Show when={props.profile.settled} fallback={<p>{tr("首产物数量与配方用电尚未发布。", "First settled output quantity and recipe power have not been published.")}</p>}>
         {settled => <>
-          <p><strong>{tr("已结算产出", "Settled output")}: {materials(settled().produce)}</strong></p>
+          <p><strong>{tr("已结算产出", "Settled output")}: {materials(settled().produce)}</strong>{Array.isArray(settled().byproducts) && settled().byproducts.length > 0 ? ` · ${tr("已结算副产物", "Settled byproducts")}: ${materials(settled().byproducts)}` : ""}</p>
           <p>{tr("实际投入材料", "Committed input materials")}: {materials(settled().consume)}</p>
           <p>{tr("已结算配方用电需求", "Settled recipe power requirement")}: {settled().powerRequired}</p>
-          <p>{tr("接受批次", "Accepted batches")}: {settled().acceptedBatches} · job {settled().jobId} · tick {settled().settledAt}</p>
+          <p>{tr("接受批次", "Accepted batches")}: {settled().acceptedBatches} · job {settled().jobId}{settled().settledAt !== null && settled().settledAt !== undefined ? ` · tick ${settled().settledAt}` : ""}</p>
           <p>{tr("产出归属 Agent", "Output owner Agent")}: {settled().owner}</p>
           <p>{tr("同址后继调拨：可将 site:site-smelter 首炉铁锭以零距离同址直交（0 损耗、0 步到达、免占在途槽）补齐建造账本与 site:site-assembler 首批齿轮排产差额。", "Co-located continuation: bridge settled site:site-smelter iron ingots via zero-distance direct handoff (0 loss, 0 ticks ETA, transit-slot exempt) into the builder ledger or site:site-assembler for Assembler MK1 and first gear runs.")}</p>
           <p>{tr("首产物里程碑已记录（production_only）。稳定运行与交付仍需分别验证。", "First output milestone recorded (production_only). Stability and delivery require separate verification.")}</p>
-          <Show when={resolveC10DelegationBridgeModel({ firstProductSettled: true, dismissed: c10Skipped(), locale: props.locale() })}>
+          <Show when={resolveC10DelegationBridgeModel({ firstProductSettled: true, dismissed: c10Skipped(), locale: localeCode() })}>
             {c10 => <aside class="callout" data-testid="c10-delegation-bridge-card">
               <p><strong>{c10().title}</strong>: {c10().body}</p>
               <div class="toolbar">
@@ -40,7 +41,7 @@ export function IndustrialStarterOutcomeCard(props) {
                 <button type="button" class="badge" data-testid="c10-skip-btn" onClick={() => setC10Skipped(true)}>{c10().skipActionLabel}</button>
               </div>
               <Show when={c10GuideOpen()}>
-                {(() => { const h = getPhase4MidgameHelpUnit("H07", props.locale()); return <p data-testid="c10-inline-delegation-guide"><strong>{h.title}</strong>: {h.lines[0]}</p>; })()}
+                {(() => { const h = getPhase4MidgameHelpUnit("H07", localeCode()); return <p data-testid="c10-inline-delegation-guide"><strong>{h.title}</strong>: {h.lines[0]}</p>; })()}
               </Show>
             </aside>}
           </Show>

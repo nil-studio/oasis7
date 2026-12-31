@@ -1,6 +1,7 @@
 //! Real signed profile-v2 archives consumed through the production exact resolver.
 use super::*;
-use crate::execution_bridge_real_tests::real_execution_bridge::governance_authorization_tests as governance;
+use crate::formal_live_governance_test_fixture as governance;
+#[cfg(feature = "test_tier_required")]
 use crate::formal_live_service::FormalLiveHistoryResolver;
 use crate::formal_read_fixtures as fixtures;
 use oasis7_distfs::controlled_authority::formal::business_index::BusinessIndexNodeReader;
@@ -326,15 +327,20 @@ fn exact_resolver_never_publishes_target_with_missing_or_corrupt_intermediate_cl
     );
 }
 
+#[cfg(feature = "test_tier_required")]
 use crate::formal_live_runtime::tests::protected_process_tests::oracle_support;
+#[cfg(feature = "test_tier_required")]
 use oasis7_distfs::controlled_authority::formal::{
     InitialActivationTrustV1, SignedInitialActivationV1, coordinator::FormalCoordinator,
 };
+#[cfg(feature = "test_tier_required")]
 type RemoteCoordinator = FormalCoordinator<RemoteFormalEndpoint, RemoteFormalEndpoint>;
+#[cfg(feature = "test_tier_required")]
 struct ProtectedEndpoints {
     _children: [oracle_support::EndpointChild; 2],
     _oracles: [oracle_support::OracleHandle; 2],
 }
+#[cfg(feature = "test_tier_required")]
 fn protected_endpoints(
     archive: &mut Archive,
     certificate: &SignedInitialActivationV1,
@@ -438,6 +444,7 @@ fn protected_endpoints(
         proof,
     )
 }
+#[cfg(feature = "test_tier_required")]
 fn qualify_native(
     coordinator: &mut RemoteCoordinator,
     candidate: &FormalCandidateMaterialV1,
@@ -452,6 +459,7 @@ fn qualify_native(
     assert_eq!(executable.certificate(), frozen);
     coordinator.submit(candidate.clone()).unwrap()
 }
+#[cfg(feature = "test_tier_required")]
 #[test]
 #[ignore = "requires OASIS7_FORMAL_ENDPOINT_TEST_BIN; protected oracle simulates custody"]
 fn governance_history_missing_middle_publication_restores_from_authenticated_native_pair() {
@@ -574,6 +582,7 @@ fn governance_history_missing_middle_publication_restores_from_authenticated_nat
         Some(&3)
     );
 }
+#[cfg(feature = "test_tier_required")]
 fn runtime_config(
     archive: &Archive,
     certificate: &SignedInitialActivationV1,
@@ -632,6 +641,7 @@ fn runtime_config(
     })).unwrap()).unwrap();
     path
 }
+#[cfg(feature = "test_tier_required")]
 #[test]
 #[ignore = "requires OASIS7_FORMAL_ENDPOINT_TEST_BIN; protected oracle simulates custody"]
 fn governance_history_runtime_open_rejects_native_qualified_silent_policy_replacement() {

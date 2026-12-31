@@ -424,3 +424,31 @@ fn cold_history_keeps_original_operation_across_new_lease_and_rejects_corruption
         "protected original operation index differs from current",
     );
 }
+
+#[test]
+fn binding_and_install_identities_reject_whitespace_padding_and_control_characters() {
+    super::binding::validate_identity("local validator id", "validator-1").unwrap();
+    super::install::validate_identity("request id", "req-2026-0001").unwrap();
+    for bad in [
+        " validator-1",
+        "validator-1 ",
+        "val\0id",
+        "val\nid",
+        "val\r\nid",
+        "val\x1bid",
+    ] {
+        let bad = bad
+            .replace("\\0", "\0")
+            .replace("\\n", "\n")
+            .replace("\\r", "\r")
+            .replace("\\x1b", "\x1b");
+        assert_bft_err(
+            super::binding::validate_identity("local validator id", &bad),
+            "contains leading/trailing whitespace or control characters",
+        );
+        assert_bft_err(
+            super::install::validate_identity("request id", &bad),
+            "contains leading/trailing whitespace or control characters",
+        );
+    }
+}

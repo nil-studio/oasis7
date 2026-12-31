@@ -523,6 +523,13 @@
     border: 1px solid rgba(131, 188, 220, 0.2);
   }
 
+  html[data-js="true"] .nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.5rem 0.72rem;
+  }
+
   .hero-grid,
 .cards-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));

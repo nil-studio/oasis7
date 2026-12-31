@@ -11,7 +11,9 @@ use crate::domains::institutions::economic_contract_expiry::{
 use crate::world::capability_authorization_command_stage::{
     PaidRawModuleOutcome, run_ordinary_raw_call,
 };
+use crate::world::paged_actions::tests::Pages;
 use crate::{EconomicContractFulfillmentKind, WorldEventBody};
+use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallRequest,
     module_raw_output::{ModuleSandboxRawOutputV1, validate_module_output_limits_v1},
@@ -54,13 +56,13 @@ fn contract(id: &str) -> EconomicContractState {
 
 #[test]
 fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
-    exercise(Tail::Trap);
+    exercise(Tail::Trap, false);
 }
 
 #[test]
 fn guest_expiries_publish_and_replay_after_a_failed_scan() {
-    exercise(Tail::Guest);
-    exercise(Tail::Native);
+    exercise(Tail::Guest, false);
+    exercise(Tail::Native, false);
 }
 
 enum Tail {
@@ -92,7 +94,54 @@ fn replay_tail(mut replay: crate::World, published: &crate::World) {
     );
 }
 
-fn exercise(tail: Tail) {
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn sealed_worker_expiries_publish_and_replay_after_a_failed_scan() {
+    exercise(Tail::Guest, true);
+}
+
+fn expiry_frame(
+    source: crate::World,
+    sealed: bool,
+    cancelled: fn() -> bool,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool>>,
+        &MemoryBudget,
+        Option<&std::fs::File>,
+    ),
+) {
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    if sealed {
+        use super::super::super::build_factory::tests::with_live_owner_frame;
+        use super::super::super::rule_plan::tests::bootstrap_paged_owner;
+        use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
+
+        // A standalone raw worker owns its own sealed image, pages and pool.
+        // No governed plan, shared distfs setup or heavy plan fixture lock.
+        let (source_file, length) = binary();
+        let memory = MemoryBudget::new(length.checked_add(700 << 20).unwrap(), 0).unwrap();
+        let worker = install(source_file, length, &memory);
+        let baseline = memory.used();
+        {
+            let (owner, _pages) = bootstrap_paged_owner(source, &memory);
+            with_live_owner_frame(owner, cancelled, |f, m| run(f, m, Some(&worker.file)));
+        }
+        assert_eq!(memory.used(), baseline);
+        drop(worker);
+        assert_eq!(memory.used(), 0);
+        return;
+    }
+    assert!(!sealed);
+    with_frame(source, cancelled, |f, m| run(f, m, None));
+}
+
+fn exercise(tail: Tail, sealed: bool) {
     let Some((mut executor, mut req)) = guest() else {
         return;
     };
@@ -117,10 +166,11 @@ fn exercise(tail: Tail) {
         source.submit_action(action);
     }
     let mut hot = source.clone();
-    with_frame(
+    expiry_frame(
         source,
+        sealed,
         || false,
-        |frame, memory| {
+        |frame, memory, file| {
             let now = frame.clock.time();
             assert_eq!(now, 1);
             hot.state.time = now;
@@ -146,17 +196,8 @@ fn exercise(tail: Tail) {
             assert_eq!(settled.expires_at, now);
             assert!(contracts["b.future"].expires_at > now);
 
-            let mut calls = 0;
-            let events = hot
-                .select_contract_expiries(|row| {
-                    calls += 1;
-                    decide(&mut executor, &mut req, row, now)
-                })
-                .unwrap();
-            assert_eq!(calls, 4);
+            let events = hot.prepared_economic_contract_expiry_events_for_test(now);
             assert_eq!(events.len(), 2);
-            let native = hot.prepared_economic_contract_expiry_events_for_test(now);
-            assert_eq!(events, native);
             for (event, expected_id) in events.iter().zip(["a.due", "z.due"]) {
                 let DomainEvent::EconomicContractExpired { contract_id, .. } = event else {
                     unreachable!()
@@ -165,53 +206,175 @@ fn exercise(tail: Tail) {
             }
 
             let baseline = memory.used();
-            let mut seen = std::collections::BTreeSet::new();
-            let staged = frame
-                .contribute(|ctx| {
-                    frame.contracts.select_due(MAX, ctx, |row, _| {
-                        assert_eq!(row, &contracts[&row.contract_id]);
-                        assert!(seen.insert(row.contract_id.clone()));
+            // The in-process cases already check both selectors.
+            // For the sealed case compare the paid results directly to Hot.
+            if !sealed {
+                let mut calls = 0;
+                let selected = hot
+                    .select_contract_expiries(|row| {
+                        calls += 1;
                         decide(&mut executor, &mut req, row, now)
                     })
-                })
-                .unwrap();
-            assert_eq!(seen.len(), 4);
-            assert_eq!(staged.len(), events.len());
-            for (due, expected) in staged.iter().zip(&events) {
-                assert_eq!(&*due.event, expected);
+                    .unwrap();
+                assert_eq!(calls, 4);
+                assert_eq!(selected, events);
+                let mut seen = std::collections::BTreeSet::new();
+                let staged = frame
+                    .contribute(|ctx| {
+                        frame.contracts.select_due(MAX, ctx, |row, _| {
+                            assert_eq!(row, &contracts[&row.contract_id]);
+                            assert!(seen.insert(row.contract_id.clone()));
+                            decide(&mut executor, &mut req, row, now)
+                        })
+                    })
+                    .unwrap();
+                assert_eq!(seen.len(), 4);
+                assert_eq!(staged.len(), events.len());
+                for (due, expected) in staged.iter().zip(&events) {
+                    assert_eq!(&*due.event, expected);
+                }
+                drop(staged);
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
             }
-            drop(staged);
-            assert_eq!(memory.used(), baseline);
-            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
 
             // Never call a provider inside frame.contribute: the raw callback
             // itself charges and decodes through this frame's indexed control.
             let fuel = req.limits.max_gas;
-            for (cut, retry) in [(None, false), (Some(2), false), (None, true)] {
+            // A sealed call starts a fresh process. Run the failure and
+            // the complete retry without a redundant four-process warmup.
+            let scans = [(None, false), (Some(2), false), (None, true)];
+            for (cut, retry) in scans.into_iter().skip(usize::from(sealed)) {
                 let mut attempts = 0;
                 let mut selected = 0;
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                let mut total = oasis7_wasm_orchestrator::LogicalUsage::default();
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                let mut batch = file.map(|_| {
+                    use crate::world::paid_rule_budget_scope::decision_batch::Batch;
+                    use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
+
+                    let ledger = LogicalBudgetArithmetic::new(LogicalUsage {
+                        calls: 4,
+                        fuel: fuel * 4,
+                        input_bytes: 4 << 20,
+                        request_bytes: 8 << 20,
+                        output_bytes: req.limits.max_output_bytes * 4,
+                        ..Default::default()
+                    });
+                    let cancelled = Batch::new(frame.control, &stop, ledger).unwrap();
+                    stop.store(true, std::sync::atomic::Ordering::Release);
+                    assert!(cancelled.finish().is_err());
+                    stop.store(false, std::sync::atomic::Ordering::Release);
+                    Batch::new(frame.control, &stop, ledger).unwrap()
+                });
                 let mut reader = &*frame;
                 let scan = frame.contracts.select_due(MAX, &mut reader, |row, _| {
                     attempts += 1;
                     let candidate = Candidate::new(row, now);
                     req.limits.max_gas = if cut == Some(attempts) { 100 } else { fuel };
-                    req.input = decision_guest::encode(
-                        &req,
-                        VERSION,
-                        "contract-expiry",
-                        now,
-                        &candidate.input(),
-                    );
+                    if !sealed {
+                        req.input = decision_guest::encode(
+                            &req,
+                            VERSION,
+                            "contract-expiry",
+                            now,
+                            &candidate.input(),
+                        );
+                    }
                     let used = memory.used();
-                    let outcome =
-                        run_ordinary_raw_call(frame.control, &req, MAX, &mut |sink, poll, work| {
-                            assert!(!poll());
-                            assert!(work(1, req.input.len() as u64));
-                            executor
-                                .call_to(&req, sink)
-                                .map_err(WorkerExecutionErrorV1::Vm)
-                        })
-                        .unwrap();
+                    let outcome = match file {
+                        #[cfg(all(
+                            target_os = "linux",
+                            any(target_arch = "x86_64", target_arch = "aarch64")
+                        ))]
+                        Some(file) => {
+                            use super::super::super::rule_plan::tests::raw_worker;
+                            use crate::world::paid_rule_budget_scope::decision_batch::Failure;
+
+                            let mut worker = raw_worker(file, &stop);
+                            worker.limits.max_request_bytes = 2 << 20;
+                            worker.limits.wall_time_ms = 30_000;
+                            // An independent wire oracle only. The dispatched
+                            // input is prepared inside the paid batch.
+                            let expected = decision_guest::encode(
+                                &req,
+                                VERSION,
+                                "contract-expiry",
+                                now,
+                                &candidate.input(),
+                            );
+                            let expected_size = expected.len() as u64;
+                            drop(expected);
+                            let result = batch.as_mut().unwrap().call(
+                                &req,
+                                candidate,
+                                worker,
+                                oasis7_wasm_abi::CanonicalCborWorkV1 {
+                                    visits_remaining: 64_000_000,
+                                    bytes_remaining: 64 << 20,
+                                    max_depth: 32,
+                                    max_map_keys: 256,
+                                    max_key_bytes: 256,
+                                },
+                            );
+                            let (decision, usage) = match result {
+                                Ok(delivery) => delivery,
+                                Err(Failure::Vm(failure)) => {
+                                    assert_eq!(cut, Some(attempts));
+                                    let code = &failure.failure().code;
+                                    assert_eq!(code, &ModuleCallErrorCode::OutOfFuel);
+                                    drop(failure);
+                                    assert_eq!(memory.used(), used);
+                                    return Err(invalid());
+                                }
+                                Err(other) => panic!("decision batch failed: {other:?}"),
+                            };
+                            assert_eq!(memory.used(), used);
+                            assert_eq!(usage.calls, 1);
+                            assert!(req.input.is_empty());
+                            assert_eq!(usage.input_bytes, expected_size);
+                            assert!((1..fuel).contains(&usage.fuel));
+                            assert!(usage.output_bytes > 0);
+                            assert!(usage.request_bytes > req.wasm_bytes.len() as u64);
+                            total.calls += 1;
+                            total.fuel += usage.fuel;
+                            total.input_bytes += usage.input_bytes;
+                            total.request_bytes += usage.request_bytes;
+                            total.output_bytes += usage.output_bytes;
+                            selected += usize::from(decision.is_some());
+                            return Ok(decision);
+                        }
+                        #[cfg(not(all(
+                            target_os = "linux",
+                            any(target_arch = "x86_64", target_arch = "aarch64")
+                        )))]
+                        Some(_) => unreachable!(),
+                        None => run_ordinary_raw_call(
+                            frame.control,
+                            &req,
+                            MAX,
+                            &mut |sink, poll, work| {
+                                assert!(!poll());
+                                assert!(work(1, req.input.len() as u64));
+                                executor
+                                    .call_to(&req, sink)
+                                    .map_err(WorkerExecutionErrorV1::Vm)
+                            },
+                        ),
+                    }
+                    .unwrap();
                     assert!(memory.used() > used);
                     match outcome {
                         PaidRawModuleOutcome::Output(output) => {
@@ -231,6 +394,21 @@ fn exercise(tail: Tail) {
                         }
                     }
                 });
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                if let Some(batch) = batch {
+                    if cut.is_some() {
+                        assert_eq!(total.calls, 1);
+                        assert!(batch.finish().is_err());
+                    } else {
+                        let settled = batch.finish().unwrap();
+                        assert_eq!(total.calls, 4);
+                        assert_eq!(settled.used(), total);
+                        assert_eq!(settled.outstanding(), Default::default());
+                    }
+                }
                 if cut.is_some() {
                     assert!(scan.is_err());
                     assert_eq!((attempts, selected), (2, 1));

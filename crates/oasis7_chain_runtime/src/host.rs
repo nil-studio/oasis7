@@ -48,10 +48,6 @@ pub(crate) use crate::feedback_submit_api::{
     ChainFeedbackSubmitResponse, FeedbackSubmitSigner, build_feedback_create_request,
     extract_http_json_body, parse_feedback_submit_request, write_feedback_submit_error,
 };
-#[cfg(all(test, unix))]
-pub(crate) use crate::formal_bft_read_cli::{
-    run_until_shutdown as run_formal_bft_read_cli_until_shutdown, tests::install_handoff_for_test,
-};
 pub(crate) use crate::p2p_status::{
     applied_runtime_user_mode_label, build_live_node_network_policy_recommendation,
     build_node_network_policy,
@@ -65,8 +61,6 @@ pub(crate) use crate::reward_runtime_worker::{
     RewardRuntimeWorkerConfig, SharedRewardRuntimeMetrics, init_shared_metrics, poll_worker_error,
     snapshot_metrics, start_reward_runtime_worker, stop_reward_runtime_worker,
 };
-#[cfg(test)]
-pub(crate) use crate::runtime_file_io::write_bytes_atomic;
 #[cfg(test)]
 pub(crate) use crate::status_payload::build_chain_status_payload;
 #[cfg(test)]
@@ -82,8 +76,6 @@ pub(crate) use crate::traffic_status::build_chain_traffic_status;
 pub(crate) use crate::wasm_status::build_chain_wasm_status;
 
 pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-#[cfg(test)]
-pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
 pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
 pub use oasis7_chain_host_services::RuntimePaths;

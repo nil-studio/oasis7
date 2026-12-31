@@ -276,9 +276,12 @@ summary:focus-visible,
 }
 
 .lang-popover a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   color: #d5e6f2;
   border-radius: 8px;
-  padding: 0.3rem 0.48rem;
+  padding: 0.3rem 0.62rem;
   font-size: 0.82rem;
 }
 
@@ -302,6 +305,20 @@ main {
   max-width: var(--container);
   margin: 1rem auto 0;
   padding: 0 1.25rem 3.2rem;
+}
+
+main section[id],
+main details[id],
+.download-surface-main[id] {
+  scroll-margin-top: 5.5rem;
+}
+
+@media (max-width: 639px) {
+  main section[id],
+  main details[id],
+  .download-surface-main[id] {
+    scroll-margin-top: 4.5rem;
+  }
 }
 
 .section {

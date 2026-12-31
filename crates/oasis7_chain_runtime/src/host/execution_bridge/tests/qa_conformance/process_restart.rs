@@ -15,7 +15,7 @@ fn start_server(root: &Path, endpoint: &str) -> ServerProcess {
         .append(true)
         .open(root.join("server-process.log"))
         .unwrap();
-    let child=Command::new(std::env::current_exe().unwrap()).args(["--ignored","--exact","execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::process_restart::server_process_entry","--nocapture"])
+    let child=Command::new(std::env::current_exe().unwrap()).args(["--ignored","--exact","execution_bridge_host_tests::tests::qa_conformance::process_restart::server_process_entry","--nocapture"])
         .env("PRE2_SERVER_ROOT",root).env("PRE2_SERVER_ENDPOINT",endpoint).stdout(Stdio::from(log.try_clone().unwrap())).stderr(Stdio::from(log)).spawn().unwrap();
     println!(
         "server_process_pid={} server_process_log={}",

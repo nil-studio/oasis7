@@ -623,6 +623,14 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
     }
 }
 
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "paid_decision_batch.rs"]
+pub(in crate::world) mod decision_batch;
+
 #[path = "paid_rule_terminal_budget.rs"]
 pub(in crate::world) mod terminal;
 

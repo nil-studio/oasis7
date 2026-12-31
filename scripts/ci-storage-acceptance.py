@@ -90,10 +90,17 @@ def select(manifest, group, scale=10):
     if group == 'capacity':
         suffix = ('actual_formal_storage_capacity_smoke_10_heights' if scale == 10
                   else 'actual_formal_storage_capacity_1000_or_10000_heights')
-        names = [name for name in binaries['runtime-tests']['tests'] if name.endswith('::' + suffix)]
-        if len(names) != 1:
+        matches = [
+            (bin_name, name)
+            for bin_name in ('execution-bridge-tests', 'runtime-tests')
+            if bin_name in binaries
+            for name in binaries[bin_name]['tests']
+            if name.endswith('::' + suffix)
+        ]
+        if len(matches) != 1:
             raise ValueError('capacity test inventory changed')
-        return [dict(binary='runtime-tests', name=names[0], ignored=scale != 10)]
+        bin_name, test_name = matches[0]
+        return [dict(binary=bin_name, name=test_name, ignored=scale != 10)]
     if group != 'units':
         raise ValueError('unknown group')
     entries = []
@@ -103,12 +110,17 @@ def select(manifest, group, scale=10):
         if count <= 0:
             raise ValueError('empty storage library inventory: ' + logical)
         entries.append(dict(binary=logical, batch=True, count=count))
-    binary = binaries['runtime-tests']
-    names = sorted(name for name in set(binary['tests']) - set(binary['ignored_tests'])
-                   if 'actual_formal_storage_capacity_' not in name and any(part in name.lower() for part in ('storage', 'snapshot', 'migration', 'merkle', 'retention', 'gc_', 'native', 'formal_')))
-    if not names:
+    runtime_entries = []
+    for rt_logical in ('runtime-tests', 'execution-bridge-tests'):
+        if rt_logical not in binaries:
+            continue
+        binary = binaries[rt_logical]
+        names = sorted(name for name in set(binary['tests']) - set(binary['ignored_tests'])
+                       if 'actual_formal_storage_capacity_' not in name and any(part in name.lower() for part in ('storage', 'snapshot', 'migration', 'merkle', 'retention', 'gc_', 'native', 'formal_')))
+        runtime_entries.extend(dict(binary=rt_logical, name=name, ignored=False) for name in names)
+    if not runtime_entries:
         raise ValueError('empty runtime storage inventory')
-    entries.extend(dict(binary='runtime-tests', name=name, ignored=False) for name in names)
+    entries.extend(runtime_entries)
     return entries
 
 

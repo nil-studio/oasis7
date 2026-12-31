@@ -63,6 +63,16 @@ pub mod controlled_execution_policy;
 #[path = "host/distfs_probe_runtime.rs"]
 pub mod distfs_probe_runtime;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod execution_config;
+#[cfg(all(not(target_arch = "wasm32"), unix))]
+#[doc(hidden)]
+#[path = "host/fork_test_isolation.rs"]
+pub mod fork_test_isolation;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+#[path = "host/formal_live_test_control.rs"]
+pub mod formal_live_test_control;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "host/reward_runtime_worker.rs"]
 pub mod reward_runtime_worker;
 #[cfg(not(target_arch = "wasm32"))]

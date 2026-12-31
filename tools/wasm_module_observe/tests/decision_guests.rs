@@ -142,6 +142,166 @@ fn decision_cases() -> BTreeMap<String, Case> {
         }
     };
     register(json!([
+        ["organization.alliance_admission", {
+            "action": {
+                "kind": "row",
+                "scan": "joiner",
+                "actor": "member",
+                "current": " member"
+            },
+            "expected": {
+                "kind": "read_next"
+            }
+        }],
+        ["economic.contract_admission", {
+            "action": {
+                "balance": {
+                    "transfer": 120,
+                    "stake": 6,
+                    "rate": {
+                        "electricity": {
+                            "tax_bps": 9500,
+                            "fee_bps": 800
+                        }
+                    },
+                    "available": 240
+                }
+            },
+            "expected": {
+                "kind": "read_creator_window",
+                "tax": 120,
+                "base": 6
+            }
+        }],
+        ["logistics.route_registration", {
+            "action": {
+                "kind": "terms",
+                "raw_kind": "　ÄORE  Fe ",
+                "distance_km": 10000,
+                "capacity_units": 1,
+                "tariff_electricity_per_unit": 0
+            },
+            "expected": {
+                "kind": "hash_route",
+                "normalized_kind": "Äore  fe"
+            }
+        }]
+    ]));
+    register(json!([
+        ["industrial.profile_validation", {
+            "action": {
+                "kind": "factory",
+                "profile": {
+                    "factory_id": "mill",
+                    "tier": 2,
+                    "recipe_slots": 3,
+                    "tags": [
+                        "b",
+                        "a"
+                    ]
+                },
+                "existing": {
+                    "factory_id": "mill",
+                    "tier": 2,
+                    "recipe_slots": 3,
+                    "tags": [
+                        "a",
+                        "b"
+                    ]
+                }
+            },
+            "expected": {
+                "kind": "factory_conflict"
+            }
+        }],
+        ["industrial.substitution_quantity", {
+            "action": {
+                "rule": {
+                    "aggregation_domain": {
+                        "id": "cycle",
+                        "version": "1",
+                        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    },
+                    "source_unit": "kg",
+                    "target_unit": "piece",
+                    "executable_target_quantum": 2,
+                    "ratio_numerator": 7,
+                    "ratio_denominator": 5,
+                    "rounding": "ceil",
+                    "residual": "retain",
+                    "source_loss_numerator": 1,
+                    "source_loss_denominator": 3
+                },
+                "domain": {
+                    "id": "cycle",
+                    "version": "1",
+                    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                "domain_key": "batch-1",
+                "source_unit": "kg",
+                "target_unit": "piece",
+                "total_target": 6
+            },
+            "expected": {
+                "kind": "plan",
+                "source_required": 11,
+                "source_loss": 2,
+                "target_executable": 6,
+                "residual_numerator": 3,
+                "residual_denominator": 5,
+                "unmet_target": 0
+            }
+        }]
+    ]));
+    register(json!([
+        ["gameplay.proposal_admission", {
+            "action": {
+                "kind": "option_text",
+                "raw": "  A  B "
+            },
+            "expected": {
+                "kind": "probe_option",
+                "value": "A  B"
+            }
+        }],
+        ["gameplay.vote_admission", {
+            "action": {
+                "kind": "snapshot_lookup",
+                "row_key": " inner ",
+                "identity": {
+                    "status": "active",
+                    "cap": 2
+                },
+                "weight": 3
+            },
+            "expected": {
+                "kind": "above_cap",
+                "row_key": " inner ",
+                "limit": 2
+            }
+        }],
+        ["logistics.route_selection", {
+            "action": {
+                "kind": "compare",
+                "candidate": {
+                    "distance_km": 100,
+                    "tariff": 300,
+                    "loss": 5,
+                    "hops": 2
+                },
+                "prior": {
+                    "distance_km": 101,
+                    "tariff": 0,
+                    "loss": 5,
+                    "hops": 1
+                }
+            },
+            "expected": {
+                "kind": "replace"
+            }
+        }]
+    ]));
+    register(json!([
         ["agent.standing_policy", {
             "action": {
                 "settled": 4,
@@ -483,6 +643,52 @@ fn decision_cases() -> BTreeMap<String, Case> {
             },
             "expected": {
                 "kind": "read_pending"
+            }
+        }]
+    ]));
+    register(json!([
+        ["emergency.minimum_service", {
+            "action": {
+                "kind": "paged_row",
+                "requested": {
+                    "location_id": "plant",
+                    "region_id": "north"
+                },
+                "stored": {
+                    "location_id": "plant",
+                    "region_id": "south"
+                },
+                "beneficiary_id": "owner",
+                "stored_beneficiary_id": "owner",
+                "scope_conflict": false
+            },
+            "expected": {
+                "kind": "scanned",
+                "scope_conflict": true,
+                "probe_recipes": true
+            }
+        }],
+        ["industrial.order_eligibility", {
+            "action": {
+                "kind": "authorized_agent",
+                "purpose": "order",
+                "owner": "agent-a",
+                "id": "agent-a"
+            },
+            "expected": {
+                "kind": "read_order_factory"
+            }
+        }],
+        ["organization.notice", {
+            "action": {
+                "kind": "action_lookup",
+                "restricted": true,
+                "index": 1,
+                "present": true
+            },
+            "expected": {
+                "kind": "lookup",
+                "action": "residual_distribution"
             }
         }]
     ]));

@@ -798,7 +798,7 @@ def _ensure_lane_scratch() -> tuple[Path, Path]:
                     'formal_builder_jobs': ['formal-test-build', 'formal-test-build-trusted'],
                     'formal_runner_job': 'formal-process-tests',
                     'default_baseline_checks': list(RUST_BASELINE_CHECKS),
-                    'deferred_formal_binaries': ['runtime-tests'],
+                    'deferred_formal_binaries': ['execution-bridge-tests', 'runtime-tests'],
                     'expanded_policy_features': ['wasmtime', 'viewer_live_integration'],
                 }, sort_keys=True) + '\n'
         pol_file = scratch / 'lane_policy.json'
@@ -2027,7 +2027,13 @@ def build_variants(scope, plan=None, ordinary_partition=None):
         # and the formal library are owned by different Cargo packages.
         if runtime_spec['package'] != formal_req_pkg:
             roots.extend(['-p', runtime_spec['package']])
-        core = ('formal-required', ['test', *roots, '-p', formal_req_pkg,
+        extra_formal_pkgs = [
+            arg
+            for pkg in build_contracts.get('formal_required_extra_packages', ())
+            if pkg in manifests and pkg != formal_req_pkg and pkg != runtime_spec['package']
+            for arg in ('-p', pkg)
+        ]
+        core = ('formal-required', ['test', *roots, '-p', formal_req_pkg, *extra_formal_pkgs,
                 '--lib', '--bins', '--features', ','.join(features), '--no-run'], features)
         result = [core, *(v for v in variants if v[0] in ('runtime', 'endpoint', 'distfs-tests'))]
         if distfs_formal_storage_lib_pkg and distfs_formal_storage_lib_pkg in manifests:
@@ -4674,7 +4680,7 @@ def _resolve_host_docker_targets(effective_plan, manifest=None) -> list[dict]:
                 continue
             pkg, kinds, tname = b.get('package'), b.get('target_kind') or (), b.get('target')
             active = set(b.get('tests') or ()) - set(b.get('ignored_tests') or ())
-            if (pkg == _PRIMARY_RUNTIME_PACKAGE and kinds == ['lib'] and isinstance(tname, str) and tname
+            if ((pkg == _PRIMARY_RUNTIME_PACKAGE or pkg in _SPLITTABLE_LIB_PACKAGES) and kinds == ['lib'] and isinstance(tname, str) and tname
                     and (active & ORDINARY_EXCLUSIVE_RUNTIME_CASES) and (pkg, 'lib', tname) not in seen):
                 seen.add((pkg, 'lib', tname))
                 items.append({'package': pkg, 'target_kind': 'lib', 'target_name': tname})
@@ -4690,7 +4696,8 @@ def _build_test_bundle_policy(plan=None, *, manifest=None, include_exclusive=Tru
         'splittable_packages': sorted(_SPLITTABLE_LIB_PACKAGES), 'companion_prefix': '' if untyped_comp else 'required-executable-',
         'excluded_partitions': ['controls'], 'receipt_names': list(ORDINARY_DELIVERY_RECEIPTS),
         'host_docker_targets': _resolve_host_docker_targets(eff_plan, manifest=manifest),
-        'exclusive_cases': ({_PRIMARY_RUNTIME_PACKAGE: sorted(ORDINARY_EXCLUSIVE_RUNTIME_CASES)}
+        'exclusive_cases': ({pkg: sorted(ORDINARY_EXCLUSIVE_RUNTIME_CASES)
+                             for pkg in sorted(set(_SPLITTABLE_LIB_PACKAGES) | ({_PRIMARY_RUNTIME_PACKAGE} if _PRIMARY_RUNTIME_PACKAGE else set()))}
                             if include_exclusive and _PRIMARY_RUNTIME_PACKAGE and ORDINARY_EXCLUSIVE_RUNTIME_CASES else {}),
         'slow_cases': ({SLOW_RUNTIME_PACKAGE: sorted(SLOW_RUNTIME_CASES)} if include_slow and SLOW_RUNTIME_PACKAGE and SLOW_RUNTIME_CASES else {}),
         'slow_timeout_seconds': SLOW_RUNTIME_TIMEOUT_SECONDS, 'slow_scheduling_floor_ms': SLOW_RUNTIME_SCHEDULING_FLOOR_MS,
@@ -6210,37 +6217,62 @@ def execute_inline_jobs(jobs, results, *, formal=False, shard=None, ordinary_par
           started=next_job, recorded=len(recorded), failures=failures, interrupted=interrupted, complete=complete)), flush=True)
     if failures or interrupted or not complete:
         raise RuntimeError(f'{label} failed; see {results}')
+_LEGACY_REAL_BRIDGE_DEFERRED_PREFIX = 'execution_bridge_real_tests::real_execution_bridge::'
+
+
+def _effective_deferred_ordinary_cases(plan, binaries=None):
+    raw = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
+           else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
+    deferred = {k: list(v) for k, v in (raw or {}).items()}
+    if (isinstance(binaries, dict) and 'execution-bridge-tests' in binaries
+            and 'execution-bridge-tests' not in deferred and 'runtime-tests' in deferred):
+        eb_tests = set(binaries['execution-bridge-tests'].get('tests') or ())
+        matched = [
+            mapped for c in deferred['runtime-tests']
+            if isinstance(c, str) and c.startswith(_LEGACY_REAL_BRIDGE_DEFERRED_PREFIX)
+            and (mapped := 'execution_bridge::' + c[len(_LEGACY_REAL_BRIDGE_DEFERRED_PREFIX):]) in eb_tests
+        ]
+        if matched:
+            deferred['execution-bridge-tests'] = matched
+    return deferred
+
+
 def ordinary_entries(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
-    deferred = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
-                else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
+    deferred = _effective_deferred_ordinary_cases(plan, manifest.get('binaries'))
     targets = ordinary_fast_targets(plan)
     prefix_targets = {(target['package'], target['target_kind'], target['target_name'], prefix + str(index)): target
                       for prefix, inventory in (('required-fast-', targets), ('required-full-fast-', ordinary_full_fast_targets(plan)))
                       for index, target in enumerate(inventory or []) if 'case_prefixes' in target}
-    has_required_primary_runtime = any(
-        b.get('ordinary') and (b.get('package'), b.get('target_kind'), b.get('target'), b.get('variant'))
-        == (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE, 'required')
+    required_splittable_libs = {
+        b.get('package')
         for b in manifest['binaries'].values()
-    )
+        if b.get('ordinary') and b.get('variant') == 'required'
+        and b.get('target_kind') == ['lib'] and b.get('package') == b.get('target')
+        and (b.get('package') == _PRIMARY_RUNTIME_PACKAGE or b.get('package') in _SPLITTABLE_LIB_PACKAGES)
+    }
     entries = []
     for name, binary in manifest['binaries'].items():
         if not binary['ordinary']:
             continue
         ordinary = set(binary['tests']) - set(binary['ignored_tests'])
-        runtime_library = ((binary.get('package'), binary.get('target_kind'), binary.get('target')) ==
-                           (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE))
+        pkg_name = binary.get('package')
+        is_pkg_lib = (binary.get('target_kind') == ['lib'] and binary.get('target') == pkg_name)
+        runtime_library = (is_pkg_lib and pkg_name == _PRIMARY_RUNTIME_PACKAGE)
+        lib_alias = _DEFAULT_LOGICAL_ALIASES.get(pkg_name) if is_pkg_lib else None
         deferred_cases = set(deferred.get(name, ()))
+        if targets is not None and lib_alias:
+            deferred_cases.update(deferred.get(lib_alias, ()))
         if targets is not None and runtime_library:
             deferred_cases.update(deferred.get('runtime-tests', ()))
         excluded = ordinary.intersection(deferred_cases)
-        if excluded and not runtime_library:
+        if excluded and not (runtime_library or lib_alias):
             raise ValueError('deferred Formal case has a different target identity')
         kinds = binary.get('target_kind', [])
         target = prefix_targets.get((binary.get('package'), kinds[0], binary.get('target'),
                                      binary.get('variant'))) if len(kinds) == 1 else None
         selected = target_case_inventory(target, ordinary - excluded) if target is not None else ordinary - excluded
-        if (has_required_primary_runtime and runtime_library
+        if (is_pkg_lib and pkg_name in required_splittable_libs
                 and str(binary.get('variant') or '').startswith('required-full-fast-')
                 and ORDINARY_EXCLUSIVE_RUNTIME_CASES
                 and not (selected <= ORDINARY_EXCLUSIVE_RUNTIME_CASES)):
@@ -6272,7 +6304,8 @@ def _reconcile_prebaked_runtime_entries(runnable_list: list[dict], manifest: dic
             continue
         bname = entry['binary']
         bmeta = manifest['binaries'].get(bname) or {}
-        if (bmeta.get('package'), bmeta.get('target_kind'), bmeta.get('target')) != (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE):
+        if not (bmeta.get('target_kind') == ['lib'] and bmeta.get('package') == bmeta.get('target')
+                and (bmeta.get('package') == _PRIMARY_RUNTIME_PACKAGE or bmeta.get('package') in _SPLITTABLE_LIB_PACKAGES)):
             continue
         disallowed = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
         if disallowed:
@@ -6314,8 +6347,7 @@ def _reconcile_prebaked_runtime_entries(runnable_list: list[dict], manifest: dic
 
 
 def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, plan: dict | None, *, include_count=False, include_estimate=True) -> list[dict]:
-    deferred = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
-                else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
+    deferred = _effective_deferred_ordinary_cases(plan, manifest.get('binaries'))
     out = []
     for item in runnable_list:
         bname, mode = item['binary'], item.get('mode', 'batch')
@@ -6335,8 +6367,10 @@ def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, pla
             args = item.get('args') or ()
             skipped = [args[i + 1] for i, tok in enumerate(args[:-1]) if tok == '--skip']
             bin_meta = manifest['binaries'][bname]
-            rt_lib = (bin_meta.get('package'), bin_meta.get('target_kind'), bin_meta.get('target')) == (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE)
-            def_set = set(deferred.get(bname, ())) | (set(deferred.get('runtime-tests', ())) if rt_lib else set())
+            is_pkg_lib = (bin_meta.get('target_kind') == ['lib'] and bin_meta.get('target') == bin_meta.get('package'))
+            rt_lib = (is_pkg_lib and bin_meta.get('package') == _PRIMARY_RUNTIME_PACKAGE)
+            lib_alias = _DEFAULT_LOGICAL_ALIASES.get(bin_meta.get('package')) if is_pkg_lib else None
+            def_set = set(deferred.get(bname, ())) | (set(deferred.get('runtime-tests', ())) if rt_lib else set()) | (set(deferred.get(lib_alias, ())) if lib_alias else set())
             skip_def, skip_ex = sorted(c for c in skipped if c in def_set), sorted(c for c in skipped if c not in def_set)
             rec = {'binary': bname, 'batch': True}
             if skip_def:
@@ -6377,16 +6411,18 @@ def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
         binary = binaries[entry['binary']]
         skipped = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
+        eligible_pkgs = ({package} | set(_SPLITTABLE_LIB_PACKAGES)) if package == _PRIMARY_RUNTIME_PACKAGE else {package}
         exclusive = sorted(tests & exclusive_cases) if (entry.get('batch') and binary.get('target_kind') == ['lib']
-            and binary.get('package') == binary.get('target') == package) else []
+            and binary.get('package') == binary.get('target') and binary.get('package') in eligible_pkgs) else []
         if not exclusive:
             expanded.append(entry)
             continue
         estimates = {}
+        bin_pkg = binary['package']
         if costs and 'estimated_ms' in entry:
             for variant in _ordinary_cost_variants(binary.get('variant'), full_tier=_is_full_tier_ordinary_binary(binary, plan)):
                 for name in exclusive:
-                    key = (package, 'lib', package, variant, 'exact', name)
+                    key = (bin_pkg, 'lib', bin_pkg, variant, 'exact', name)
                     if key in costs:
                         estimates.setdefault(name, costs[key])
         if tests - set(exclusive):

@@ -10,6 +10,12 @@ use oasis7_wasm_abi::{
 use oasis7_wasm_executor::bounded_worker::{
     BoundedWorkerSandboxV1, WorkerExecutableV1, WorkerExecutionErrorV1, WorkerLimitsV1,
 };
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+use oasis7_wasm_executor::worker_usage_frame::VerifiedUsageFrameV1;
 use oasis7_world_state::control_page_cbor::PaidModuleOutput;
 use std::sync::atomic::AtomicBool;
 
@@ -45,6 +51,7 @@ pub(in crate::world) enum PaidRawModuleOutcome {
     Vm(PaidRawModuleFailure),
 }
 
+#[derive(Debug)]
 pub(in crate::world) struct PaidRawModuleFailure {
     failure: ModuleCallFailure,
     _fee: MemoryReservation,
@@ -334,6 +341,59 @@ pub(in crate::world) fn run_ordinary_raw_call<
             provider,
         )?,
     )
+}
+
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(in crate::world) fn audited_ordinary_worker<
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    request: &ModuleCallRequest,
+    worker: RawCommandWorker<'_>,
+) -> Result<(PaidRawModuleOutcome, Option<VerifiedUsageFrameV1>), StageError> {
+    use oasis7_wasm_executor::bounded_worker::MeteredWorkerOutcomeV1;
+
+    let allocator = InvocationAllocator { control };
+    let mut host = BoundedWorkerSandboxV1 {
+        executable: worker.executable,
+        allocator: &allocator,
+        limits: worker.limits,
+        cancelled: worker.cancelled,
+    };
+    let mut delivered = None;
+    let outcome = run_raw(
+        control,
+        request,
+        worker.maximum_owned,
+        RawConsumer::Ordinary,
+        &mut |sink, poll, work| {
+            let receipt =
+                host.call_to_audited_usage_v1(request, sink, &mut || poll(), &mut |v, b| {
+                    work(v, b)
+                });
+            match receipt {
+                MeteredWorkerOutcomeV1::Delivered(frame) => {
+                    delivered = Some(frame);
+                    Ok(())
+                }
+                MeteredWorkerOutcomeV1::Failed(failure) => {
+                    #[cfg(test)]
+                    if matches!(&failure.cause, WorkerExecutionErrorV1::Vm(_)) {
+                        assert!(failure.undelivered.is_none());
+                        assert!(failure.trap_fuel.is_none());
+                    }
+                    Err(failure.cause)
+                }
+            }
+        },
+    )?;
+    Ok((ordinary_outcome(control, request, outcome)?, delivered))
 }
 
 fn run_raw<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(

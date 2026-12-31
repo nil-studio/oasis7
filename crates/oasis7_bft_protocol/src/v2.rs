@@ -638,6 +638,11 @@ fn bounded_non_empty(label: &str, value: &str, max: usize) -> Result<(), String>
     if value.trim().is_empty() || value.len() > max {
         return Err(format!("BFT V2 {label} is empty or exceeds {max} bytes"));
     }
+    if value.trim() != value || value.chars().any(char::is_control) {
+        return Err(format!(
+            "BFT V2 {label} must not contain leading/trailing whitespace or control characters"
+        ));
+    }
     Ok(())
 }
 
@@ -840,5 +845,25 @@ mod tests {
                 .contains("missing field `schedule_policy_hash`"),
             "unexpected V1 shape decode error: {v1_err}"
         );
+    }
+
+    #[test]
+    fn v2_identities_reject_surrounding_whitespace_and_control_characters() {
+        for bad in [" validator-1", "validator-1 ", "val\0id", "val\x1bid"] {
+            let bad = bad.replace("\\0", "\0").replace("\\x1b", "\x1b");
+            let mut bad_scope = scope();
+            bad_scope.chain_id = bad.clone();
+            assert_eq!(
+                bad_scope.validate().unwrap_err(),
+                "BFT V2 chain_id must not contain leading/trailing whitespace or control characters"
+            );
+
+            let mut val = validator(1);
+            val.validator_id = bad;
+            assert_eq!(
+                val.validate().unwrap_err(),
+                "BFT V2 validator_id must not contain leading/trailing whitespace or control characters"
+            );
+        }
     }
 }

@@ -37,7 +37,7 @@ EXECUTE_LANE_POLICY: dict[str, Any] = {
     ],
     "formal_runner_job": "formal-process-tests",
     "default_baseline_checks": ["standalone_tool_lockfiles"],
-    "deferred_formal_binaries": ["runtime-tests"],
+    "deferred_formal_binaries": ["execution-bridge-tests", "runtime-tests"],
     "expanded_policy_features": ["wasmtime", "viewer_live_integration"],
 }
 

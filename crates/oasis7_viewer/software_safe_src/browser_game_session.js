@@ -9,7 +9,7 @@ import { createBrowserModelSession } from "./browser_model_session.js";
 import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import { createBrowserDeviceModelSession } from "./browser_device_model_session.js";
 import { assertNoLegacyRun, browserAgentLockName } from "./browser_legacy_run_guard.js";
-import { sameBrowserValue, validateBrowserActionSelection } from "./browser_game_permit.js";
+import { extractCommittedRecipeJobId, sameBrowserValue, validateBrowserActionSelection } from "./browser_game_permit.js";
 import { executeBrowserDirectAction } from "./browser_direct_executor.js";
 import { readBrowserActionPreview, endBrowserActionPreview, openBrowserPreviews } from "./browser_action_preview.js";
 
@@ -266,7 +266,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     }
     const modelState = modelSession.snapshot();
     if (!status.ready || !runner || !connectionReady(modelState) || operationController?.signal.aborted) fail("run_confirmation_required");
-    if (starting === generation || runner.state().phase === "running") fail("already_running");
+    if (preparing || recovering || starting === generation || runner.state().phase === "running") fail("already_running");
     if (typeof locks?.request !== "function") fail("locks_unavailable");
     const expected = generation, confirmedFence = status.fence, controller = operationController;
     const currentClient = client, currentRunner = runner;
@@ -293,7 +293,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     lastWall = now(); assertCurrent();
     const setupGrant = formalOnly && mode === "grant" && status.phase === "formal_bound" && status.formalNative;
     if ((!status.ready && !setupGrant) || !client || !recovery || operationController?.signal.aborted) fail("run_confirmation_required");
-    if (starting === generation || runner?.state().phase === "running" || playerPermit) fail("already_running");
+    if (preparing || recovering || starting === generation || runner?.state().phase === "running" || playerPermit) fail("already_running");
     if (!options.confirmedFence || !same(options.confirmedFence, status.fence)) fail("task_fence_changed");
     if (typeof locks?.request !== "function") fail("locks_unavailable");
     const expected = generation, controller = operationController;
@@ -335,9 +335,17 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     directAction: (options) => playerOperation("direct", options),
     nativeGrant: (options) => playerOperation("grant", options),
     endPreview: (options) => playerOperation("end_preview", options),
-    async firstSessionView() {
+    async firstSessionView({ reconcileOriginals = false } = {}) {
       assertCurrent(); if (!client || operationController?.signal.aborted) fail("task_scope_required");
       const expected = generation, controller = operationController;
+      if (reconcileOriginals && await recovery.hasUnresolved()) {
+        check(expected, controller);
+        if (preparing || recovering || starting === generation || runner?.state().phase === "running") fail("already_running");
+        recovering = true;
+        try {
+          await client.recover(); check(expected, controller);
+        } finally { if (expected === generation) recovering = false; }
+      }
       let owner, world = null;
       if (formalOnly && status.ready) {
         ({ owner, world } = await client.firstFactoryView()); check(expected, controller);
@@ -346,11 +354,26 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         if (status.ready) { world = await client.publicView(); check(expected, controller); }
       }
       const journal = await recovery.load(); check(expected, controller);
+      if (reconcileOriginals && !preparing && !recovering && starting !== expected && runner?.state().phase !== "running") {
+        const stillUnknown = journal.operations.some((entry) => !["committed", "rejected", "expired"].includes(entry.state));
+        const tracked = status.originalOperationId
+          ? journal.operations.find((entry) => entry.original.operationId === status.originalOperationId)
+          : null;
+        const patch = {};
+        if (tracked && tracked.state !== status.submissionState) patch.submissionState = tracked.state;
+        if (status.ready && !stillUnknown && status.phase === "paused"
+          && ["operation_unknown", "operation_pending", "original_action_requires_recovery", "original_result_requires_recovery", "native_grant_not_committed", "native_grant_readback_required", "recovery_required"].includes(status.code)) {
+          patch.phase = "ready"; patch.code = null;
+        }
+        if (Object.keys(patch).length > 0) publish(patch);
+      }
       return { owner, world, openPreviews: openBrowserPreviews(journal),
         actionOriginals: (journal.actionPermits ?? []).filter((permit) => permit.originalOperationId).map((permit) => {
           const original = journal.operations.find((entry) => entry.original.operationId === permit.originalOperationId);
+          const jobId = extractCommittedRecipeJobId(original, permit.selection);
           return { selection: permit.selection, mode: permit.mode, operationId: permit.originalOperationId,
-            state: original?.state, modelInvoked: original?.original.runBudget.modelInvoked === true };
+            state: original?.state, modelInvoked: original?.original.runBudget.modelInvoked === true,
+            ...(jobId !== null ? { jobId } : {}) };
         }) };
     },
     async starterClaim(options) {

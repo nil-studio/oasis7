@@ -596,3 +596,77 @@ it("allows read-only recover() after a blocked prepare() aborted its controller 
  session.stop();
  await expect(session.recover()).rejects.toMatchObject({ code: "task_scope_required" });
 });
+
+it("reconciles unresolved originals read-only in firstSessionView({ reconcileOriginals: true }) while keeping ready=true and extracting committed RecipeStarted jobId", async () => {
+ const operations = [];
+ let unresolved = false;
+ const env = setup({ bound: true, operations });
+ const session = await ready(env);
+ const runtimeClient = env.clients.at(-1);
+ const runtimeRecovery = env.recoveries.at(-1);
+ runtimeClient.ownerView = vi.fn(async () => ({ logical_tick: 12, view: { canonical_agent_owner: { agent_id: "agent" } } }));
+ runtimeClient.publicView = vi.fn(async () => ({ logical_tick: 12, view: { state: {} } }));
+ runtimeRecovery.hasUnresolved.mockImplementation(async () => unresolved);
+
+ const preview = await session.preview({
+  permitId: "quote-1",
+  confirmedFence: session.snapshot().fence,
+  kind: "schedule",
+  selection: { factory: "factory", recipe: "recipe.smelter.iron_ingot", batches: 1 },
+ });
+ const selection = preview.selection;
+ // Simulate directAction failing with operation_unknown after persisting an unknown action original.
+ runtimeClient.action.mockImplementationOnce(async (operationId, _captured, _action, runBudget) => {
+  const loaded = await runtimeRecovery.load();
+  loaded.actionPermits.find((item) => item.permitId === runBudget.permitId).originalOperationId = `${operationId}:action`;
+  operations.push({
+   original: { operationId: `${operationId}:action`, kind: "action", runBudget },
+   state: "unknown",
+   receipt: null,
+  });
+  unresolved = true;
+  throw failure("operation_unknown");
+ });
+
+ await expect(session.directAction({
+  permitId: "permit-lost",
+  confirmedFence: session.snapshot().fence,
+  selection,
+  contextOperationId: preview.contextOperationId,
+ })).rejects.toMatchObject({ code: "operation_unknown" });
+ expect(session.snapshot()).toMatchObject({ ready: true, phase: "paused", code: "operation_unknown" });
+
+ // Plain firstSessionView() does not reconcile originals when reconcileOriginals is omitted.
+ runtimeClient.recover.mockClear();
+ const before = await session.firstSessionView();
+ expect(runtimeClient.recover).not.toHaveBeenCalled();
+ expect(before.actionOriginals).toEqual([
+  { selection, mode: "direct", operationId: "preview:quote-1:action", state: "unknown", modelInvoked: false },
+ ]);
+
+ // firstSessionView({ reconcileOriginals: true }) reconciles the unknown original read-only, keeps ready=true, clears paused error, and extracts the canonical Rust Cognition candidate_action_id / lineage.action_id as jobId.
+ runtimeClient.recover.mockImplementationOnce(async () => {
+  const target = operations.find((entry) => entry.original.operationId === "preview:quote-1:action");
+  target.state = "committed";
+  target.receipt = {
+   rawJson: JSON.stringify({
+    outcome: {
+     status: "committed",
+     receipt: {
+      commit_record: { action_id: "action:77" },
+      lineage: { action_id: "action:77", receipt_id: "rcpt-77" },
+      feedback: { status: "committed", candidate_action_id: 77, runtime_receipt_id: "rcpt-77" },
+     },
+    },
+   }),
+  };
+  unresolved = false;
+ });
+
+ const after = await session.firstSessionView({ reconcileOriginals: true });
+ expect(runtimeClient.recover).toHaveBeenCalledTimes(1);
+ expect(session.snapshot()).toMatchObject({ ready: true, phase: "ready", code: null });
+ expect(after.actionOriginals).toEqual([
+  { selection, mode: "direct", operationId: "preview:quote-1:action", state: "committed", modelInvoked: false, jobId: 77 },
+ ]);
+});

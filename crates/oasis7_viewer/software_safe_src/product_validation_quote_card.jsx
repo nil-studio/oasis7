@@ -104,7 +104,7 @@ export function ProductValidationQuotePanel(props) {
       <form class="stack stack--compact" data-testid="product-validation-quote-request-form" onSubmit={requestQuote}>
         <label><span>{tr(locale(), "产品 ID", "Product ID")}</span><input aria-label={tr(locale(), "产品 ID", "Product ID")} value={productId()} onInput={(event) => { setProductId(event.currentTarget.value); markDirty(); }} /></label>
         <label><span>{tr(locale(), "数量", "Amount")}</span><input aria-label={tr(locale(), "数量", "Amount")} type="number" min="1" step="1" inputmode="numeric" value={amount()} onInput={(event) => { setAmount(event.currentTarget.value); markDirty(); }} /></label>
-        <button type="submit" class="button button--secondary" disabled={pending()}>{pending() ? tr(locale(), "正在请求预估…", "Requesting quote…") : tr(locale(), "请求预估", "Request quote")}</button>
+        <button type="submit" class="button button--secondary" disabled={pending()} aria-busy={pending() ? "true" : undefined}>{pending() ? tr(locale(), "正在请求预估…", "Requesting quote…") : tr(locale(), "请求预估", "Request quote")}</button>
       </form>
       {error() ? <div class="feedback-summary feedback-summary--error" role="alert">{error()}</div> : null}
       {remote().status === "pending" ? <div class="feedback-summary" role="status">{tr(locale(), "正在刷新预估；旧预估已失效。", "Refreshing the quote; the previous quote is no longer current.")}</div> : null}

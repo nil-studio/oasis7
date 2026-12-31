@@ -107,7 +107,7 @@ NodeRuntime 在入队前通过默认拒绝的 execution hook 调用真实 driver
 
 这是受控 profile-v2 的认证切片：旧读者不理解新增 auth variant，必须先升级 verifier/runtime，再启用有签名治理提交；没有把旧 raw Action 或旧无签名历史改写为已认证决定。profile-v1、BFT admission、policy/key rotation、组件实际安装 ACK 和全入口公开服务验证仍是 #4975 的后续义务；本切片不新增公开 HTTP/CLI 提交端点，也不开放新的写权限。测试区分真实签名 qualified anchor 的 host 集成与仅检查执行顺序的 synthetic parent 单测，不声称实机独立故障域或部署验收。
 
-源码：[签名合约](../../../crates/oasis7_agent_api/src/world_action/governance_authorization.rs)、[World 验证与重放](../../../crates/oasis7_runtime/src/domains/institutions/governance_authorization.rs)、[提案前重检](../../../crates/oasis7_node/src/node_engine_governance_auth.rs)、[执行解码](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/driver_replicated_input.rs)。Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`。
+源码：[签名合约](../../../crates/oasis7_agent_api/src/world_action/governance_authorization.rs)、[World 验证与重放](../../../crates/oasis7_runtime/src/domains/institutions/governance_authorization.rs)、[提案前重检](../../../crates/oasis7_node/src/node_engine_governance_auth.rs)、[执行解码](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_replicated_input.rs)。Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`。
 
 <a id="readiness-governance-history-authentication"></a>
 #### 跨 parent 的 qualified 治理历史认证（#4975）

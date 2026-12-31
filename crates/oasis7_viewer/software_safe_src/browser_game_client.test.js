@@ -771,7 +771,7 @@ it("polls read-only lookup until delegation and executor_bind commit without res
    const kind = op.request?.original?.kind;
    if (kind === "delegation") {
     delegationLookups += 1;
-    f.setLookup(delegationLookups === 1 ? "received" : delegationLookups === 2 ? "pending" : "committed");
+    f.setLookup(delegationLookups === 1 ? "unknown" : delegationLookups === 2 ? "received" : "committed");
    } else if (kind === "game_executor_control") {
     bindLookups += 1;
     f.setLookup(bindLookups < 2 ? "accepted" : "committed");

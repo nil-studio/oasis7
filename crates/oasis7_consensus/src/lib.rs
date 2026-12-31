@@ -2,6 +2,7 @@
 
 pub mod authority_commit_verifier;
 pub mod formal_bft_payload_v3;
+#[cfg(test)]
 mod mempool;
 pub mod node_consensus_action;
 pub mod node_consensus_error;
@@ -13,12 +14,14 @@ pub mod normal_tick_input;
 mod pos;
 pub mod private_actions_budget_v3;
 pub mod replicated_execution_input;
+#[cfg(test)]
 mod sequencer_mainloop;
 pub mod tendermint_v3;
 
 use oasis7_consensus_tendermint::vote_tally;
 pub use oasis7_consensus_tendermint::{tendermint_v1, tendermint_v2};
 
+#[cfg(test)]
 use oasis7_consensus_membership::{ed25519_signer_policy, lease, signature};
 
 pub use oasis7_consensus_membership::{
@@ -140,15 +143,7 @@ pub use authority_commit_verifier::{
     BftV3AuthorityCommitVerifier, CommitCandidateRef, CompositeAuthorityCommitVerifier,
     ControlledAuthorityCommitVerifier, TrustedCommitAnchor, VerifiedAuthorityCommit,
 };
-pub use mempool::{ActionBatchRules, ActionMempool, ActionMempoolConfig};
-pub use pos::{
-    POS_CONSENSUS_SNAPSHOT_VERSION, PosAttestation, PosConsensus, PosConsensusConfig,
-    PosConsensusDecision, PosConsensusStatus, PosHeadRecord, PosValidator,
-    attest_world_head_with_pos, decide_pos_status, propose_world_head_with_pos,
-};
-pub use sequencer_mainloop::{
-    SequencerMainloop, SequencerMainloopConfig, SequencerTickReport, SequencerTickState,
-};
+pub use pos::{PosConsensusStatus, PosValidator, decide_pos_status};
 
 #[cfg(test)]
 mod authority_commit_verifier_tests;

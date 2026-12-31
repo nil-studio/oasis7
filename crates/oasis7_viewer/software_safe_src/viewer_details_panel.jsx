@@ -21,6 +21,7 @@ import {
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { FacilityTacticalCard } from "./viewer_command_tactical_cards.jsx";
 import { BeaconCrisisInspectorCard } from "./beacon_crisis_inspector_card.jsx";
+import { FirstSessionSmelterFocusCard } from "./first_session_smelter_focus_card.jsx";
 
 const MODULE_KIND_ZH = {
   factory: "工业厂房 (factory)",
@@ -304,6 +305,7 @@ export function DetailsPanel(props) {
         {(module) => (
           <>
             <FacilityTacticalCard module={selectedModule} locale={locale} renderState={() => spatialInspection()?.renderState || null} onSelectTarget={(target) => { spatialInspection()?.clearOverlay?.(); core.applySelection(target); }} />
+            <FirstSessionSmelterFocusCard module={selectedModule} locale={locale} projectedProfile={() => gameplaySummary()?.industrialStarterProfile || null} />
             <div class="viewer-module-details viewer-module-details--compact" data-viewer-module-details="true">
               <div class="viewer-module-details__top">
                 <span class="viewer-module-details__heading">{tr(locale(), "模块明细", "Module Details")}</span>

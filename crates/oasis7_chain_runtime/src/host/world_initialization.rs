@@ -25,11 +25,11 @@ use super::execution_bridge::formal_initial::{InitialNodeBootstrapV1, InitialWor
 #[cfg(not(test))]
 use super::execution_bridge::formal_native_environment;
 #[cfg(test)]
-use super::execution_bridge_real_tests::real_execution_bridge::formal_initial::{
+use oasis7_chain_execution_bridge::execution_bridge::formal_initial::{
     InitialNodeBootstrapV1, InitialWorldClosure,
 };
 #[cfg(test)]
-use super::execution_bridge_real_tests::real_execution_bridge::formal_native_environment;
+use oasis7_chain_execution_bridge::execution_bridge::formal_native_environment;
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const MAX_WORLD_BYTES: u64 = 64 * 1024 * 1024;

@@ -28,8 +28,11 @@ pub struct PostgresBftSignerBackendV3 {
     client: Mutex<Client>,
     poisoned: bool,
     #[cfg(test)]
-    after_commit: Option<fn(&mut Client) -> Result<(), BftSignerErrorV3>>,
+    after_commit: Option<AfterCommitHook>,
 }
+
+#[cfg(test)]
+type AfterCommitHook = fn(&mut Client) -> Result<(), BftSignerErrorV3>;
 impl PostgresBftSignerBackendV3 {
     pub fn new(
         namespace: String,

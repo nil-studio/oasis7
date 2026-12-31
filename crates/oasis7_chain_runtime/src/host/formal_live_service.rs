@@ -45,8 +45,7 @@ use std::{
 };
 
 #[cfg(test)]
-#[path = "formal_live_test_control.rs"]
-pub(crate) mod test_control;
+pub(crate) use oasis7_chain_host_services::formal_live_test_control as test_control;
 #[cfg(test)]
 #[path = "formal_live_service_tests.rs"]
 mod tests;
@@ -61,8 +60,7 @@ mod business_service;
 mod changes_service;
 #[path = "formal_live_device.rs"]
 mod device;
-#[path = "formal_live_full_sync_read_gate.rs"]
-pub(crate) mod full_sync_read_gate;
+pub(crate) use oasis7_chain_execution_bridge::full_sync_read_gate;
 #[path = "formal_live_full_sync.rs"]
 mod full_sync_service;
 #[path = "formal_live_participant_issuer.rs"]

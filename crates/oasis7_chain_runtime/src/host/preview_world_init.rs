@@ -1,9 +1,9 @@
 //! Fresh explicit DevLocal previews. No formal activation or network finality claim.
 #[cfg(not(test))]
 use super::execution_bridge as bridge;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-use super::execution_bridge_real_tests::real_execution_bridge as bridge;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+use oasis7_chain_execution_bridge::execution_bridge as bridge;
 use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::{ChainResourceDerivationContext, ReleaseSecurityPolicy, blake3_hex};
@@ -47,7 +47,7 @@ fn source_hash() -> String {
             include_bytes!("preview_world_init_provider.rs").as_slice(),
             ordinary_starter::initializer_source_bytes(),
             include_bytes!("local_provider_setup.rs").as_slice(),
-            include_bytes!("execution_bridge/world_service_read.rs").as_slice(),
+            bridge::preview_world_read_source_bytes(),
         ]
         .concat(),
     )

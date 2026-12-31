@@ -36,7 +36,7 @@ export function BrowserByokSurface(props) {
     if (!["manual", "device", "byok"].includes(source) || (source === "byok" && !byokEnabled()) || source === modelSource()) return;
     // Stop before changing context. A new driver starts unprepared; only explicit lookup inspects retained originals.
     driver()?.stop();
-    setConfirm(false); setRunConsent(false); setConfirmForgetKey(false); setSourceChoice(source);
+    setConfirm(false); setRunConsent(false); setConfirmForgetKey(false); setError(null); setSourceChoice(source);
   };
   const goalBytes = () => new TextEncoder().encode(goal().trim()).byteLength;
   const entryLabel = () => ({
@@ -250,7 +250,7 @@ export function BrowserByokSurface(props) {
               <p>{tr("正式地图暂未开放目标发布与生产。", "Goal publication and production are unavailable on this map.")}</p>
             </Show>
             <Show when={!entryState().formalGoal && (entryState()?.state === "formal_task_offer" || entryState()?.state === "unsent")}>
-              <button type="button" disabled={entryBusy()} onClick={() => void createTask()}>{entryState()?.state === "unsent" ? tr("继续发送原任务", "Send retained task") : tr("为当前 Agent 创建任务", "Create task for this Agent")}</button>
+              <button type="button" aria-busy={entryBusy() ? "true" : undefined} disabled={entryBusy()} onClick={() => void createTask()}>{entryState()?.state === "unsent" ? tr("继续发送原任务", "Send retained task") : tr("为当前 Agent 创建任务", "Create task for this Agent")}</button>
             </Show>
           </Show>
           <Show when={entryState() && !entryState().formalTask}>
@@ -271,10 +271,10 @@ export function BrowserByokSurface(props) {
             </Show>
             <Show when={entryState()?.state === "unsent"}>
               <p role="status">{tr("可靠本机记录证明此原件尚未进入发送边界。确认当前身份和目标后，可继续发送同一原件；只读核对不会发送。可能已发送的原件仍只能查询。", "A durable local record confirms this original has not reached the send boundary. Confirm the current identity and goal to continue with the same original. Read-only lookup never sends it; possibly sent originals remain lookup-only.")}</p>
-              <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192} onClick={() => void prepareEntry(true)}>{tr("继续发送保留的原件", "Continue sending the retained original")}</button>
+              <button type="button" aria-busy={entryBusy() ? "true" : undefined} disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192} onClick={() => void prepareEntry(true)}>{tr("继续发送保留的原件", "Continue sending the retained original")}</button>
             </Show>
           </Show>
-          <button type="button" disabled={entryBusy()} onClick={() => { const captured = entryKey; setEntryBusy(true); void entry().inspect().then((value) => acceptEntry(value, captured, "entry_lookup")).catch((failure) => { if (alive && captured === entryKey) { if (entryState()?.formalTask) setEntryState({ state: "failed", formalTask: true }); showFailure(failure, "entry_lookup"); } }).finally(() => { if (alive && captured === entryKey) setEntryBusy(false); }); }}>{tr("只读核对账号入口原件", "Look up account entry originals")}</button>
+          <button type="button" aria-busy={entryBusy() ? "true" : undefined} disabled={entryBusy()} onClick={() => { const captured = entryKey; setEntryBusy(true); void entry().inspect().then((value) => acceptEntry(value, captured, "entry_lookup")).catch((failure) => { if (alive && captured === entryKey) { if (entryState()?.formalTask) setEntryState({ state: "failed", formalTask: true }); showFailure(failure, "entry_lookup"); } }).finally(() => { if (alive && captured === entryKey) setEntryBusy(false); }); }}>{tr("只读核对账号入口原件", "Look up account entry originals")}</button>
         </Show>
       </Show>
       <Show keyed when={props.firstSession && props.delegationPins && entryState()?.state === "ready" && entryState()}>
@@ -361,6 +361,15 @@ export function BrowserByokSurface(props) {
           <small class="feedback-detail" data-testid="byok-alert-diagnostics">
             <code>{err().technical}</code>
           </small>
+          <div class="model-connection-panel__actions">
+            <button
+              type="button"
+              data-testid="byok-alert-dismiss"
+              onClick={() => setError(null)}
+            >
+              {tr("关闭提示", "Dismiss alert")}
+            </button>
+          </div>
         </div>
       )}
     </Show>

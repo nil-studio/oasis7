@@ -252,7 +252,7 @@ describe("pixel world wave 6 convergence (#11117)", () => {
     ctrl.dispose();
 
     // B4 host integration: Manual retry recovers cleanly onto the active runtime canvas.
-    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" })); fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "重试画面渲染" })).toBeInTheDocument();
     });

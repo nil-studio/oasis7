@@ -2,7 +2,7 @@
 use super::super::*;
 use super::recovery_test_support as permission_support;
 use super::{CheckpointParent, HotBody, Store};
-use crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary as boundary;
+use oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary as boundary;
 use oasis7_distfs::controlled_authority::formal::{
     coordinator::FormalDurabilityEndpoint,
     endpoint::{
@@ -160,8 +160,14 @@ pub(in super::super) fn run(
             .as_str()
             .ok_or("old writer directory")?,
     );
-    let original_block = crate::execution_bridge_real_tests::real_execution_bridge::formal_writer::pending_test_block_hash(&old_writer.join("pending.cbor"))?;
-    let target_position = crate::execution_bridge_real_tests::real_execution_bridge::formal_writer::pending_test_position(&old_writer.join("pending.cbor"))?;
+    let original_block =
+        oasis7_chain_execution_bridge::execution_bridge::formal_writer::pending_test_block_hash(
+            &old_writer.join("pending.cbor"),
+        )?;
+    let target_position =
+        oasis7_chain_execution_bridge::execution_bridge::formal_writer::pending_test_position(
+            &old_writer.join("pending.cbor"),
+        )?;
     // Delete the necessary endpoint's counterpart, not merely its network route.
     drop(resources.primary_child);
     std::fs::remove_dir_all(&resources.pdir).map_err(|e| e.to_string())?;

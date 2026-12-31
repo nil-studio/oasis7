@@ -1,12 +1,11 @@
-//! Unix composition test for the formal Node, protected endpoint processes,
-//! Wasmtime execution, and the ordinary externally pinned read client.
-//!
-//! This is intentionally ignored by the normal bin suite because it needs the
-//! separately built `oasis7_durability_endpoint` binary. Its loopback monotonic
-//! oracle is a test simulation and does not prove HSM custody or fault domains.
+//! Unix composition test for formal Node, protected endpoints, Wasmtime, and pinned read client.
+//! Ignored by the normal suite (`oasis7_durability_endpoint` binary required; test-only oracle).
 use super::*;
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
 use oasis7_agent_api::game::{DecimalU64, GAME_TASK_CREATE_DOMAIN, GameTaskCreateV1};
+use oasis7_chain_execution_bridge::execution_bridge::formal_initial::{
+    self, InitialNodeBootstrapV1, InitialWorldClosure,
+};
 use oasis7_client_api::world_service::{
     ReadWorldViewRequest, SubmitIntentRequest, SubmitObservation, WORLD_SERVICE_CONTRACT_VERSION,
     WorldIdentity,
@@ -161,8 +160,7 @@ fn protected_endpoint_children_start_from_qualified_zero_height_genesis() {
     run_on_fixture_stack(true).unwrap();
 }
 
-// Separate complete fixture lifecycle; invoked unconditionally by the trusted
-// protected_endpoint_children_submit_qualify_restart_and_read_from_external_pin test.
+// Separate complete fixture lifecycle invoked by the trusted protected-endpoint test.
 fn protected_initial_closure_lost_reply_recovers_original_with_new_coordinator_session() {
     std::thread::Builder::new()
         .name("formal-initial-lost-reply".into())
@@ -395,8 +393,8 @@ fn run_protected_runtime_fixture(
         None
     };
     let release = oasis7_runtime::ReleaseSecurityPolicy::production_hardened();
-    let (_policy_material, executable_digest, execution_policy_digest) = match &shipping_executable {
-        Some(path) => crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::test_execution_policy_material(path, &release)?,
+    let (_, executable_digest, execution_policy_digest) = match &shipping_executable {
+        Some(path) => formal_initial::test_execution_policy_material(path, &release)?,
         None => formal_package::execution_policy_material(&release)?,
     };
     if executable_digest.trim().is_empty() {
@@ -440,20 +438,24 @@ fn run_protected_runtime_fixture(
     definition.replica.instance.storage_fingerprint =
         directory_fingerprint(&rdir).map_err(|error| error.to_string())?;
     let state_root = blake3_hex(&serde_cbor::to_vec(&world.snapshot()).map_err(|e| e.to_string())?);
-    let bootstrap = crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialNodeBootstrapV1 {
+    let bootstrap = InitialNodeBootstrapV1 {
         height: world.state().time,
         consensus_block_hash: fixtures::h(81),
         execution_block_hash: fixtures::h(82),
         execution_state_root: state_root,
     };
     let closure = if let Some(executable) = &shipping_executable {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::from_existing_world_for_test_executable(&world, &identity, &release, bootstrap, executable)?
+        InitialWorldClosure::from_existing_world_for_test_executable(
+            &world, &identity, &release, bootstrap, executable,
+        )?
     } else if genesis_mode {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::
-            from_genesis_world_with_node_bootstrap(&world, &identity, &release, bootstrap)?
+        InitialWorldClosure::from_genesis_world_with_node_bootstrap(
+            &world, &identity, &release, bootstrap,
+        )?
     } else {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::
-            from_existing_world_with_node_bootstrap(&world, &identity, &release, bootstrap)?
+        InitialWorldClosure::from_existing_world_with_node_bootstrap(
+            &world, &identity, &release, bootstrap,
+        )?
     };
     let body = closure.activation_body(definition, recovery.clone())?;
     initial_trust.world = identity.clone();
@@ -526,8 +528,7 @@ fn run_protected_runtime_fixture(
         )
         .map_err(|error| error.to_string())?;
         config["listen"] = Value::String(address.to_string());
-        // This fixture-owned private config is not yet consumed by a child.
-        // Keep its existing permissions while setting the fixed restart port.
+        // Fixture-owned private config: preserve permissions while setting the restart port.
         std::fs::write(
             &replica_config,
             &serde_json::to_vec(&config).map_err(|error| error.to_string())?,
@@ -581,9 +582,7 @@ fn run_protected_runtime_fixture(
             let mut result = session.submit(original);
             if fixture_case == FixtureCase::InitialLostResponse {
                 if initial_attempts == 1 {
-                    // The real endpoints have qualified this exact original.
-                    // Discard its result at the fixture boundary, deterministically
-                    // reproducing a lost reply without changing the 5s RPC.
+                    // Endpoints qualified original; drop reply at fixture boundary to simulate loss.
                     lost_initial_proof = Some(result.as_ref().map_err(|e| e.to_string())?.clone());
                     result = Err(oasis7_distfs::controlled_authority::formal::coordinator::FormalCoordinatorErrorV1::OutcomeUnknown {
                         request_digest: initial_candidate.candidate.record.request_digest.clone(),
@@ -724,8 +723,7 @@ fn run_protected_runtime_fixture(
     let owner_client_config = || {
         let mut config = client_config();
         config.scope_id = if genesis_mode {
-            // Bootstrap receipt is public-scope but strictly original-sender
-            // bound; RegisterAgent does not mint an AgentOwner grant.
+            // Bootstrap receipt is original-sender bound; RegisterAgent mints no AgentOwner grant.
             "public".into()
         } else {
             "agent:agent".into()
@@ -1114,9 +1112,7 @@ fn run_protected_runtime_fixture(
     let after_restart_view = read_current(&restarted_client, &world_identity)
         .map_err(|error| format!("reopened qualified publication read: {error}"))?;
     let reopened_cut = restarted.published.current()?;
-    // A running Node can legitimately qualify a successor while HTTP is in
-    // flight. Compare exact restored bytes before start, then verify ancestry
-    // of the independently checked client cut rather than requiring simultaneity.
+    // Compare restored bytes before start, then verify ancestry of the checked client cut.
     assert_live_descends_from_view(&restarted, &reopened_cut, &after_restart_view)?;
     if after_restart_view.version().commit.position < stopped_cut.anchor.head().record().position {
         return Err("restart HTTP view regressed behind the qualified stopped cut".into());

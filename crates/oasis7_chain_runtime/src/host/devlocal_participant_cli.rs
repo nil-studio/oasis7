@@ -25,7 +25,7 @@ mod tests;
 use super::execution_bridge::world_service_read;
 #[cfg(test)]
 #[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
-use super::execution_bridge_real_tests::real_execution_bridge::world_service_read;
+use oasis7_chain_execution_bridge::execution_bridge::world_service_read;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

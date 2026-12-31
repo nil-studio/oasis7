@@ -115,6 +115,9 @@ impl AuthenticatedBftCheckpointIssuerStatusV1 {
             .map_err(|_| "invalid checkpoint renewal root key")?;
         let key = VerifyingKey::from_bytes(&key_bytes)
             .map_err(|_| "invalid checkpoint renewal root key")?;
+        if key.is_weak() {
+            return Err("weak checkpoint renewal root key".into());
+        }
         let mut signature = [0; 64];
         hex::decode_to_slice(&signature_hex, &mut signature)
             .map_err(|_| "invalid checkpoint issuer status signature")?;

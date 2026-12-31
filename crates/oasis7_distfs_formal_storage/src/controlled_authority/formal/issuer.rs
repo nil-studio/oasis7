@@ -15,6 +15,38 @@ const MAX_BYTES: usize = 256 * 1024;
 fn io(e: std::io::Error) -> FormalError {
     FormalError::Io(e.to_string())
 }
+pub(super) fn acquire_exclusive_lock(
+    directory: &Path,
+    lock_filename: &str,
+    conflict_message: &str,
+) -> Result<File, FormalError> {
+    private_directory(directory)?;
+    let lock_path = directory.join(lock_filename);
+    if lock_path.exists() {
+        private_regular(&lock_path)?;
+    }
+    let lock = private_options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(io)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the returned File owns the descriptor for the lifetime of the store.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(FormalError::Conflict(conflict_message.into()));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = lock;
+        return Err(FormalError::IssuerUnproven);
+    }
+    Ok(lock)
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Intent {
@@ -51,31 +83,7 @@ impl RecoveryIssuer {
         if policy.issuer_anchor_public_key == policy.recovery_issuer_public_key {
             return Err(invalid("issuer witness must be independently keyed"));
         }
-        private_directory(directory)?;
-        let lock_path = directory.join("issuer.lock");
-        if lock_path.exists() {
-            private_regular(&lock_path)?;
-        }
-        let lock = private_options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(io)?;
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            // SAFETY: owns this open file descriptor for the store lifetime.
-            if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-                return Err(FormalError::Conflict("issuer store is locked".into()));
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = lock;
-            return Err(FormalError::IssuerUnproven);
-        }
+        let lock = acquire_exclusive_lock(directory, "issuer.lock", "issuer store is locked")?;
         Ok(Self {
             directory: directory.into(),
             policy,

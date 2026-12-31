@@ -67,7 +67,7 @@ Trace refs: O7-REQ-f8497929-34dc-4193-a435-7dbe60bf0e4c；承接[既有产品消
 3. 接收前核对 manifest 的 world/chain/genesis、seed、生成版本、配置摘要及 generated chunks；`world_seed` 与固定 chunk runtime 必须一致。正式初始 snapshot 的 typed 恢复不能改变这些值。缺输入、未知版本、摘要不匹配或其他世界材料均阻塞，不能回退到 `runtime_agent_chunk_v1`、本地固定 seed 或生成一个“相同外观”的世界。
 4. 后续同世界记录继承上述生成上下文；允许变化的是已提交的资源状态。替换 seed、空间尺寸或生成上下文不是普通刷新/claim 的恢复方式。旧世界沿自己的已承诺历史恢复，本选择不把它就地重建为新开局；确需改变时沿原世界迁移/治理合同另作明确变更。
 
-当前 [manifest DTO](../../../crates/oasis7_domain_types/src/world_resource/manifest.rs)已有 world/chain/genesis、seed、配置与生成摘要字段；[正式初始检查点](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_initial.rs)核身份并把整个 snapshot 纳入 state root，[初始化入口](../../../crates/oasis7_chain_runtime/src/host/world_initialization.rs)只恢复外部准备的 snapshot/journal，不创建 World 或授权。它们提供可复用的承载与信任边界；固定生成上下文、真实自然资源内容及逐消费者引用仍须实际接入，不能声称这些文件已经验证完整 unified seed。
+当前 [manifest DTO](../../../crates/oasis7_domain_types/src/world_resource/manifest.rs)已有 world/chain/genesis、seed、配置与生成摘要字段；[正式初始检查点](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_initial.rs)核身份并把整个 snapshot 纳入 state root，[初始化入口](../../../crates/oasis7_chain_runtime/src/host/world_initialization.rs)只恢复外部准备的 snapshot/journal，不创建 World 或授权。它们提供可复用的承载与信任边界；固定生成上下文、真实自然资源内容及逐消费者引用仍须实际接入，不能声称这些文件已经验证完整 unified seed。
 
 ### 3.2 Seed 派生
 
@@ -123,7 +123,7 @@ world_seed
 
 构建候选时先固定前状态、动作与结果，再由原提交协议给出记录身份。不可把正在计算的 commit hash 回写到参与同一 hash 的 snapshot 而形成自引用；原可选 hash 字段及外部正式 proof/ref 按既有编码使用，消费者必须验证 ref 与该 state root 的关联，不能只看字符串非空。失败的候选不发布为新世界状态；恢复从已验证 checkpoint 和完整后继记录继续，不应用一半地点、一半余额。
 
-本次选择要求的是自然资源业务接入既有正式执行链。[formal_package.rs](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_package.rs)当前显式拒绝 Simulator/bootstrap mutation；该拒绝继续有效。后续须在原 typed action/result 及权威状态消费者中实现资源逻辑并完成现有执行策略验证，不能把放开该判断、上传 Simulator journal 或生成 DTO 当作完成。具体实现补丁不在本次文档范围，正式记录类型与权限体系没有在此新增。
+本次选择要求的是自然资源业务接入既有正式执行链。[formal_package.rs](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_package.rs)当前显式拒绝 Simulator/bootstrap mutation；该拒绝继续有效。后续须在原 typed action/result 及权威状态消费者中实现资源逻辑并完成现有执行策略验证，不能把放开该判断、上传 Simulator journal 或生成 DTO 当作完成。具体实现补丁不在本次文档范围，正式记录类型与权限体系没有在此新增。
 
 ### 4.2 Provenance 状态
 资源地点必须显式标记 provenance：

@@ -30,6 +30,16 @@ export const modelConnectionStyles = `
 .first-session-workspace__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 0; min-width: 0; }
 .first-session-workspace__cell { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.18); background: rgba(15, 23, 20, 0.65); font-size: 13px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
 .first-session-workspace__focus { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; border-left: 3px solid rgba(244, 193, 93, 0.72); background: rgba(244, 193, 93, 0.08); font-size: 13px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+.smelter-delegation-focus { display: grid; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(11, 18, 16, 0.78); margin: 4px 0; }
+.smelter-delegation-focus__header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.smelter-delegation-focus__badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(244, 193, 93, 0.48); background: rgba(244, 193, 93, 0.14); color: #fff8e7; }
+.smelter-delegation-focus__badge[data-phase="settled"] { border-color: rgba(126, 211, 166, 0.54); background: rgba(16, 85, 58, 0.28); color: #d1fae5; }
+.smelter-delegation-focus__badge[data-phase="unknown"], .smelter-delegation-focus__badge[data-phase="rejected"] { border-color: rgba(248, 113, 113, 0.54); background: rgba(127, 29, 29, 0.28); color: #fee2e2; }
+.smelter-delegation-focus__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.smelter-delegation-focus__cell { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.18); background: rgba(15, 23, 20, 0.65); font-size: 13px; line-height: 1.45; }
+.smelter-delegation-focus__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.smelter-delegation-focus button { min-height: 2.75rem; font: inherit; white-space: normal; overflow-wrap: anywhere; }
+.smelter-delegation-focus__check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.45; }
 `;
 
 export function ensureModelConnectionStyles(doc = globalThis.document) {

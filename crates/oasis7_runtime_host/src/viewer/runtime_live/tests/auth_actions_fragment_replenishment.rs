@@ -148,8 +148,8 @@ fn runtime_fragment_refill_preview_does_not_classify_unknown_service_projection_
 
     let config = WorldConfig::default();
     let init = WorldInitConfig::from_scenario(WorldScenario::AsteroidFragmentBootstrap, &config);
-    let (kernel, _) =
-        crate::simulator::initialize_kernel(config, init).expect("initialize fragment seed");
+    let (kernel, _) = crate::simulator_archive::kernel_host::initialize_kernel(config, init)
+        .expect("initialize fragment seed");
     assert!(!kernel.model().chunk_resource_budgets.is_empty());
     server.seed_model = Some(kernel.model().clone().into());
     let error_with_seed = server

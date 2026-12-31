@@ -111,3 +111,45 @@ export function assertBrowserPermitAction(selection, action, preview) {
   || power < 0 || power > selection.maxElectricity) fail("action_permit_scope_mismatch");
  withinMaterials(preview.consume, selection.maxConsume);
 }
+export function extractCommittedRecipeJobId(entry, selection = entry?.selection) {
+ if (entry?.state !== "committed") return null;
+ if (Number.isSafeInteger(entry?.jobId) && entry.jobId >= 0) return entry.jobId;
+ if (!entry?.receipt) return null;
+ let parsed = entry.receipt;
+ if (typeof parsed?.rawJson === "string") {
+  try { parsed = JSON.parse(parsed.rawJson); } catch { return null; }
+ }
+ const receipt = parsed?.outcome?.receipt ?? parsed?.receipt ?? null;
+ if (selection?.kind === "first_production") {
+  const feedback = receipt?.feedback;
+  if ((!feedback?.status || feedback.status === "committed")
+   && Number.isSafeInteger(feedback?.candidate_action_id) && feedback.candidate_action_id >= 0) {
+   return feedback.candidate_action_id;
+  }
+  for (const tagged of [receipt?.lineage?.action_id, receipt?.commit_record?.action_id]) {
+   const match = typeof tagged === "string" ? /^action:(\d+)$/.exec(tagged) : null;
+   if (match) {
+    const parsedId = Number(match[1]);
+    if (Number.isSafeInteger(parsedId) && parsedId >= 0) return parsedId;
+   }
+  }
+  if (Number.isSafeInteger(parsed?.action_id) && parsed.action_id >= 0) return parsed.action_id;
+  if (Number.isSafeInteger(parsed?.result?.action_id) && parsed.result.action_id >= 0) return parsed.result.action_id;
+ }
+ if (Array.isArray(receipt?.events)) {
+  for (const event of receipt.events) {
+   const payload = event?.body?.kind === "Domain" ? event.body.payload : null;
+   const data = payload?.type === "RecipeStarted" ? payload.data : null;
+   if (Number.isSafeInteger(data?.job_id) && data.job_id >= 0
+    && (!selection?.factory || data.factory_id === selection.factory)
+    && (!selection?.recipe || data.recipe_id === selection.recipe)) {
+    return data.job_id;
+   }
+  }
+ }
+ if (selection?.kind === "first_production") {
+  if (Number.isSafeInteger(receipt?.job_id) && receipt.job_id >= 0) return receipt.job_id;
+  if (Number.isSafeInteger(receipt?.started_job_id) && receipt.started_job_id >= 0) return receipt.started_job_id;
+ }
+ return null;
+}

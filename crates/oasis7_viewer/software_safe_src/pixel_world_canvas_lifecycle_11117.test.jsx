@@ -141,7 +141,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     slot.rememberBoundPixelWorldWebglCanvas(initialCanvas);
 
     // Simulate transient fatal/unavailable unmount (matching scope_changed or temporary failure).
-    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" })); fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBeNull();
       expect(initialCanvas.isConnected).toBe(false);
@@ -511,7 +511,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     slot.rememberBoundPixelWorldWebglCanvas(initialCanvas, "webgl2");
 
     const mountsBefore = runtimeMock.mountCalls;
-    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" })); fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBeNull();
     });
@@ -573,7 +573,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       expect(document.body.classList.contains("pixel-world-focus-active")).toBe(true);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" })); fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
       expect(document.body.classList.contains("pixel-world-focus-active")).toBe(false);
@@ -758,7 +758,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     });
 
     // A4: Fatal sets pixel_world_host:* lastError, and recovery to ready clears host-owned lastError while preserving external errors.
-    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" })); fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
       expect(String(core.state.lastError || "")).toContain("pixel_world_host:");
@@ -1029,7 +1029,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
         expect(document.querySelector("[data-pixel-world-legend='true']")).toHaveAttribute("data-active-legend-filter", "facility");
         expect(screen.getByTestId("pixel-world-density-cycle")).toHaveAttribute("data-density-mode", "clean");
       });
-      fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+      fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" })); fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
       await waitFor(() => {
         expect(document.querySelector("[data-pixel-world-legend='true']")).toBeNull();
       });
