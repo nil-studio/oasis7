@@ -11,8 +11,9 @@ use crate::domains::institutions::economic_contract_expiry::{
 use crate::world::capability_authorization_command_stage::{
     PaidRawModuleOutcome, run_ordinary_raw_call,
 };
+use crate::world::gameplay_loop::contract_candidate::Source;
 use crate::world::paged_actions::tests::Pages;
-use crate::{EconomicContractFulfillmentKind, WorldEventBody};
+use crate::{EconomicContractFulfillmentKind, WorldError, WorldEventBody};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallRequest,
@@ -426,9 +427,20 @@ fn exercise(tail: Tail, sealed: bool) {
                         let start = hot.journal.events.len();
                         let stage = frame.commands.stage.as_ref().unwrap();
                         let offset = stage.private_event_count();
-                        for item in due.iter() {
-                            let body = WorldEventBody::Domain((*item.event).clone());
-                            hot.append_event(body, None).unwrap();
+                        if sealed {
+                            // Independent native Hot oracle for the six worker calls.
+                            for event in &events {
+                                let body = WorldEventBody::Domain(event.clone());
+                                hot.append_event(body, None).unwrap();
+                            }
+                        } else {
+                            let source = HotGuest {
+                                executor: &mut executor,
+                                request: &mut req,
+                                calls: 0,
+                            };
+                            let emitted = hot.stage_contract_expiries(source).unwrap();
+                            assert_eq!(emitted, hot.journal.events[start..]);
                         }
                         match tail {
                             Tail::Guest => frame.publish_selected_expiries(now, MAX, due).unwrap(),
@@ -473,4 +485,104 @@ fn exercise(tail: Tail, sealed: bool) {
             assert_eq!(memory.used(), baseline);
         },
     );
+}
+
+struct HotGuest<'a> {
+    executor: &'a mut WasmExecutor,
+    request: &'a mut ModuleCallRequest,
+    calls: usize,
+}
+
+impl Source for HotGuest<'_> {
+    fn decide<'a>(&mut self, row: Candidate<'a>) -> Result<Option<Expiry<'a>>, WorldError> {
+        self.calls += 1;
+        let result = invoke(self.executor, self.request, &row);
+        let output = result.map_err(|_| WorldError::JournalMismatch)?;
+        row.consume(&output).map_err(|_| WorldError::JournalMismatch)
+    }
+
+    fn finish(self) -> Result<(), WorldError> {
+        assert_eq!(self.calls, 4);
+        Ok(())
+    }
+}
+
+// A deliberately different private result distinguishes direct consumption
+// from re-running the native selector or copying the other engine's events.
+struct Probe {
+    calls: usize,
+    fail_on: Option<usize>,
+    close: bool,
+}
+
+impl Source for Probe {
+    fn decide<'a>(&mut self, row: Candidate<'a>) -> Result<Option<Expiry<'a>>, WorldError> {
+        self.calls += 1;
+        if self.fail_on == Some(self.calls) {
+            return Err(WorldError::JournalMismatch);
+        }
+        let output = oasis7_wasm_abi::ModuleOutput {
+            output_bytes: 1,
+            new_state: None,
+            effects: vec![],
+            tick_lifecycle: None,
+            emits: vec![oasis7_wasm_abi::ModuleEmit {
+                kind: "economic.contract_expiry.decision.v1".into(),
+                payload: serde_json::json!({
+                    "kind": "expire",
+                    "creator_reputation_delta": -7,
+                    "counterparty_reputation_delta": -9
+                }),
+            }],
+        };
+        row.consume(&output).map_err(|_| WorldError::JournalMismatch)
+    }
+
+    fn finish(self) -> Result<(), WorldError> {
+        assert!(self.fail_on.is_none());
+        if self.close {
+            Ok(())
+        } else {
+            Err(WorldError::JournalMismatch)
+        }
+    }
+}
+
+#[test]
+fn hot_delivery_closes_before_writes_and_replays_only_the_selected_deltas() {
+    let mut hot = world(ResourceKind::Electricity);
+    hot.chain_resource_manifest.world_id = "economic-world".into();
+    hot.chain_resource_manifest.chain_id = "economic-chain".into();
+    hot.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    hot.state.time = 1;
+    let probe = |fail_on, close| Probe {
+        calls: 0,
+        fail_on,
+        close,
+    };
+    assert!(hot.stage_contract_expiries(probe(None, false)).is_err());
+    for id in ["z.future", "a.future"] {
+        let mut row = contract(id);
+        row.expires_at = 10;
+        hot.state.economic_contracts.insert(id.into(), row);
+    }
+    let before = hot.clone();
+    let start = hot.journal.events.len();
+    let native = hot.prepared_economic_contract_expiry_events_for_test(1);
+    assert!(native.is_empty());
+    for source in [probe(Some(2), true), probe(None, false)] {
+        assert!(hot.stage_contract_expiries(source).is_err());
+        assert_eq!(hot.journal.events, before.journal.events);
+        assert_eq!(hot.next_event_id, before.next_event_id);
+        assert_eq!(
+            hot.current_state_root_hash().unwrap(),
+            before.current_state_root_hash().unwrap()
+        );
+    }
+    let emitted = hot.stage_contract_expiries(probe(None, true)).unwrap();
+    assert_eq!(emitted.len(), 2);
+    assert_eq!(emitted, hot.journal.events[start..]);
+    assert_eq!(hot.state.reputation_scores[CREATOR], -14);
+    assert_eq!(hot.state.reputation_scores[PEER], -18);
+    replay_tail(before, &hot);
 }
