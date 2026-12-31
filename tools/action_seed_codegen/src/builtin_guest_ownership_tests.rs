@@ -147,6 +147,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
     ),
     (
+        "logistics.beacon_release",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict/escrow_beacon.rs",
+    ),
+    (
+        "agent.continuation_budget",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/cognition_gpd.rs",
+    ),
+    (
+        "industrial.recipe_pacing",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
+    ),
+    (
         "agent.standing_policy",
         "0.1.0",
         "service_transport",
