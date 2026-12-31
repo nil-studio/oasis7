@@ -30,9 +30,9 @@ def sha(value):
 
 class ClockAndPaths(unittest.TestCase):
     def test_same_deadline_shrinks_across_preparation_extraction_and_queries(self):
-        for now, expected in ((1000, 4600), (3000, 2600), (5499, 101), (5501, 99)):
-            self.assertEqual(m.budget(5500, now=now, monotonic=100), expected)
-        for invalid in (float('inf'), float('nan'), True, 5501):
+        for now, expected in ((1000, 6400), (3000, 4400), (7299, 101), (7301, 99)):
+            self.assertEqual(m.budget(7300, now=now, monotonic=100), expected)
+        for invalid in (float('inf'), float('nan'), True, 7301):
             with self.assertRaisesRegex(RuntimeError, 'fixed production analysis deadline'):
                 m.budget(invalid, now=1000, monotonic=100)
 
@@ -139,10 +139,10 @@ class Production(unittest.TestCase):
                            useOverlayDatabaseCaching=False, dependencyCachingEnabled=False)
         (self.action / 'config').write_text(json.dumps(self.config))
         self.source_sha = self._source_sha
-        self.deadline = time.time() + 4400
-        self.budget_receipt = dict(mode=m.MODE, source_sha=self.source_sha, job_budget_seconds=5400,
+        self.deadline = time.time() + 6200
+        self.budget_receipt = dict(mode=m.MODE, source_sha=self.source_sha, job_budget_seconds=7200,
                                    fixed_job_deadline=self.deadline + 600,
-                                   analysis_allocated_at=self.deadline - 4500, analysis_allocated_minutes=75,
+                                   analysis_allocated_at=self.deadline - 6300, analysis_allocated_minutes=105,
                                    analysis_deadline=self.deadline, post_analysis_reserve_seconds=600,
                                    helper_terminal_and_upload_reserve_seconds=90)
         (self.runner / 'codeql-rust-production-budget.json').write_text(json.dumps(self.budget_receipt))

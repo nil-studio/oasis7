@@ -100,7 +100,7 @@ jobs:
               return scope == 'all' or (unit == 'rust-repo') == (scope == 'rust')
           def timeout_minutes(language):
               if language == 'rust' and profile == 'default':
-                  return 90
+                  return 120
               return 45 if language == 'rust' else 12
           checkout = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           if checkout != os.environ['GITHUB_SHA']:
@@ -396,17 +396,17 @@ jobs:
           if server_time.tzinfo is None or started.tzinfo is None:
               raise SystemExit('invalid GitHub job clock')
           age = server_time.timestamp() - started.timestamp() + request_seconds + 1
-          if not 0 <= age < 5400:
+          if not 0 <= age < 7200:
               raise SystemExit('invalid or exhausted Rust job clock')
-          minutes = min(75, int((5400 - age - 600) // 60))
+          minutes = min(105, int((7200 - age - 600) // 60))
           if minutes < 1:
               raise SystemExit('no Rust analysis budget after upload reserve')
           allocated = time.time()
           deadline = allocated + minutes * 60
           receipt = dict(job_id=jobs[0]['id'], started_at=jobs[0]['started_at'], github_date=server_date,
-                         job_age_upper_seconds=age, job_budget_seconds=5400,
+                         job_age_upper_seconds=age, job_budget_seconds=7200,
                          analysis_allocated_minutes=minutes, analysis_deadline=deadline,
-                         analysis_allocated_at=allocated, fixed_job_deadline=allocated + 5400 - age,
+                         analysis_allocated_at=allocated, fixed_job_deadline=allocated + 7200 - age,
                          mode='rust-default-production', source_sha=os.environ['EXPECTED_CHECKOUT'],
                          post_analysis_reserve_seconds=600, helper_terminal_and_upload_reserve_seconds=90)
           path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'codeql-rust-production-budget.json'

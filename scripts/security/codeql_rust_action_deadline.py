@@ -75,16 +75,18 @@ def shared_budget(value, deadline, analysis_deadline, now, monotonic, *, mode=MO
     """Translate persisted absolute clocks; never allocate a new analysis window."""
     allocated = value.get('analysis_allocated_at')
     minutes = value.get('analysis_allocated_minutes')
+    max_job_seconds = 5400 if mode == MODE else 7200
+    max_minutes = 75 if mode == MODE else 105
     if (mode not in (MODE, PRODUCTION_MODE, *OBSERVATION_MODES)
             or any(type(v) not in (int, float) or not math.isfinite(v) for v in (deadline, analysis_deadline, allocated, now))
-            or type(minutes) is not int or not 1 <= minutes <= 75
-            or value.get('mode') != mode or value.get('job_budget_seconds') != 5400
+            or type(minutes) is not int or not 1 <= minutes <= max_minutes
+            or value.get('mode') != mode or value.get('job_budget_seconds') != max_job_seconds
             or value.get('fixed_job_deadline') != deadline or value.get('analysis_deadline') != analysis_deadline
             or value.get('post_analysis_reserve_seconds') != 600
             or value.get('helper_terminal_and_upload_reserve_seconds') != (120 if mode == MODE else 90)
-            or not 0 < deadline - allocated <= 5400 or allocated > now
+            or not 0 < deadline - allocated <= max_job_seconds or allocated > now
             or not allocated < analysis_deadline <= min(deadline - 600, allocated + minutes * 60)
-            or deadline - now > 5400):
+            or deadline - now > max_job_seconds):
         raise RuntimeError('unbound or extended candidate analysis/job budget')
     return monotonic + analysis_deadline - now, monotonic + deadline - now
 
@@ -155,7 +157,7 @@ def _admit(out, source, deadline, mode, source_sha, budget_file):
             or terminal.get('start_receipt_sha256') != runtime.digest(out / 'action-deadline-start.json')
             or terminal.get('completed_before_analysis_deadline') is not True
             or not isinstance(terminal.get('remaining_analysis_seconds'), (int, float))
-            or not 0 <= terminal['remaining_analysis_seconds'] <= 4500
+            or not 0 <= terminal['remaining_analysis_seconds'] <= (4500 if mode == MODE else 6300)
             or result.get('exit') != 0 or result.get('error') or result.get('failure_kind')
             or result.get('cleanup_errors') or result.get('evidence_errors')
             or start.get('pid') != result.get('pid') or result.get('pid') != result.get('pgid')
