@@ -121,8 +121,8 @@
 }
 
 .story-page .docs-hero {
-  min-height: 23.5rem;
-  padding: clamp(2.2rem, 5.2vw, 4.4rem) clamp(1.1rem, 6vw, 4.8rem) 1.6rem;
+  min-height: auto;
+  padding: 1.25rem clamp(1rem, 3.5vw, 2.4rem) 1rem;
   border-radius: 0;
   border-color: rgba(198, 187, 151, 0.2);
   background:
@@ -131,45 +131,37 @@
 }
 
 .story-page .docs-hero::after {
-  content: "// OASIS7 ARCHIVE\A // READING MODE\A // STATUS: STABLE RC\A \A 001 consensus\A 002 chapter index\A 003 canon boundary\A 004 correction active";
-  position: absolute;
-  right: clamp(1rem, 4vw, 4.8rem);
-  top: clamp(2.8rem, 7vw, 4.4rem);
-  width: min(15rem, 28vw);
-  white-space: pre-line;
-  color: rgba(128, 188, 187, 0.36);
-  font-family: "JetBrains Mono", monospace;
-  font-size: 0.68rem;
-  line-height: 1.6;
-  letter-spacing: 0.04em;
+  display: none;
 }
 
 .story-page .docs-hero h1 {
   max-width: none;
   color: #f2ead6;
-  font-size: clamp(3.2rem, 8vw, 5.6rem);
+  font-size: clamp(1.65rem, 3.2vw, 2.35rem);
+  line-height: 1.2;
   letter-spacing: 0;
 }
 
 .story-page .docs-hero .subtitle {
   max-width: 68ch;
+  margin: 0.45rem 0 0;
   color: #d8d0be;
-  font-size: 1.08rem;
+  font-size: 0.96rem;
 }
 
 .story-page .docs-hero .cta-row {
-  margin-top: 1.65rem;
-  gap: 1rem;
+  margin-top: 0.85rem;
+  gap: 0.85rem;
   align-items: center;
 }
 
 .story-page .docs-hero .button {
   border-radius: 2px;
-  min-height: 3rem;
+  min-height: 2.75rem;
 }
 
 .story-page .docs-hero .button.primary {
-  min-width: 16.4rem;
+  min-width: 13.5rem;
   color: #f5efe1;
   border: 1px solid rgba(219, 202, 160, 0.72);
   background: linear-gradient(180deg, rgba(32, 101, 111, 0.96), rgba(18, 78, 88, 0.96));
@@ -192,7 +184,7 @@
 }
 
 .story-page .docs-hero .proof-strip {
-  margin-top: 2.2rem;
+  margin-top: 1.1rem;
   border: 1px solid rgba(198, 187, 151, 0.32);
   background: rgba(12, 18, 17, 0.66);
   display: grid;
@@ -259,8 +251,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.7rem;
-  min-height: 3.7rem;
-  padding: 0.78rem 1rem;
+  min-height: 3.1rem;
+  padding: 0.58rem 1rem;
   border-bottom: 1px solid rgba(56, 68, 64, 0.18);
   color: var(--story-ink-soft);
 }
@@ -326,19 +318,29 @@
 }
 
 .reader-toolbar {
-  margin: 0 -1.7rem 1.05rem;
+  margin: 0 -1.7rem 0.75rem;
   font-family: "JetBrains Mono", monospace;
   font-size: 0.78rem;
 }
 
 .reader-status {
-  margin: 0 0 0.92rem;
+  margin: 0 0 0.75rem;
   border: 1px solid rgba(56, 68, 64, 0.18);
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.38);
   color: var(--story-ink-soft);
   padding: 0.34rem 0.74rem;
   font-size: 0.82rem;
+}
+
+.story-reader[data-reader-state="ready"] .reader-recovery {
+  display: none;
+}
+
+.story-reader[data-reader-state="ready"] .reader-status {
+  margin: 0 0 0.55rem;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.76rem;
 }
 
 .story-reader[data-reader-state="loading"] .reader-status {

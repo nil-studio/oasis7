@@ -777,8 +777,8 @@ body.discovery-page:not(.content-page)::before { display: none; }
 .discovery-page:not(.content-page) .preview-quickfacts > div { padding-top: 12px; }
 .discovery-page:not(.content-page) .preview-quickfacts dd { line-height: 1.7; }
 .discovery-page:not(.content-page) .download-surface > .preview-first-steps { grid-column: 1 / -1; order: 2; }
-.discovery-page:not(.content-page) .preview-first-steps { margin: 24px 0; font-size: var(--home-body); line-height: 1.8; }
-.discovery-page:not(.content-page) .preview-first-steps li { margin-block: 10px; }
+.discovery-page:not(.content-page) .preview-first-steps { margin: 12px 0; padding: 0.9rem 0 0; border-top: 1px solid var(--line-soft); font-size: var(--home-aux); line-height: 1.7; }
+.discovery-page:not(.content-page) .preview-first-steps li { margin-block: 8px; }
 .preview-paths { display: flex; flex-wrap: wrap; gap: 16px; }
 .preview-paths a { display: inline-block; padding-block: 10px; min-height: 44px; }
 .discovery-page:not(.content-page) .download-surface-main,
@@ -979,7 +979,7 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 .observatory .preview-validation > dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin: 0; }
 .observatory .preview-validation h3 { margin: 0; }
 .observatory .preview-validation dd p { margin-top: 0; }
-.observatory .download-candidate-warning { color: #d2e6de; line-height: 1.7; }
+.preview-first-steps > summary { min-height: 44px; padding-block: 8px; cursor: pointer; color: var(--text-soft); font-weight: 700; }
 @media (max-width: 639px) {
   .observatory .preview-validation > dl { grid-template-columns: 1fr; gap: 16px; }
   .observatory #download, .observatory #package-download { scroll-margin-top: 4.5rem; }
