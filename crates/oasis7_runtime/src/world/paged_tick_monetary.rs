@@ -157,6 +157,17 @@ impl StarterRows<'_> {
                 ids = [Some(from.trim()), Some(to.trim())];
                 pay_lookup(updates.transfers.len(), from, ctx)?;
                 pay_lookup(base.main_token_transfer_nonces.len(), from, ctx)?;
+                self.accepted_terminal_treasury(crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, ctx)?;
+                pay_lookup(
+                    base.main_token_treasury_balances.len(),
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+                    ctx,
+                )?;
+                pay_lookup(
+                    self.other_treasury.rows.len(),
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+                    ctx,
+                )?;
             }
             Action::FundMainTokenTreasury {
                 funding_id,
@@ -180,6 +191,17 @@ impl StarterRows<'_> {
                 self.accepted_terminal_treasury(bucket.trim(), ctx)?;
                 pay_lookup(base.main_token_treasury_balances.len(), bucket, ctx)?;
                 pay_lookup(self.other_treasury.rows.len(), bucket, ctx)?;
+                self.accepted_terminal_treasury(crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, ctx)?;
+                pay_lookup(
+                    base.main_token_treasury_balances.len(),
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+                    ctx,
+                )?;
+                pay_lookup(
+                    self.other_treasury.rows.len(),
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+                    ctx,
+                )?;
             }
             Action::ClaimMainTokenVesting {
                 beneficiary,
@@ -190,6 +212,17 @@ impl StarterRows<'_> {
                 text = plus(beneficiary.len(), bucket_id.len())?;
                 pay_lookup(updates.claims.len(), beneficiary, ctx)?;
                 pay_lookup(base.main_token_claim_nonces.len(), beneficiary, ctx)?;
+                self.accepted_terminal_treasury(crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, ctx)?;
+                pay_lookup(
+                    base.main_token_treasury_balances.len(),
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+                    ctx,
+                )?;
+                pay_lookup(
+                    self.other_treasury.rows.len(),
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+                    ctx,
+                )?;
                 for _ in 0..3 {
                     pay_lookup(updates.buckets.len(), bucket_id, ctx)?;
                     pay_lookup(base.main_token_genesis_buckets.len(), bucket_id, ctx)?;
@@ -267,11 +300,9 @@ impl StarterRows<'_> {
         f: impl FnOnce(MonetaryRead<'_>) -> T,
     ) -> Result<T> {
         let state = self.base;
-        let account = |key: &str| {
-            self.accounts
-                .get(key)
-                .map(|row| &row.value)
-                .or_else(|| state.main_token_balances.get(key))
+        let account = |key: &str| match self.accounts.get(key) {
+            Some(row) => row.value.as_ref(),
+            None => state.main_token_balances.get(key),
         };
         let treasury = |key: &str| {
             self.accepted_treasury(key)
@@ -386,6 +417,9 @@ impl StarterRows<'_> {
         self.qualify(ctx)?;
         if let Some(supply) = delta.supply {
             self.supply = Some(supply);
+        }
+        if let Some(pruned) = delta.pruned_account {
+            self.install_token_prune(&pruned, maximum, ctx)?;
         }
         for (key, value) in delta.accounts {
             let supply = self.supply(ctx)?.clone();
@@ -583,6 +617,7 @@ impl StarterRows<'_> {
             nonce,
             asset_id: a,
             memo: m,
+            ..
         } = event
         else {
             return Err(invalid());

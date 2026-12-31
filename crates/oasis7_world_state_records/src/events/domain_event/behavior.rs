@@ -1,4 +1,6 @@
 use super::DomainEvent;
+#[cfg(test)]
+use super::MaterialLedgerId;
 use std::fmt;
 
 mod data_power;
@@ -188,3 +190,23 @@ pub(super) fn fmt(event: &DomainEvent, f: &mut fmt::Formatter<'_>) -> fmt::Resul
 pub(super) fn eq(left: &DomainEvent, right: &DomainEvent) -> bool {
     DomainEventView::from(left) == DomainEventView::from(right)
 }
+
+impl std::fmt::Debug for DomainEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt(self, f)
+    }
+}
+
+impl PartialEq for DomainEvent {
+    fn eq(&self, other: &Self) -> bool {
+        eq(self, other)
+    }
+}
+
+#[cfg(test)]
+#[path = "../domain_event_behavior_samples.rs"]
+mod behavior_samples;
+
+#[cfg(test)]
+#[path = "../domain_event_behavior_tests.rs"]
+mod behavior_tests;

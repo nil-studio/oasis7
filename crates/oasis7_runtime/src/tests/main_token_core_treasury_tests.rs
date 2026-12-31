@@ -312,6 +312,9 @@ fn main_token_treasury_funded_event_debits_liquid_circulating_credits_treasury_a
                 amount: 250,
                 nonce: 1,
                 memo: Some("seed liveops pool".to_string()),
+                fee_paid: None,
+                fee_burned: None,
+                fee_treasury: None,
             }),
             None,
         )
@@ -345,6 +348,9 @@ fn main_token_treasury_funded_event_debits_liquid_circulating_credits_treasury_a
                     amount: 50,
                     nonce: 1,
                     memo: None,
+                    fee_paid: None,
+                    fee_burned: None,
+                    fee_treasury: None,
                 }),
                 None,
             )
@@ -361,6 +367,9 @@ fn main_token_treasury_funded_event_debits_liquid_circulating_credits_treasury_a
                     amount: 50,
                     nonce: 2,
                     memo: None,
+                    fee_paid: None,
+                    fee_burned: None,
+                    fee_treasury: None,
                 }),
                 None,
             )

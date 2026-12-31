@@ -556,6 +556,7 @@ fn main_token_transfer_action_moves_liquid_balance_and_updates_nonce() {
             nonce,
             asset_id,
             memo,
+            ..
         }) => {
             assert_eq!(
                 from_account_id,

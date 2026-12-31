@@ -240,6 +240,9 @@ impl World {
             nonce,
             asset_id: None,
             memo: Some(memo),
+            fee_paid: None,
+            fee_burned: None,
+            fee_treasury: None,
         };
         self.append_event(WorldEventBody::Domain(ev), None)
             .map(|_| ())

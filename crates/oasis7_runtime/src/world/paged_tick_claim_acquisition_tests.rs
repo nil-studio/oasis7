@@ -443,6 +443,9 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
                 nonce: 1,
                 asset_id: None,
                 memo: None,
+                fee_paid: None,
+                fee_burned: None,
+                fee_treasury: None,
             };
             hot.state.apply_domain_event(&transfer, now).unwrap();
             let (ctrl, tok) = (frame.control, &mut frame.starter_claims);

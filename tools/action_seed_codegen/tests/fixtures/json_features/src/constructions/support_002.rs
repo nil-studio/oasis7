@@ -313,6 +313,9 @@ impl Fixture for crate::events::DomainEvent {
             beneficiary: <String as Fixture>::fixture(),
             amount: <u128 as Fixture>::fixture(),
             nonce: <u64 as Fixture>::fixture(),
+            fee_paid: <Option<u128> as Fixture>::fixture(),
+            fee_burned: <Option<u128> as Fixture>::fixture(),
+            fee_treasury: <Option<u128> as Fixture>::fixture(),
         });
         f(Self::MainTokenTransferred {
             from_account_id: <String as Fixture>::fixture(),
@@ -321,6 +324,9 @@ impl Fixture for crate::events::DomainEvent {
             nonce: <u64 as Fixture>::fixture(),
             asset_id: <Option<String> as Fixture>::fixture(),
             memo: <Option<String> as Fixture>::fixture(),
+            fee_paid: <Option<u128> as Fixture>::fixture(),
+            fee_burned: <Option<u128> as Fixture>::fixture(),
+            fee_treasury: <Option<u128> as Fixture>::fixture(),
         });
         f(Self::MainTokenEpochIssued {
             epoch_index: <u64 as Fixture>::fixture(),
@@ -849,6 +855,9 @@ description: <String as Fixture>::fixture(),
             amount: <u128 as Fixture>::fixture(),
             nonce: <u64 as Fixture>::fixture(),
             memo: <Option<String> as Fixture>::fixture(),
+            fee_paid: <Option<u128> as Fixture>::fixture(),
+            fee_burned: <Option<u128> as Fixture>::fixture(),
+            fee_treasury: <Option<u128> as Fixture>::fixture(),
         });
     }
 }
