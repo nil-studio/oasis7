@@ -387,6 +387,7 @@ fn exercise_sealed(
     mut hot: crate::World,
     events: Vec<DomainEvent>,
 ) {
+    use super::super::super::module_read_view::ModuleReadView;
     use super::super::super::rule_plan::tests::raw_worker;
     use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
@@ -412,12 +413,16 @@ fn exercise_sealed(
         });
         let control = frame.control;
         let release = fixture.release(frame.base, frame.modules.view());
-        let open = || Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, release, &req);
-        let cancelled = open().unwrap();
+        let open = |source| {
+            Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, source, &req)
+        };
+        let base_only = fixture.release(frame.base, ModuleReadView::base(frame.base));
+        assert!(matches!(open(base_only), Err(Failure::Invalid)));
+        let cancelled = open(release).unwrap();
         stop.store(true, Ordering::Release);
         assert!(cancelled.finish().is_err());
         stop.store(false, Ordering::Release);
-        let batch = open().unwrap();
+        let batch = open(release).unwrap();
         let mut attempts = 0;
         let mut selected = 0;
         let mut total = LogicalUsage::default();

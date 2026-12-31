@@ -14,6 +14,19 @@ use crate::world::{
 };
 use oasis7_wasm_abi::ModuleArtifactIdentity;
 
+pub(super) fn failure(error: PlanCandidateError) -> Failure {
+    use crate::world::paged_actions::PagedActionError;
+    use oasis7_formal_protocol::incremental_execution::ExecutionError;
+
+    match error {
+        PlanCandidateError::Control(error) => error.into(),
+        PlanCandidateError::Read(PagedActionError::Execution(ExecutionError::Memory(error))) => {
+            ControlPageError::from(error).into()
+        }
+        _ => Failure::Invalid,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::world) struct Release<'a> {
     pub base: &'a World,

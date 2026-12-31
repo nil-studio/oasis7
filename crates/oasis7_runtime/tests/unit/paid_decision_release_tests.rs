@@ -179,6 +179,24 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
     let invalid = Err(NodeManifestError::Identity);
     assert_eq!(check(&world), Ok(()));
     assert_eq!(verify(&world.clone(), &world), invalid);
+    {
+        let limit = 1 << 20;
+        let memory = MemoryBudget::new(limit, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let baseline = memory.used();
+        let held = memory
+            .reserve(limit - baseline, MemoryClass::Ordinary)
+            .unwrap();
+        let release = fx.release(&world, ModuleReadView::base(&world));
+        let err = release.verify(&mut ctx, fx.pin::<Row>(bytes.len()), &req);
+        assert!(matches!(
+            err.map_err(failure),
+            Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
+        ));
+        drop(held);
+        assert_eq!(memory.used(), baseline);
+    }
     let mut stale = world.clone();
     stale.module_registry.active.remove(Row::MODULE);
     assert_eq!(check(&stale), invalid);

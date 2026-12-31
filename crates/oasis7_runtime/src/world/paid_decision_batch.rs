@@ -168,7 +168,7 @@ where
         template: &'a ModuleCallRequest,
     ) -> Result<Self, Failure> {
         check(stop)?;
-        if control.has_failure() {
+        if control.has_failure() || !release.view.has_overlay() {
             return Err(Failure::Invalid);
         }
         control
@@ -179,15 +179,11 @@ where
             .map_err(StageError::from)?;
         check(stop)?;
         control.with_io(|_, _, _, ctx| {
-            use crate::world::rule_plan_compile_candidate::PlanCandidateError;
-
             admission.verify::<D>(ctx, template)?;
             check(stop)?;
-            match release.verify(ctx, admission, template) {
-                Ok(()) => Ok(()),
-                Err(PlanCandidateError::Control(error)) => Err(Failure::from(error)),
-                Err(_) => Err(Failure::Invalid),
-            }
+            release
+                .verify(ctx, admission, template)
+                .map_err(release::failure)
         })?;
         check(stop)?;
         Ok(Self {
