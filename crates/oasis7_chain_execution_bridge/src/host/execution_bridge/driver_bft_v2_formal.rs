@@ -599,6 +599,7 @@ fn execute_formal_candidate(
 }
 
 struct RestoredHandoffWorld {
+    #[cfg(test)]
     retained_parent: oasis7_runtime::VerifiedFormalRetainedHistoryParentV1,
     world: RuntimeWorld,
     result_tree: FormalBusinessResultTreeV1,
@@ -686,10 +687,12 @@ fn restore_handoff_world(
         controlled_capture::decode_role(material, ArtifactRole::ExecutionManifest)?;
     let retained =
         oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::verify(anchor, &snapshot_bytes)?;
+    #[cfg(test)]
+    let retained_parent = retained.clone();
     let world = oasis7_runtime::World::from_verified_formal_snapshot(
         snapshot,
         journal,
-        retained.clone(),
+        retained,
         business_reader.0.clone(),
     )
     .map_err(|error| format!("restore qualified H World: {error:?}"))?
@@ -706,7 +709,8 @@ fn restore_handoff_world(
         return Err("qualified H World differs from its committed projection root".into());
     }
     Ok(RestoredHandoffWorld {
-        retained_parent: retained,
+        #[cfg(test)]
+        retained_parent,
         world,
         result_tree: tree,
     })
