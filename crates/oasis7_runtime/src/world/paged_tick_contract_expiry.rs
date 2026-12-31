@@ -176,18 +176,31 @@ where
     pub(in super::super) fn stage_contract_expiries<S, T>(
         &mut self,
         maximum: usize,
+        session: S,
+        decide: impl for<'a> FnMut(&mut S, Candidate<'a>) -> Result<Option<Expiry<'a>>>,
+        finish: impl FnOnce(S) -> Result<T>,
+    ) -> Result<T> {
+        let (due, receipt) = self.scan_expiries(maximum, session, decide, finish)?;
+        self.publish_selected_expiries(self.clock.time(), maximum, due)?;
+        Ok(receipt)
+    }
+
+    // A paid batch keeps the shared frame loan until finish. Only the
+    // settled selection survives that loan, before any exclusive writes.
+    fn scan_expiries<S, T>(
+        &self,
+        maximum: usize,
         mut session: S,
         mut decide: impl for<'a> FnMut(&mut S, Candidate<'a>) -> Result<Option<Expiry<'a>>>,
         finish: impl FnOnce(S) -> Result<T>,
-    ) -> Result<T> {
+    ) -> Result<(ReservedValue<Vec<Due>>, T)> {
         let now = self.clock.time();
-        let mut reader = &*self;
+        let mut reader = self;
         let due = self.contracts.select_due(maximum, &mut reader, |row, _| {
             decide(&mut session, Candidate::new(row, now))
         })?;
         let receipt = finish(session)?;
-        self.publish_selected_expiries(now, maximum, due)?;
-        Ok(receipt)
+        Ok((due, receipt))
     }
 
     fn publish_selected_expiries(
