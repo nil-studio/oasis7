@@ -134,6 +134,75 @@ fn locked_decision_guests_build_and_execute() {
 // Each guest gets a second invocation with an intentionally wrong version.
 fn decision_cases() -> BTreeMap<String, Case> {
     let cases = json!({
+        "module.lifecycle_fees": {
+            "action": {
+                "kind": "compile",
+                "width": "bits64",
+                "source_bytes": 1,
+                "wasm_bytes": 2048
+            },
+            "expected": {
+                "kind": "electricity",
+                "amount": 3
+            }
+        },
+        "gameplay.crisis_resolution": {
+            "action": {
+                "now": 7,
+                "success": false,
+                "reads": [
+                    {
+                        "resolver": true
+                    },
+                    {
+                        "key": " c "
+                    },
+                    {
+                        "crisis": {
+                            "active": true,
+                            "severity": 0,
+                            "expires_at": 7
+                        }
+                    },
+                    {
+                        "strategy": " cool "
+                    }
+                ]
+            },
+            "expected": {
+                "kind": "resolve",
+                "crisis_id": "c",
+                "strategy": "cool",
+                "impact": -10
+            }
+        },
+        "gameplay.meta_progress": {
+            "action": {
+                "kind": "apply",
+                "track": "work",
+                "points": 81,
+                "achievement": "tier.work.gold",
+                "track_points": 19,
+                "total_points": 20,
+                "tiers": null,
+                "achievements": []
+            },
+            "expected": {
+                "kind": "updated",
+                "track_points": 100,
+                "total_points": 101,
+                "tiers": [
+                    "bronze",
+                    "gold",
+                    "silver"
+                ],
+                "achievements": [
+                    "tier.work.bronze",
+                    "tier.work.gold",
+                    "tier.work.silver"
+                ]
+            }
+        },
         "data.collection": {
             "action": {
                 "electricity_cost": 8,
