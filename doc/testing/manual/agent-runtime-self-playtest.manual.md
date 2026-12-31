@@ -225,7 +225,9 @@
 <a id="dev-test-accounts-validation"></a>
 ## 开发测试账号工具：外部 Agent 接入与双账号验收
 
-依据：[开发工具要求与 AC-DEV-01～06](../../p2p/blockchain/hosted-public-join-managed-identity-custody.prd.md#dev-test-accounts-acceptance)、[职责与验证设计](../../p2p/blockchain/hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-verification)。本组验收 `dev-test-accounts-v1` 的账号选择、秘密隔离、受限调用与恢复。
+依据：[开发工具要求与 AC-DEV-01～06](../../p2p/blockchain/hosted-public-join-managed-identity-custody.prd.md#dev-test-accounts-acceptance)、[职责与验证设计](../../p2p/blockchain/hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-verification)及[三类测试账号／入口定位拆分](../../p2p/blockchain/hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-positioning)。本组验收 `dev-test-accounts-v1` 的账号选择、秘密隔离、受限调用与恢复。
+
+> **适用范围拆分**：本节工具链仅用于 `DA-01～06 / AC-DEV-01～06` 及宿主显式下发 `dev-test-accounts-v1` profile 的受控外部模型评测（刻意限制在 9 个方法，不支持注册、领 Starter、建厂、排产或浏览器 UI）。日常开发／预览环境回归试玩应直接走正式玩家入口（`oasis7_game_client self-entry` 与 Viewer），并优先复用固定测试账号（仅在测冷注册时新开号），避免耗尽预览世界 `max_participants`，无需为此启动 `dev-test-accounts-v1` 或绕过人工运维管理面的交互式登录墙；对应分工见[自主试玩系统设计 §4.1](../governance/agent-runtime-self-playtest.design.md#selftest-account-positioning)。
 
 准备：固定实际 source/build、正式 Skill／工具说明、服务部署、Runtime／connector 版本、认证方式、两个已获准测试账号 A／B、世界／任务／资源及有限预算。本地和远程各选一条真实外部 Agent 接入组合，当前验收计划分别使用 Codex、dot。先通过各自的认证入口调用只读能力信息；缺入口、秘密保管能力或测试环境时记录具体 blocked 条件。此预检可先于完整业务适配，不以 curl、mock 或另一个 Runtime 的成功替代。
 

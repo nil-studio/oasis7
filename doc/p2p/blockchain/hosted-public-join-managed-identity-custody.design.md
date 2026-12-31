@@ -203,6 +203,19 @@
 
 本节承接 [PRD §6](hosted-public-join-managed-identity-custody.prd.md#dev-test-accounts)，定义独立 `dev-test-accounts-v1`。当前为设计目标；旧扩张要求已从有效设计移除，历史定位见 [PRD 退役记录](hosted-public-join-managed-identity-custody.prd.md#retired-cloud-custody-requirements)。专业主责为 runtime_engineer，凭据与部署边界由 blockchain_ops_engineer 审读，真实接入及双账号验证由 qa_engineer 承接。执行安排只维护在 [#5076](https://github.com/nil-studio/oasis7/issues/5076)。
 
+<a id="dev-test-accounts-positioning"></a>
+### 12.0 适用边界与三类测试账号／入口定位拆分
+
+为避免把高隔离评测网关误用作日常高频回归前置，也将测试用三类账号与入口拆清职责，互不替代：
+
+| 类别 | 适用场景 | 入口与凭证模式 | 明确边界（不做什么） |
+| --- | --- | --- | --- |
+| `dev-test-accounts-v1`（含 `account-service-v1` / Workers 适配） | 面向**不可信外部模型**的受控评测沙箱（凭据隔离、有限调用账本、多账号防串号） | 宿主机预置受限服务/连接器与私有策略，模型仅通过闭合工具 `dev_test_accounts_call` / `account_service_call` 调用 | 仅开放 9 个受限方法（`accounts / open / close / describe / task / capabilities / context / move / lookup`）或只读账号选择；**不支持**自助注册、领 Starter、建厂、排产、交易或浏览器 UI；**不作为日常开发/预览回归试玩的默认前置** |
+| 日常开发／预览回归测试账号 | 内部高频部署（如预览环境）后的**完整玩法与 Viewer/CLI 闭环回归** | 直接复用正式玩家入口（`oasis7_game_client self-entry` 与 Viewer 账号面板），测试侧维护少量固定 Ed25519 测试账号复用 | 仅在明确验证「首次注册／冷入场」时新开账号，避免单点回归反复开临时号耗尽测试世界 `max_participants`；容量由测试环境配额调整或环境重置控制；**不得**用日常回归结果代签 `AC-DEV-01～06` |
+| 人工运维管理面（如 Cloudflare Access 保护的 `oasis7-admin`） | 可信运维者对测试环境账号/配置进行人工查看与运维管理 | 面向人类运维的交互式网页认证（SSO / OTP / 2FA） | 交互式登录墙不等于远程自动化 Agent 可用的机器入口；若后续确需自动化测试接入，须单独授予受限 Service Token（如 Cloudflare Access Service Auth）并限定范围，**不以管理面替代正式玩家入口** |
+
+本定位拆分不削弱本节 `dev-test-accounts-v1` 既有的秘密隔离、不可变会话与累计账本合同；自测编排侧的配套执行分工见[自主试玩系统设计 §4.1](../../testing/governance/agent-runtime-self-playtest.design.md#selftest-account-positioning)与[自测手册](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)。
+
 <a id="dev-test-accounts-boundaries"></a>
 ### 12.1 职责、信任与部署
 
