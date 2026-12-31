@@ -3955,6 +3955,16 @@
   "rules": [
     {
       "match": [
+        "vendor/eventsource-stream-0.2.3/**"
+      ],
+      "groups": [
+        "rust_baseline",
+        "oasis7_required"
+      ],
+      "reason": "eventsource_stream_bom_patch_consumers"
+    },
+    {
+      "match": [
         "vendor/snow-0.10.0/**"
       ],
       "groups": [
