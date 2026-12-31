@@ -256,6 +256,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/power_rewards_transit.rs"]
+    mod power_rewards_transit;
+    register(power_rewards_transit::cases());
     register(json!([
         ["gameplay.proposal_admission", {
             "action": {
