@@ -85,23 +85,7 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
     submit_request.fee_asset_id = Some("main_token".to_string());
     submit_request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     submit_request.client_request_id = Some("client-alpha".to_string());
-    let action = Action::TransferMainToken {
-        from_account_id: submit_request.from_account_id.clone(),
-        to_account_id: submit_request.to_account_id.clone(),
-        amount: submit_request.amount,
-        nonce: submit_request.nonce,
-        asset_id: submit_request.asset_id.clone(),
-        memo: submit_request.memo.clone(),
-        chain_id: submit_request.chain_id.clone(),
-        network_id: submit_request.network_id.clone(),
-        tx_version: submit_request.tx_version,
-        tx_type: submit_request.tx_type.clone(),
-        valid_until_unix_ms: submit_request.valid_until_unix_ms,
-        max_fee: submit_request.max_fee,
-        fee_asset_id: submit_request.fee_asset_id.clone(),
-        application_payload_hash: submit_request.application_payload_hash.clone(),
-        client_request_id: submit_request.client_request_id.clone(),
-    };
+    let action = oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(&submit_request);
     submit_request.signature = sign_main_token_runtime_action_auth(
         &action,
         submit_request.from_account_id.as_str(),
@@ -434,23 +418,7 @@ fn explorer_p1_endpoints_return_expected_payloads() {
     accepted_request.fee_asset_id = Some("main_token".to_string());
     accepted_request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     accepted_request.client_request_id = Some("client-alpha".to_string());
-    let accepted_action = Action::TransferMainToken {
-        from_account_id: accepted_request.from_account_id.clone(),
-        to_account_id: accepted_request.to_account_id.clone(),
-        amount: accepted_request.amount,
-        nonce: accepted_request.nonce,
-        asset_id: accepted_request.asset_id.clone(),
-        memo: accepted_request.memo.clone(),
-        chain_id: accepted_request.chain_id.clone(),
-        network_id: accepted_request.network_id.clone(),
-        tx_version: accepted_request.tx_version,
-        tx_type: accepted_request.tx_type.clone(),
-        valid_until_unix_ms: accepted_request.valid_until_unix_ms,
-        max_fee: accepted_request.max_fee,
-        fee_asset_id: accepted_request.fee_asset_id.clone(),
-        application_payload_hash: accepted_request.application_payload_hash.clone(),
-        client_request_id: accepted_request.client_request_id.clone(),
-    };
+    let accepted_action = oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(&accepted_request);
     accepted_request.signature = sign_main_token_runtime_action_auth(
         &accepted_action,
         accepted_request.from_account_id.as_str(),

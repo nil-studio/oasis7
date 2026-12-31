@@ -633,14 +633,14 @@ mod legacy_action_abi_tests {
             let wire = sample["wire_json"].as_str().unwrap();
             actions.push(serde_json::from_str(wire).unwrap());
         }
-        actions.push(Action::FundMainTokenTreasury {
-            funding_id: "fund-001".into(),
-            funder_account_id: "oc:pk:funder".into(),
-            target_bucket_id: "ecosystem_pool".into(),
-            amount: 500,
-            nonce: 1,
-            memo: None,
-        });
+        actions.push(oasis7_client_api::build_fund_main_token_treasury_action(
+            "fund-001",
+            "oc:pk:funder",
+            "ecosystem_pool",
+            500,
+            1,
+            None,
+        ));
         assert_eq!(actions.len(), 93);
         assert_eq!(
             super::generated_action_kind_labels::ACTION_KIND_LABELS.len(),

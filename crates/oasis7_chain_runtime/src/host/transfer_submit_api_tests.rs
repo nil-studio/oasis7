@@ -95,42 +95,19 @@ fn build_signed_transfer_request_with_accounts(
     public_key: String,
     private_key: String,
 ) -> ChainTransferSubmitRequest {
-    let mut request = ChainTransferSubmitRequest {
+    let mut request = ChainTransferSubmitRequest::new_signed(
         from_account_id,
         to_account_id,
         amount,
         nonce,
-        asset_id: Some("main_token".to_string()),
-        memo: None,
-        chain_id: Some("oasis7-main".to_string()),
-        network_id: None,
-        tx_version: Some(2),
-        tx_type: Some("asset_transfer".to_string()),
-        valid_until_unix_ms: None,
-        max_fee: None,
-        fee_asset_id: None,
-        application_payload_hash: None,
-        client_request_id: None,
         public_key,
-        signature: String::new(),
-    };
-    let action = Action::TransferMainToken {
-        from_account_id: request.from_account_id.clone(),
-        to_account_id: request.to_account_id.clone(),
-        amount: request.amount,
-        nonce: request.nonce,
-        asset_id: request.asset_id.clone(),
-        memo: request.memo.clone(),
-        chain_id: request.chain_id.clone(),
-        network_id: request.network_id.clone(),
-        tx_version: request.tx_version,
-        tx_type: request.tx_type.clone(),
-        valid_until_unix_ms: request.valid_until_unix_ms,
-        max_fee: request.max_fee,
-        fee_asset_id: request.fee_asset_id.clone(),
-        application_payload_hash: request.application_payload_hash.clone(),
-        client_request_id: request.client_request_id.clone(),
-    };
+        String::new(),
+    );
+    request.asset_id = Some("main_token".to_string());
+    request.chain_id = Some("oasis7-main".to_string());
+    request.tx_version = Some(2);
+    request.tx_type = Some("asset_transfer".to_string());
+    let action = oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -162,23 +139,7 @@ fn build_signed_transfer_request(
 }
 
 fn resign_transfer_request(request: &mut ChainTransferSubmitRequest, private_key: &str) {
-    let action = Action::TransferMainToken {
-        from_account_id: request.from_account_id.clone(),
-        to_account_id: request.to_account_id.clone(),
-        amount: request.amount,
-        nonce: request.nonce,
-        asset_id: request.asset_id.clone(),
-        memo: request.memo.clone(),
-        chain_id: request.chain_id.clone(),
-        network_id: request.network_id.clone(),
-        tx_version: request.tx_version,
-        tx_type: request.tx_type.clone(),
-        valid_until_unix_ms: request.valid_until_unix_ms,
-        max_fee: request.max_fee,
-        fee_asset_id: request.fee_asset_id.clone(),
-        application_payload_hash: request.application_payload_hash.clone(),
-        client_request_id: request.client_request_id.clone(),
-    };
+    let action = oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -297,6 +258,7 @@ fn build_transfer_submit_action_payload_encodes_runtime_action() {
                 fee_asset_id,
                 application_payload_hash,
                 client_request_id,
+                ..
             } => {
                 let expected = build_signed_transfer_request(7, 8, 7, 2);
                 assert_eq!(from_account_id, expected.from_account_id);
@@ -346,23 +308,7 @@ fn build_transfer_submit_action_payload_carries_v2_context_fields() {
     request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     request.client_request_id = Some("client-alpha".to_string());
 
-    let action = Action::TransferMainToken {
-        from_account_id: request.from_account_id.clone(),
-        to_account_id: request.to_account_id.clone(),
-        amount: request.amount,
-        nonce: request.nonce,
-        asset_id: request.asset_id.clone(),
-        memo: request.memo.clone(),
-        chain_id: request.chain_id.clone(),
-        network_id: request.network_id.clone(),
-        tx_version: request.tx_version,
-        tx_type: request.tx_type.clone(),
-        valid_until_unix_ms: request.valid_until_unix_ms,
-        max_fee: request.max_fee,
-        fee_asset_id: request.fee_asset_id.clone(),
-        application_payload_hash: request.application_payload_hash.clone(),
-        client_request_id: request.client_request_id.clone(),
-    };
+    let action = oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -459,23 +405,7 @@ fn preflight_transfer_rejects_expired_v2_request() {
     request.fee_asset_id = Some("main_token".to_string());
     request.application_payload_hash = Some("sha256:payload-expiry".to_string());
     request.client_request_id = Some("client-expiry".to_string());
-    let action = Action::TransferMainToken {
-        from_account_id: request.from_account_id.clone(),
-        to_account_id: request.to_account_id.clone(),
-        amount: request.amount,
-        nonce: request.nonce,
-        asset_id: request.asset_id.clone(),
-        memo: request.memo.clone(),
-        chain_id: request.chain_id.clone(),
-        network_id: request.network_id.clone(),
-        tx_version: request.tx_version,
-        tx_type: request.tx_type.clone(),
-        valid_until_unix_ms: request.valid_until_unix_ms,
-        max_fee: request.max_fee,
-        fee_asset_id: request.fee_asset_id.clone(),
-        application_payload_hash: request.application_payload_hash.clone(),
-        client_request_id: request.client_request_id.clone(),
-    };
+    let action = oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),

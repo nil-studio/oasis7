@@ -219,23 +219,14 @@ fn build_signed_transfer_request(config: &CliConfig) -> Result<ChainTransferSubm
     let persona = load_persona(config.keys_file.as_path(), config.persona.as_str())?;
     let tx_version = Some(2);
     let tx_type = Some("asset_transfer".to_string());
-    let action = MainTokenTransfer {
-        from_account_id: persona.account_id.clone(),
-        to_account_id: config.to_account_id.clone(),
-        amount: config.amount,
-        nonce: config.nonce,
-        asset_id: Some("main_token".to_string()),
-        memo: config.memo.clone(),
-        chain_id: Some(config.chain_id.clone()),
-        network_id: None,
-        tx_version,
-        tx_type: tx_type.clone(),
-        valid_until_unix_ms: None,
-        max_fee: None,
-        fee_asset_id: None,
-        application_payload_hash: None,
-        client_request_id: None,
-    };
+    let mut action = MainTokenTransfer::new(
+        persona.account_id.clone(),
+        config.to_account_id.clone(),
+        config.amount,
+        config.nonce,
+    );
+    action.memo = config.memo.clone();
+    action.chain_id = Some(config.chain_id.clone());
     let proof = sign_main_token_transfer(
         &action,
         persona.account_id.as_str(),
@@ -458,23 +449,25 @@ mod tests {
             timeout_ms: 5_000,
         };
         let request = build_signed_transfer_request(&config).expect("signed request");
-        let action = Action::TransferMainToken {
-            from_account_id: request.from_account_id.clone(),
-            to_account_id: request.to_account_id.clone(),
-            amount: request.amount,
-            nonce: request.nonce,
-            asset_id: request.asset_id.clone(),
-            memo: request.memo.clone(),
-            chain_id: request.chain_id.clone(),
-            network_id: request.network_id.clone(),
-            tx_version: request.tx_version,
-            tx_type: request.tx_type.clone(),
-            valid_until_unix_ms: request.valid_until_unix_ms,
-            max_fee: request.max_fee,
-            fee_asset_id: request.fee_asset_id.clone(),
-            application_payload_hash: request.application_payload_hash.clone(),
-            client_request_id: request.client_request_id.clone(),
-        };
+        let action = oasis7_client_api::build_transfer_main_token_action(
+            request.from_account_id.clone(),
+            request.to_account_id.clone(),
+            request.amount,
+            request.nonce,
+            oasis7_client_api::MainTokenTransferActionMeta {
+                asset_id: request.asset_id.clone(),
+                memo: request.memo.clone(),
+                chain_id: request.chain_id.clone(),
+                network_id: request.network_id.clone(),
+                tx_version: request.tx_version,
+                tx_type: request.tx_type.clone(),
+                valid_until_unix_ms: request.valid_until_unix_ms,
+                max_fee: request.max_fee,
+                fee_asset_id: request.fee_asset_id.clone(),
+                application_payload_hash: request.application_payload_hash.clone(),
+                client_request_id: request.client_request_id.clone(),
+            },
+        );
         let proof = MainTokenActionAuthProof {
             scheme: MainTokenActionAuthScheme::Ed25519,
             account_id: request.from_account_id.clone(),
@@ -507,23 +500,25 @@ mod tests {
         };
         let memo_request =
             build_signed_transfer_request(&memo_config).expect("memo signed request");
-        let memo_action = Action::TransferMainToken {
-            from_account_id: memo_request.from_account_id.clone(),
-            to_account_id: memo_request.to_account_id.clone(),
-            amount: memo_request.amount,
-            nonce: memo_request.nonce,
-            asset_id: memo_request.asset_id.clone(),
-            memo: memo_request.memo.clone(),
-            chain_id: memo_request.chain_id.clone(),
-            network_id: memo_request.network_id.clone(),
-            tx_version: memo_request.tx_version,
-            tx_type: memo_request.tx_type.clone(),
-            valid_until_unix_ms: memo_request.valid_until_unix_ms,
-            max_fee: memo_request.max_fee,
-            fee_asset_id: memo_request.fee_asset_id.clone(),
-            application_payload_hash: memo_request.application_payload_hash.clone(),
-            client_request_id: memo_request.client_request_id.clone(),
-        };
+        let memo_action = oasis7_client_api::build_transfer_main_token_action(
+            memo_request.from_account_id.clone(),
+            memo_request.to_account_id.clone(),
+            memo_request.amount,
+            memo_request.nonce,
+            oasis7_client_api::MainTokenTransferActionMeta {
+                asset_id: memo_request.asset_id.clone(),
+                memo: memo_request.memo.clone(),
+                chain_id: memo_request.chain_id.clone(),
+                network_id: memo_request.network_id.clone(),
+                tx_version: memo_request.tx_version,
+                tx_type: memo_request.tx_type.clone(),
+                valid_until_unix_ms: memo_request.valid_until_unix_ms,
+                max_fee: memo_request.max_fee,
+                fee_asset_id: memo_request.fee_asset_id.clone(),
+                application_payload_hash: memo_request.application_payload_hash.clone(),
+                client_request_id: memo_request.client_request_id.clone(),
+            },
+        );
         let memo_proof = MainTokenActionAuthProof {
             scheme: MainTokenActionAuthScheme::Ed25519,
             account_id: memo_request.from_account_id.clone(),

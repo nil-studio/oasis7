@@ -4,6 +4,7 @@
 //! does not own a world, perform provider I/O, or depend on the server/runtime
 //! crate. The first consumers can be migrated independently in later slices.
 
+pub mod action_builders;
 pub mod auth_field_support;
 pub mod bootstrap;
 pub mod chain_transfer_wire;
@@ -73,3 +74,9 @@ pub mod orthogonal_blob_upload;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub mod action_seed;
+
+pub use action_builders::{
+    MainTokenTransferActionMeta, build_claim_agent_signed_action,
+    build_claim_main_token_vesting_action, build_fund_main_token_treasury_action,
+    build_transfer_main_token_action,
+};

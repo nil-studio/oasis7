@@ -463,6 +463,7 @@ mod tests {
                     beneficiary,
                     amount: 325_000_000_000,
                     nonce: 1,
+                    ..
                 }]
             if allocations.len() == 1
                 && allocations[0].bucket_id == "dev_local_w3_starter_vesting"
@@ -485,28 +486,23 @@ mod tests {
             128,
             "Builtin cognition allowance is independent from OC"
         );
-        world.submit_action(Action::TransferMainToken {
-            from_account_id: provider_account.clone(),
-            to_account_id: recipient_account.to_string(),
-            amount: 325_000_000_000,
-            nonce: 1,
-            asset_id: Some("main_token".to_string()),
-            memo: Some("w3-local-post-spend-restart".to_string()),
-            chain_id: Some(
-                world
-                    .bound_main_token_chain_id()
-                    .unwrap_or("oasis7-devlocal-1")
-                    .to_string(),
-            ),
-            network_id: None,
-            tx_version: None,
-            tx_type: None,
-            valid_until_unix_ms: None,
-            max_fee: None,
-            fee_asset_id: None,
-            application_payload_hash: None,
-            client_request_id: None,
-        });
+        world.submit_action(oasis7_client_api::build_transfer_main_token_action(
+            provider_account.clone(),
+            recipient_account.to_string(),
+            325_000_000_000,
+            1,
+            oasis7_client_api::MainTokenTransferActionMeta {
+                asset_id: Some("main_token".to_string()),
+                memo: Some("w3-local-post-spend-restart".to_string()),
+                chain_id: Some(
+                    world
+                        .bound_main_token_chain_id()
+                        .unwrap_or("oasis7-devlocal-1")
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+        ));
         world.step().expect("normal post-funding spend");
         world
             .save_to_dir(&world_dir)

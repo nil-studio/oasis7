@@ -112,27 +112,14 @@ fn preflight_transfer_rejects_restricted_only_balance() {
         .save_to_dir(temp_dir.as_path())
         .expect("save execution world");
 
-    let request = ChainTransferSubmitRequest {
-        from_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
-            .to_string(),
-        to_account_id: "oc:pk:2222222222222222222222222222222222222222222222222222222222222222"
-            .to_string(),
-        amount: 1,
-        nonce: 1,
-        asset_id: None,
-        memo: None,
-        chain_id: None,
-        network_id: None,
-        tx_version: None,
-        tx_type: None,
-        valid_until_unix_ms: None,
-        max_fee: None,
-        fee_asset_id: None,
-        application_payload_hash: None,
-        client_request_id: None,
-        public_key: "test-public-key".to_string(),
-        signature: "test-signature".to_string(),
-    };
+    let request = ChainTransferSubmitRequest::new_signed(
+        "oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
+        "oc:pk:2222222222222222222222222222222222222222222222222222222222222222",
+        1,
+        1,
+        "test-public-key",
+        "test-signature",
+    );
 
     let err = preflight_validate_transfer_request(temp_dir.as_path(), &request)
         .expect_err("restricted-only transfer should fail");
