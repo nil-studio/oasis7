@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { buildTaskGame076ScenarioSnapshot } from "../gameplay_attraction_scenario.js";
 import { HOSTED_PUBLIC_JOIN_DEPLOYMENT_MODE } from "../software_safe_constants.js";
 import { bindFirstSnapshotAgentForTest, bindLocalTestAgent } from "./viewer_player_auth_fixture.js";

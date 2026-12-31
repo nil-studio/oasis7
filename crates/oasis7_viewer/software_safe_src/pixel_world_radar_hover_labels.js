@@ -1,28 +1,16 @@
 import { tr } from "./viewer_i18n.js";
-import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
-import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
-import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
-import { createEffect, createSignal, For, Show } from "solid-js";
-import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
 import * as core from "./legacy_core.js";
 import {
   isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
-  pixelWorldSelectedEntityLabel,
-  pixelWorldSelectionMatches,
 } from "./pixel_world_identity.js";
 import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
-import { classifyFacilityVisualRole, describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
-import { isDepotDegraded } from "./pixel_world_tactical_units.js";
-import { isCinematicFocusModeActive } from "./pixel_world_cinematic_director.js";
-import { computeRadarCameraViewport, computeRadarViewportFovLabel, computeUnifiedActiveAlertCount, filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
-import { resolveSubsurfaceDiscoverySummary } from "./outcome_dispatch_model.js";
+import { describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import {
   describeSubsurfaceHoverBadge,
   resolveLocationSubsurfaceState,
-  syncSubsurfaceStrataOverlay,
 } from "./pixel_world_subsurface_strata.js";
 import {
   describeSiteBeaconSummary,
@@ -30,7 +18,6 @@ import {
   resolveEffectiveSiteBeacons,
   resolveEffectiveSpatialCrises,
   resolveOwnerRoverCallsign,
-  syncGameplayBeaconsCrisesCallsign,
 } from "./pixel_world_beacons_crises.js";
 import { formatCallsignDisplay, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
@@ -39,7 +26,7 @@ export function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
 }
 
-export const HOVER_RESOURCE_ZH = {
+const HOVER_RESOURCE_ZH = {
   electricity: "电力",
   iron_ingot: "精炼铁锭",
   refined_iron: "精炼铁锭",
@@ -53,7 +40,7 @@ export const HOVER_RESOURCE_ZH = {
   sulfide_ore: "硫化物",
 };
 
-export function summarizeHoverCargo(resources, isZh) {
+function summarizeHoverCargo(resources, isZh) {
   if (!resources || typeof resources !== "object") return "";
   const entries = Object.entries(resources)
     .filter(([, amt]) => Number(amt) > 0)
@@ -67,7 +54,7 @@ export function summarizeHoverCargo(resources, isZh) {
     .join(" · ");
 }
 
-export function findLocationDepot(visualState, loc) {
+function findLocationDepot(visualState, loc) {
   if (!loc) return null;
   const depots = visualState?.microDepotFacilities || [];
   return depots.find((d) => {
@@ -178,7 +165,7 @@ export function formatPixelWorldEntitySpatialTag(visualState, targetRef, isZh = 
   return "";
 }
 
-export const HOVER_COMPOUND_LABELS = {
+const HOVER_COMPOUND_LABELS = {
   silicate_matrix: ["硅酸盐矿床", "Silicate Deposit"],
   iron_nickel_alloy: ["铁镍合金矿", "Fe-Ni Alloy Vein"],
   water_ice: ["水冰富集带", "Water Ice Deposit"],
@@ -190,7 +177,7 @@ export const HOVER_COMPOUND_LABELS = {
   thorium_bearing_ore: ["含钍矿脉", "Thorium-Bearing Ore"],
 };
 
-export function formatRouteHoverDistance(fromPos, toPos) {
+function formatRouteHoverDistance(fromPos, toPos) {
   if (!fromPos || !toPos) return "";
   const dx = Number(toPos.x_cm ?? toPos.xCm) - Number(fromPos.x_cm ?? fromPos.xCm);
   const dy = Number(toPos.y_cm ?? toPos.yCm) - Number(fromPos.y_cm ?? fromPos.yCm);

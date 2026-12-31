@@ -7,7 +7,6 @@ import {
   projectGameplayReceiptFeedback,
   firstClaimAwaitingOutcome,
   gameplayExecutionStateLabel,
-  isClaimAction,
   claimActionAwaitingSync,
   resolveGameplayExecutionCause,
   resolveGameplayBlockerLabel,

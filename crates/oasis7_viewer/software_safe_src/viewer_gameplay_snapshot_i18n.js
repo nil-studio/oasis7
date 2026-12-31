@@ -4,11 +4,11 @@ import { formatLocaleNumber, isZhLocale as isLocaleZh, tr, trPlural } from "./vi
 
 const CJK_RE = /[\u3400-\u9fff]/;
 
-export function containsCjkText(value) {
+function containsCjkText(value) {
   return CJK_RE.test(String(value || ""));
 }
 
-export function matchesViewerLocaleScript(locale, value) {
+function matchesViewerLocaleScript(locale, value) {
   const trimmed = String(value || "").trim();
   if (!trimmed) return false;
   return isLocaleZh(locale) ? containsCjkText(trimmed) : !containsCjkText(trimmed);
@@ -27,7 +27,7 @@ const ACTION_LABELS = SHARED_GAMEPLAY_I18N_CATALOG.actionLabelsById;
 const BLOCKER_LABELS = SHARED_GAMEPLAY_I18N_CATALOG.blockerLabels;
 const CAUSALITY_LABELS = SHARED_GAMEPLAY_I18N_CATALOG.causalityLabels;
 
-export function lookupSharedGoalCopy({ goalId = null, goalKind = null, blockerKind = null } = {}) {
+function lookupSharedGoalCopy({ goalId = null, goalKind = null, blockerKind = null } = {}) {
   if (goalId && GOAL_BY_ID[goalId]) {
     return GOAL_BY_ID[goalId];
   }

@@ -94,7 +94,7 @@ function formatAxisDistanceCm(cmValue) {
   return `${Math.round(meters)} m`;
 }
 
-export function formatEntity2dCoords(pos, locale) {
+function formatEntity2dCoords(pos, locale) {
   if (!pos || typeof pos !== "object") return tr(locale, "坐标待同步", "Coords pending");
   const x = formatAxisDistanceCm(pos.x_cm ?? pos.xCm);
   const y = formatAxisDistanceCm(pos.y_cm ?? pos.yCm);
@@ -149,7 +149,7 @@ function lookupDepotForLocation(locationId) {
   return { rem, lim, pct, unpaid, degraded, serviceRadiusCm };
 }
 
-export function buildFacilityTacticalModel(moduleEntity, locale, renderState = null) {
+function buildFacilityTacticalModel(moduleEntity, locale, renderState = null) {
   if (!moduleEntity) return null;
   const zh = core.isLocaleZh(locale);
   const pos = moduleEntity.pos || moduleEntity.anchor?.data?.pos || null;
@@ -388,7 +388,7 @@ export function FacilityTacticalCard(props) {
   );
 }
 
-export function buildAgentTacticalLoadoutModel(agentId, locale) {
+function buildAgentTacticalLoadoutModel(agentId, locale) {
   if (!agentId) return null;
   const agent = core.state.snapshot?.model?.agents?.[agentId];
   if (!agent) return null;
@@ -525,7 +525,7 @@ function resolveNearestHubForModule(mod, locations) {
   return bestCm <= 3_500_000 ? best : null;
 }
 
-export function buildStationTopologyLinks(locationObj, locale) {
+function buildStationTopologyLinks(locationObj, locale) {
   if (!locationObj?.id) return { linkedFacilities: [], neighborHubs: [] };
   const zh = core.isLocaleZh(locale);
   const locations = Object.values(core.state.snapshot?.model?.locations || {});

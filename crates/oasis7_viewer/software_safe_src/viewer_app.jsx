@@ -7,15 +7,11 @@ import {
   CalloutCard,
   ClaimAgentChoiceCard,
   DiagnosticDetails,
-  EntityListPendingState,
   EventCard,
   ExpansionTradeoffCards,
   FeedbackCard,
   InlineHelpTip,
-  JsonBlock,
-  MetricCard,
   PanelSection,
-  normalizedFeedbackStage,
 } from "./viewer_ui_cards.jsx";
 import { TargetsPanel as TargetsPanelView } from "./viewer_targets_panel.jsx";
 import {
@@ -23,11 +19,9 @@ import {
   HostedLoginForm,
   HostedLoginGate as HostedLoginGateView,
   ViewerEntryMenu as ViewerEntryMenuView,
-  shouldShowHostedLoginGate,
 } from "./viewer_hosted_login_gate.jsx";
 import { WorldStageHero as WorldStageHeroView } from "./viewer_world_stage_hero.jsx";
 import {
-  StarterOcGuide,
   StarterOcOnboardingPanel as StarterOcOnboardingPanelView,
   StarterOcRequiredGate as StarterOcRequiredGateView,
 } from "./viewer_starter_oc_panels.jsx";
@@ -36,57 +30,30 @@ import {
   AgentClaimSessionBoundaryCard as AgentClaimSessionBoundaryCardView,
 } from "./viewer_agent_claim_panel.jsx";
 import { InteractionPanel as InteractionPanelView } from "./viewer_interaction_panel.jsx";
-import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
 import { DetailsPanel } from "./viewer_details_panel.jsx";
 import {
-  claimField,
-  compactValue,
-  claimMoney,
-  claimQuoteRows,
-  claimQuoteMetricClass,
-  claimTarget,
-  claimStatusText,
-  claimOwnedDetail,
-  releaseClaimActionState,
   expansionBranchCards,
 } from "./viewer_claim_formatters.js";
 import {
   starterOcAction,
-  touchStarterOcOnboardingState,
   markStarterOcClaimPending,
   scheduleStarterOcBackgroundConfirmation,
   clearStarterOcClaimPending,
-  completeStarterOcOnboarding,
   __markStarterOcOnboardingCompleteForTest,
   starterOcClaimPendingForCurrentAgent,
-  starterOcOnboardingCompletedForCurrentAgent,
-  starterOcCreditVisibleForCurrentAgent,
-  rawStarterOcActionAvailable,
-  starterOcSubmittedFeedback,
-  starterOcFeedbackNeedsLocalAdvance,
   shouldShowStarterOcRequiredGate,
   visibleGameplayActionsForPanels,
-  gameplayProgressionAction,
-  firstAgentChatAction,
 } from "./viewer_starter_oc_controller.js";
 export { __markStarterOcOnboardingCompleteForTest };
 import {
   gameplayStatusBadgeClass,
-  gameplayStageToneClass,
   gameplayStageLabel,
   goalExecutionBadgeClass,
-  gameplayActionKey,
   gameplayActionBlockedReasonId,
-  gameplayActionFeedbackMatches,
   clearGameplayActionPending,
   markGameplayActionPending,
-  gameplayActionFeedbackInFlight,
-  gameplayActionPendingFor,
-  isPendingFirstAgentClaimSync,
-  gameplayActionControlBoundaryReason,
   gameplayActionDisabledReason,
   gameplayActionButtonLabel,
-  gameplayActionBusyLabel,
   gameplayActionDisplayLabel,
   gameplayActionButtonClass,
   gameplayActionButtonBusyAttrs,
@@ -94,45 +61,31 @@ import {
   gameplayActionTestId,
   gameplayActionDetail,
 } from "./viewer_gameplay_action_helpers.js";
-import { targetSyncProgressLines } from "./viewer_target_sync_progress.js";
 import { LiveControlStatus } from "./viewer_live_control_status.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { RecipeSubstitutionPanel } from "./recipe_substitution_panel.jsx";
-import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js"; import { authSigningIdentity } from "./viewer_auth_session_module.js";
-import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
-import { IndustrialStarterOutcomeCard } from "./industrial_starter_outcome_card.jsx";
+import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";import { IndustrialStarterOutcomeCard } from "./industrial_starter_outcome_card.jsx";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { render as mount } from "solid-js/web";
 import * as core from "./domain_models/viewer_state_selectors.js";
-import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurface } from "./world_feed_integration.jsx";
 import { GlobalViewerLocaleSwitch, MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController, jumpToWorldSummarySection } from "./viewer_navigation.jsx";
 import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; import { createViewerDirectorSession } from "./director_viewer_integration.js";
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
 import { Phase4Wave1IndustrialFrontierCard } from "./phase4_wave1_industrial_frontier_card.jsx"; import { Phase4Wave2VeteranCorridorCard } from "./phase4_wave2_veteran_corridor_card.jsx"; import { Phase4Wave3PeacetimeMonumentCard } from "./phase4_wave3_peacetime_monument_card.jsx";
-import { RecoveryOptionComparisonPanel } from "./recovery_option_comparison_panel.jsx"; import { FallbackTradeoffPanel } from "./fallback_tradeoff_panel.jsx"; import { WaitResolutionQuoteCard } from "./wait_resolution_quote_card.jsx";
+ import { FallbackTradeoffPanel } from "./fallback_tradeoff_panel.jsx"; import { WaitResolutionQuoteCard } from "./wait_resolution_quote_card.jsx";
 import { GameplayQuoteSimulatorsSection } from "./gameplay_quote_panels.jsx";
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
 import { createViewerAgentClaimDisplayModel } from "./viewer_agent_claim_display_model.js";
-import { AgentClaimChoiceCard } from "./agent_claim_choice_card.jsx";
-import { FirstDeliveryPreview } from "./first_delivery_preview.jsx";
 import {
-  HOSTED_PUBLIC_JOIN_DEPLOYMENT_MODE,
   LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
   isHostedPublicJoinDeploymentMode,
 } from "./software_safe_constants.js";
-import { AgentActivitySurface } from "./agent_activity_surface.jsx"; import { HostedTestLoginOptIn } from "./viewer_hosted_test_login_view.jsx";
-import { AgentIntentSurface } from "./agent_intent_surface.jsx";
 import { FactoryProductionFailureDispositionCard } from "./factory_production_failure_disposition_card.jsx";
 import { ControlProofPanel } from "./control_proof_panel.jsx";
-import { PasskeyAccountSurface, hostedAccountGateCopy } from "./viewer_passkey_account_surface.jsx";
-import { keepFocusInDialog } from "./viewer_modal_focus.js";
-import { AgentContextLite } from "./agent_context_lite.jsx";
-import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
 import { pixelWorldBlockerPresentation, pixelWorldConnectionPresentation } from "./pixel_world_presentation.js";
-import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
+import { pixelWorldReadableAgentLabel } from "./pixel_world_identity.js";
 const [viewerStateRevision, setViewerStateRevision] = createSignal(0);
 function observeViewerStateRevision() {
   viewerStateRevision();

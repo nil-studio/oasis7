@@ -14,7 +14,7 @@ export function compactValue(value) {
   return String(value);
 }
 export const MAIN_TOKEN_OC_DECIMALS = 9;
-export const MAIN_TOKEN_OC_ATOMIC_SCALE = 1_000_000_000n;
+const MAIN_TOKEN_OC_ATOMIC_SCALE = 1_000_000_000n;
 const LEGACY_UNSCALED_ATOMIC_HINT_THRESHOLD = 10_000_000n;
 
 export function parseOcAtomicBigInt(value) {

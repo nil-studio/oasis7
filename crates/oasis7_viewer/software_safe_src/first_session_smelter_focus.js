@@ -1,7 +1,6 @@
 import { createSignal } from "solid-js";
 import { firstSessionWorkspaceState } from "./browser_first_session_facts.js";
 import { extractCommittedRecipeJobId as extractOriginalCommittedJobId } from "./browser_game_permit.js";
-export { extractOriginalCommittedJobId };
 
 const [smelterFocusSourceRevision, setSmelterFocusSourceRevision] = createSignal(0);
 let activeSmelterFocusSourceGetter = null;
@@ -17,7 +16,7 @@ export function registerFirstSessionSmelterFocusSource(getter) {
  };
 }
 
-export function notifyFirstSessionSmelterFocusChanged() {
+function notifyFirstSessionSmelterFocusChanged() {
  setSmelterFocusSourceRevision((n) => n + 1);
 }
 
@@ -44,7 +43,7 @@ function isRejectedCleanup(pending) {
  );
 }
 
-export function doesModuleMatchFirstSessionSmelter(moduleEntity, facts, state = null) {
+function doesModuleMatchFirstSessionSmelter(moduleEntity, facts, state = null) {
  const claim = facts?.claim;
  if (!moduleEntity || !claim || !claim.factory_id || !claim.agent_id) return false;
  const fenceAgentId = String(state?.fence?.agent_id || "").trim();
@@ -87,7 +86,7 @@ function validStacks(items) {
   : null;
 }
 
-export function buildStarterOutcomeProfileFromFirstSession(facts, projectedProfile = null) {
+function buildStarterOutcomeProfileFromFirstSession(facts, projectedProfile = null) {
  const claim = facts?.claim;
  const first = facts?.first;
  if (!claim || !first) return null;

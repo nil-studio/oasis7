@@ -124,7 +124,7 @@ export function mapLetterboxedSvgPoint(clientX, clientY, rect, viewWidth = 200, 
   };
 }
 
-export function isEditableKeyboardTarget(target) {
+function isEditableKeyboardTarget(target) {
   if (!target || typeof target !== "object") return false;
   if (target.isContentEditable) return true;
   const tag = typeof target.tagName === "string" ? target.tagName.toUpperCase() : "";

@@ -50,11 +50,11 @@ export function hasActiveStrategicQuoteState(state) {
 export function ScheduleRecipeQuoteGameplayPanel(props) {
   return <ScheduleRecipeQuotePanel quote={props.core.state.scheduleRecipeQuote} requestState={props.core.state.scheduleRecipeQuoteRequest} requestScheduleRecipeQuote={props.core.requestScheduleRecipeQuote} locale={props.locale} tr={props.tr} />;
 }
-export function TransferMaterialQuoteGameplayPanel(props) {
+function TransferMaterialQuoteGameplayPanel(props) {
   return <TransferMaterialQuotePanel requesterAgentId={props.core.state.auth.boundAgentId} quote={props.core.state.transferMaterialQuote} requestState={props.core.state.transferMaterialQuoteRequest} requestTransferMaterialQuote={props.core.requestTransferMaterialQuote} locale={props.locale} tr={props.tr} />;
 }
 
-export function RefineQuoteGameplayPanel(props) {
+function RefineQuoteGameplayPanel(props) {
   return <RefineQuotePreflightPanel
     quote={props.core.state.refineQuotePreflight}
     requestState={props.core.state.refineQuoteRequest}
@@ -64,7 +64,7 @@ export function RefineQuoteGameplayPanel(props) {
   />;
 }
 
-export function ProductValidationQuoteGameplayPanel(props) {
+function ProductValidationQuoteGameplayPanel(props) {
   return <ProductValidationQuotePanel
     quote={props.core.state.productValidationQuote}
     requestState={props.core.state.productValidationQuoteRequest}
@@ -74,7 +74,7 @@ export function ProductValidationQuoteGameplayPanel(props) {
   />;
 }
 
-export function PowerSurvivalQuoteGameplayPanel(props) {
+function PowerSurvivalQuoteGameplayPanel(props) {
   return <PowerSurvivalQuotePanel
     quote={props.core.state.powerSurvivalQuote}
     requestState={props.core.state.powerSurvivalQuoteRequest}
@@ -84,7 +84,7 @@ export function PowerSurvivalQuoteGameplayPanel(props) {
   />;
 }
 
-export function PowerSaleQuoteGameplayPanel(props) {
+function PowerSaleQuoteGameplayPanel(props) {
   return <PowerSaleQuotePanel
     quote={props.core.state.powerSaleQuote}
     requestState={props.core.state.powerSaleQuoteRequest}
@@ -94,13 +94,13 @@ export function PowerSaleQuoteGameplayPanel(props) {
   />;
 }
 
-export function FragmentRefillPreviewGameplayPanel(props) {
+function FragmentRefillPreviewGameplayPanel(props) {
   return <FragmentRefillPreviewPanel quote={props.core.state.fragmentRefillPreview} requestState={props.core.state.fragmentRefillPreviewRequest} requestFragmentRefillPreview={props.core.requestFragmentRefillPreview} locale={props.locale} tr={props.tr} />;
 }
 
-export function MarketQuoteDecisionGameplayPanel(props) { return <MarketQuoteDecisionPanel quote={props.core.state.marketQuoteDecision} requestState={props.core.state.marketQuoteDecisionRequest} requestMarketQuoteDecision={props.core.requestMarketQuoteDecision} locale={props.locale} tr={props.tr} />; }
-export function WarDeclarationQuoteGameplayPanel(props) { return <WarDeclarationQuotePanel quote={props.core.state.warDeclarationQuote} requestState={props.core.state.warDeclarationQuoteRequest} requestWarDeclarationQuote={props.core.requestWarDeclarationQuote} logicalTime={props.core.state.logicalTime} locale={props.locale} tr={props.tr} />; }
-export function GovernanceVoteQuoteGameplayPanel(props) { return <GovernanceVoteQuotePanel quote={props.core.state.governanceVoteQuote} requestState={props.core.state.governanceVoteQuoteRequest} requestGovernanceVoteQuote={props.core.requestGovernanceVoteQuote} locale={props.locale} tr={props.tr} />; }
+function MarketQuoteDecisionGameplayPanel(props) { return <MarketQuoteDecisionPanel quote={props.core.state.marketQuoteDecision} requestState={props.core.state.marketQuoteDecisionRequest} requestMarketQuoteDecision={props.core.requestMarketQuoteDecision} locale={props.locale} tr={props.tr} />; }
+function WarDeclarationQuoteGameplayPanel(props) { return <WarDeclarationQuotePanel quote={props.core.state.warDeclarationQuote} requestState={props.core.state.warDeclarationQuoteRequest} requestWarDeclarationQuote={props.core.requestWarDeclarationQuote} logicalTime={props.core.state.logicalTime} locale={props.locale} tr={props.tr} />; }
+function GovernanceVoteQuoteGameplayPanel(props) { return <GovernanceVoteQuotePanel quote={props.core.state.governanceVoteQuote} requestState={props.core.state.governanceVoteQuoteRequest} requestGovernanceVoteQuote={props.core.requestGovernanceVoteQuote} locale={props.locale} tr={props.tr} />; }
 
 export function GameplayQuoteSimulatorsSection(props) {
   const locale = () => props.locale;

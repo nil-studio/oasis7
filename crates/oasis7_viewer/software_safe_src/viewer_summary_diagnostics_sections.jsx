@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import { tr } from "./viewer_i18n.js";
 import { localizeGameplayProseText } from "./viewer_gameplay_snapshot_i18n.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
-import { JsonBlock, MetricCard, PanelSection } from "./viewer_ui_cards.jsx";
+import { JsonBlock, MetricCard } from "./viewer_ui_cards.jsx";
 import { RecoveryOptionComparisonPanel, formatRecoverySummaryForLocale } from "./recovery_option_comparison_panel.jsx";
 
 const PLACEHOLDER_SLOT_RE = /^(等待|待发布|待提交|待回执|待验证|未验证|恢复可行性未知|尚未|暂无|waiting\b|unverified\b|not published\b|not submitted\b|recovery feasibility unknown\b|unavailable\b|n\/a\b|-+$)/i;
@@ -47,7 +47,7 @@ function localizeSingleProofSegmentZh(rawSegment, locale) {
   return localizeGameplayProseText(trimmed, locale) || trimmed;
 }
 
-export function localizeProofFieldForDisplay(value, locale) {
+function localizeProofFieldForDisplay(value, locale) {
   if (typeof value !== "string" || !value.trim()) return value;
   const isZh = String(locale || "").toLowerCase().startsWith("zh");
   if (!isZh) return value;
@@ -116,7 +116,7 @@ function summarizeControlProfile(rawProfile, locale) {
   return zhMap[raw] || raw;
 }
 
-export function GameplayProofDisclosure(props) {
+function GameplayProofDisclosure(props) {
   const hasPublished = () => Number(props.publishedCount || 0) > 0;
   const statusLabel = () => (
     hasPublished()

@@ -52,7 +52,7 @@ const GAMEPLAY_ACTION_BUSY_STAGES = new Set(["queued", "registering", "signing",
 const GAMEPLAY_ACTION_PENDING_MIN_MS = 900;
 let gameplayActionPendingClearTimer = null;
 
-export function gameplayActionKey(action) {
+function gameplayActionKey(action) {
   if (!action) {
     return "";
   }
@@ -66,7 +66,7 @@ export function gameplayActionBlockedReasonId(action) {
   return `gameplay-action-${key || "unknown"}-blocked-reason`;
 }
 
-export function gameplayActionFeedbackMatches(action, feedback = core.snapshotSemanticFeedback(core.state.lastGameplayActionFeedback)) {
+function gameplayActionFeedbackMatches(action, feedback = core.snapshotSemanticFeedback(core.state.lastGameplayActionFeedback)) {
   if (!action || !feedback || feedback.kind !== "gameplay_action") {
     return false;
   }
@@ -114,7 +114,7 @@ export function markGameplayActionPending(action, label) {
   core.requestRender();
 }
 
-export function gameplayActionFeedbackInFlight(action) {
+function gameplayActionFeedbackInFlight(action) {
   const feedback = core.snapshotSemanticFeedback(core.state.lastGameplayActionFeedback);
   return gameplayActionFeedbackMatches(action, feedback)
     && GAMEPLAY_ACTION_BUSY_STAGES.has(normalizedId(feedback.stage).toLowerCase());
@@ -125,7 +125,7 @@ export function gameplayActionPendingFor(action) {
   return Boolean(key && core.state.gameplayActionPending.actionKey === key) || gameplayActionFeedbackInFlight(action);
 }
 
-export function isPendingFirstAgentClaimSync(action, gameplay) {
+function isPendingFirstAgentClaimSync(action, gameplay) {
   if (action?.actionId !== "claim_first_agent") {
     return false;
   }
@@ -138,7 +138,7 @@ export function isPendingFirstAgentClaimSync(action, gameplay) {
   return feedbackAction.includes("claim_first_agent") && PENDING_GAMEPLAY_FEEDBACK_STAGES.has(feedbackStage);
 }
 
-export function gameplayActionControlBoundaryReason(action, locale) {
+function gameplayActionControlBoundaryReason(action, locale) {
   const actionId = normalizedId(action?.actionId || action?.action_id);
   const protocolAction = normalizedId(action?.protocolAction || action?.protocol_action);
   const targetAgentId = normalizedId(action?.targetAgentId || action?.target_agent_id);
@@ -212,7 +212,7 @@ export function gameplayActionButtonLabel(action, locale) {
   return tr(locale, "提交玩法动作", "Submit Gameplay Action");
 }
 
-export function gameplayActionBusyLabel(action, locale) {
+function gameplayActionBusyLabel(action, locale) {
   const stage = core.state.lastGameplayActionFeedback?.stage;
   if (gameplayActionFeedbackMatches(action) && stage === "unknown") return tr(locale, "结果待确认，请刷新", "Result unknown; refresh");
   if (gameplayActionFeedbackMatches(action) && ["received", "pending"].includes(stage)) return tr(locale, "等待权威结果...", "Waiting for result...");

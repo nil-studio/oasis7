@@ -1,8 +1,7 @@
 import { registerViewerLiveControlTests } from "./test_support/viewer_live_control_cases.jsx";
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
-import { buildTaskGame076ScenarioSnapshot } from "./gameplay_attraction_scenario.js";
-import { bindFirstSnapshotAgentForTest, bindLocalTestAgent, bindUnboundLocalPlayerForTest } from "./test_support/viewer_player_auth_fixture.js";
+import { bindUnboundLocalPlayerForTest } from "./test_support/viewer_player_auth_fixture.js";
 vi.mock("./pixel_world_host.jsx", () => ({
   PixelWorldHost: (props) => (
     <div data-testid="pixel-world-host">
@@ -12,17 +11,11 @@ vi.mock("./pixel_world_host.jsx", () => ({
 }));
 import {
   HEAVY_UI_TEST_TIMEOUT_MS,
-  clearActiveCleanup,
-  createTestCrypto,
-  elementPrecedes,
   installMainTestLifecycleHooks,
   installMockWebSocket,
   renderViewerApp,
-  sampleAgentClaimSnapshot,
   sampleSnapshot,
   setActiveCleanup,
-  setupConnectedSemanticCore,
-  viewerUrl,
 } from "./test_support/main_test_harness.jsx";
 installMainTestLifecycleHooks();
 

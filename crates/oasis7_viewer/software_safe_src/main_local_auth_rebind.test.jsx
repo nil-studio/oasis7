@@ -1,6 +1,5 @@
-import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { waitFor } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
-import { settleLocalTestAuthStartup } from "./viewer_test_startup.js";
 vi.mock("./pixel_world_host.jsx", () => ({
   PixelWorldHost: (props) => (
     <div data-testid="pixel-world-host">
@@ -11,15 +10,11 @@ vi.mock("./pixel_world_host.jsx", () => ({
 import {
   HEAVY_UI_TEST_TIMEOUT_MS,
   clearActiveCleanup,
-  createTestCrypto,
   installMainTestLifecycleHooks,
   installMockWebSocket,
   renderViewerApp,
-  renderViewerAppThroughAutoMount,
   sampleSnapshot,
   setActiveCleanup,
-  setupConnectedSemanticCore,
-  viewerUrl,
 } from "./test_support/main_test_harness.jsx";
 installMainTestLifecycleHooks();
 

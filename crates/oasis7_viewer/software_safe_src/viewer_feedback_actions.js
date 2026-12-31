@@ -15,7 +15,7 @@ function executeKindForAction(actionId, protocolAction) {
   return "gameplay_action";
 }
 
-export function normalizeViewerAvailableActionFields(action) {
+function normalizeViewerAvailableActionFields(action) {
   const actionId = actionField(action, "action_id", "actionId");
   const protocolAction = actionField(action, "protocol_action", "protocolAction");
   const targetAgentId = actionField(action, "target_agent_id", "targetAgentId");

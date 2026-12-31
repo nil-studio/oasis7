@@ -85,7 +85,7 @@ export function adoptRuntimeGameplayFeedback(snapshot, feedback, clearTimer) {
   return authoritative;
 }
 
-export function matchingRuntimeGameplayFeedback(gameplay, localFeedback) {
+function matchingRuntimeGameplayFeedback(gameplay, localFeedback) {
   const feedback = gameplay?.recent_feedback;
   if (!feedback || !localFeedback) return null;
   const nonceMatch = localFeedback.requestAuthNonce != null && feedback.request_auth_nonce === localFeedback.requestAuthNonce;
@@ -173,7 +173,7 @@ export function gameplayExecutionStateLabel(state, locale, localeText) {
   return localeText(locale, ...(labels[state] || labels.executing));
 }
 
-export function isClaimAction(action) {
+function isClaimAction(action) {
   const norm = String(action || "").replace(/^gameplay_action:/, "");
   return norm === "claim_first_agent" || norm === "claim_starter_oc";
 }

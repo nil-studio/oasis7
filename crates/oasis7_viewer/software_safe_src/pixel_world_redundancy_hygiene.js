@@ -26,7 +26,6 @@ import {
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
-  pixelWorldReadableModuleLabel,
 } from "./pixel_world_identity.js";
 import { isDepotDegraded } from "./pixel_world_tactical_units.js";
 

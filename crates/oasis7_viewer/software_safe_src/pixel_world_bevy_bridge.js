@@ -4,11 +4,9 @@ import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
 import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, resolveSemanticZoomProfile, resolveSmartDoubleClickZoom, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
-import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
-import { filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
+import { drawSiteExchangeBeacons, drawSpatialCrisisOverlays } from "./pixel_world_beacons_crises.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
-import { resolveDeconflictedPillSlot, truncateCanvasPillText } from "./pixel_world_bilingual_labels.js";
-import { drawBeveledTelemetryPill, drawPlanetaryAtmosphereAndContours, drawSegmentedDepotCapacityRing, drawSelectedEntityFocalReticle, seedSpriteBodyObstacles } from "./pixel_world_atmosphere_telemetry.js";
+import { drawPlanetaryAtmosphereAndContours, drawSegmentedDepotCapacityRing, drawSelectedEntityFocalReticle, seedSpriteBodyObstacles } from "./pixel_world_atmosphere_telemetry.js";
 import { computeAutoFitWorldCamera, drawBlueprintTetherRangeCallouts, drawMacroPlanetarySectorFrame, drawWorldLockedCartographicGrid } from "./pixel_world_zoom_cartography.js";
 import { drawUnifiedEntityTelemetryPlaques, formatMacroIntegratedHubLabel, normalizeDensityMode } from "./pixel_world_info_density.js";
 import {
@@ -41,21 +39,13 @@ import {
   drawPioneerPolarSurveyRose,
 } from "./pixel_world_visual_craft.js";
 import {
-  drawCrystallineOreFragment,
-  drawHotspotMicroCallout,
-  drawIndustrialFacilityModule,
   drawMineralAndFacilityTethers,
   drawTacticalCoordinateAxes,
   drawTacticalScaleRuler,
   hitTestTacticalCorridor,
-  landmarkStampPalette,
-  resolveDeconflictedStampPosition,
 } from "./pixel_world_canvas_topology.js";
-import { isPixelWorldFacilityKind, pixelWorldSelectionMatches, pixelWorldReadableAgentLabel,
-  pixelWorldReadableLocationLabel,
-  pixelWorldReadableModuleLabel, } from "./pixel_world_identity.js";
+import { isPixelWorldFacilityKind, pixelWorldReadableAgentLabel, pixelWorldReadableLocationLabel } from "./pixel_world_identity.js";
 import {
-  computeOffscreenTargetWayfinders,
   drawOffscreenTargetWayfinders,
   drawTacticalAgentUnit,
   drawTacticalLocationHub,
@@ -67,10 +57,8 @@ import {
 import {
   AMBIENT_FRAME_INTERVAL_MS,
   bridgeFrameState,
-  clamp,
   collectBridgeHitRegions,
   createInitialCameraState,
-  deriveLandmarkStamps,
   drawAgentAssignmentTethers,
   drawCornerBrackets,
   drawHotspotBeacons,

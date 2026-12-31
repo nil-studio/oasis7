@@ -11,7 +11,6 @@ import { DeviceControlPanel } from "./viewer_device_control_panel.jsx";
 import { createHostedWorldRecovery } from "./viewer_hosted_world_recovery.js";
 import { renderImportedKey } from "./viewer_imported_key.js";
 import { createViewerLocalEntry } from "./viewer_local_entry.js";
-import { LocalGameGate } from "./viewer_local_gate.jsx";
 import {
   accountErrorNotice,
   browserPasskeyOptions,

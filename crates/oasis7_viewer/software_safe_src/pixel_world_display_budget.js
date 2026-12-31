@@ -13,7 +13,7 @@ const num = v => {
 const viewNum = v => typeof v === "number" ? num(v) : typeof v === "string" && /^-?\d+$/.test(v) ? num(v) : NaN;
 const ROUTE_KINDS = new Set(["route","logistics_route","supply_route","delivery_route"]);
 
-export function resolveLogisticsEdgeRoute(input, routeId) {
+function resolveLogisticsEdgeRoute(input, routeId) {
   if (typeof routeId !== "string" || !routeId) return null;
   input = raw(input) || {};
   const view = raw(input.worldView);

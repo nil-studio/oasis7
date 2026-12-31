@@ -922,11 +922,9 @@ export function readPixelWorldDisplayMetrics() {
 }
 
 export {
-  PIXEL_WORLD_OPTIONAL_PAYLOAD_MANIFEST_NAME,
   PIXEL_WORLD_OPTIONAL_PAYLOAD_MISSING_CODE,
   PIXEL_WORLD_OPTIONAL_PAYLOAD_INTEGRITY_CODE,
   PIXEL_WORLD_OPTIONAL_PAYLOAD_FETCH_CODE,
-  PIXEL_WORLD_WASM_PAYLOAD_NAME,
   loadPixelWorldWasmInput as loadPixelWorldWasmInputForTest,
   resolvePixelWorldWasmUrl as resolvePixelWorldWasmUrlForTest,
 };

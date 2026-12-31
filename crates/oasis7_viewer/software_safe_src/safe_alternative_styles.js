@@ -1,4 +1,4 @@
-export const safeAlternativeStyles = `
+const safeAlternativeStyles = `
 .safe-alternative-panel {
   min-width: 0;
   margin-block: 0.5rem 0.75rem;

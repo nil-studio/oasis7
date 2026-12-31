@@ -8,7 +8,6 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import {
-  isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
@@ -31,12 +30,10 @@ import {
   describeSpatialCrisisSummary,
   resolveEffectiveSiteBeacons,
   resolveEffectiveSpatialCrises,
-  resolveOwnerRoverCallsign,
   syncGameplayBeaconsCrisesCallsign,
 } from "./pixel_world_beacons_crises.js";
-import { formatCallsignDisplay, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
-import { HOVER_COMPOUND_LABELS, HOVER_RESOURCE_ZH, clamp, computeRadarSquadronLayout, describeDepotChip, findLocationDepot, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel, formatRouteHoverDistance, formatWorldAxisDistance, radarCoord, radarHexPoints, summarizeHoverCargo } from "./pixel_world_radar_hover_labels.js";
+import { clamp, computeRadarSquadronLayout, describeDepotChip, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel, formatWorldAxisDistance, radarCoord, radarHexPoints } from "./pixel_world_radar_hover_labels.js";
 export { formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel, formatWorldAxisDistance };
 
 export function PixelWorldRadarSvg(props) {

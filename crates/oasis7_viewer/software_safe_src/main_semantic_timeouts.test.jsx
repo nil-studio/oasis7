@@ -1,8 +1,7 @@
 import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
-import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { screen, waitFor } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
 import { buildAuthEnvelope } from "./viewer_auth_crypto.js";
-import { bindFirstSnapshotAgentForTest, bindLocalTestAgent, bindUnboundLocalPlayerForTest } from "./test_support/viewer_player_auth_fixture.js";
 vi.mock("./pixel_world_host.jsx", () => ({
   PixelWorldHost: (props) => (
     <div data-testid="pixel-world-host">
@@ -18,9 +17,7 @@ import {
   installMockWebSocket,
   renderViewerApp,
   sampleSnapshot,
-  setActiveCleanup,
   setupConnectedSemanticCore,
-  viewerUrl,
 } from "./test_support/main_test_harness.jsx";
 installMainTestLifecycleHooks();
 

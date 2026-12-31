@@ -28,7 +28,7 @@ function materialKeyFromInput(value) {
   return input;
 }
 
-export function isDirectColocatedQuote(quote) {
+function isDirectColocatedQuote(quote) {
   const pathId = String(quote?.path_id || "").trim();
   return pathId.startsWith(DIRECT_COLOCATED_PREFIX) || quote?.recommendation === "submit_direct_colocated_handoff";
 }

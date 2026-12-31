@@ -151,7 +151,7 @@ export function resolveCinematicCrisisOrGoalTarget(renderState, hero = null) {
   return null;
 }
 
-export function resolveCinematicDramaAnchors(renderState, width, height, cameraState) {
+function resolveCinematicDramaAnchors(renderState, width, height, cameraState) {
   const bounds = renderState?.world_bounds;
   if (!bounds) return null;
   const hero = resolveCinematicHeroTarget(renderState);

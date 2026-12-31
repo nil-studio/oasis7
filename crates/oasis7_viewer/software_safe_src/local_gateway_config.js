@@ -9,7 +9,7 @@ const identifier = value => typeof value === "string" && value.trim() === value 
   && new TextEncoder().encode(value).length <= 512 && !/[\u0000-\u001f\u007f]/.test(value);
 const key = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
-export function validateLocalConfig(value, enroll) {
+function validateLocalConfig(value, enroll) {
   const common = ["playerId", "agentId", "servicePublicKey"];
   if (!exact(value, common.concat(enroll ? ["enroll", "worldId"] : ["world", "ownerPublicKey"]))
     || !key(value.servicePublicKey) || !identifier(value.playerId) || !identifier(value.agentId)

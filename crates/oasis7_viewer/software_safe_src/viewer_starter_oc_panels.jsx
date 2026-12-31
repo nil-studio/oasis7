@@ -1,5 +1,5 @@
 import { tr } from "./viewer_i18n.js";
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
@@ -11,19 +11,15 @@ import {
   gameplayActionButtonClass,
   gameplayActionButtonDisabled,
   gameplayActionButtonLabel,
-  gameplayActionDetail,
   gameplayActionDisabledReason,
   gameplayActionDisplayLabel,
   gameplayActionPendingFor,
-  gameplayActionTestId,
 } from "./viewer_gameplay_action_helpers.js";
 import {
-  clearStarterOcClaimPending,
   completeStarterOcOnboarding,
   firstAgentChatAction,
   gameplayProgressionAction,
   rawStarterOcActionAvailable,
-  scheduleStarterOcBackgroundConfirmation,
   shouldShowStarterOcRequiredGate,
   starterOcAction,
   starterOcClaimPendingForCurrentAgent,

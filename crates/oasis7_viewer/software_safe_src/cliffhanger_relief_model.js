@@ -1,8 +1,8 @@
 // Pure read-only model helpers for NextDispatchCliffhangerViewV1 and AsyncReliefEchoV1.
 // Mirrors oasis7_world_projection::cliffhanger_and_relief_echo without mutating world state.
 
-export const CLIFFHANGER_MIN_PROGRESS_BPS = 7000;
-export const CLIFFHANGER_MAX_PROGRESS_BPS = 9500;
+const CLIFFHANGER_MIN_PROGRESS_BPS = 7000;
+const CLIFFHANGER_MAX_PROGRESS_BPS = 9500;
 
 export const ASYNC_RELIEF_ECHO_FORBIDDEN_KEYS = [
   "taker_balance",
@@ -24,7 +24,7 @@ function pickLocalized(value, locale) {
   return String(zh ? (value.zh_cn || value.en_us || "") : (value.en_us || value.zh_cn || ""));
 }
 
-export function sanitizeReliefEcho(value) {
+function sanitizeReliefEcho(value) {
   if (Array.isArray(value)) return value.map(sanitizeReliefEcho);
   if (!value || typeof value !== "object") return value;
   const out = {};

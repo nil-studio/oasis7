@@ -267,7 +267,7 @@ export function browserGameDiagnostic(failure, fallbackStage = "entry_inspect") 
   else if (["owner_control_unavailable", "participant_unavailable", "executor_control_unavailable", "not_found"].includes(result.serverCode) || code.includes("configuration") || code.includes("discovery") || code === "game_protocol_unavailable") result.category = "deployment";
   return Object.freeze(result);
 }
-export function browserGameErrorStage(error, stage) {
+function browserGameErrorStage(error, stage) {
   const diagnostic = browserGameDiagnostic({ code: error?.code, diagnostic: { ...error?.diagnostic, stage } }, stage);
   const safe = new Error(diagnostic.code); safe.code = diagnostic.code; safe.diagnostic = diagnostic; return safe;
 }

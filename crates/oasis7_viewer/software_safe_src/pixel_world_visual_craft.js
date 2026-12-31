@@ -25,7 +25,7 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-export function traceChamferPolygon(context, x, y, w, h, cut = 4) {
+function traceChamferPolygon(context, x, y, w, h, cut = 4) {
   if (typeof context.moveTo !== "function" || typeof context.lineTo !== "function") return false;
   context.beginPath();
   context.moveTo(x + cut, y);

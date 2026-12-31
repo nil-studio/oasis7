@@ -577,12 +577,12 @@ describe("headed visual smoke serving contract", () => {
 
 describe("hotspot overlay contract", () => {
   it("renders hotspot explanations in a top-level overlay above expanded Feed", async () => {
-    const [hotspotSource, hostSource, terminalShellCss] = await Promise.all([
-      readFile("software_safe_src/pixel_world_hotspot.jsx", "utf8"),
-      readFile("software_safe_src/pixel_world_host.jsx", "utf8"),
-      readExpandedCss("viewer_terminal_shell.css"),
+    const [hotspotSource, hostSource, rendererSource, terminalShellCss] = await Promise.all([
+      readFile("software_safe_src/pixel_world_hotspot.jsx", "utf8"), readFile("software_safe_src/pixel_world_host.jsx", "utf8"),
+      readFile("software_safe_src/pixel_world_canvas_renderer.jsx", "utf8"), readExpandedCss("viewer_terminal_shell.css"),
     ]);
-    expect(hostSource).toMatch(/PixelWorldHotspotTooltip/);
+    expect(hostSource).toMatch(/<PixelWorldCanvasRenderer\b/);
+    expect(rendererSource).toMatch(/<PixelWorldHotspotTooltip\b/);
     expect(hotspotSource).toMatch(/<Portal>/);
     expect(hotspotSource).toMatch(/data-hotspot-tooltip/);
 

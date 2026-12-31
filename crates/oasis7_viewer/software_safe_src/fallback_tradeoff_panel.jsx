@@ -13,7 +13,7 @@ function humanize(value) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase()) || "—";
 }
 
-export function fallbackTradeoffLabel(valueClass, locale, tr) {
+function fallbackTradeoffLabel(valueClass, locale, tr) {
   const labels = FALLBACK_LABELS[valueClass];
   return labels ? tr(locale, labels[0], labels[1]) : humanize(valueClass);
 }

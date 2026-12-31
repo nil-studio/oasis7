@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, within } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
 import { createInitialWorldFeedState } from "./world_feed_state.js";
 import { createWorldFeedTransport } from "./world_feed_transport.js";
