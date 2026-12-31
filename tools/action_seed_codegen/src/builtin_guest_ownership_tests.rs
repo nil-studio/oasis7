@@ -273,6 +273,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/industrial_validation.rs",
     ),
     (
+        "industrial.output_capacity",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_start.rs",
+    ),
+    (
+        "emergency.supply_observation",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_observation.rs",
+    ),
+    (
+        "organization.successor",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
