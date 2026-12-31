@@ -405,7 +405,9 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 control
                     .with_io(|tx, _, _, ctx| {
                         tx.contribute(|_| {
-                            frame.modules.contribute_active(pin.module, version, MAX, ctx)
+                            frame
+                                .modules
+                                .contribute_active(pin.module, version, MAX, ctx)
                         })
                     })
                     .unwrap();
