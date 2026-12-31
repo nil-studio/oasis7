@@ -1,8 +1,10 @@
 import { createSignal, onCleanup, Show } from "solid-js";
 import { inspectBrowserResources, submitFirstBrowserOperation } from "./browser_orthogonal_recovery.js";
 import { FIRST_DELEGATION } from "./orthogonal_browser_session.js";
+import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 
 export function BrowserFirstDelegation(props) {
+  ensureModelConnectionStyles();
   const { tr, entry, approved } = props;
   const [consent, setConsent] = createSignal(false);
   const [registered, setRegistered] = createSignal(false);
@@ -79,14 +81,16 @@ export function BrowserFirstDelegation(props) {
       </div>}
     </Show>
     <Show when={!finished()}>
+      <p class="model-connection-panel__compact-strip" data-testid="first-delegation-quota-strip">
+        {registered()
+          ? tr("单次建厂投入上限：12 结构框架 · 4 加热线圈 · 6 耐火砖 · 10 电力", "Build cap: 12 frames · 4 coils · 6 bricks · 10 electricity")
+          : `${tr("委托期限与累计额度", "Delegation lifetime & quota")}: ${FIRST_DELEGATION.lifetimeTicks} ticks · ${FIRST_DELEGATION.maxQuotaSpend}`}
+      </p>
       <label>
         <input type="checkbox" checked={consent()} disabled={working()} onChange={event => setConsent(event.currentTarget.checked)} />
         {registered()
-          ? tr("确认提交一次冶炼厂 MK1 建设，最多消耗 12 个结构框架、4 个加热线圈、6 块耐火砖和 10 电力。请求保存后可由继续核对重发原件。",
-            "Submit one Smelter MK1 build using up to 12 structural frames, 4 heat coils, 6 refractory bricks and 10 electricity. Continue can resend the saved original.")
-          : tr("仅登记或核对此世界的本机委托，授权游戏动作与签名读取。不会自动建设。有效期和累计额度上限",
-            "Register or verify a local delegation for gameplay and signed reads in this world. Building requires separate confirmation. Lifetime and total quota limit")
-            + " · " + FIRST_DELEGATION.lifetimeTicks + " ticks · " + FIRST_DELEGATION.maxQuotaSpend}
+          ? tr("确认提交 1 次冶炼厂 MK1 建设（原件可由继续核对重发）。", "Submit one Smelter MK1 build (saved original can resend via Continue).")
+          : tr("登记或核对本世界本机委托（不自动建厂）。", "Register or verify local delegation in this world (no auto-build).")}
       </label>
       <button type="button" disabled={working() || !consent()} onClick={submit}>
         {registered() ? tr("签名并提交冶炼厂建设", "Sign and submit Smelter build")

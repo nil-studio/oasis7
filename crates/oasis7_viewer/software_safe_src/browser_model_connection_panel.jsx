@@ -21,8 +21,6 @@ export function BrowserModelConnectionPanel(props) {
   const [showKey, setShowKey] = createSignal(false);
   const [confirmForget, setConfirmForget] = createSignal(false);
   let session, previousAccount, unsubscribe, input, alive = true, context = 0;
-  // Readiness must come from the compiled Game Client integration, never URL,
-  // world metadata, model output or a page-global injected executor.
   const ready = () => Boolean(read(props.accountId)) && read(props.executionReady) === true;
   const notice = (code) => {
     if (code === "budget_exhausted") return tr("检查子预算或共享总预算已用尽，未发出新调用。", "The check allowance or shared total budget is exhausted; no new call was sent.");
@@ -86,12 +84,17 @@ export function BrowserModelConnectionPanel(props) {
   });
   return <details class="model-connection-panel">
     <summary>{tr("自带模型连接", "Use your own model")}</summary>
-    <p>{tr("浏览器直接调用 DeepSeek 官方；Key 保存在本站 localStorage，刷新或关页后仍保留。同源脚本可读，共享设备请谨慎使用。Key 不上传 Oasis7 后端。", "Your browser calls DeepSeek directly. The key stays in this site's localStorage after reload or close. Same-origin scripts can read it; use care on shared devices. The key is never uploaded to the Oasis7 backend.")}</p>
+    <p class="model-connection-panel__compact-strip" data-testid="byok-panel-compact-strip">
+      {tr("DeepSeek 官方 · deepseek-flash · Key 仅存本站 localStorage · 供应商账户付费", "Official DeepSeek · deepseek-flash · localStorage only · Your provider account pays")}
+    </p>
+    <details class="diagnostic" data-testid="byok-storage-billing-disclosure">
+      <summary>{tr("存储、计费与停止细则", "Storage, billing & stop/forget details")}</summary>
+      <p>{tr("浏览器直连 DeepSeek 官方（OpenRouter 暂不支持），Key 不上传 Oasis7 后端；同源脚本可读，共享设备请谨慎使用。本页预算不限制其他应用消费。停止保留 Key，忘记清除本站 Key；两者均不撤销供应商 Key、不退款且不取消已受理的世界作业。", "Your browser calls DeepSeek directly (OpenRouter unsupported); the key never uploads to Oasis7, stays in localStorage across reloads (readable by same-origin scripts), and this page cannot cap other apps. Stop retains the key while Forget removes it from site data; neither revokes your provider key, refunds sent calls, nor cancels accepted world jobs.")}</p>
+    </details>
     <Show when={!read(props.accountId)}><p role="status">{tr("请先登录玩家账号。", "Sign in to your player account first.")}</p></Show>
-    <Show when={read(props.accountId) && !ready()}><p role="status">{tr("浏览器任务执行尚未准备，暂不接收 Key 或启动 Agent。请先核对实际任务并登记执行身份；刷新连接不能证明世界结果。", "The browser task is not prepared. Inspect the actual task and register this executor before saving a key or starting. Connection refresh cannot prove world outcomes.")}</p></Show>
+    <Show when={read(props.accountId) && !ready()}><p role="status">{tr("浏览器任务执行尚未准备；先核对任务并登记执行身份。", "The browser task is not prepared; inspect the task and register this executor first.")}</p></Show>
     <Show when={error()}><p id={errorId} role="alert">{error()}</p></Show>
     <Show when={ready() && snapshot()}>
-      <p>{tr("供应商：DeepSeek 官方 · deepseek-flash。OpenRouter 尚未支持。供应商账户付费；本页预算不限制 Key 在其他应用的消费。", "Provider: official DeepSeek · deepseek-flash. OpenRouter is not supported yet. Your provider account pays; this page cannot cap spending by other apps.")}</p>
       <form
         onKeyDown={(event) => {
           if (event.key === "Escape" && showKey()) {
@@ -155,13 +158,13 @@ export function BrowserModelConnectionPanel(props) {
         </div>
         <Show when={keyClearedOnFailure()}>
           <p class="model-connection-panel__hint" data-testid="byok-key-cleared-note" role="status">
-            {tr("出于安全保护，提交失败后输入框中的密钥已自动清空，未写入本地存储；请核对后重新输入。", "For security, the typed API key was cleared from the input field after the failed attempt and was not stored; re-enter your API key to try again.")}
+            {tr("提交失败，输入框密钥已安全清空且未保存，请重输。", "Typed key was cleared from the input field on failure and not stored; re-enter to retry.")}
           </p>
         </Show>
         <label class="model-connection-panel__check"><input type="checkbox" checked={consent()} onChange={(event) => setConsent(event.currentTarget.checked)} disabled={busy()} />{tr("我同意保存到此浏览器的本站数据，并仅发送给 DeepSeek。", "I agree to save it in this browser's site data and send it only to DeepSeek.")}</label>
         <Show when={!consent()}>
           <p id={`${inputId}-save-consent-hint`} class="model-connection-panel__hint" data-testid="byok-save-consent-hint">
-            {tr("请先勾选上方本机存储同意项，再点击保存。", "Check the browser storage consent box above to enable Save key.")}
+            {tr("勾选本机存储同意项以保存。", "Check browser storage consent to Save key.")}
           </p>
         </Show>
         <button disabled={busy() || !consent()} aria-busy={busy() ? "true" : undefined} aria-describedby={!consent() ? `${inputId}-save-consent-hint` : undefined} type="submit">{tr("保存 Key", "Save key")}</button>
@@ -181,8 +184,8 @@ export function BrowserModelConnectionPanel(props) {
       <Show when={!snapshot()?.hasKey || !probeConsent()}>
         <p id={`${inputId}-probe-hint`} class="model-connection-panel__hint" data-testid="byok-probe-hint">
           {!snapshot()?.hasKey
-            ? tr("请先在上方保存密钥，再勾选付费检查同意项进行连接测试。", "Save an API key above first, then check the billable probe consent box to test connectivity.")
-            : tr("请先勾选上方有限付费检查同意项，再点击测试连接。", "Check the bounded billable tool-check consent box above to enable Test connection.")}
+            ? tr("先保存密钥，再勾选付费检查同意项。", "Save an API key above first, then check probe consent.")
+            : tr("勾选付费检查同意项以测试连接。", "Check billable probe consent to Test connection.")}
         </p>
       </Show>
       <div class="model-connection-panel__actions">
@@ -208,7 +211,6 @@ export function BrowserModelConnectionPanel(props) {
           </button>
         </Show>
       </div>
-      <p>{tr("停止保留 Key；忘记删除本站保存的 Key。两者不撤销供应商 Key，不保证已发请求退款，也不取消已受理的世界作业。", "Stop retains the key; Forget removes it from site data. Neither revokes the provider key, guarantees refunds for sent requests, nor cancels accepted world jobs.")}</p>
     </Show>
   </details>;
 }
