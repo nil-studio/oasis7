@@ -677,6 +677,7 @@ describe("pixel world host", () => {
 
     screen.getByText("Renderer Diagnostics").closest("details").open = true;
     fireEvent.click(screen.getByRole("button", { name: "Simulate Renderer Fatal" }));
+    fireEvent.click(screen.getByTestId("pixel-world-confirm-simulate-fatal"));
     await waitFor(() => {
       expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
       const fallback = document.querySelector('[data-viewer-overlay="renderer-unavailable"]');
@@ -993,10 +994,7 @@ describe("pixel world host", () => {
 
   it("publishes stable Focus exit, command-console, and drawer anchors", async () => {
     useTestRustRenderState();
-    await renderPixelWorldHost(
-      sampleSnapshot(),
-      "?test_api=1&connect=0&locale=en",
-    );
+    await renderPixelWorldHost(sampleSnapshot(), "?test_api=1&connect=0&locale=en");
 
     await waitFor(() => {
       expect(screen.getByText("Recover sustainable capability")).toBeInTheDocument();
@@ -1016,10 +1014,7 @@ describe("pixel world host", () => {
 
   it("uses Cinematic View / Exit Cinematic as the player-facing presentation labels", async () => {
     useTestRustRenderState();
-    await renderPixelWorldHost(
-      sampleSnapshot(),
-      "?test_api=1&connect=0&locale=en",
-    );
+    await renderPixelWorldHost(sampleSnapshot(), "?test_api=1&connect=0&locale=en");
 
     await waitFor(() => {
       expect(screen.getByText("Recover sustainable capability")).toBeInTheDocument();

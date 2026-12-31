@@ -8,6 +8,7 @@ let byokInputSeq = 0;
 export function BrowserModelConnectionPanel(props) {
   ensureModelConnectionStyles();
   const inputId = `byok-api-key-input-${++byokInputSeq}`;
+  const errorId = `${inputId}-error`;
   const read = (value) => typeof value === "function" ? value() : value;
   const zh = () => String(read(props.locale) || "en").startsWith("zh");
   const tr = (cn, en) => zh() ? cn : en;
@@ -88,27 +89,42 @@ export function BrowserModelConnectionPanel(props) {
     <p>{tr("浏览器直接调用 DeepSeek 官方；Key 保存在本站 localStorage，刷新或关页后仍保留。同源脚本可读，共享设备请谨慎使用。Key 不上传 Oasis7 后端。", "Your browser calls DeepSeek directly. The key stays in this site's localStorage after reload or close. Same-origin scripts can read it; use care on shared devices. The key is never uploaded to the Oasis7 backend.")}</p>
     <Show when={!read(props.accountId)}><p role="status">{tr("请先登录玩家账号。", "Sign in to your player account first.")}</p></Show>
     <Show when={read(props.accountId) && !ready()}><p role="status">{tr("浏览器任务执行尚未准备，暂不接收 Key 或启动 Agent。请先核对实际任务并登记执行身份；刷新连接不能证明世界结果。", "The browser task is not prepared. Inspect the actual task and register this executor before saving a key or starting. Connection refresh cannot prove world outcomes.")}</p></Show>
-    <Show when={error()}><p role="alert">{error()}</p></Show>
+    <Show when={error()}><p id={errorId} role="alert">{error()}</p></Show>
     <Show when={ready() && snapshot()}>
       <p>{tr("供应商：DeepSeek 官方 · deepseek-flash。OpenRouter 尚未支持。供应商账户付费；本页预算不限制 Key 在其他应用的消费。", "Provider: official DeepSeek · deepseek-flash. OpenRouter is not supported yet. Your provider account pays; this page cannot cap spending by other apps.")}</p>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        if (!consent() || busy()) return;
-        let key = input.value.trim(); input.value = "";
-        setShowKey(false);
-        setKeyClearedOnFailure(false);
-        void act(async (active) => {
-          try {
-            await active.save(key, snapshot().revision);
-            setConsent(false);
-          } catch (failure) {
-            setKeyClearedOnFailure(true);
-            throw failure;
-          } finally {
-            key = "";
+      <form
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && showKey()) {
+            event.stopPropagation();
+            setShowKey(false);
           }
-        });
-      }}>
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!consent() || busy()) return;
+          let key = String(input?.value ?? "").trim();
+          if (!key) {
+            setKeyClearedOnFailure(false);
+            setError(tr("请输入非空密钥后再保存。", "Enter a non-empty API key before saving."));
+            input?.focus?.();
+            return;
+          }
+          input.value = "";
+          setShowKey(false);
+          setKeyClearedOnFailure(false);
+          void act(async (active) => {
+            try {
+              await active.save(key, snapshot().revision);
+              setConsent(false);
+            } catch (failure) {
+              setKeyClearedOnFailure(true);
+              throw failure;
+            } finally {
+              key = "";
+            }
+          });
+        }}
+      >
         <div class="field">
           <div class="model-connection-panel__actions">
             <label for={inputId}>{tr("推理 API Key", "Inference API key")}</label>
@@ -122,7 +138,20 @@ export function BrowserModelConnectionPanel(props) {
               {showKey() ? tr("隐藏密钥", "Hide key") : tr("显示密钥", "Show key")}
             </button>
           </div>
-          <input id={inputId} ref={input} type={showKey() ? "text" : "password"} autocomplete="off" spellcheck={false} disabled={busy()} onInput={() => setKeyClearedOnFailure(false)} />
+          <input
+            id={inputId}
+            ref={input}
+            type={showKey() ? "text" : "password"}
+            autocomplete="off"
+            spellcheck={false}
+            disabled={busy()}
+            aria-invalid={error() ? "true" : undefined}
+            aria-describedby={error() ? errorId : undefined}
+            onInput={() => {
+              setKeyClearedOnFailure(false);
+              if (error()) setError("");
+            }}
+          />
         </div>
         <Show when={keyClearedOnFailure()}>
           <p class="model-connection-panel__hint" data-testid="byok-key-cleared-note" role="status">

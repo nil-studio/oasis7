@@ -45,6 +45,7 @@ export function FragmentRefillPreviewPanel(props) {
   const [requesting, setRequesting] = createSignal(false);
   const [localError, setLocalError] = createSignal("");
   const remote = () => props.requestState || {};
+  const pending = () => requesting() || remote().status === "pending";
   const quote = () => props.quote || null;
   const locale = () => props.locale;
   const tr = props.tr;
@@ -60,7 +61,7 @@ export function FragmentRefillPreviewPanel(props) {
       <label><span>{tr(locale(), "区块 X", "Chunk X")}</span><input aria-label={tr(locale(), "区块 X", "Chunk X")} type="number" step="1" inputmode="numeric" value={x()} onInput={(event) => setX(event.currentTarget.value)} /></label>
       <label><span>{tr(locale(), "区块 Y", "Chunk Y")}</span><input aria-label={tr(locale(), "区块 Y", "Chunk Y")} type="number" step="1" inputmode="numeric" value={y()} onInput={(event) => setY(event.currentTarget.value)} /></label>
       <label><span>{tr(locale(), "区块 Z", "Chunk Z")}</span><input aria-label={tr(locale(), "区块 Z", "Chunk Z")} type="number" step="1" inputmode="numeric" value={z()} onInput={(event) => setZ(event.currentTarget.value)} /></label>
-      <button type="submit" class="button button--secondary" disabled={requesting() || remote().status === "pending"}>{requesting() || remote().status === "pending" ? tr(locale(), "正在刷新预估…", "Refreshing forecast…") : tr(locale(), "刷新材料预估", "Refresh material forecast")}</button>
+      <button type="submit" class="button button--secondary" disabled={pending()} aria-busy={pending() ? "true" : undefined}>{pending() ? tr(locale(), "正在刷新预估…", "Refreshing forecast…") : tr(locale(), "刷新材料预估", "Refresh material forecast")}</button>
     </form>
     {error() ? <div class="feedback-summary feedback-summary--error" role="alert">{error()}</div> : null}
     {remote().status === "pending" ? <div class="feedback-summary" role="status">{tr(locale(), "正在刷新预估；旧预估已失效。", "Refreshing the forecast; the previous forecast is no longer current.")}</div> : null}
