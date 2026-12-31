@@ -321,6 +321,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/domains/monetary/restricted_claim_grants.rs",
     ),
     (
+        "logistics.drone_service",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
+        "industrial.order_progress",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial.rs",
+    ),
+    (
+        "industrial.job_completion",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_completion.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
