@@ -624,13 +624,13 @@ mod tests {
 injected",
             oversized.as_str(),
         ] {
-            assert!(
+            assert_eq!(
                 SignedSourceRevocationCheckpointV1 {
                     checkpoint: checkpoint.clone(),
                     signature: bad_sig.into(),
                 }
-                .digest()
-                .is_err(),
+                .digest(),
+                Err(InvalidSourceRevocation),
                 "bad signature {bad_sig:?} must be rejected"
             );
         }

@@ -1,3 +1,4 @@
+use crate::domains::institutions::economic_contract_expiry::PlannedExpiry;
 use crate::domains::institutions::gameplay_tally::TallyChoice;
 use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleSandbox};
 use serde::Deserialize;
@@ -310,14 +311,27 @@ impl World {
     }
 
     fn prepare_economic_contract_expiry_events_at(&self, now: u64) -> Vec<DomainEvent> {
-        let mut due = self
-            .state
-            .economic_contracts
-            .values()
-            .filter_map(|c| AtomicContractExpiry::due_at(c, now))
-            .collect::<Vec<_>>();
-        due.sort_by_key(|row| row.contract_id());
-        due.into_iter().map(AtomicContractExpiry::event).collect()
+        self.select_contract_expiries(|row| {
+            Ok::<_, std::convert::Infallible>(AtomicContractExpiry::due_at(row, now))
+        })
+        .unwrap_or_else(|never| match never {})
+    }
+
+    pub(in crate::world) fn select_contract_expiries<'a, D, E>(
+        &'a self,
+        mut decide: impl FnMut(&'a crate::EconomicContractState) -> Result<Option<D>, E>,
+    ) -> Result<Vec<DomainEvent>, E>
+    where
+        D: PlannedExpiry<'a>,
+    {
+        let mut due = Vec::new();
+        for row in self.state.economic_contracts.values() {
+            if let Some(expiry) = decide(row)? {
+                due.push(expiry);
+            }
+        }
+        due.sort_by_key(|row| row.key());
+        Ok(due.into_iter().map(PlannedExpiry::into_event).collect())
     }
 
     #[cfg(test)]
