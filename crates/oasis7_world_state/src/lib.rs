@@ -474,13 +474,11 @@ pub mod segmentation;
 #[cfg(not(target_arch = "wasm32"))]
 mod task_terminal_v2 {
     pub use oasis7_world_state_records::task_terminal_v2::{
-        TaskTerminalIndexV2, TaskTerminalRecordV2, TaskTerminalValidationError,
+        TaskTerminalIndexV2, TaskTerminalRecordV2,
     };
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub use task_terminal_v2::{
-    TaskTerminalIndexV2, TaskTerminalRecordV2, TaskTerminalValidationError,
-};
+pub use task_terminal_v2::{TaskTerminalIndexV2, TaskTerminalRecordV2};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_view {
