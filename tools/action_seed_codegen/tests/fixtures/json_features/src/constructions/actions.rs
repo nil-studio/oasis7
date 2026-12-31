@@ -255,6 +255,8 @@ impl Fixture for oasis7_agent_api::world_action::Action {
             bucket_id: <String as Fixture>::fixture(),
             beneficiary: <String as Fixture>::fixture(),
             nonce: <u64 as Fixture>::fixture(),
+            priority_tip: <Option<u128> as Fixture>::fixture(),
+            max_fee: <Option<u128> as Fixture>::fixture(),
         });
         f(Self::TransferMainToken {
             from_account_id: <String as Fixture>::fixture(),
@@ -272,6 +274,7 @@ impl Fixture for oasis7_agent_api::world_action::Action {
             fee_asset_id: <Option<String> as Fixture>::fixture(),
             application_payload_hash: <Option<String> as Fixture>::fixture(),
             client_request_id: <Option<String> as Fixture>::fixture(),
+            priority_tip: <Option<u128> as Fixture>::fixture(),
         });
         f(Self::ApplyMainTokenEpochIssuance {
             epoch_index: <u64 as Fixture>::fixture(),
@@ -315,6 +318,7 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             nonce: <Option<u64> as Fixture>::fixture(),
             public_key: <Option<String> as Fixture>::fixture(),
             signature: <Option<String> as Fixture>::fixture(),
+            max_fee: <Option<u128> as Fixture>::fixture(),
         });
         f(Self::ClaimStarterOc {
             agent_id: <String as Fixture>::fixture(),
@@ -578,6 +582,8 @@ new_key_proof: <oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProo
             amount: <u128 as Fixture>::fixture(),
             nonce: <u64 as Fixture>::fixture(),
             memo: <Option<String> as Fixture>::fixture(),
+            priority_tip: <Option<u128> as Fixture>::fixture(),
+            max_fee: <Option<u128> as Fixture>::fixture(),
         });
     }
 }

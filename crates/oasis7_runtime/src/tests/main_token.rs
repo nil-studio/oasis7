@@ -213,6 +213,8 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
             bucket_id: allocation.bucket_id.clone(),
             beneficiary: allocation.recipient.clone(),
             nonce: 1,
+            priority_tip: None,
+            max_fee: None,
         });
         w.step()
             .expect("release fixture allocation into circulation");
@@ -341,6 +343,7 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
             fee_asset_id: None,
             application_payload_hash: None,
             client_request_id: None,
+            priority_tip: None,
         }
     };
 

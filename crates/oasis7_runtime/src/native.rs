@@ -668,6 +668,7 @@ pub fn new_claim_agent_action(
         nonce: None,
         public_key: None,
         signature: None,
+        max_fee: None,
     }
 }
 

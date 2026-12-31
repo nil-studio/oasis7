@@ -28,6 +28,7 @@ fn missing_chain_id_transfer() -> runtime::Action {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     }
 }
 
@@ -48,6 +49,7 @@ fn v2_action() -> runtime::Action {
         fee_asset_id: Some("main_token".to_string()),
         application_payload_hash: Some("sha256:payload-alpha".to_string()),
         client_request_id: Some("client-alpha".to_string()),
+        priority_tip: None,
     }
 }
 
@@ -103,6 +105,7 @@ fn noncanonical_transfer_signing_accounts_are_rejected() {
         fee_asset_id: None,
         application_payload_hash: None,
         client_request_id: None,
+        priority_tip: None,
     };
     let err = sign_main_token_runtime_action_auth(
         &action,
@@ -242,6 +245,8 @@ fn fund_treasury_auth_enforces_oc_pk_ed25519_and_binds_chain_id() {
         amount: 50,
         nonce: 1,
         memo: None,
+        priority_tip: None,
+        max_fee: None,
     };
     let proof = sign_main_token_runtime_action_auth_with_context(
         &personal,
@@ -372,6 +377,90 @@ fn agent_claim_and_release_owner_auth_enforces_oc_pk_chain_id_nonce_and_inline_r
             1,
             LEGACY_V1_PUBLIC_KEY,
             LEGACY_V1_PRIVATE_KEY,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn fee_and_priority_tip_fields_are_bound_into_monetary_and_claim_signatures() {
+    let oc_pk = format!("oc:pk:{V2_PUBLIC_KEY}");
+    let mut transfer = v2_action();
+    if let runtime::Action::TransferMainToken { priority_tip, .. } = &mut transfer {
+        *priority_tip = Some(500_000);
+    }
+    let tx_proof = sign_main_token_runtime_action_auth_with_context(
+        &transfer,
+        &oc_pk,
+        "oasis7-main",
+        None,
+        V2_PUBLIC_KEY,
+        V2_PRIVATE_KEY,
+    )
+    .expect("sign transfer with priority_tip");
+    verify_main_token_runtime_action_auth_for_chain(&transfer, &tx_proof, "oasis7-main")
+        .expect("verify transfer with priority_tip");
+    let mut tampered_tx = transfer.clone();
+    if let runtime::Action::TransferMainToken { priority_tip, .. } = &mut tampered_tx {
+        *priority_tip = Some(600_000);
+    }
+    assert!(
+        verify_main_token_runtime_action_auth_for_chain(&tampered_tx, &tx_proof, "oasis7-main")
+            .is_err()
+    );
+
+    let vesting = crate::build_claim_main_token_vesting_action_with_fee(
+        "bucket-1",
+        &oc_pk,
+        1,
+        Some(250_000),
+        Some(2_000_000),
+    );
+    let vest_proof = sign_main_token_runtime_action_auth_with_context(
+        &vesting,
+        &oc_pk,
+        "oasis7-main",
+        None,
+        V2_PUBLIC_KEY,
+        V2_PRIVATE_KEY,
+    )
+    .expect("sign vesting with fee");
+    verify_main_token_runtime_action_auth_for_chain(&vesting, &vest_proof, "oasis7-main")
+        .expect("verify vesting with fee");
+    let tampered_vest = crate::build_claim_main_token_vesting_action_with_fee(
+        "bucket-1",
+        &oc_pk,
+        1,
+        Some(250_000),
+        Some(3_000_000),
+    );
+    assert!(
+        verify_main_token_runtime_action_auth_for_chain(&tampered_vest, &vest_proof, "oasis7-main")
+            .is_err()
+    );
+
+    let (claim_action, claim_proof) = sign_claim_agent_action_with_max_fee(
+        "agent-1",
+        "agent-1",
+        &oc_pk,
+        "oasis7-main",
+        1,
+        Some(5_000_000),
+        V2_PUBLIC_KEY,
+        V2_PRIVATE_KEY,
+    )
+    .expect("sign claim agent with max_fee");
+    verify_main_token_runtime_action_auth_for_chain(&claim_action, &claim_proof, "oasis7-main")
+        .expect("verify claim agent with max_fee");
+    let mut tampered_claim = claim_action.clone();
+    if let runtime::Action::ClaimAgent { max_fee, .. } = &mut tampered_claim {
+        *max_fee = Some(6_000_000);
+    }
+    assert!(
+        verify_main_token_runtime_action_auth_for_chain(
+            &tampered_claim,
+            &claim_proof,
+            "oasis7-main",
         )
         .is_err()
     );

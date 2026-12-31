@@ -21,9 +21,9 @@
       }
     },
     "all_variants_public_serde_trace": {
-      "byte_len": 108362,
+      "byte_len": 108624,
       "file": "action-all-variants-v1.trace.json",
-      "sha256": "508aed0d02be3a55c1dfe9b2fd9f2b660b411bdfbbd22b2b946f3f0b0320dcec"
+      "sha256": "f55046742b7e6df910ea75e30dd673f867e78bb7eff6b60fc44cb358de6e11c6"
     },
     "optional_present": {
       "json": {
@@ -43,9 +43,9 @@
       }
     },
     "optional_present_public_serde_trace": {
-      "byte_len": 6146,
+      "byte_len": 6214,
       "file": "action-optional-present-v1.trace.json",
-      "sha256": "b0a413f65d0377b013fdeed79ffc14c9bb2be88fe2716d15bcbc913b5b10af73"
+      "sha256": "de84307cc60e35068aaf4fdae47a8c992813f90aa314de4e7484654e2939df40"
     }
   },
   "format_version": 1,

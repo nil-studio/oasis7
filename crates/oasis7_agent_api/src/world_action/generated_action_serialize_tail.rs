@@ -79,6 +79,7 @@ where
             nonce,
             public_key,
             signature,
+            max_fee,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[51],
@@ -90,6 +91,7 @@ where
                 nonce,
                 public_key,
                 signature,
+                max_fee,
             },
         ),
         Action::ClaimStarterOc {
@@ -729,6 +731,8 @@ where
             amount,
             nonce,
             memo,
+            priority_tip,
+            max_fee,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[92],
@@ -739,6 +743,8 @@ where
                 amount,
                 nonce,
                 memo,
+                priority_tip,
+                max_fee,
             },
         ),
         _ => Err(S::Error::custom(

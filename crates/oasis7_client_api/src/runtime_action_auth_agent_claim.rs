@@ -9,6 +9,11 @@ pub(super) struct ClaimAgentSigningData<'a> {
     pub(super) claimer_agent_id: &'a str,
     pub(super) target_agent_id: &'a str,
     pub(super) owner_account_id: &'a str,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::decimal_u128_wire::option"
+    )]
+    pub(super) max_fee: Option<u128>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -66,6 +71,7 @@ pub(super) fn agent_claim_inline_fields(
             nonce,
             public_key,
             signature,
+            ..
         }
         | runtime::Action::ReleaseAgentClaim {
             claimer_agent_id,
@@ -215,6 +221,29 @@ pub fn sign_claim_agent_action(
     signer_public_key_hex: &str,
     signer_private_key_hex: &str,
 ) -> Result<(runtime::Action, MainTokenActionAuthProof), MainTokenActionAuthError> {
+    sign_claim_agent_action_with_max_fee(
+        claimer_agent_id,
+        target_agent_id,
+        owner_account_id,
+        chain_id,
+        nonce,
+        None,
+        signer_public_key_hex,
+        signer_private_key_hex,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn sign_claim_agent_action_with_max_fee(
+    claimer_agent_id: &str,
+    target_agent_id: &str,
+    owner_account_id: &str,
+    chain_id: &str,
+    nonce: u64,
+    max_fee: Option<u128>,
+    signer_public_key_hex: &str,
+    signer_private_key_hex: &str,
+) -> Result<(runtime::Action, MainTokenActionAuthProof), MainTokenActionAuthError> {
     validate_canonical_user_pk_account_id(owner_account_id)?;
     let validated_chain_id = crate::signing::validate_signing_chain_id(Some(chain_id))
         .map_err(|msg| MainTokenActionAuthError::InvalidRequest(msg.to_string()))?;
@@ -226,6 +255,7 @@ pub fn sign_claim_agent_action(
         nonce: Some(nonce),
         public_key: None,
         signature: None,
+        max_fee,
     };
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,

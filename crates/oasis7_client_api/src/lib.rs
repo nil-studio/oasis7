@@ -77,6 +77,7 @@ pub mod action_seed;
 
 pub use action_builders::{
     MainTokenTransferActionMeta, build_claim_agent_signed_action,
-    build_claim_main_token_vesting_action, build_fund_main_token_treasury_action,
-    build_transfer_main_token_action,
+    build_claim_agent_signed_action_with_fee, build_claim_main_token_vesting_action,
+    build_claim_main_token_vesting_action_with_fee, build_fund_main_token_treasury_action,
+    build_fund_main_token_treasury_action_with_fee, build_transfer_main_token_action,
 };
