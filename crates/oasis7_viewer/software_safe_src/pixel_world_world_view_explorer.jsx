@@ -1,8 +1,15 @@
 import { PixelWorldEvolutionExplorer } from "./pixel_world_world_view_evolution.jsx";
 import { formatCompactPositionPair, PixelWorldEntityInspector, PixelWorldRouteExplorer } from "./pixel_world_world_view_inspector.jsx";
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { pixelWorldSelectionMatches } from './pixel_world_identity.js';
 import { worldViewPosition, worldViewRelations } from './pixel_world_world_view.js';
+
+function explorerEntityLegendLayer(kind) {
+  if (kind === 'agent') return 'agent';
+  if (kind === 'location') return 'location';
+  if (kind === 'factory') return 'facility';
+  return null;
+}
 
 export function PixelWorldWorldViewExplorer(props) {
   const zh = () => String(props.locale || '').startsWith('zh');
@@ -11,7 +18,9 @@ export function PixelWorldWorldViewExplorer(props) {
   const [following,setFollowing] = createSignal(null);
   const [inspected,setInspected] = createSignal(null);
   const [kindFilter,setKindFilter] = createSignal('all');
+  const [eventLegendFilter, setEventLegendFilter] = createSignal(null);
   let searchInputRef = null;
+  let rootRef = null;
   const view = () => props.state?.view;
   const entities = () => view()?.entities || [];
   const routes = () => worldViewRelations(view());
@@ -20,6 +29,31 @@ export function PixelWorldWorldViewExplorer(props) {
   const freshnessLabel = freshness => ({current:text('当前','Current'),last_known:text('最近已知','Last known'),conflict:text('冲突','Conflict'),expired:text('已过期','Expired')})[props.state?.stale && freshness === 'current' ? 'last_known' : freshness] || text('时效未知','Freshness unknown');
   const position = entity => worldViewPosition(entity,view(),props.state?.stale, true);
   const followPosition = entity => entity?.kind === 'agent' ? worldViewPosition(entity,view(),props.state?.stale) : null;
+
+  onMount(() => {
+    if (typeof window === 'undefined') return;
+    const onLegendFilter = (ev) => {
+      const raw = typeof ev?.detail?.layer === 'string' ? ev.detail.layer.trim() : '';
+      setEventLegendFilter(!raw || raw === 'all' ? null : raw);
+    };
+    window.addEventListener('oasis7:pixel-world-legend-filter', onLegendFilter);
+    onCleanup(() => window.removeEventListener('oasis7:pixel-world-legend-filter', onLegendFilter));
+  });
+
+  const activeLegendFilter = () => {
+    const explicit = typeof props.activeLegendFilter === 'function' ? props.activeLegendFilter() : props.activeLegendFilter;
+    return explicit !== undefined ? explicit : eventLegendFilter();
+  };
+
+  const revealLayerIfFiltered = (entityKind) => {
+    const active = activeLegendFilter();
+    const requiredLayer = explorerEntityLegendLayer(entityKind);
+    if (!active || active === 'all' || (requiredLayer && active === requiredLayer)) return;
+    setEventLegendFilter(null);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oasis7:pixel-world-legend-filter', { detail: { layer: null } }));
+    }
+  };
 
   const kindBuckets = () => {
     const counts = { agent: 0, location: 0, factory: 0, other: 0 };
@@ -61,6 +95,25 @@ export function PixelWorldWorldViewExplorer(props) {
     return parts.join(' · ');
   };
 
+  let hadExternalSelection = false;
+  let prevWorldId = undefined;
+  createEffect(() => {
+    const ext = props.selection;
+    const worldId = view()?.world_id;
+    if (prevWorldId !== undefined && worldId !== prevWorldId) {
+      setInspected(null);
+      setKindFilter('all');
+    }
+    prevWorldId = worldId;
+    if (ext) {
+      hadExternalSelection = true;
+      setInspected(ext);
+    } else if (hadExternalSelection && ext === null) {
+      hadExternalSelection = false;
+      setInspected(null);
+    }
+  });
+
   createEffect(() => {
     const id = following();
     if (!id) return;
@@ -77,6 +130,12 @@ export function PixelWorldWorldViewExplorer(props) {
     return {min_x_cm:String(Math.max(0,point.x_cm-halfWidth)),max_x_cm:String(Math.min(width,point.x_cm+halfWidth)),min_y_cm:String(Math.max(0,point.y_cm-halfDepth)),max_y_cm:String(Math.min(depth,point.y_cm+halfDepth))};
   }
   function select(entity) { const ref={kind:entity.kind,id:entity.entity_id}; setInspected(ref); props.onSelect?.(ref); }
+  function clearSearchAndQuery() {
+    setSearch('');
+    setFollowing(null);
+    props.onFollow?.(null);
+    props.onQuery?.({ search: '' });
+  }
   function closeDisclosure(event) {
     const disclosure = event.currentTarget.closest('details.pixel-world-exploration-disclosure') || event.currentTarget.closest('details');
     if (disclosure) {
@@ -84,7 +143,7 @@ export function PixelWorldWorldViewExplorer(props) {
       disclosure.querySelector('summary')?.focus();
     }
   }
-  return <section class="pixel-world-exploration" aria-label={text('授权世界探索','Authorized world exploration')}>
+  return <section ref={el => { rootRef = el; }} class="pixel-world-exploration" aria-label={text('授权世界探索','Authorized world exploration')}>
     <div class="pixel-world-exploration__header">
       <div class="pixel-world-exploration__header-meta">
         <span class="pixel-world-exploration__eyebrow">{text('空间导航','Spatial Explorer')}</span>
@@ -107,14 +166,33 @@ export function PixelWorldWorldViewExplorer(props) {
     <form onSubmit={event => {event.preventDefault();setFollowing(null);props.onFollow?.(null);props.onQuery?.({search:search().trim()});}}>
       <label>{text('授权空间搜索','Search authorized space')}
         <span class="pixel-world-exploration__input-wrap">
-          <input ref={el => { searchInputRef = el; }} value={search()} maxlength="128" placeholder={text('输入名称或 ID 搜索…','Filter by name or ID…')} onInput={event=>setSearch(event.currentTarget.value)} />
+          <input
+            ref={el => { searchInputRef = el; }}
+            value={search()}
+            maxlength="128"
+            placeholder={text('输入名称或 ID 搜索…','Filter by name or ID…')}
+            onInput={event=>setSearch(event.currentTarget.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && search().length > 0) {
+                event.preventDefault();
+                event.stopPropagation();
+                clearSearchAndQuery();
+              } else if (event.key === 'ArrowDown') {
+                const firstEntityBtn = rootRef?.querySelector('.pixel-world-exploration__entity-btn');
+                if (firstEntityBtn) {
+                  event.preventDefault();
+                  firstEntityBtn.focus();
+                }
+              }
+            }}
+          />
           <Show when={search().length > 0}>
             <button
               type="button"
               class="pixel-world-exploration__clear"
               data-testid="exploration-search-clear"
               aria-label={text('清空空间搜索词','Clear spatial search')}
-              onClick={() => { setSearch(''); searchInputRef?.focus(); }}
+              onClick={() => { clearSearchAndQuery(); searchInputRef?.focus(); }}
             >
               ×
             </button>
@@ -170,9 +248,9 @@ export function PixelWorldWorldViewExplorer(props) {
           <button type="button" class="pixel-world-exploration__entity-btn" aria-pressed={isSelected() ? 'true' : 'false'} onClick={()=>select(entity)}>{entity.label || entity.entity_id}</button>
           <span class="pixel-world-exploration__entity-meta">{kindLabel(entity.kind)}{compactCoords() ? ` · ${compactCoords()}` : ''} · {freshnessLabel(entity.provenance?.freshness)}{entity.provenance?.geometry_source === 'location_derived' ? text(' · 地点派生',' · Derived') : ''}</span>
           <div class="pixel-world-exploration__entity-actions">
-            <button type="button" disabled={!position(entity)} onClick={()=>{select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));}}>{text('定位','Locate')}</button>
-            <button type="button" disabled={!regionBounds(entity)} onClick={()=>{select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));props.onQuery?.({bounds:regionBounds(entity)});}}>{text('查看周边区域','Explore region')}</button>
-            <button type="button" disabled={!followPosition(entity)} aria-pressed={following()===`${entity.kind}:${entity.entity_id}` ? 'true' : 'false'} onClick={()=>{const key=`${entity.kind}:${entity.entity_id}`;const next=following()===key?null:key;select(entity);setFollowing(next);props.onFollow?.(next?{kind:entity.kind,id:entity.entity_id}:null);}}>{text('跟随','Follow')}</button>
+            <button type="button" disabled={!position(entity)} onClick={()=>{revealLayerIfFiltered(entity.kind);select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));}}>{text('定位','Locate')}</button>
+            <button type="button" disabled={!regionBounds(entity)} onClick={()=>{revealLayerIfFiltered(entity.kind);select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));props.onQuery?.({bounds:regionBounds(entity)});}}>{text('查看周边区域','Explore region')}</button>
+            <button type="button" disabled={!followPosition(entity)} aria-pressed={following()===`${entity.kind}:${entity.entity_id}` ? 'true' : 'false'} onClick={()=>{const key=`${entity.kind}:${entity.entity_id}`;const next=following()===key?null:key;if (next) revealLayerIfFiltered(entity.kind);select(entity);setFollowing(next);props.onFollow?.(next?{kind:entity.kind,id:entity.entity_id}:null);}}>{text('跟随','Follow')}</button>
           </div>
           <Show when={!position(entity)}><span class="pixel-world-exploration__entity-untrusted"> {text('无当前可信位置','No current trusted position')}</span></Show>
         </li>;

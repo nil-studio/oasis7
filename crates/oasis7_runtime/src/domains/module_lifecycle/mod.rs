@@ -26,6 +26,9 @@ use crate::{ModuleChangeSet, ModuleRegistry, ProposalId};
 
 pub(crate) mod instance_admission;
 pub(crate) mod market_admission;
+// dark: #11608
+#[allow(dead_code)]
+pub(crate) mod market_decision;
 mod module_admission_freeze;
 pub(crate) mod module_artifact_retirement;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]

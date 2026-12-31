@@ -1,0 +1,298 @@
+//! Compare private decisions at the end of the ordinary action queue.
+//! Only private test frames publish the candidate batch.
+use super::super::super::build_factory::tests::with_frame;
+use super::super::tests::{CREATOR, PEER, accept, open, settle, world};
+use super::*;
+use crate::domains::decision_guest;
+use crate::domains::institutions::economic_contract_expiry::{
+    Candidate, Expiry, VERSION,
+    tests::sandbox::{guest, invoke},
+};
+use crate::world::capability_authorization_command_stage::{
+    PaidRawModuleOutcome, run_ordinary_raw_call,
+};
+use crate::{EconomicContractFulfillmentKind, WorldEventBody};
+use oasis7_wasm_abi::{
+    ModuleCallErrorCode, ModuleCallRequest,
+    module_raw_output::{ModuleSandboxRawOutputV1, validate_module_output_limits_v1},
+};
+use oasis7_wasm_executor::{WasmExecutor, bounded_worker::WorkerExecutionErrorV1};
+
+const MAX: usize = 1 << 20;
+
+fn decide<'a>(
+    executor: &mut WasmExecutor,
+    req: &mut ModuleCallRequest,
+    row: &'a EconomicContractState,
+    now: u64,
+) -> Result<Option<Expiry<'a>>> {
+    let candidate = Candidate::new(row, now);
+    let output = invoke(executor, req, &candidate).map_err(|_| invalid())?;
+    candidate.consume(&output).map_err(|_| invalid())
+}
+
+fn contract(id: &str) -> EconomicContractState {
+    EconomicContractState {
+        contract_id: id.into(),
+        creator_agent_id: CREATOR.into(),
+        counterparty_agent_id: PEER.into(),
+        fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
+        settlement_kind: ResourceKind::Electricity,
+        settlement_amount: 20,
+        reputation_stake: 5,
+        expires_at: 1,
+        description: "delivery".into(),
+        status: EconomicContractStatus::Open,
+        accepted_at: None,
+        settled_at: None,
+        settlement_success: None,
+        transfer_amount: 0,
+        tax_amount: 0,
+        settlement_notes: None,
+    }
+}
+
+#[test]
+fn guest_sees_settled_and_new_rows_before_expiry_on_both_paths() {
+    exercise(Tail::Trap);
+}
+
+#[test]
+fn guest_expiries_publish_and_replay_after_a_failed_scan() {
+    exercise(Tail::Guest);
+    exercise(Tail::Native);
+}
+
+enum Tail {
+    Trap,
+    Guest,
+    Native,
+}
+
+fn replay_tail(mut replay: crate::World, published: &crate::World) {
+    let start = replay.journal.events.len();
+    let suffix = &published.journal.events[start..];
+    assert_eq!(suffix.len(), 2);
+    replay.journal.events.extend_from_slice(suffix);
+    replay.replay_from(start).unwrap();
+    assert_eq!(replay.journal.events, published.journal.events);
+    assert_eq!(replay.next_event_id, published.next_event_id);
+    assert_eq!(replay.next_event_id_era, published.next_event_id_era);
+    assert_eq!(
+        replay.state.economic_contracts,
+        published.state.economic_contracts
+    );
+    assert_eq!(
+        replay.state.reputation_scores,
+        published.state.reputation_scores
+    );
+    assert_eq!(
+        replay.current_state_root_hash().unwrap(),
+        published.current_state_root_hash().unwrap()
+    );
+}
+
+fn exercise(tail: Tail) {
+    let Some((mut executor, mut req)) = guest() else {
+        return;
+    };
+    let mut source = world(ResourceKind::Electricity);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    source.state.gameplay_policy.max_open_contracts_per_agent = 8;
+    source.state.resources.insert(ResourceKind::Electricity, 11);
+    for id in ["a.due", "contract.fixture", "z.due"] {
+        source
+            .state
+            .economic_contracts
+            .insert(id.into(), contract(id));
+    }
+    let mut fresh = open(ResourceKind::Electricity);
+    let Action::OpenEconomicContract { contract_id, .. } = &mut fresh else {
+        unreachable!()
+    };
+    *contract_id = "b.future".into();
+    for action in [accept(), settle(), fresh] {
+        source.submit_action(action);
+    }
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, memory| {
+            let now = frame.clock.time();
+            assert_eq!(now, 1);
+            hot.state.time = now;
+            for index in 0..3 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let expected = hot.action_to_event(&front.original).unwrap();
+                let event = if index == 1 {
+                    frame.contribute_contract_settlement(&front, &[], MAX, |_, _| Ok(true))
+                } else {
+                    frame.contribute_contract_open_or_accept(&front, MAX, |_, _| Ok(true))
+                }
+                .unwrap()
+                .unwrap();
+                assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
+                hot.state.apply_domain_event(event.value(), now).unwrap();
+            }
+            let before = frame.prefix_state_root(MAX).unwrap();
+            assert_eq!(&*before, &hot.current_state_root_hash().unwrap());
+            let contracts = &hot.state.economic_contracts;
+            assert_eq!(contracts.len(), 4);
+            let settled = &contracts["contract.fixture"];
+            assert_eq!(settled.status, EconomicContractStatus::Settled);
+            assert_eq!(settled.expires_at, now);
+            assert!(contracts["b.future"].expires_at > now);
+
+            let mut calls = 0;
+            let events = hot
+                .select_contract_expiries(|row| {
+                    calls += 1;
+                    decide(&mut executor, &mut req, row, now)
+                })
+                .unwrap();
+            assert_eq!(calls, 4);
+            assert_eq!(events.len(), 2);
+            let native = hot.prepared_economic_contract_expiry_events_for_test(now);
+            assert_eq!(events, native);
+            for (event, expected_id) in events.iter().zip(["a.due", "z.due"]) {
+                let DomainEvent::EconomicContractExpired { contract_id, .. } = event else {
+                    unreachable!()
+                };
+                assert_eq!(contract_id, expected_id);
+            }
+
+            let baseline = memory.used();
+            let mut seen = std::collections::BTreeSet::new();
+            let staged = frame
+                .contribute(|ctx| {
+                    frame.contracts.select_due(MAX, ctx, |row, _| {
+                        assert_eq!(row, &contracts[&row.contract_id]);
+                        assert!(seen.insert(row.contract_id.clone()));
+                        decide(&mut executor, &mut req, row, now)
+                    })
+                })
+                .unwrap();
+            assert_eq!(seen.len(), 4);
+            assert_eq!(staged.len(), events.len());
+            for (due, expected) in staged.iter().zip(&events) {
+                assert_eq!(&*due.event, expected);
+            }
+            drop(staged);
+            assert_eq!(memory.used(), baseline);
+            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+
+            // Never call a provider inside frame.contribute: the raw callback
+            // itself charges and decodes through this frame's indexed control.
+            let fuel = req.limits.max_gas;
+            for (cut, retry) in [(None, false), (Some(2), false), (None, true)] {
+                let mut attempts = 0;
+                let mut selected = 0;
+                let mut reader = &*frame;
+                let scan = frame.contracts.select_due(MAX, &mut reader, |row, _| {
+                    attempts += 1;
+                    let candidate = Candidate::new(row, now);
+                    req.limits.max_gas = if cut == Some(attempts) { 100 } else { fuel };
+                    req.input = decision_guest::encode(
+                        &req,
+                        VERSION,
+                        "contract-expiry",
+                        now,
+                        &candidate.input(),
+                    );
+                    let used = memory.used();
+                    let outcome =
+                        run_ordinary_raw_call(frame.control, &req, MAX, &mut |sink, poll, work| {
+                            assert!(!poll());
+                            assert!(work(1, req.input.len() as u64));
+                            executor
+                                .call_to(&req, sink)
+                                .map_err(WorkerExecutionErrorV1::Vm)
+                        })
+                        .unwrap();
+                    assert!(memory.used() > used);
+                    match outcome {
+                        PaidRawModuleOutcome::Output(output) => {
+                            validate_module_output_limits_v1(&req, output.output()).unwrap();
+                            let decision = candidate.consume(output.output()).unwrap();
+                            selected += usize::from(decision.is_some());
+                            drop(output);
+                            assert_eq!(memory.used(), used);
+                            Ok(decision)
+                        }
+                        PaidRawModuleOutcome::Vm(failure) => {
+                            assert_eq!(cut, Some(attempts));
+                            assert_eq!(failure.failure().code, ModuleCallErrorCode::OutOfFuel);
+                            drop(failure);
+                            assert_eq!(memory.used(), used);
+                            Err(invalid())
+                        }
+                    }
+                });
+                if cut.is_some() {
+                    assert!(scan.is_err());
+                    assert_eq!((attempts, selected), (2, 1));
+                } else {
+                    let due = scan.unwrap();
+                    assert_eq!((attempts, selected), (4, 2));
+                    assert_eq!(due.len(), events.len());
+                    for (item, expected) in due.iter().zip(&events) {
+                        assert_eq!(&*item.event, expected);
+                    }
+                    if retry && !matches!(tail, Tail::Trap) {
+                        // The FIFO helpers install row overlays without appending
+                        // action receipts. Compare only the newly published tail.
+                        let snapshot = hot.clone();
+                        let start = hot.journal.events.len();
+                        let stage = frame.commands.stage.as_ref().unwrap();
+                        let offset = stage.private_event_count();
+                        for item in due.iter() {
+                            let body = WorldEventBody::Domain((*item.event).clone());
+                            hot.append_event(body, None).unwrap();
+                        }
+                        match tail {
+                            Tail::Guest => frame.publish_selected_expiries(now, MAX, due).unwrap(),
+                            Tail::Native => {
+                                drop(due);
+                                frame.publish_expiries(MAX).unwrap();
+                            }
+                            Tail::Trap => unreachable!(),
+                        }
+                        let stage = frame.commands.stage.as_ref().unwrap();
+                        let published = stage.indexed_lifecycle_fields_for_test().2;
+                        assert_eq!(&published[offset..], &hot.journal.events[start..]);
+                        assert_eq!(
+                            &*frame.prefix_state_root(MAX).unwrap(),
+                            &hot.current_state_root_hash().unwrap()
+                        );
+                        replay_tail(snapshot, &hot);
+                        return;
+                    }
+                }
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+            }
+
+            // Trap after one selected event. No partial vector may escape.
+            let mut attempted = 0;
+            let failed = frame.contribute(|ctx| {
+                frame.contracts.select_due(MAX, ctx, |row, _| {
+                    attempted += 1;
+                    if attempted == 2 {
+                        req.limits.max_gas = 100;
+                        let candidate = Candidate::new(row, now);
+                        let fault = invoke(&mut executor, &mut req, &candidate).unwrap_err();
+                        assert_eq!(fault.code, oasis7_wasm_abi::ModuleCallErrorCode::OutOfFuel);
+                        return Err(invalid());
+                    }
+                    decide(&mut executor, &mut req, row, now)
+                })
+            });
+            assert!(failed.is_err());
+            assert_eq!(attempted, 2);
+            assert_eq!(memory.used(), baseline);
+        },
+    );
+}

@@ -105,10 +105,64 @@ fn rows(text: &str, label: &str) -> BTreeMap<String, Vec<String>> {
 // Promotion removes the candidate row in the same change as registration.
 const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "market.order_admission",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_runtime/src/domains/module_lifecycle/market_admission.rs",
+    ),
+    (
+        "market.artifact_disposition",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_runtime/src/world/module_actions/release_actions.rs",
+    ),
+    (
+        "currency.treasury_distribution",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/monetary_policy.rs",
+    ),
+    (
         "market.matching",
         "0.1.0",
         "module_market",
         "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
+    ),
+    (
+        "agent.standing_policy",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_world_state_control/src/standing_policy.rs",
+    ),
+    (
+        "currency.endogenous_fee",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token_endogenous.rs",
+    ),
+    (
+        "gameplay.policy_admission",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_kernel/src/world/gameplay_policy_admission.rs",
+    ),
+    (
+        "gameplay.crisis_resolution",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_kernel/src/world/gameplay_crisis_admission.rs",
+    ),
+    (
+        "gameplay.meta_progress",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/world/governance_meta_progress.rs",
+    ),
+    (
+        "module.lifecycle_fees",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/artifact_actions.rs",
     ),
     (
         "industrial.production_priority",
@@ -121,6 +175,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "contracts",
         "crates/oasis7_runtime/src/world/paged_tick_contract_expiry.rs",
+    ),
+    (
+        "data.collection",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_runtime/src/world/event_processing/collect_data_command.rs",
+    ),
+    (
+        "data.permission",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/data_permission_admission.rs",
+    ),
+    (
+        "agent.interface_expansion",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime/src/world/body/body_expansion.rs",
     ),
     (
         "agent.claim_due",
@@ -139,6 +211,60 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "supply_orders",
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
+    ),
+    (
+        "currency.vesting",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state_records/src/main_token.rs",
+    ),
+    (
+        "currency.epoch_issuance",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+    ),
+    (
+        "starter.pioneer_lease",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "logistics.dispatch",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/logistics_helpers.rs",
+    ),
+    (
+        "industrial.recipe_compatibility",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world/pure_helpers.rs",
+    ),
+    (
+        "organization.continuity",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_lifecycle_census.rs",
+    ),
+    (
+        "industrial.factory_service",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/factory_service_admission.rs",
+    ),
+    (
+        "industrial.material_quote",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/economy_emit.rs",
+    ),
+    (
+        "industrial.recipe_inputs",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs",
     ),
 ];
 

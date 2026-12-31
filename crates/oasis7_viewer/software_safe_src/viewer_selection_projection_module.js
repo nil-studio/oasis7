@@ -74,6 +74,16 @@ export function createViewerSelectionProjectionModule({
     };
   }
 
+  function findSelectableObject(kind, id) {
+    const { agents, locations, moduleVisualEntities, siteBeacons, spatialCrises } = entityCollections();
+    if (kind === "agent") return agents.find((entry) => entry.id === id) || null;
+    if (kind === "location") return locations.find((entry) => entry.id === id) || null;
+    if (kind === "module_visual") return moduleVisualEntities.find((entry) => entry.id === id) || null;
+    if (kind === "site_beacon") return siteBeacons.find((entry) => entry.id === id) || null;
+    if (kind === "spatial_crisis") return spatialCrises.find((entry) => entry.id === id) || null;
+    return null;
+  }
+
   function moduleVisualEntityIdFromEvent(event) {
     if (!event || typeof event !== "object" || typeof event.module_visual_entity_id !== "string") return null;
     const id = event.module_visual_entity_id.trim();
@@ -183,28 +193,45 @@ export function createViewerSelectionProjectionModule({
     }
   }
 
-  function clearSelection() {
+  function clearSelection(options = {}) {
     if (!state.selectedKind && !state.selectedId && !state.selectedObject) return null;
+    const forceResetDrafts = options?.forceResetDrafts === true;
+    const hasDirtyDraft = Boolean(state.promptDraft?.dirty || state.chatDraft?.dirty);
     state.selectedKind = null;
     state.selectedId = null;
     state.selectedObject = null;
-    syncAgentInteractionDrafts(true);
+    if (forceResetDrafts || !hasDirtyDraft) {
+      syncAgentInteractionDrafts(true);
+    }
     render();
     return null;
+  }
+
+  function reconcileSelection(options = {}) {
+    if (!state.selectedKind || !state.selectedId) {
+      return { cleared: false, current: null };
+    }
+    const previous = { kind: state.selectedKind, id: state.selectedId };
+    const found = findSelectableObject(state.selectedKind, state.selectedId);
+    if (!found) {
+      clearSelection(options);
+      return { cleared: true, previous };
+    }
+    state.selectedObject = found;
+    return { cleared: false, current: previous };
   }
 
   function applySelection(selection, options = {}) {
     if (!selection) return null;
     const kind = String(selection.kind || "").toLowerCase();
     const id = String(selection.id || "");
-    const { agents, locations, moduleVisualEntities, siteBeacons, spatialCrises } = entityCollections();
-    let object = null;
-    if (kind === "agent") object = agents.find((entry) => entry.id === id) || null;
-    else if (kind === "location") object = locations.find((entry) => entry.id === id) || null;
-    else if (kind === "module_visual") object = moduleVisualEntities.find((entry) => entry.id === id) || null;
-    else if (kind === "site_beacon") object = siteBeacons.find((entry) => entry.id === id) || null;
-    else if (kind === "spatial_crisis") object = spatialCrises.find((entry) => entry.id === id) || null;
-    if (!object) return null;
+    const object = findSelectableObject(kind, id);
+    if (!object) {
+      if (options.clearOnMissing === true) {
+        clearSelection(options);
+      }
+      return null;
+    }
     state.selectedKind = kind;
     state.selectedId = id;
     state.selectedObject = object;
@@ -249,6 +276,6 @@ export function createViewerSelectionProjectionModule({
     agentBindingForId, isAgentVisibleToCurrentSession, currentBoundAgentControlError,
     selectedAgentId, selectedAgentPromptProfile, selectedAgentBindingInfo,
     selectedAgentExecutionDebugContext, syncAgentInteractionDrafts,
-    applySelection, clearSelection, select, focus, parseStepCount,
+    applySelection, clearSelection, reconcileSelection, select, focus, parseStepCount,
   };
 }

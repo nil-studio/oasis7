@@ -5,6 +5,9 @@
 //! the #6136 commitment mapping and #6141 staged-install acceptance close.
 
 pub(crate) mod economic_contract_admission;
+// dark: #11649
+#[allow(dead_code)]
+pub(crate) mod economic_contract_expiry;
 pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::economic_contract_settlement;
 pub use oasis7_runtime_paged_domain_steps::domains::institutions::escrow_adapter;
 pub(crate) mod gameplay_alliance_admission;
