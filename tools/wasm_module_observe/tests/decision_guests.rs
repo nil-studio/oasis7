@@ -141,6 +141,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             assert!(cases.insert(id, case).is_none(), "duplicate guest case");
         }
     };
+    #[path = "decision_guests/capacity_observation_successor.rs"]
+    mod capacity_observation_successor;
+    register(capacity_observation_successor::cases());
     register(json!([
         ["organization.alliance_admission", {
             "action": {
