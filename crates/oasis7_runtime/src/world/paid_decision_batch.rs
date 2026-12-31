@@ -193,3 +193,93 @@ where
         Ok(ledger)
     }
 }
+
+#[cfg(all(test, feature = "test_tier_full"))]
+mod tests {
+    use super::*;
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::{ModuleLimits, encode_canonical_cbor};
+
+    #[test]
+    fn exact_request_and_each_cumulative_limit_before_dispatch() {
+        let request = ModuleCallRequest {
+            module_id: "fixture".into(),
+            wasm_hash: "7".repeat(64),
+            trace_id: "9".repeat(64),
+            entrypoint: "call".into(),
+            input: vec![24, 23, 0],
+            limits: ModuleLimits {
+                max_gas: 90,
+                max_output_bytes: 64,
+                ..Default::default()
+            },
+            wasm_bytes: vec![0, 23, 24, 255].into(),
+        };
+        let expected = LogicalUsage {
+            calls: 1,
+            input_bytes: 3,
+            request_bytes: encode_canonical_cbor(&request).unwrap().len() as u64,
+            fuel: 90,
+            output_bytes: 64,
+            ..Default::default()
+        };
+        let stop = AtomicBool::new(false);
+        for short in 0..=5 {
+            let mut limit = LogicalUsage {
+                calls: 2,
+                input_bytes: 6,
+                request_bytes: 2 * expected.request_bytes,
+                fuel: 98,
+                output_bytes: 69,
+                ..Default::default()
+            };
+            match short {
+                1 => limit.calls -= 1,
+                2 => limit.input_bytes -= 1,
+                3 => limit.request_bytes -= 1,
+                4 => limit.fuel -= 1,
+                5 => limit.output_bytes -= 1,
+                _ => {}
+            }
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let baseline = memory.used();
+            let mut scope = PaidRuleBudgetScope::new(&mut ctx, limit).unwrap();
+            let local = CanonicalCborWorkV1 {
+                visits_remaining: 100_000,
+                bytes_remaining: 1 << 20,
+                max_depth: 32,
+                max_map_keys: 64,
+                max_key_bytes: 256,
+            };
+            let bound = upper(&mut scope, &request, &stop, local).unwrap();
+            assert_eq!(bound, expected);
+            let actual = LogicalUsage {
+                fuel: 8,
+                output_bytes: 5,
+                ..bound
+            };
+            let first = scope.try_reserve_parallel_logical(&stop, bound, false);
+            assert!(first.unwrap());
+            scope.settle_parallel_logical(&stop, bound, actual).unwrap();
+            let next = scope.try_reserve_parallel_logical(&stop, bound, false);
+            if short == 0 {
+                assert!(next.unwrap());
+                scope.settle_parallel_logical(&stop, bound, bound).unwrap();
+                assert_eq!(scope.used(), limit);
+            } else {
+                assert!(matches!(
+                    next,
+                    Err(PaidRuleBudgetError::Logical(PortError::Limit))
+                ));
+                assert_eq!(scope.used(), actual);
+            }
+            drop(scope);
+            assert_eq!(ctx.is_poisoned(), short != 0);
+            assert_eq!(memory.used(), baseline);
+        }
+    }
+}
