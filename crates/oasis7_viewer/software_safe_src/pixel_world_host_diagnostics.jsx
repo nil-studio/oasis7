@@ -1,7 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { normalizeFiniteCameraTelemetry } from "./runtime_primitives/viewport_geometry_primitive.js";
 import { localizeRendererFatalMessage } from "./viewer_auth_notice_i18n.js";
-import { Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
@@ -156,6 +156,45 @@ export function PixelWorldHostDiagnostics(props) {
   const focusMode = () => props.focusMode();
   const maximized = () => props.maximized();
   const derivedCount = (agents) => (agents || []).filter((agent) => agent.position_source === "location_derived").length;
+  const [confirmFatal, setConfirmFatal] = createSignal(false);
+  const [dtoCopied, setDtoCopied] = createSignal(false);
+  let copyResetTimer = null;
+  onCleanup(() => {
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+  });
+
+  const copyRenderDto = async () => {
+    const payload = JSON.stringify(renderState(), null, 2) || "";
+    let copied = false;
+    try {
+      if (globalThis.navigator?.clipboard?.writeText) {
+        await globalThis.navigator.clipboard.writeText(payload);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== "undefined") {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = payload;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = Boolean(document.execCommand?.("copy"));
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setDtoCopied(true);
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => setDtoCopied(false), 2000);
+    }
+  };
 
   return (
     <>
@@ -190,7 +229,36 @@ export function PixelWorldHostDiagnostics(props) {
             <button type="button" onClick={props.requestReadyMode}>
               {rendererNeedsReload() ? props.rendererReloadLabel() : tr(locale(), "重新挂载嵌入式 Renderer", "Reattach Embedded Renderer")}
             </button>
-            <button type="button" onClick={props.simulateFatal}>{tr(locale(), "模拟 Renderer Fatal", "Simulate Renderer Fatal")}</button>
+            <Show
+              when={confirmFatal()}
+              fallback={(
+                <button
+                  type="button"
+                  data-testid="pixel-world-arm-simulate-fatal"
+                  onClick={() => setConfirmFatal(true)}
+                >
+                  {tr(locale(), "模拟 Renderer Fatal", "Simulate Renderer Fatal")}
+                </button>
+              )}
+            >
+              <button
+                type="button"
+                data-testid="pixel-world-confirm-simulate-fatal"
+                onClick={() => {
+                  setConfirmFatal(false);
+                  props.simulateFatal?.();
+                }}
+              >
+                {tr(locale(), "确认触发渲染故障", "Confirm Simulate Fatal")}
+              </button>
+              <button
+                type="button"
+                data-testid="pixel-world-cancel-simulate-fatal"
+                onClick={() => setConfirmFatal(false)}
+              >
+                {tr(locale(), "取消", "Cancel")}
+              </button>
+            </Show>
             <div class="feedback-detail">
               {tr(locale(), "当前世界舞台只依赖 wasm/Rust bridge、嵌入式 canvas、轻量拖拽缩放和事件回传。", "The world stage depends only on the wasm/Rust bridge, embedded canvas, light pan-zoom interaction, and event callbacks.")}
             </div>
@@ -253,7 +321,25 @@ export function PixelWorldHostDiagnostics(props) {
       <details class="diagnostic" onToggle={(event) => props.setRenderDtoOpen(event.currentTarget.open)}>
         <summary>{tr(locale(), "展开 Render DTO", "Expand Render DTO")}</summary>
         <Show when={props.renderDtoOpen()}>
-          <div class="stack flow-top"><pre class="json">{JSON.stringify(renderState(), null, 2)}</pre></div>
+          <div class="stack flow-top">
+            <div class="toolbar">
+              <button
+                type="button"
+                data-testid="pixel-world-copy-render-dto"
+                onClick={() => void copyRenderDto()}
+              >
+                {dtoCopied()
+                  ? tr(locale(), "已复制 JSON", "Copied JSON")
+                  : tr(locale(), "复制 JSON", "Copy JSON")}
+              </button>
+              <Show when={dtoCopied()}>
+                <span role="status" aria-live="polite" data-testid="pixel-world-copy-render-dto-status">
+                  {tr(locale(), "已复制到剪贴板", "Copied to clipboard")}
+                </span>
+              </Show>
+            </div>
+            <pre class="json">{JSON.stringify(renderState(), null, 2)}</pre>
+          </div>
         </Show>
       </details>
     </>

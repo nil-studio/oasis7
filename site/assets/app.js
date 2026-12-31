@@ -72,11 +72,16 @@
 
   const bindLanguageChoicePersistence = () => {
     document.querySelectorAll("[data-lang-choice]").forEach((link) => {
+      const baseHref = String(link.getAttribute("href") || "");
       link.addEventListener("click", () => {
         const choice = link.getAttribute("data-lang-choice");
         if (choice === "zh" || choice === "en") {
           safeSetStorage(LANGUAGE_MANUAL_CHOICE_KEY, choice);
           safeSetStorage(LANGUAGE_REDIRECT_KEY, "1");
+        }
+        const currentHash = String(window.location.hash || "");
+        if (baseHref && !baseHref.includes("#")) {
+          link.setAttribute("href", currentHash && currentHash !== "#" ? `${baseHref}${currentHash}` : baseHref);
         }
       });
     });
@@ -596,124 +601,91 @@
     yearNode.textContent = String(new Date().getFullYear());
   }
 
+  const setMenuOpen = (open) => {
+    if (!menu || !toggle) return;
+    menu.setAttribute("data-open", open ? "true" : "false");
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  const setLangOpen = (open) => {
+    if (!langPopover || !langToggle) return;
+    langPopover.setAttribute("data-open", open ? "true" : "false");
+    langToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
   if (menu && toggle) {
-    const menuId = menu.id || "site-nav-menu";
-    if (!menu.id) {
-      menu.id = menuId;
-    }
-    if (!toggle.hasAttribute("aria-controls")) {
-      toggle.setAttribute("aria-controls", menu.id);
-    }
-
-    const setMenuOpen = (open) => {
-      menu.setAttribute("data-open", open ? "true" : "false");
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    };
-
+    if (!menu.id) menu.id = "site-nav-menu";
+    if (!toggle.hasAttribute("aria-controls")) toggle.setAttribute("aria-controls", menu.id);
     setMenuOpen(menu.getAttribute("data-open") === "true");
-
     toggle.addEventListener("click", () => {
-      const opened = menu.getAttribute("data-open") === "true";
-      setMenuOpen(!opened);
+      const nextOpen = menu.getAttribute("data-open") !== "true";
+      if (nextOpen) setLangOpen(false);
+      setMenuOpen(nextOpen);
     });
-
     menu.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", () => {
-        setMenuOpen(false);
-      });
+      link.addEventListener("click", () => setMenuOpen(false));
     });
-
     document.addEventListener("click", (event) => {
       const target = event.target;
       if (target instanceof Node && menu.getAttribute("data-open") === "true" && !menu.contains(target) && !toggle.contains(target)) {
         setMenuOpen(false);
       }
     });
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && menu.getAttribute("data-open") === "true") {
-        setMenuOpen(false);
-        if (typeof toggle.focus === "function") toggle.focus();
-      }
-    });
   }
 
   if (langToggle && langPopover) {
-    const closePopover = () => {
-      langPopover.setAttribute("data-open", "false");
-      langToggle.setAttribute("aria-expanded", "false");
-    };
-
     const openPopover = () => {
-      langPopover.setAttribute("data-open", "true");
-      langToggle.setAttribute("aria-expanded", "true");
+      setMenuOpen(false);
+      setLangOpen(true);
     };
-
     langToggle.addEventListener("click", () => {
-      const opened = langPopover.getAttribute("data-open") === "true";
-      if (opened) {
-        closePopover();
-      } else {
-        openPopover();
-      }
+      if (langPopover.getAttribute("data-open") === "true") setLangOpen(false);
+      else openPopover();
     });
-
     langToggle.addEventListener("keydown", (event) => {
       if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         openPopover();
-        if (langItems[0]) {
-          langItems[0].focus();
-        }
+        if (langItems[0]) langItems[0].focus();
       }
     });
-
     langItems.forEach((item, index) => {
       item.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          closePopover();
-          langToggle.focus();
+          setLangOpen(false);
+          if (typeof langToggle.focus === "function") langToggle.focus();
           return;
         }
-
         if (event.key === "ArrowDown") {
           event.preventDefault();
-          const next = langItems[index + 1] || langItems[0];
-          next.focus();
-          return;
-        }
-
-        if (event.key === "ArrowUp") {
+          (langItems[index + 1] || langItems[0]).focus();
+        } else if (event.key === "ArrowUp") {
           event.preventDefault();
-          const previous = langItems[index - 1] || langItems[langItems.length - 1];
-          previous.focus();
+          (langItems[index - 1] || langItems[langItems.length - 1]).focus();
         }
       });
     });
-
     document.addEventListener("click", (event) => {
       const target = event.target;
-      if (!(target instanceof Node)) {
-        return;
-      }
-      if (langToggle.contains(target) || langPopover.contains(target)) {
-        return;
-      }
-      closePopover();
-    });
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && langPopover.getAttribute("data-open") === "true") {
-        closePopover();
-        if (typeof langToggle.focus === "function") langToggle.focus();
+      if (target instanceof Node && !langToggle.contains(target) && !langPopover.contains(target)) {
+        setLangOpen(false);
       }
     });
-
     langPopover.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", () => {
-        closePopover();
-      });
+      link.addEventListener("click", () => setLangOpen(false));
+    });
+  }
+
+  if ((menu && toggle) || (langToggle && langPopover)) {
+    document.addEventListener("keydown", (event) => {
+      if (!event || event.defaultPrevented || event.key !== "Escape") return;
+      if (langPopover && langPopover.getAttribute("data-open") === "true") {
+        setLangOpen(false);
+        if (langToggle && typeof langToggle.focus === "function") langToggle.focus();
+      } else if (menu && menu.getAttribute("data-open") === "true") {
+        setMenuOpen(false);
+        if (toggle && typeof toggle.focus === "function") toggle.focus();
+      }
     });
   }
 
