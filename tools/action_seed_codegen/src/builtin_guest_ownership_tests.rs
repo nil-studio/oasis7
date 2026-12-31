@@ -165,6 +165,18 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/module_actions/artifact_actions.rs",
     ),
     (
+        "industrial.profile_validation",
+        "0.1.0",
+        "profiles",
+        "crates/oasis7_world_state/src/state/profile_governance_validation.rs",
+    ),
+    (
+        "industrial.substitution_quantity",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_agent_api/src/recipe_substitution.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
