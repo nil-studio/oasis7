@@ -1,4 +1,4 @@
-import { authCredentials, installSession, clearSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
+import { authCredentials } from "./viewer_auth_session_module.js";
 import { resolveSafeStorage } from "./runtime_primitives/safe_storage_primitive.js";
 
 export function createViewerBrowserPersistenceModule({

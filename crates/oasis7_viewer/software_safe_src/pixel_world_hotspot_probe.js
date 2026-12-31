@@ -88,4 +88,3 @@ export function installPixelWorldHotspotPointerProbe({
   return () => delete window[HOTSPOT_POINTER_PROBE_GLOBAL];
 }
 
-export { HOTSPOT_POINTER_PROBE_GLOBAL };

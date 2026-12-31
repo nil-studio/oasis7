@@ -1,6 +1,5 @@
 import { readExpandedCss } from "./test_support/read_expanded_css.js";
 import { describe, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
 import { pixelWorldMarkerClearance } from './pixel_world_marker_clearance.js';
 
 describe('actionable marker overlay clearance', () => {

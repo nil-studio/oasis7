@@ -1,6 +1,6 @@
 // Resource bounds only. Authorization and projection provenance remain upstream.
-export const LEGACY_DISPLAY_PROFILE = Object.freeze({name:"legacy_snapshot_v1",markers:500,labels:100,bytes:256*1024,nodes:16384});
-export const WORLD_VIEW_DISPLAY_PROFILE = Object.freeze({name:"world_view_v1",markers:1000,labels:200,bytes:2*1024*1024,nodes:131072});
+const LEGACY_DISPLAY_PROFILE = Object.freeze({name:"legacy_snapshot_v1",markers:500,labels:100,bytes:256*1024,nodes:16384});
+const WORLD_VIEW_DISPLAY_PROFILE = Object.freeze({name:"world_view_v1",markers:1000,labels:200,bytes:2*1024*1024,nodes:131072});
 export function pixelWorldDisplayProfile(input) {
   const view=input?.worldView;
   if (view == null) return LEGACY_DISPLAY_PROFILE;

@@ -135,7 +135,7 @@ function resolveSlotBackedFleetRole(agent) {
   return null;
 }
 
-export function resolveAgentSlotServiceUnitsBadge(agent) {
+function resolveAgentSlotServiceUnitsBadge(agent) {
   const raw = agent?.remaining_service_units ?? agent?.slot_health_badge?.remaining_service_units;
   if (raw == null) return null;
   const units = Number(raw);

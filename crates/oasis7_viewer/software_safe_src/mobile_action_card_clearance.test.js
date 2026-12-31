@@ -1,5 +1,4 @@
 import { readExpandedCssSync } from "./test_support/read_expanded_css.js";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("mobile gameplay action card clearance", () => {

@@ -21,7 +21,7 @@ export function sanitizeCustomCallsign(raw) {
   return scalars.slice(0, MAX_CUSTOM_CALLSIGN_SCALARS).join("").trim() || null;
 }
 
-export function formatServiceBadgeChips(serviceRecord, locale = "en") {
+function formatServiceBadgeChips(serviceRecord, locale = "en") {
   const badges = Array.isArray(serviceRecord?.badges) ? serviceRecord.badges : [];
   const zh = String(locale || "en").startsWith("zh");
   const chips = [];

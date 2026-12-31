@@ -22,7 +22,6 @@ import {
   setSigningIdentityLookup,
 } from "./viewer_auth_crypto.js";
 import * as core from "./legacy_core.js";
-import { tr } from "./viewer_i18n.js";
 
 function createInMemoryWebStorage() {
   const map = new Map();

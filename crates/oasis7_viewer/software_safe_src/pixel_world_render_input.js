@@ -21,7 +21,7 @@ export {
   formatSettledLandmarkFallbackSummary,
   settledLandmarkSummaryFromStage,
 };
-export const PIXEL_WORLD_RENDER_INPUT_VERSION = 1;
+const PIXEL_WORLD_RENDER_INPUT_VERSION = 1;
 export const PIXEL_WORLD_RENDER_INPUT_MAX_BYTES = 256 * 1024;
 const MAX_ITEMS = 500;
 const raw = value => value?.[$RAW] || value;

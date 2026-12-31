@@ -104,7 +104,7 @@ export function humanizeStackSummaryForUi(summary, isZh) {
     .replace(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?=\s*(?:[+-]?\d|[×x]\s*\d))/gi, (slug) => formatEnglishMaterialLabel(slug));
 }
 
-export function formatBilingualStackList(stacks, isZh) {
+function formatBilingualStackList(stacks, isZh) {
   if (!Array.isArray(stacks) || stacks.length === 0) return "";
   return stacks
     .filter((s) => s && s.kind && Number(s.amount || 0) !== 0)

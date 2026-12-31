@@ -1,14 +1,11 @@
 import { readExpandedCssSync } from "./test_support/read_expanded_css.js";
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { verifyHotspotCameraAndFocus } from "./pixel_world_hotspot_test_helpers.js";
+import { render, screen, waitFor } from "@solidjs/testing-library";
+import { describe, expect, it, vi } from "vitest";
 import {
   HEAVY_UI_TEST_TIMEOUT_MS,
   buildTestRustRenderState,
   cleanupMountedHost,
   emptyWorldSnapshot,
-  noReceiptSnapshot,
   renderPixelWorldHost,
   runtimeMock,
   sampleSnapshot,

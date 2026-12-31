@@ -4,7 +4,7 @@ function text(locale, zh, en) {
   return String(locale || "en").toLowerCase().startsWith("zh") ? zh : en;
 }
 
-export function directorRecoveryText(locale, state) {
+function directorRecoveryText(locale, state) {
   const reason = state?.reason;
   if (state?.status === "pending") {
     return text(locale, "正在向服务器核验 Director 权限…", "Validating the Director capability with the server…");

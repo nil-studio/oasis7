@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
 import { HarvestUnpackHeader } from "./outcome_dispatch_surface.jsx";
 import { SubsurfaceDiscoverySurface } from "./subsurface_discovery_surface.jsx";
 import { afterEach, describe, expect, it, vi } from "vitest";

@@ -1,7 +1,7 @@
 import { isLocaleZh } from "./domain_models/viewer_state_selectors.js";
 import { formatBilingualResourceToken } from "./pixel_world_bilingual_labels.js";
 
-export const TARGET_RESOURCE_LABELS_ZH = Object.freeze({
+const TARGET_RESOURCE_LABELS_ZH = Object.freeze({
   electricity: "电力",
   repair_kit: "维修组件",
   iron_ingot: "精炼铁锭",
@@ -23,7 +23,7 @@ export const TARGET_RESOURCE_LABELS_ZH = Object.freeze({
   ore: "原矿",
 });
 
-export function unwrapResourceAmountsRecord(resources) {
+function unwrapResourceAmountsRecord(resources) {
   if (!resources || typeof resources !== "object" || Array.isArray(resources)) {
     return null;
   }

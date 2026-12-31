@@ -51,7 +51,7 @@ export function requestWorldFeedState(previous, { cursor = null, limit = 50 } = 
   };
 }
 
-export function worldFeedEventIdentity(worldId, reorgEpoch, eventSeq) {
+function worldFeedEventIdentity(worldId, reorgEpoch, eventSeq) {
   return `${String(worldId)}|${String(reorgEpoch)}|${String(eventSeq)}`;
 }
 

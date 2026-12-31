@@ -1,23 +1,21 @@
-import { requestGameplayResult, receiveGameplayResult } from "./viewer_gameplay_result_recovery.js";
-import { getGameplayRecoveryScope, gameplaySendContextCurrent } from "./viewer_gameplay_recovery_scope.js";
-import { normalizeGameplayActionRequest } from "./viewer_feedback_actions.js";
-import { createLiveControlStateController, LIVE_CONTROL_STATE_CAPABILITY } from "./viewer_live_control_state.js";
-import { matchesGameplayReply, recoverGameplayFeedback, settleGameplayOriginal } from "./viewer_gameplay_receipt_feedback.js";
-import { quoteDependencyFingerprint, coordinateDependentQuotes } from "./viewer_quote_dependencies.js";
+import { requestGameplayResult } from "./viewer_gameplay_result_recovery.js";
+import { getGameplayRecoveryScope } from "./viewer_gameplay_recovery_scope.js";
+import { createLiveControlStateController } from "./viewer_live_control_state.js";
+import { recoverGameplayFeedback, settleGameplayOriginal } from "./viewer_gameplay_receipt_feedback.js";
+import { coordinateDependentQuotes } from "./viewer_quote_dependencies.js";
 import { createSafeAlternativeModule } from "./viewer_safe_alternative_module.js";
 import { bindFeedbackScope } from "./viewer_feedback_scope.js";
 import { createScopeSnapshotTransport } from "./pixel_world_scope_snapshot.js";
 import { createWorldViewTransport, worldViewScopeKey } from "./pixel_world_world_view.js";
 import { createHostedWorldAccount } from "./viewer_hosted_world_account_module.js";
 import { createCanonicalOwnerReadModule } from "./viewer_canonical_owner_read_module.js";
-import { invalidateAuthConnection, authConnectionGeneration, authCredentials, installSession, clearSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
+import { invalidateAuthConnection, authConnectionGeneration, authCredentials, installSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
 import { viewerRuntimeConfig, resolveViewerEndpoint } from "./viewer_runtime_config_module.js";
 import { validateRuntimeAckIdentity } from "./viewer_runtime_ack_identity.js";
 import { createViewerAuthSurfaceModule } from "./viewer_auth_surface_module.js";
 import { createViewerFeedbackModule } from "./viewer_feedback_module.js";
 import { createViewerHostedAuthStateModule } from "./viewer_hosted_auth_state_module.js";
 import { createViewerHostedTestLoginModule } from "./viewer_hosted_test_login_module.js";
-import { scheduleCanonicalGoalPending, applyCommittedChatAck, canonicalAckMatches } from "./viewer_canonical_goal_module.js";
 import { createRawSocketJsonSender, trySendGuardedJson } from "./transport_session/guarded_ws_sender.js"; import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import { createViewerHostedLoginRegistrationBridge } from "./viewer_hosted_login_registration_bridge.js";
 import { createViewerAgentChatAuthModule } from "./viewer_agent_chat_auth_module.js";
@@ -41,7 +39,6 @@ import { createViewerQuoteProtocolFacade } from "./viewer_quote_protocol_facade.
 import { createViewerApplication } from "./viewer_application.js";
 import { buildViewerEntityLists, resourceSummary } from "./viewer_entity_list_renderer.js";
 import {
-  DEFAULT_WS_ADDR,
   HOSTED_ACCOUNT_TEST_LOGIN_ROUTE,
   HOSTED_PLAYER_SESSION_ADMISSION_ROUTE,
   HOSTED_PLAYER_SESSION_REFRESH_INTERVAL_MS,

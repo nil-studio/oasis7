@@ -1,66 +1,25 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
-import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
-import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
-import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, resolveSemanticZoomProfile, resolveSmartDoubleClickZoom, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
-import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
-import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
+import { resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
+import { collectBeaconAndCrisisHitRegions, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
-import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
 import { resolveDeconflictedPillSlot, truncateCanvasPillText } from "./pixel_world_bilingual_labels.js";
-import { drawBeveledTelemetryPill, drawPlanetaryAtmosphereAndContours, drawSegmentedDepotCapacityRing, drawSelectedEntityFocalReticle, seedSpriteBodyObstacles } from "./pixel_world_atmosphere_telemetry.js";
-import { computeAutoFitWorldCamera, drawBlueprintTetherRangeCallouts, drawMacroPlanetarySectorFrame, drawWorldLockedCartographicGrid } from "./pixel_world_zoom_cartography.js";
-import { drawUnifiedEntityTelemetryPlaques, formatMacroIntegratedHubLabel, normalizeDensityMode } from "./pixel_world_info_density.js";
+import { drawBeveledTelemetryPill } from "./pixel_world_atmosphere_telemetry.js";
 import {
-  computeMetropolisAgentSquadrons,
-  drawFoldedSquadronWingmanPip,
-  drawStageAwareMicroDepotHalos,
-  drawStageAwareSupplyRoutes,
-  formatSquadronLeadLabel,
   isEntityInFocalSpotlight,
   resolveStageAwareDensityPlan,
-  shouldCondenseMacroSatelliteHub,
-  shouldSilenceMacroSatellitePatrolPill,
 } from "./pixel_world_stage_density.js";
-import {
-  drawBlueprintHubApronHolodeck,
-  drawLuminousResourceAndPowerConduits,
-  drawSquadronFormationHalo,
-  drawStormIsobarShockwaveField,
-} from "./pixel_world_blueprint_holodeck.js";
-import {
-  shouldShowEngineeringAxesInView,
-  drawCinematicAnamorphicScopeOverlay,
-  drawCinematicNarrativeCommandArc,
-  drawCinematicStarlightAndChiaroscuro,
-  resolveCinematicCrisisOrGoalTarget,
-  resolveCinematicHeroTarget,
-} from "./pixel_world_cinematic_director.js";
-import {
-  drawOrbitalSatelliteVitalChip,
-  drawPioneerPolarSurveyRose,
-} from "./pixel_world_visual_craft.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
   drawIndustrialFacilityModule,
-  drawMineralAndFacilityTethers,
-  drawTacticalCoordinateAxes,
-  drawTacticalScaleRuler,
-  hitTestTacticalCorridor,
   landmarkStampPalette,
   resolveDeconflictedStampPosition,
 } from "./pixel_world_canvas_topology.js";
-import { isPixelWorldFacilityKind, pixelWorldSelectionMatches, pixelWorldReadableAgentLabel,
-  pixelWorldReadableLocationLabel,
-  pixelWorldReadableModuleLabel, } from "./pixel_world_identity.js";
+import { isPixelWorldFacilityKind, pixelWorldSelectionMatches, pixelWorldReadableModuleLabel } from "./pixel_world_identity.js";
 import {
   computeOffscreenTargetWayfinders,
-  drawOffscreenTargetWayfinders,
-  drawTacticalAgentUnit,
-  drawTacticalLocationHub,
   isLayerDimmedBySpotlight,
   resolveCanvasRightSafeLimit,
-  resolveLocationDepotRecord,
 } from "./pixel_world_tactical_units.js";
 
 export function clamp(value, min, max) {
@@ -229,7 +188,7 @@ export function drawAgentAssignmentTethers(context, renderState, width, height, 
   }
 }
 
-export function deriveLandmarkStamps(renderState) {
+function deriveLandmarkStamps(renderState) {
   const explicit = Array.isArray(renderState.settled_landmark_stamps) ? renderState.settled_landmark_stamps : [];
   if (explicit.length > 0) return explicit;
   const derived = [];

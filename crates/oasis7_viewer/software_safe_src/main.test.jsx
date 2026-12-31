@@ -1,14 +1,6 @@
-import { registerViewerLiveControlTests } from "./test_support/viewer_live_control_cases.jsx";
-import { bindLocalTestAgent, bindFirstSnapshotAgentForTest, bindUnboundLocalPlayerForTest } from "./test_support/viewer_player_auth_fixture.js";
+import { bindLocalTestAgent } from "./test_support/viewer_player_auth_fixture.js";
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildTaskGame076ScenarioSnapshot } from "./gameplay_attraction_scenario.js";
-import {
-  HOSTED_PUBLIC_JOIN_DEPLOYMENT_MODE,
-  LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
-} from "./software_safe_constants.js";
-import { buildAuthEnvelope } from "./viewer_auth_crypto.js";
-import { settleLocalTestAuthStartup } from "./viewer_test_startup.js";
+import { describe, expect, it, vi } from "vitest";
 vi.mock("./pixel_world_host.jsx", () => ({
   PixelWorldHost: (props) => (
     <div data-testid="pixel-world-host">
@@ -18,19 +10,10 @@ vi.mock("./pixel_world_host.jsx", () => ({
 }));
 import {
   HEAVY_UI_TEST_TIMEOUT_MS,
-  clearActiveCleanup,
-  createTestCrypto,
-  setActiveCleanup,
-  elementPrecedes,
   installMainTestLifecycleHooks,
-  installMockWebSocket,
   renderViewerApp,
-  renderViewerAppThroughAutoMount,
   sampleAgentClaimSnapshot,
-  sampleHostedPublicJoinAccess,
   sampleSnapshot,
-  setupConnectedSemanticCore,
-  viewerUrl,
 } from "./test_support/main_test_harness.jsx";
 installMainTestLifecycleHooks();
 

@@ -1,4 +1,4 @@
-export const CHRONICLE_ALLOWED_KEYS_V1 = ["schema_version", "world_epoch_label", "rules_version", "tick_range", "milestone_kind", "landmark_glyph_flags", "opt_in_display_tag", "receipt_commitment_prefix"];
+const CHRONICLE_ALLOWED_KEYS_V1 = ["schema_version", "world_epoch_label", "rules_version", "tick_range", "milestone_kind", "landmark_glyph_flags", "opt_in_display_tag", "receipt_commitment_prefix"];
 const CHRONICLE_FORBIDDEN_CANARIES_V1 = ["sk-", "bearer ", "private key", "session_token", "@"];
 const MAX_CHRONICLE_CARD_BYTES = 16_384;
 const escXml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);

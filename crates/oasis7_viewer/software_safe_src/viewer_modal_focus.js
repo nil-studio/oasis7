@@ -18,7 +18,7 @@ function isDisabledByFieldset(node) {
   return !firstLegend || !firstLegend.contains(node);
 }
 
-export function isGlobalViewerControl(target) {
+function isGlobalViewerControl(target) {
   return target instanceof Element && Boolean(target.closest("[data-viewer-global-control]"));
 }
 

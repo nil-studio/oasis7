@@ -34,11 +34,11 @@ const starterOcOnboardingState = {
 const [starterOcOnboardingRevision, setStarterOcOnboardingRevision] = createSignal(0);
 let starterOcBackgroundConfirmTimer = null;
 
-export function touchStarterOcOnboardingState() {
+function touchStarterOcOnboardingState() {
   setStarterOcOnboardingRevision((value) => value + 1);
 }
 
-export function cancelStarterOcBackgroundConfirmation() {
+function cancelStarterOcBackgroundConfirmation() {
   if (starterOcBackgroundConfirmTimer != null) {
     window.clearTimeout(starterOcBackgroundConfirmTimer);
     starterOcBackgroundConfirmTimer = null;
@@ -111,7 +111,7 @@ export function starterOcClaimPendingForCurrentAgent() {
   return Boolean(targetAgentId && targetAgentId === normalizedId(core.state.auth.boundAgentId));
 }
 
-export function starterOcOnboardingCompletedForCurrentAgent() {
+function starterOcOnboardingCompletedForCurrentAgent() {
   starterOcOnboardingRevision();
   const completedTargetAgentId = normalizedId(starterOcOnboardingState.completedTargetAgentId);
   return Boolean(

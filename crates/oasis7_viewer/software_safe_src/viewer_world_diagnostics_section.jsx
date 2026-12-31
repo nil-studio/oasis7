@@ -4,7 +4,7 @@ import { For, Show, createSignal } from "solid-js";
 import { localizeAssetPolicyToken } from "./viewer_interaction_advanced_panels.jsx";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
-import { EventCard, JsonBlock, MetricCard, PanelSection } from "./viewer_ui_cards.jsx";
+import { EventCard, JsonBlock, MetricCard } from "./viewer_ui_cards.jsx";
 import { HostedLoginForm } from "./viewer_hosted_login_gate.jsx";
 import {
   LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,

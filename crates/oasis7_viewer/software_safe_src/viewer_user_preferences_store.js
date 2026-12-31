@@ -2,7 +2,7 @@ import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/
 
 const CANONICAL_VIEWER_ENTRY_SEGMENTS = new Set(["/viewer.html", "/"]);
 
-export function resolveViewerPreferenceStorageSegment(windowRef) {
+function resolveViewerPreferenceStorageSegment(windowRef) {
   const pathname = windowRef?.location?.pathname || "/viewer.html";
   if (CANONICAL_VIEWER_ENTRY_SEGMENTS.has(pathname)) {
     return "viewer";

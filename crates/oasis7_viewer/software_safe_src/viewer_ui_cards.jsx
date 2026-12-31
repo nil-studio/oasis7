@@ -440,5 +440,4 @@ export {
   JsonBlock,
   MetricCard,
   PanelSection,
-  normalizedFeedbackStage,
 };

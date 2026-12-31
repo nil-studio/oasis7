@@ -1,4 +1,4 @@
-import { authConnectionGeneration, authCredentials, installSession, clearSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
+import { authConnectionGeneration, authCredentials, hasSigningIdentity, updateRegistrationGrant } from "./viewer_auth_session_module.js";
 export function createViewerHostedSessionRefreshModule({
   clone,
   ensureHostedAuthSigningKey,

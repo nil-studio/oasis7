@@ -60,7 +60,7 @@ function concatBytes(...parts) {
   return out;
 }
 
-export function cborEncode(value) {
+function cborEncode(value) {
   if (value === null) {
     return Uint8Array.of(0xf6);
   }

@@ -14,7 +14,6 @@ import { TargetListWindow } from "./target_list_window.jsx";
 import { EmptyEntityRecoveryCard, ViewerEntryMenu } from "./viewer_hosted_login_gate.jsx";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
 import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
-import { tr } from "./viewer_i18n.js";
 
 afterEach(() => {
   cleanup();

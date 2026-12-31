@@ -81,7 +81,7 @@ function worldPercentPoint(pos, worldBounds, fallbackX = 50, fallbackY = 50) {
   return { x: 8 + (clampRatio(pos.x_cm / Math.max(1, worldBounds.width_cm)) * 84), y: 10 + (clampRatio(pos.y_cm / Math.max(1, worldBounds.depth_cm)) * 78) };
 }
 const FALLBACK_ROUTE_HEIGHT_TO_WIDTH_RATIO = 9 / 16;
-export function routeStyle(link, worldBounds, index) {
+function routeStyle(link, worldBounds, index) {
   const fallbackFrom = { x: 14 + ((index % 5) * 15), y: 18 + (Math.floor(index / 5) * 14) };
   const fallbackTo = { x: fallbackFrom.x + 14, y: fallbackFrom.y + 8 };
   const from = worldPercentPoint(link.from, worldBounds, fallbackFrom.x, fallbackFrom.y);
@@ -92,11 +92,11 @@ export function routeStyle(link, worldBounds, index) {
   const angle = Math.atan2(scaledDeltaY, deltaX) * (180 / Math.PI);
   return { left: `${from.x.toFixed(1)}%`, top: `${from.y.toFixed(1)}%`, width: `${length.toFixed(1)}%`, opacity: `${0.32 + (clampRatio(link.emphasis ?? 0.72) * 0.38)}`, transform: `rotate(${angle.toFixed(1)}deg)`, "transform-origin": "0 50%" };
 }
-export function fragmentTerrainStyle(patch, worldBounds, index) {
+function fragmentTerrainStyle(patch, worldBounds, index) {
   const sizePx = Math.max(12, Math.min(48, safeNumber(patch.footprint_cm, 1) / 840));
   return { ...toWorldPercentStyle(patch.pos, worldBounds, { left: `${12 + ((index % 6) * 13)}%`, top: `${16 + (Math.floor(index / 6) * 13)}%` }), width: `${sizePx.toFixed(1)}px`, height: `${sizePx.toFixed(1)}px`, "background-color": colorToCss(patch.color), transform: "translate(-50%, -50%)" };
 }
-export function routeWaypointStyle(link, worldBounds, index, stop) {
+function routeWaypointStyle(link, worldBounds, index, stop) {
   const fallbackFrom = { x: 14 + ((index % 5) * 15), y: 18 + (Math.floor(index / 5) * 14) };
   const fallbackTo = { x: fallbackFrom.x + 14, y: fallbackFrom.y + 8 };
   const from = worldPercentPoint(link.from, worldBounds, fallbackFrom.x, fallbackFrom.y);
@@ -166,7 +166,7 @@ export function pixelWorldVisualState(renderState) {
   return { worldBounds: fieldValue(state, "world_bounds", "worldBounds", null), fragmentTerrain: arrayField(state, "fragment_terrain", "fragmentTerrain").map(normalizeVisualEntity), links: arrayField(state, "links", "links"), locations: arrayField(state, "locations", "locations").map(normalizeVisualEntity), agents: arrayField(state, "agents", "agents").map(normalizeVisualEntity), moduleVisualEntities: arrayField(state, "module_visual_entities", "moduleVisualEntities").map(normalizeVisualEntity), selection: fieldValue(state, "selection", "selection", null), goalHighlight: fieldValue(state, "goal_highlight", "goalHighlight", null), blockerHighlight: fieldValue(state, "blocker_highlight", "blockerHighlight", null), visualHotspots: arrayField(state, "visual_hotspots", "visualHotspots").map(normalizeVisualEntity), microDepotFacilities: arrayField(state, "micro_depot_facilities", "microDepotFacilities"), industryAggregates: arrayField(state, "industry_aggregates", "industryAggregates").map(normalizeVisualEntity), worldEvents: arrayField(state, "world_events", "worldEvents").map(normalizeVisualEntity), spatialCrises: arrayField(state, "spatial_crises", "spatialCrises").map(normalizeVisualEntity), siteBeacons: arrayField(state, "site_beacons", "siteBeacons").map(normalizeVisualEntity), commercialSurface: fieldValue(state, "commercial_surface", "commercialSurface", null) };
 }
 
-export function resolveColocatedClickTarget(clickedRef, candidates, currentSelection, options = false) {
+function resolveColocatedClickTarget(clickedRef, candidates, currentSelection, options = false) {
   if (!clickedRef?.kind || !clickedRef?.id || !Array.isArray(candidates) || candidates.length === 0) {
     return clickedRef;
   }

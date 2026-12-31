@@ -57,7 +57,7 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-export function formatWorldRouteDistanceKm(fromPos, toPos) {
+function formatWorldRouteDistanceKm(fromPos, toPos) {
   if (!fromPos || !toPos) return "";
   const dx = Number(toPos.x_cm) - Number(fromPos.x_cm);
   const dy = Number(toPos.y_cm) - Number(fromPos.y_cm);

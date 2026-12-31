@@ -1,6 +1,5 @@
 import { readExpandedCss } from "./test_support/read_expanded_css.js";
 import { fireEvent, screen, within } from "@solidjs/testing-library";
-import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./pixel_world_host.jsx", () => ({ PixelWorldHost: () => <div data-testid="pixel-world-host" /> }));

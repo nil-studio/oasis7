@@ -21,7 +21,7 @@ function formatHotspotAxisDistance(cmValue) {
   return `${Math.round(meters)} m`;
 }
 
-export function formatHotspotSpatialCoordinates(pos) {
+function formatHotspotSpatialCoordinates(pos) {
   if (!pos || typeof pos !== "object") return "";
   const xDist = formatHotspotAxisDistance(pos.x_cm ?? pos.xCm);
   const yDist = formatHotspotAxisDistance(pos.y_cm ?? pos.yCm);

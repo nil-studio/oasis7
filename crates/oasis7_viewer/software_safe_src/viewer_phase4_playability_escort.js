@@ -2,11 +2,11 @@ import { normalizeIndustrialStarterProfile } from "./industrial_starter_outcome.
 import { createViewerUserPreferencesStore } from "./viewer_user_preferences_store.js";
 import { removeSafeStorageItem } from "./runtime_primitives/safe_storage_primitive.js";
 
-export const PHASE4_EXPERT_AUDIT_STORAGE_PREFIX = "oasis7.viewer.expert_full_audit";
-export const PHASE4_SOUND_CUES_STORAGE_PREFIX = "oasis7.viewer.sound_cues";
-export const MAX_AUDIO_CUES_PER_5S_WINDOW = 2;
-export const AUDIO_RATE_LIMIT_WINDOW_MS = 5000;
-export const DEFAULT_CUE_VOLUME_PCT = 25;
+const PHASE4_EXPERT_AUDIT_STORAGE_PREFIX = "oasis7.viewer.expert_full_audit";
+const PHASE4_SOUND_CUES_STORAGE_PREFIX = "oasis7.viewer.sound_cues";
+const MAX_AUDIO_CUES_PER_5S_WINDOW = 2;
+const AUDIO_RATE_LIMIT_WINDOW_MS = 5000;
+const DEFAULT_CUE_VOLUME_PCT = 25;
 
 const KNOWN_ACTIVE_DEPOT_STATUSES = new Set(["active", "healthy", "nominal", "online", "ready"]);
 const KNOWN_DEGRADED_DEPOT_STATUSES = new Set(["degraded", "offline", "retired", "disabled", "stalled"]);
@@ -152,7 +152,7 @@ export function resolveC10DelegationBridgeModel({ firstProductSettled = false, d
   };
 }
 
-export const PHASE4_MIDGAME_HELP_UNITS = Object.freeze({
+const PHASE4_MIDGAME_HELP_UNITS = Object.freeze({
   H07: Object.freeze({
     id: "inline-help-h07-lossy-posture",
     zh: Object.freeze({
@@ -467,7 +467,7 @@ export function drawUnknownMicroDepotGlyph(context, pt, isHighlighted = false) {
   return true;
 }
 
-export function resolveActiveStandingPolicyRelayEdges(source) {
+function resolveActiveStandingPolicyRelayEdges(source) {
   const list = Array.isArray(source?.standing_policy_relay_edges)
     ? source.standing_policy_relay_edges
     : (Array.isArray(source?.standingPolicyRelayEdges)

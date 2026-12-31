@@ -2,7 +2,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { pixelWorldSelectionMatches } from './pixel_world_identity.js';
 import { worldViewAggregatePosition, worldViewPosition, worldViewRelations } from './pixel_world_world_view.js';
 
-export function formatMetricCoordinateCm(rawCm) {
+function formatMetricCoordinateCm(rawCm) {
   const numeric = Number(rawCm);
   if (!Number.isFinite(numeric)) {
     return null;

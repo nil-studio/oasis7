@@ -1,5 +1,4 @@
 import { readExpandedCss } from "./test_support/read_expanded_css.js";
-import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
 describe("Viewer warning feedback styling", () => {

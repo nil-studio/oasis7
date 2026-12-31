@@ -11,16 +11,16 @@ export const AGENT_INTENT_STATUSES = [
 ];
 
 export const AGENT_ACTIVITY_STATUSES = ["idle", "executing", "blocked", "waiting", "unavailable", "missing"];
-export const AGENT_INTENT_FRESHNESS = ["current", "stale", "conflict", "reconnecting"];
-export const AGENT_INTENT_CONTROL_STATES = ["controllable", "control_lost", "read_only", "unauthorized"];
-export const AGENT_INTENT_RECEIPT_STATES = ["valid", "missing"];
-export const AGENT_INTENT_VARIANTS = ["normal", "duplicate", "replacement"];
+const AGENT_INTENT_FRESHNESS = ["current", "stale", "conflict", "reconnecting"];
+const AGENT_INTENT_CONTROL_STATES = ["controllable", "control_lost", "read_only", "unauthorized"];
+const AGENT_INTENT_RECEIPT_STATES = ["valid", "missing"];
+const AGENT_INTENT_VARIANTS = ["normal", "duplicate", "replacement"];
 
 function oneOf(value, choices, fallback) {
   return choices.includes(value) ? value : fallback;
 }
 
-export function buildAgentIntentFixtureState(search = window.location.search || "") {
+function buildAgentIntentFixtureState(search = window.location.search || "") {
   const params = new URLSearchParams(search);
   const value = (name, fallback) => String(params.get(name) || fallback).trim().toLowerCase();
   const status = oneOf(value("intent_status", "accepted"), [...AGENT_INTENT_STATUSES, "missing"], "accepted");

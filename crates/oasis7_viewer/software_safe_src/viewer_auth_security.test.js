@@ -1,5 +1,5 @@
 import { createMutable } from "solid-js/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { generateEphemeralEd25519Keypair, importSigningIdentity } from "./viewer_auth_crypto.js";
 import { installSession, clearSession, authCredentials, hasSigningIdentity } from "./viewer_auth_session_module.js";
