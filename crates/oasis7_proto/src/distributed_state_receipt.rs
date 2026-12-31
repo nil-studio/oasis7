@@ -300,6 +300,11 @@ fn require_non_empty(field: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         return Err(format!("{field} must not be empty"));
     }
+    if value.trim() != value || value.chars().any(char::is_control) {
+        return Err(format!(
+            "{field} must not contain leading/trailing whitespace or control characters"
+        ));
+    }
     Ok(())
 }
 
@@ -801,5 +806,26 @@ mod tests {
             err.contains("receipt proof does not support absence status"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn world_state_receipt_proof_v1_rejects_surrounding_whitespace_and_control_chars() {
+        for bad_id in [" r1", "r1 ", "r1\n", "r1\0"] {
+            let mut proof = sample_resource_state_proof();
+            if let WorldStateReceiptProofSubjectV1::ResourceState {
+                ref mut resource_id,
+                ..
+            } = proof.subject
+            {
+                *resource_id = bad_id.to_string();
+            }
+            let err = proof
+                .validate_contract()
+                .expect_err("non-canonical resource_id must be rejected");
+            assert_eq!(
+                err,
+                "resource_id must not contain leading/trailing whitespace or control characters"
+            );
+        }
     }
 }

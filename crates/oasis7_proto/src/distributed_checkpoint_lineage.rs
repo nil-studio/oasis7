@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 pub const CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1: u16 = 1;
@@ -135,10 +135,12 @@ pub fn checkpoint_lineage_descriptor_digest(
     manifest_size: u64,
     blobs: &[(String, u64)],
 ) -> Result<String, String> {
-    if blobs
-        .iter()
-        .any(|(hash, size)| hash.trim().is_empty() || *size == 0)
-    {
+    if blobs.iter().any(|(hash, size)| {
+        hash.trim().is_empty()
+            || hash.trim() != hash
+            || hash.chars().any(char::is_control)
+            || *size == 0
+    }) {
         return Err("checkpoint descriptor blob hash/size is invalid".to_string());
     }
     let bytes = serde_cbor::to_vec(&(
@@ -280,7 +282,7 @@ impl CheckpointLineageEnvelopeV1 {
                 ));
             }
             verifying_key
-                .verify(payload.as_slice(), &signature)
+                .verify_strict(payload.as_slice(), &signature)
                 .map_err(|err| {
                     format!(
                         "verify checkpoint lineage vote {}: {err}",
@@ -350,6 +352,11 @@ impl CheckpointLineageEnvelopeV1 {
 fn require_non_empty(field: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         return Err(format!("{field} must not be empty"));
+    }
+    if value.trim() != value || value.chars().any(char::is_control) {
+        return Err(format!(
+            "{field} must not contain leading/trailing whitespace or control characters"
+        ));
     }
     Ok(())
 }
@@ -491,5 +498,126 @@ mod tests {
             .verify_votes(&validators)
             .expect_err("weak validator public key must fail closed");
         assert_eq!(err, "checkpoint lineage signer val-weak public key is weak");
+    }
+
+    #[test]
+    fn verify_votes_enforces_strict_signature_verification() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let signing_key = SigningKey::from_bytes(&[7_u8; 32]);
+        let public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let mut envelope = CheckpointLineageEnvelopeV1 {
+            schema_version: CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1,
+            claim_boundary: CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1.to_string(),
+            world_id: "world".to_string(),
+            checkpoint: CheckpointLineageCheckpointV1 {
+                height: 2,
+                block_hash: "c-block".to_string(),
+                state_root: "c-state".to_string(),
+                execution_block_hash: "c-execution".to_string(),
+                execution_state_root: "c-execution-state".to_string(),
+                descriptor_digest: "descriptor".to_string(),
+                manifest_size: 3,
+            },
+            head: CheckpointLineageHeadV1 {
+                height: 4,
+                block_hash: "h-block".to_string(),
+                state_root: "h-state".to_string(),
+                execution_block_hash: "h-execution".to_string(),
+                execution_state_root: "h-execution-state".to_string(),
+            },
+            validator_set_hash: "set".to_string(),
+            total_stake: 100,
+            required_stake: 67,
+            round_id: "round".to_string(),
+            votes: vec![],
+        };
+        let payload =
+            checkpoint_lineage_vote_signing_payload(&envelope).expect("vote signing payload");
+        let evidence_hash = blake3::hash(payload.as_slice()).to_hex().to_string();
+        let valid_sig = signing_key.sign(payload.as_slice());
+        envelope.votes.push(CheckpointLineageVoteV1 {
+            validator_id: "val-1".to_string(),
+            signature_scheme: "ed25519".to_string(),
+            signature_evidence_hash: evidence_hash,
+            signature_hex: hex::encode(valid_sig.to_bytes()),
+        });
+        let validators = vec![CheckpointLineageValidatorV1 {
+            validator_id: "val-1".to_string(),
+            stake_weight: 100,
+            public_key_hex,
+        }];
+        envelope
+            .verify_votes(&validators)
+            .expect("canonical Ed25519 vote signature must pass strict verification");
+
+        let mut bad_sig = valid_sig.to_bytes();
+        bad_sig[..32].fill(0);
+        bad_sig[0] = 1;
+        envelope.votes[0].signature_hex = hex::encode(bad_sig);
+        let err = envelope
+            .verify_votes(&validators)
+            .expect_err("small-order R vote signature must fail strict verification");
+        assert!(
+            err.starts_with("verify checkpoint lineage vote val-1: "),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_contract_and_descriptor_digest_reject_non_canonical_strings() {
+        for bad_world in [" world ", "world\n", "world\0"] {
+            let envelope = CheckpointLineageEnvelopeV1 {
+                schema_version: CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1,
+                claim_boundary: CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1.to_string(),
+                world_id: bad_world.to_string(),
+                checkpoint: CheckpointLineageCheckpointV1 {
+                    height: 2,
+                    block_hash: "c-block".to_string(),
+                    state_root: "c-state".to_string(),
+                    execution_block_hash: "c-execution".to_string(),
+                    execution_state_root: "c-execution-state".to_string(),
+                    descriptor_digest: "descriptor".to_string(),
+                    manifest_size: 3,
+                },
+                head: CheckpointLineageHeadV1 {
+                    height: 4,
+                    block_hash: "h-block".to_string(),
+                    state_root: "h-state".to_string(),
+                    execution_block_hash: "h-execution".to_string(),
+                    execution_state_root: "h-execution-state".to_string(),
+                },
+                validator_set_hash: "set".to_string(),
+                total_stake: 100,
+                required_stake: 67,
+                round_id: "round".to_string(),
+                votes: vec![CheckpointLineageVoteV1 {
+                    validator_id: "v".to_string(),
+                    signature_scheme: "ed25519".to_string(),
+                    signature_evidence_hash: "11".repeat(32),
+                    signature_hex: "22".repeat(64),
+                }],
+            };
+            assert_eq!(
+                envelope.validate_contract().unwrap_err(),
+                "world_id must not contain leading/trailing whitespace or control characters"
+            );
+        }
+
+        for bad_blob_hash in [" blob-1 ", "blob\0id", "blob\n1"] {
+            let blobs = vec![(bad_blob_hash.to_string(), 64_u64)];
+            let err = checkpoint_lineage_descriptor_digest(
+                "world",
+                2,
+                "c-block",
+                "c-exec",
+                "c-state",
+                "manifest-1",
+                32,
+                blobs.as_slice(),
+            )
+            .expect_err("non-canonical blob hash must be rejected");
+            assert_eq!(err, "checkpoint descriptor blob hash/size is invalid");
+        }
     }
 }
