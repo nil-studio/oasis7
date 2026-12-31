@@ -1,105 +1,53 @@
 use std::fs;
-use std::sync::Arc;
 
+use crate::error::WorldError;
+use crate::test_support::{
+    DeadLetterReplayTestHarness, new_store_backed_coordinator, temp_membership_dir,
+};
 use crate::{
-    FileMembershipRevocationDeadLetterReplayPolicyStore,
-    InMemoryMembershipRevocationAlertDeadLetterStore,
-    InMemoryMembershipRevocationAlertRecoveryStore,
-    InMemoryMembershipRevocationCoordinatorStateStore,
-    InMemoryMembershipRevocationDeadLetterReplayPolicyStore,
-    InMemoryMembershipRevocationDeadLetterReplayStateStore,
-    MembershipRevocationAlertDeadLetterReason, MembershipRevocationAlertDeadLetterStore,
-    MembershipRevocationAlertDeliveryMetrics, MembershipRevocationCoordinatorStateStore,
-    MembershipRevocationDeadLetterReplayPolicy, MembershipRevocationDeadLetterReplayPolicyState,
+    FileMembershipRevocationDeadLetterReplayPolicyStore, MembershipRevocationAlertDeadLetterReason,
+    MembershipRevocationAlertDeliveryMetrics, MembershipRevocationDeadLetterReplayPolicy,
+    MembershipRevocationDeadLetterReplayPolicyState,
     MembershipRevocationDeadLetterReplayPolicyStore,
     MembershipRevocationDeadLetterReplayRollbackGuard,
-    StoreBackedMembershipRevocationScheduleCoordinator, error::WorldError,
 };
 
-use crate::test_support::sample_client;
-
-use crate::test_support::temp_membership_dir;
-
-use crate::test_support::sample_dead_letter;
-
-#[test]
-fn replay_policy_store_file_round_trip() {
-    let root = temp_membership_dir("dead-letter-replay-policy-store");
-    fs::create_dir_all(&root).expect("create temp dir");
-    let store = FileMembershipRevocationDeadLetterReplayPolicyStore::new(&root)
-        .expect("create replay policy store");
-
-    let state = MembershipRevocationDeadLetterReplayPolicyState {
+fn policy_state(
+    active: (usize, usize),
+    stable: (usize, usize),
+    last_rollback_at_ms: Option<i64>,
+) -> MembershipRevocationDeadLetterReplayPolicyState {
+    MembershipRevocationDeadLetterReplayPolicyState {
         active_policy: MembershipRevocationDeadLetterReplayPolicy {
-            max_replay_per_run: 6,
-            max_retry_limit_exceeded_streak: 2,
+            max_replay_per_run: active.0,
+            max_retry_limit_exceeded_streak: active.1,
         },
         last_stable_policy: MembershipRevocationDeadLetterReplayPolicy {
-            max_replay_per_run: 4,
-            max_retry_limit_exceeded_streak: 3,
+            max_replay_per_run: stable.0,
+            max_retry_limit_exceeded_streak: stable.1,
         },
-        last_policy_update_at_ms: Some(1_200),
-        last_stable_at_ms: Some(1_000),
-        last_rollback_at_ms: Some(1_100),
-    };
-    store
-        .save_policy_state("w1", "node-a", &state)
-        .expect("save policy state");
-
-    let loaded = store
-        .load_policy_state("w1", "node-a")
-        .expect("load policy state");
-    assert_eq!(loaded, state);
-
-    let _ = fs::remove_dir_all(root);
+        last_policy_update_at_ms: Some(1000),
+        last_stable_at_ms: Some(900),
+        last_rollback_at_ms,
+    }
 }
 
-#[test]
-fn recommend_with_persistence_promotes_stable_policy_when_healthy() {
-    let client = sample_client();
-    let replay_state_store = InMemoryMembershipRevocationDeadLetterReplayStateStore::new();
-    let replay_policy_store = InMemoryMembershipRevocationDeadLetterReplayPolicyStore::new();
-    let recovery_store = InMemoryMembershipRevocationAlertRecoveryStore::new();
-    let dead_letter_store = InMemoryMembershipRevocationAlertDeadLetterStore::new();
-
-    dead_letter_store
-        .append_delivery_metrics(
-            "w1",
-            "node-a",
-            1000,
-            &MembershipRevocationAlertDeliveryMetrics {
-                attempted: 6,
-                succeeded: 6,
-                failed: 0,
-                deferred: 0,
-                buffered: 0,
-                dropped_capacity: 0,
-                dropped_retry_limit: 0,
-                dead_lettered: 0,
-            },
-        )
-        .expect("append healthy metrics");
-
-    let fallback_policy = MembershipRevocationDeadLetterReplayPolicy {
-        max_replay_per_run: 4,
-        max_retry_limit_exceeded_streak: 3,
-    };
-    let rollback_guard = MembershipRevocationDeadLetterReplayRollbackGuard {
-        min_attempted: 4,
-        failure_ratio_per_mille: 500,
-        dead_letter_ratio_per_mille: 500,
-        rollback_cooldown_ms: 200,
-    };
-    let (recommended, rolled_back) = client
+fn recommend_persisted(
+    h: &DeadLetterReplayTestHarness,
+    now_ms: i64,
+    fallback: &MembershipRevocationDeadLetterReplayPolicy,
+    guard: &MembershipRevocationDeadLetterReplayRollbackGuard,
+) -> Result<(MembershipRevocationDeadLetterReplayPolicy, bool), WorldError> {
+    h.client
         .recommend_revocation_dead_letter_replay_policy_with_persistence_and_rollback_guard(
             "w1",
             "node-a",
-            1500,
-            &fallback_policy,
-            &replay_state_store,
-            &replay_policy_store,
-            &recovery_store,
-            &dead_letter_store,
+            now_ms,
+            fallback,
+            &h.replay_state_store,
+            &h.replay_policy_store,
+            &h.recovery_store,
+            &h.dead_letter_store,
             8,
             1,
             16,
@@ -107,13 +55,59 @@ fn recommend_with_persistence_promotes_stable_policy_when_healthy() {
             100,
             3,
             2,
-            &rollback_guard,
+            guard,
         )
-        .expect("recommend persisted policy");
+}
 
+#[test]
+fn replay_policy_store_file_round_trip() {
+    let root = temp_membership_dir("dead-letter-replay-policy-store");
+    fs::create_dir_all(&root).expect("create temp dir");
+    let store = FileMembershipRevocationDeadLetterReplayPolicyStore::new(&root)
+        .expect("create replay policy store");
+    let mut state = policy_state((6, 2), (4, 3), Some(1_100));
+    state.last_policy_update_at_ms = Some(1_200);
+    state.last_stable_at_ms = Some(1_000);
+    store
+        .save_policy_state("w1", "node-a", &state)
+        .expect("save policy state");
+    assert_eq!(
+        store
+            .load_policy_state("w1", "node-a")
+            .expect("load policy state"),
+        state
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn recommend_with_persistence_promotes_stable_policy_when_healthy() {
+    let h = DeadLetterReplayTestHarness::new();
+    h.append_metrics(
+        "node-a",
+        1000,
+        MembershipRevocationAlertDeliveryMetrics {
+            attempted: 6,
+            succeeded: 6,
+            ..Default::default()
+        },
+    );
+    let fallback = MembershipRevocationDeadLetterReplayPolicy {
+        max_replay_per_run: 4,
+        max_retry_limit_exceeded_streak: 3,
+    };
+    let guard = MembershipRevocationDeadLetterReplayRollbackGuard {
+        min_attempted: 4,
+        failure_ratio_per_mille: 500,
+        dead_letter_ratio_per_mille: 500,
+        rollback_cooldown_ms: 200,
+    };
+    let (recommended, rolled_back) =
+        recommend_persisted(&h, 1500, &fallback, &guard).expect("recommend persisted policy");
     assert!(!rolled_back);
     assert_eq!(recommended.max_replay_per_run, 3);
-    let stored = replay_policy_store
+    let stored = h
+        .replay_policy_store
         .load_policy_state("w1", "node-a")
         .expect("load persisted policy state");
     assert_eq!(stored.active_policy, recommended);
@@ -124,90 +118,45 @@ fn recommend_with_persistence_promotes_stable_policy_when_healthy() {
 
 #[test]
 fn recommend_with_persistence_rolls_back_when_metrics_unhealthy() {
-    let client = sample_client();
-    let replay_state_store = InMemoryMembershipRevocationDeadLetterReplayStateStore::new();
-    let replay_policy_store = InMemoryMembershipRevocationDeadLetterReplayPolicyStore::new();
-    let recovery_store = InMemoryMembershipRevocationAlertRecoveryStore::new();
-    let dead_letter_store = InMemoryMembershipRevocationAlertDeadLetterStore::new();
-
-    replay_policy_store
-        .save_policy_state(
-            "w1",
-            "node-a",
-            &MembershipRevocationDeadLetterReplayPolicyState {
-                active_policy: MembershipRevocationDeadLetterReplayPolicy {
-                    max_replay_per_run: 9,
-                    max_retry_limit_exceeded_streak: 1,
-                },
-                last_stable_policy: MembershipRevocationDeadLetterReplayPolicy {
-                    max_replay_per_run: 3,
-                    max_retry_limit_exceeded_streak: 3,
-                },
-                last_policy_update_at_ms: Some(1000),
-                last_stable_at_ms: Some(900),
-                last_rollback_at_ms: None,
-            },
-        )
+    let h = DeadLetterReplayTestHarness::new();
+    h.replay_policy_store
+        .save_policy_state("w1", "node-a", &policy_state((9, 1), (3, 3), None))
         .expect("seed policy state");
-
-    dead_letter_store
-        .append_delivery_metrics(
-            "w1",
-            "node-a",
-            1200,
-            &MembershipRevocationAlertDeliveryMetrics {
-                attempted: 12,
-                succeeded: 1,
-                failed: 8,
-                deferred: 0,
-                buffered: 0,
-                dropped_capacity: 1,
-                dropped_retry_limit: 1,
-                dead_lettered: 2,
-            },
-        )
-        .expect("append unhealthy metrics");
-
-    let rollback_guard = MembershipRevocationDeadLetterReplayRollbackGuard {
+    h.append_metrics(
+        "node-a",
+        1200,
+        MembershipRevocationAlertDeliveryMetrics {
+            attempted: 12,
+            succeeded: 1,
+            failed: 8,
+            dropped_capacity: 1,
+            dropped_retry_limit: 1,
+            dead_lettered: 2,
+            ..Default::default()
+        },
+    );
+    let guard = MembershipRevocationDeadLetterReplayRollbackGuard {
         min_attempted: 8,
         failure_ratio_per_mille: 500,
         dead_letter_ratio_per_mille: 120,
         rollback_cooldown_ms: 100,
     };
-    let fallback_policy = MembershipRevocationDeadLetterReplayPolicy {
+    let fallback = MembershipRevocationDeadLetterReplayPolicy {
         max_replay_per_run: 4,
         max_retry_limit_exceeded_streak: 3,
     };
-    let (recommended, rolled_back) = client
-        .recommend_revocation_dead_letter_replay_policy_with_persistence_and_rollback_guard(
-            "w1",
-            "node-a",
-            1300,
-            &fallback_policy,
-            &replay_state_store,
-            &replay_policy_store,
-            &recovery_store,
-            &dead_letter_store,
-            8,
-            1,
-            16,
-            8,
-            100,
-            3,
-            2,
-            &rollback_guard,
-        )
-        .expect("recommend persisted policy");
-
+    let (recommended, rolled_back) =
+        recommend_persisted(&h, 1300, &fallback, &guard).expect("recommend persisted policy");
     assert!(rolled_back);
     assert_eq!(
         recommended,
         MembershipRevocationDeadLetterReplayPolicy {
             max_replay_per_run: 3,
-            max_retry_limit_exceeded_streak: 3
+            max_retry_limit_exceeded_streak: 3,
         }
     );
-    let state = replay_policy_store
+    let state = h
+        .replay_policy_store
         .load_policy_state("w1", "node-a")
         .expect("load policy state after rollback");
     assert_eq!(state.active_policy, recommended);
@@ -216,174 +165,100 @@ fn recommend_with_persistence_rolls_back_when_metrics_unhealthy() {
 
 #[test]
 fn recommend_with_persistence_rejects_rollback_cooldown_overflow_without_partial_update() {
-    let client = sample_client();
-    let replay_state_store = InMemoryMembershipRevocationDeadLetterReplayStateStore::new();
-    let replay_policy_store = InMemoryMembershipRevocationDeadLetterReplayPolicyStore::new();
-    let recovery_store = InMemoryMembershipRevocationAlertRecoveryStore::new();
-    let dead_letter_store = InMemoryMembershipRevocationAlertDeadLetterStore::new();
-
-    let seeded_state = MembershipRevocationDeadLetterReplayPolicyState {
-        active_policy: MembershipRevocationDeadLetterReplayPolicy {
-            max_replay_per_run: 9,
-            max_retry_limit_exceeded_streak: 1,
-        },
-        last_stable_policy: MembershipRevocationDeadLetterReplayPolicy {
-            max_replay_per_run: 3,
-            max_retry_limit_exceeded_streak: 3,
-        },
-        last_policy_update_at_ms: Some(1000),
-        last_stable_at_ms: Some(900),
-        last_rollback_at_ms: Some(i64::MIN),
-    };
-    replay_policy_store
+    let h = DeadLetterReplayTestHarness::new();
+    let seeded_state = policy_state((9, 1), (3, 3), Some(i64::MIN));
+    h.replay_policy_store
         .save_policy_state("w1", "node-a", &seeded_state)
         .expect("seed policy state");
-
-    dead_letter_store
-        .append_delivery_metrics(
-            "w1",
-            "node-a",
-            1200,
-            &MembershipRevocationAlertDeliveryMetrics {
-                attempted: 12,
-                succeeded: 1,
-                failed: 8,
-                deferred: 0,
-                buffered: 0,
-                dropped_capacity: 1,
-                dropped_retry_limit: 1,
-                dead_lettered: 2,
-            },
-        )
-        .expect("append unhealthy metrics");
-
-    let rollback_guard = MembershipRevocationDeadLetterReplayRollbackGuard {
+    h.append_metrics(
+        "node-a",
+        1200,
+        MembershipRevocationAlertDeliveryMetrics {
+            attempted: 12,
+            succeeded: 1,
+            failed: 8,
+            dropped_capacity: 1,
+            dropped_retry_limit: 1,
+            dead_lettered: 2,
+            ..Default::default()
+        },
+    );
+    let guard = MembershipRevocationDeadLetterReplayRollbackGuard {
         min_attempted: 8,
         failure_ratio_per_mille: 500,
         dead_letter_ratio_per_mille: 120,
         rollback_cooldown_ms: 100,
     };
-    let fallback_policy = MembershipRevocationDeadLetterReplayPolicy {
+    let fallback = MembershipRevocationDeadLetterReplayPolicy {
         max_replay_per_run: 4,
         max_retry_limit_exceeded_streak: 3,
     };
-    let error = client
-        .recommend_revocation_dead_letter_replay_policy_with_persistence_and_rollback_guard(
-            "w1",
-            "node-a",
-            1300,
-            &fallback_policy,
-            &replay_state_store,
-            &replay_policy_store,
-            &recovery_store,
-            &dead_letter_store,
-            8,
-            1,
-            16,
-            8,
-            100,
-            3,
-            2,
-            &rollback_guard,
-        )
+    let error = recommend_persisted(&h, 1300, &fallback, &guard)
         .expect_err("rollback cooldown overflow should fail");
-    let reason = match error {
-        WorldError::DistributedValidationFailed { reason } => reason,
-        other => panic!("unexpected error: {other:?}"),
+    let WorldError::DistributedValidationFailed { reason } = error else {
+        panic!("unexpected error: {error:?}");
     };
     assert!(
         reason.contains("rollback cooldown elapsed overflow"),
         "unexpected error: {reason}"
     );
-
-    let state = replay_policy_store
-        .load_policy_state("w1", "node-a")
-        .expect("load policy state after overflow");
-    assert_eq!(state, seeded_state);
+    assert_eq!(
+        h.replay_policy_store
+            .load_policy_state("w1", "node-a")
+            .expect("load policy state after overflow"),
+        seeded_state
+    );
 }
 
 #[test]
 fn run_coordinated_replay_with_persisted_guarded_policy_reports_rollback() {
-    let client = sample_client();
-    let replay_state_store = InMemoryMembershipRevocationDeadLetterReplayStateStore::new();
-    let replay_policy_store = InMemoryMembershipRevocationDeadLetterReplayPolicyStore::new();
-    let recovery_store = InMemoryMembershipRevocationAlertRecoveryStore::new();
-    let dead_letter_store = InMemoryMembershipRevocationAlertDeadLetterStore::new();
-    let coordinator_store: Arc<dyn MembershipRevocationCoordinatorStateStore + Send + Sync> =
-        Arc::new(InMemoryMembershipRevocationCoordinatorStateStore::new());
-    let coordinator = StoreBackedMembershipRevocationScheduleCoordinator::new(coordinator_store);
-
-    replay_policy_store
-        .save_policy_state(
-            "w1",
-            "node-target",
-            &MembershipRevocationDeadLetterReplayPolicyState {
-                active_policy: MembershipRevocationDeadLetterReplayPolicy {
-                    max_replay_per_run: 6,
-                    max_retry_limit_exceeded_streak: 1,
-                },
-                last_stable_policy: MembershipRevocationDeadLetterReplayPolicy {
-                    max_replay_per_run: 2,
-                    max_retry_limit_exceeded_streak: 3,
-                },
-                last_policy_update_at_ms: Some(1000),
-                last_stable_at_ms: Some(900),
-                last_rollback_at_ms: None,
-            },
-        )
+    let h = DeadLetterReplayTestHarness::new();
+    let (_, coordinator) = new_store_backed_coordinator();
+    h.replay_policy_store
+        .save_policy_state("w1", "node-target", &policy_state((6, 1), (2, 3), None))
         .expect("seed policy state");
-
-    dead_letter_store
-        .append_delivery_metrics(
-            "w1",
-            "node-target",
-            2000,
-            &MembershipRevocationAlertDeliveryMetrics {
-                attempted: 10,
-                succeeded: 2,
-                failed: 6,
-                deferred: 0,
-                buffered: 0,
-                dropped_capacity: 1,
-                dropped_retry_limit: 0,
-                dead_lettered: 2,
-            },
-        )
-        .expect("append unhealthy metrics");
-    for offset in 0..4 {
-        dead_letter_store
-            .append(&sample_dead_letter(
-                "w1",
-                "node-target",
-                3000 + offset,
-                1,
-                MembershipRevocationAlertDeadLetterReason::RetryLimitExceeded,
-            ))
-            .expect("append dead-letter");
-    }
-
-    let fallback_policy = MembershipRevocationDeadLetterReplayPolicy {
+    h.append_metrics(
+        "node-target",
+        2000,
+        MembershipRevocationAlertDeliveryMetrics {
+            attempted: 10,
+            succeeded: 2,
+            failed: 6,
+            dropped_capacity: 1,
+            dead_lettered: 2,
+            ..Default::default()
+        },
+    );
+    h.append_dead_letters(
+        "node-target",
+        3000,
+        4,
+        1,
+        MembershipRevocationAlertDeadLetterReason::RetryLimitExceeded,
+    );
+    let fallback = MembershipRevocationDeadLetterReplayPolicy {
         max_replay_per_run: 4,
         max_retry_limit_exceeded_streak: 3,
     };
-    let rollback_guard = MembershipRevocationDeadLetterReplayRollbackGuard {
+    let guard = MembershipRevocationDeadLetterReplayRollbackGuard {
         min_attempted: 8,
         failure_ratio_per_mille: 500,
         dead_letter_ratio_per_mille: 150,
         rollback_cooldown_ms: 100,
     };
-    let (replayed, policy, rolled_back) = client
+    let (replayed, policy, rolled_back) = h
+        .client
         .run_revocation_dead_letter_replay_schedule_coordinated_with_state_store_and_persisted_guarded_policy(
             "w1",
             "node-target",
             "node-runner",
             2100,
             50,
-            &fallback_policy,
-            &replay_state_store,
-            &replay_policy_store,
-            &recovery_store,
-            &dead_letter_store,
+            &fallback,
+            &h.replay_state_store,
+            &h.replay_policy_store,
+            &h.recovery_store,
+            &h.dead_letter_store,
             &coordinator,
             500,
             8,
@@ -393,10 +268,9 @@ fn run_coordinated_replay_with_persisted_guarded_policy_reports_rollback() {
             100,
             3,
             2,
-            &rollback_guard,
+            &guard,
         )
         .expect("run persisted guarded replay");
-
     assert!(rolled_back);
     assert_eq!(policy.max_replay_per_run, 2);
     assert_eq!(replayed, 2);
@@ -404,40 +278,20 @@ fn run_coordinated_replay_with_persisted_guarded_policy_reports_rollback() {
 
 #[test]
 fn recommend_with_persistence_rejects_invalid_rollback_guard() {
-    let client = sample_client();
-    let replay_state_store = InMemoryMembershipRevocationDeadLetterReplayStateStore::new();
-    let replay_policy_store = InMemoryMembershipRevocationDeadLetterReplayPolicyStore::new();
-    let recovery_store = InMemoryMembershipRevocationAlertRecoveryStore::new();
-    let dead_letter_store = InMemoryMembershipRevocationAlertDeadLetterStore::new();
-    let fallback_policy = MembershipRevocationDeadLetterReplayPolicy::default();
+    let h = DeadLetterReplayTestHarness::new();
     let invalid_guard = MembershipRevocationDeadLetterReplayRollbackGuard {
         min_attempted: 0,
         ..Default::default()
     };
-
-    let error = client
-        .recommend_revocation_dead_letter_replay_policy_with_persistence_and_rollback_guard(
-            "w1",
-            "node-a",
-            1000,
-            &fallback_policy,
-            &replay_state_store,
-            &replay_policy_store,
-            &recovery_store,
-            &dead_letter_store,
-            8,
-            1,
-            16,
-            8,
-            100,
-            3,
-            2,
-            &invalid_guard,
-        )
-        .expect_err("invalid rollback guard should fail");
-    let reason = match error {
-        WorldError::DistributedValidationFailed { reason } => reason,
-        other => panic!("unexpected error: {other:?}"),
+    let error = recommend_persisted(
+        &h,
+        1000,
+        &MembershipRevocationDeadLetterReplayPolicy::default(),
+        &invalid_guard,
+    )
+    .expect_err("invalid rollback guard should fail");
+    let WorldError::DistributedValidationFailed { reason } = error else {
+        panic!("unexpected error: {error:?}");
     };
     assert!(reason.contains("min_attempted"));
 }
