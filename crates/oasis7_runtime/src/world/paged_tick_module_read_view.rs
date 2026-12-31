@@ -172,6 +172,9 @@ impl<'a> ModuleReadView<'a> {
             origin: Origin::Latest(rows),
         }
     }
+    pub(in crate::world) fn has_base(self, world: &World) -> bool {
+        std::ptr::eq(self.world(), world)
+    }
     fn world(self) -> &'a World {
         match self.origin {
             Origin::Base(world) => world,
