@@ -652,6 +652,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/trade_task_threat.rs"]
+    mod trade_task_threat;
+    register(trade_task_threat::cases());
     register(json!([
         ["emergency.minimum_service", {
             "action": {
