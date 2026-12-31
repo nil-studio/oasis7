@@ -394,4 +394,106 @@ describe("account recovery before explicit world entry", () => {
     expect(join).not.toHaveBeenCalled();
     form.dispose();
   });
+  it("keeps anonymous visitors in anonymous phase without expired copy across initial and repeated 401 /session checks even when session_cookie_present is omitted", async () => {
+    const root = document.createElement("div");
+    const states = [];
+    const invalidated = vi.fn();
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith("/capabilities")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ api_version: 2, ok: true, csrf_token: "anon-csrf", registration_enabled: true, passkey: { available: true } }),
+        };
+      }
+      if (url.endsWith("/session")) {
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ api_version: 2, ok: false, error_code: "session_expired" }),
+        };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const form = mountPasskeyAccount(root, {
+      client: createPasskeyAccountClient({ fetch }),
+      onAccountState: (next) => states.push(next),
+      onSessionInvalidated: invalidated,
+    });
+    expect(states[0]).toEqual({ signedIn: false, phase: "probing" });
+    await vi.waitFor(() => {
+      const createBtn = [...root.querySelectorAll("button")].find((b) => b.textContent === "免邮箱创建账号");
+      expect(createBtn?.disabled).toBe(false);
+    });
+    expect(root.textContent).not.toContain("已过期");
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "anonymous" });
+
+    await form.refresh();
+    await form.refresh(true);
+    expect(root.textContent).not.toContain("已过期");
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "anonymous" });
+    expect(invalidated).not.toHaveBeenCalled();
+    form.dispose();
+  });
+  it("distinguishes confirmed session expiry, explicit logout, and /session 503 service errors", async () => {
+    const root = document.createElement("div");
+    const states = [];
+    const invalidated = vi.fn();
+    let mode = "503";
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith("/capabilities")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ api_version: 2, ok: true, csrf_token: "csrf-1", registration_enabled: true, passkey: { available: true } }),
+        };
+      }
+      if (url.endsWith("/session")) {
+        if (mode === "503") {
+          return { ok: false, status: 503, json: async () => ({ api_version: 2, ok: false, error_code: "identity_store_unavailable", diagnostic_id: "diag-s503" }) };
+        }
+        if (mode === "signed_in") {
+          return { ok: true, status: 200, json: async () => ({ api_version: 2, ok: true, account: { account_id: "acct-1", display_name: "已验证玩家" }, authentication: { state: "authenticated", method: "webauthn" } }) };
+        }
+        return { ok: false, status: 401, json: async () => ({ api_version: 2, ok: false, error_code: "session_expired" }) };
+      }
+      if (url.includes("/credentials") || url.includes("/sessions")) {
+        return { ok: true, status: 200, json: async () => ({ credentials: [], sessions: [], next_cursor: null }) };
+      }
+      if (url.endsWith("/logout")) {
+        mode = "401";
+        return { ok: true, status: 200, json: async () => ({ api_version: 2, ok: true }) };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const form = mountPasskeyAccount(root, {
+      client: createPasskeyAccountClient({ fetch }),
+      onAccountState: (next) => states.push(next),
+      onSessionInvalidated: invalidated,
+    });
+    await vi.waitFor(() => expect(states.at(-1)).toEqual({ signedIn: false, phase: "service_error" }));
+    expect(root.textContent).toContain("diag-s503");
+    const retryBtn = [...root.querySelectorAll("button")].find((b) => b.textContent === "重试检查登录状态");
+    expect(retryBtn).toBeDefined();
+
+    mode = "signed_in";
+    retryBtn.click();
+    await vi.waitFor(() => expect(states.at(-1)).toEqual({ signedIn: true, accountId: "acct-1" }));
+    expect(root.textContent).toContain("已验证玩家");
+
+    mode = "401";
+    await form.refresh();
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "session_expired" });
+    expect(root.textContent).toContain("已过期");
+    expect(invalidated).toHaveBeenCalledTimes(1);
+
+    mode = "signed_in";
+    await form.refresh();
+    expect(states.at(-1)).toEqual({ signedIn: true, accountId: "acct-1" });
+    [...root.querySelectorAll("button")].find((b) => b.textContent === "退出登录").click();
+    await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
+    expect(states.at(-1)).toEqual({ signedIn: false, phase: "anonymous" });
+    expect(root.textContent).not.toContain("已过期");
+    form.dispose();
+  });
 });

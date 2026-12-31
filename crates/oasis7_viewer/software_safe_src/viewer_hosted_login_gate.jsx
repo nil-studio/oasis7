@@ -92,10 +92,31 @@ export function HostedLoginGate(props) {
   </Show>;
 }
 
+function isLegacyBootstrapAuthError(error) {
+  return error === "viewer auth bootstrap is unavailable"
+    || error === "viewer auth bootstrap is incomplete";
+}
+
 function AccountDialog() {
-  const [accountSignedIn, setAccountSignedIn] = createSignal(false);
-  const accountCopy = () => hostedAccountGateCopy(accountSignedIn(), uiLocale());
+  const [accountGateState, setAccountGateState] = createSignal({ signedIn: false, phase: "probing" });
+  const effectiveGateState = () => {
+    const current = accountGateState();
+    if (current?.signedIn) return current;
+    if (current?.phase === "anonymous" && core.state.auth.source === "hosted_account_cookie"
+      && Boolean(core.state.auth.error || core.state.auth.revokeReason)) {
+      return { ...current, phase: "session_expired" };
+    }
+    return current;
+  };
+  const accountCopy = () => hostedAccountGateCopy(effectiveGateState(), uiLocale());
   const locale = () => uiLocale();
+  const gateAuthNotice = () => {
+    if (accountCopy().phase === "probing" && core.state.auth.source !== "hosted_account_cookie") {
+      return "";
+    }
+    if (core.state.auth.rebindNotice) return core.state.auth.rebindNotice;
+    return isLegacyBootstrapAuthError(core.state.auth.error) ? "" : (core.state.auth.error || "");
+  };
   let dialogRef;
   let previousFocus = null;
   let releaseFocusGuard = () => {};
@@ -120,6 +141,8 @@ function AccountDialog() {
       <div
         class="auth-gate"
         data-viewer-fixture-state="hosted_login_gate"
+        data-auth-gate-phase={accountCopy().phase}
+        aria-busy={accountCopy().phase === "probing" ? "true" : "false"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="hosted-login-gate-title"
@@ -135,17 +158,17 @@ function AccountDialog() {
                 {accountCopy().title}
               </h1>
             </div>
-            <Badge class="badge badge--warn">{accountCopy().badge}</Badge>
+            <Badge class={accountCopy().badgeTone === "neutral" ? "badge" : "badge badge--warn"}>{accountCopy().badge}</Badge>
           </div>
           <div class="feedback-summary">{accountCopy().summary}</div>
           <HostedLoginForm
             locale={locale()}
             gateLocale={localeCode(locale())}
-            onAccountState={state => setAccountSignedIn(state.signedIn)}
+            onAccountState={state => setAccountGateState(state || { signedIn: false, phase: "anonymous" })}
           />
           <HostedTestLoginOptIn core={core} locale={locale} tr={tr} />
-          <Show when={core.state.auth.rebindNotice || (core.state.auth.error !== "viewer auth bootstrap is unavailable" && core.state.auth.error)}>
-            <EmptyState>{localizeAuthNoticeText(core.state.auth.rebindNotice || core.state.auth.error, locale())}</EmptyState>
+          <Show when={gateAuthNotice()}>
+            <EmptyState>{localizeAuthNoticeText(gateAuthNotice(), locale())}</EmptyState>
           </Show>
         </div>
       </div>
