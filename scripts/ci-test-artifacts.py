@@ -6217,10 +6217,29 @@ def execute_inline_jobs(jobs, results, *, formal=False, shard=None, ordinary_par
           started=next_job, recorded=len(recorded), failures=failures, interrupted=interrupted, complete=complete)), flush=True)
     if failures or interrupted or not complete:
         raise RuntimeError(f'{label} failed; see {results}')
+_LEGACY_REAL_BRIDGE_DEFERRED_PREFIX = 'execution_bridge_real_tests::real_execution_bridge::'
+
+
+def _effective_deferred_ordinary_cases(plan, binaries=None):
+    raw = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
+           else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
+    deferred = {k: list(v) for k, v in (raw or {}).items()}
+    if (isinstance(binaries, dict) and 'execution-bridge-tests' in binaries
+            and 'execution-bridge-tests' not in deferred and 'runtime-tests' in deferred):
+        eb_tests = set(binaries['execution-bridge-tests'].get('tests') or ())
+        matched = [
+            mapped for c in deferred['runtime-tests']
+            if isinstance(c, str) and c.startswith(_LEGACY_REAL_BRIDGE_DEFERRED_PREFIX)
+            and (mapped := 'execution_bridge::' + c[len(_LEGACY_REAL_BRIDGE_DEFERRED_PREFIX):]) in eb_tests
+        ]
+        if matched:
+            deferred['execution-bridge-tests'] = matched
+    return deferred
+
+
 def ordinary_entries(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
-    deferred = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
-                else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
+    deferred = _effective_deferred_ordinary_cases(plan, manifest.get('binaries'))
     targets = ordinary_fast_targets(plan)
     prefix_targets = {(target['package'], target['target_kind'], target['target_name'], prefix + str(index)): target
                       for prefix, inventory in (('required-fast-', targets), ('required-full-fast-', ordinary_full_fast_targets(plan)))
@@ -6328,8 +6347,7 @@ def _reconcile_prebaked_runtime_entries(runnable_list: list[dict], manifest: dic
 
 
 def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, plan: dict | None, *, include_count=False, include_estimate=True) -> list[dict]:
-    deferred = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
-                else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
+    deferred = _effective_deferred_ordinary_cases(plan, manifest.get('binaries'))
     out = []
     for item in runnable_list:
         bname, mode = item['binary'], item.get('mode', 'batch')

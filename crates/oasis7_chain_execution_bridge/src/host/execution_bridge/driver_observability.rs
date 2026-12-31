@@ -68,11 +68,11 @@ struct ExecutionBridgeCommitTimingState {
     slow_count: u64,
     last_slow_stage: Option<String>,
     stages: BTreeMap<&'static str, ExecutionBridgeStageTimingCounter>,
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test_tier_required")))]
     module_tick_routing_metrics: Option<ModuleTickRoutingMetricsSnapshot>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 std::thread_local! {
     // Parallel tests represent independent drivers; do not share their live
     // routing samples. Production retains process-wide publication below.
@@ -252,11 +252,11 @@ pub fn snapshot_execution_bridge_commit_timing() -> ExecutionBridgeCommitTimingS
 /// the deterministic world snapshot.
 pub fn snapshot_execution_bridge_module_tick_routing_metrics()
 -> Option<ModuleTickRoutingMetricsSnapshot> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     {
         MODULE_TICK_ROUTING_METRICS.with(|metrics| metrics.borrow().clone())
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test_tier_required")))]
     {
         commit_timing_state()
             .lock()
@@ -269,9 +269,9 @@ pub fn snapshot_execution_bridge_module_tick_routing_metrics()
 pub fn record_execution_bridge_module_tick_routing_metrics(
     metrics: ModuleTickRoutingMetricsSnapshot,
 ) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     MODULE_TICK_ROUTING_METRICS.with(|state| *state.borrow_mut() = Some(metrics));
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test_tier_required")))]
     {
         commit_timing_state()
             .lock()
@@ -505,7 +505,7 @@ fn emit_execution_bridge_observation(
 
 #[doc(hidden)]
 pub fn reset_execution_bridge_commit_timing_for_tests() {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test_tier_required"))]
     MODULE_TICK_ROUTING_METRICS.with(|metrics| *metrics.borrow_mut() = None);
     *commit_timing_state()
         .lock()
