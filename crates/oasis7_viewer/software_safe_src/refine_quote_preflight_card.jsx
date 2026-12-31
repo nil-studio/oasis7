@@ -1,4 +1,4 @@
-import { createEffect, createSignal, untrack } from "solid-js";
+import { Show, createEffect, createSignal, untrack } from "solid-js";
 
 let refineQuoteErrorSeq = 0;
 
@@ -32,14 +32,14 @@ function nextDecisionGuidance(value, locale, tr) {
     case "enough_to_advance":
       return tr(
         locale,
-        "这笔预估足以推进目标：把推荐量作为计划参考，再从支持的玩法动作继续；当前面板不会替你提交精炼。",
-        "This quote can advance the target: keep the recommended amount as a planning reference, then continue through a supported gameplay action. This panel will not submit refining for you.",
+        "这笔预估足以推进目标：把推荐量作为计划参考，再从支持的玩法动作继续。",
+        "This quote can advance the target: use the recommended amount as a planning reference via a supported gameplay action.",
       );
     case "partial_progress":
       return tr(
         locale,
-        "这次只能缩小缺口：先比较补电、采矿或等待，再选择支持的玩法动作；当前面板只提供预估。",
-        "This only reduces the gap: compare recharging, mining, or waiting before choosing a supported gameplay action. This panel only provides the estimate.",
+        "这次只能缩小缺口：先比较补电、采矿或等待，再选择支持的玩法动作。",
+        "This only reduces the gap: compare recharging, mining, or waiting before choosing a supported gameplay action.",
       );
     default:
       return tr(
@@ -107,7 +107,7 @@ export function RefineQuotePreflightCard(props) {
             {tr(
               locale(),
               "这是只读预估，不会提交精炼、扣除电力或生成回执。",
-              "This is a read-only quote. It does not submit refining, spend electricity, or create a receipt.",
+              "Read-only quote. It does not submit refining, spend electricity, or create a receipt.",
             )}
           </div>
         </div>
@@ -232,9 +232,11 @@ export function RefineQuotePreflightPanel(props) {
         <div class="stack stack--compact">
           <div class="panel__eyebrow">{tr(locale(), "提交前估价", "Before You Commit")}</div>
           <div class="panel__title">{tr(locale(), "化合物精炼预估", "Compound Refining Quote")}</div>
-          <div class="panel__meta-copy">
-            {tr(locale(), "请求预估不会提交精炼、扣除电力或生成回执。", "Requesting a quote does not submit refining, spend electricity, or create a receipt.")}
-          </div>
+          <Show when={!props.quote || pending()}>
+            <div class="panel__meta-copy">
+              {tr(locale(), "只读预估：不会提交精炼、扣除电力或生成回执。", "Read-only quote: does not submit refining, spend electricity, or create a receipt.")}
+            </div>
+          </Show>
         </div>
       </div>
       <div class="panel__body stack">

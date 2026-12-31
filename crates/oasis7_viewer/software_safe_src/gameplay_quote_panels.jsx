@@ -144,6 +144,11 @@ export function GameplayQuoteSimulatorsSection(props) {
     const v = vis();
     return !(v.marketDecision && v.warDeclaration && v.governanceVote);
   };
+  const sharedReadonlyCopy = () => tr(
+    locale(),
+    "以下试算器均为已签名只读预估，不会提交动作、扣除资源或生成回执。",
+    "All calculators below return signed read-only quotes; they never submit actions, spend resources, or create receipts.",
+  );
   return (
     <>
       <div class="toolbar" data-testid="phase4-progressive-disclosure-bar">
@@ -171,6 +176,7 @@ export function GameplayQuoteSimulatorsSection(props) {
           </span>
         </summary>
         <div class="stack flow-top">
+          <div class="feedback-detail" data-testid="gameplay-industrial-readonly-banner">{sharedReadonlyCopy()}</div>
           <Show when={vis().refineLegacy}><RefineQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
           <Show when={vis().powerSale}><PowerSaleQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
           <Show when={vis().powerSurvival}><PowerSurvivalQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
@@ -208,6 +214,7 @@ export function GameplayQuoteSimulatorsSection(props) {
           </span>
         </summary>
         <div class="stack flow-top">
+          <div class="feedback-detail" data-testid="gameplay-strategic-readonly-banner">{sharedReadonlyCopy()}</div>
           <Show when={vis().marketDecision}><MarketQuoteDecisionGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
           <Show when={vis().warDeclaration}><WarDeclarationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
           <Show when={vis().governanceVote}><GovernanceVoteQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>

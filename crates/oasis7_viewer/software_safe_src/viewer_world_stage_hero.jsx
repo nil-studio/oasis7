@@ -126,8 +126,8 @@ export function WorldStageHero(props) {
     if (!core.state.auth.available) {
       return tr(
         locale(),
-        "当前尚未建立玩家会话；本地测试动作会按需生成临时玩家密钥，托管公开模式才需要邮箱登录。",
-        "No player session is active yet. Local test actions generate an ephemeral player key on demand; only hosted public join requires email sign-in.",
+        "当前尚未建立玩家会话。",
+        "No player session is active yet.",
       );
     }
     const rawSession = core.state.auth.registrationStatus || core.state.auth.runtimeStatus || "-";
@@ -165,13 +165,13 @@ export function WorldStageHero(props) {
   };
   const selectionHint = () =>
     core.state.selectedKind && core.state.selectedId
-      ? tr(locale(), "指挥面板会围绕这个对象展开。", "The command surface now follows this target.")
-      : tr(locale(), "先在「目标」中锁定一个行动体或地点，再进入指挥面板。", "Lock onto an agent or location in Targets before entering the command surface.");
+      ? tr(locale(), "指挥面板已跟随该对象。", "Command follows this target.")
+      : tr(locale(), "先在「目标」中锁定对象。", "Select a target in Targets first.");
   const stageLabel = () => gameplayStageLabel(gameplaySummary()?.stageStatus, locale());
   const progressPercent = () => clampProgressPercent(gameplaySummary()?.progressPercent);
   const nextStepCopy = () =>
     gameplaySummary()?.narrativeNextStep
-    || tr(locale(), "先读世界状态，再决定是否推进、恢复或对目标发消息。", "Read the world first, then decide whether to advance, resume, or message the target.");
+    || tr(locale(), "先看局势，再决定推进或发消息。", "Read the world first, then advance or message.");
   const acceptedIntentTitle = () =>
     gameplaySummary()?.acceptedIntentSummary
     || tr(locale(), "先提交一条明确意图", "Commit one clear intent first");
@@ -179,8 +179,8 @@ export function WorldStageHero(props) {
     gameplaySummary()?.acceptedIntentTarget
       ? tr(
         locale(),
-        `当前意图正围绕 ${gameplaySummary().acceptedIntentTarget} 展开。`,
-        `The current intent is centered on ${gameplaySummary().acceptedIntentTarget}.`,
+        `当前意图围绕 ${gameplaySummary().acceptedIntentTarget}。`,
+        `Centered on ${gameplaySummary().acceptedIntentTarget}.`,
       )
       : selectionHint();
   const participantEntry = () => gameplaySummary()?.participantEntry || null;
@@ -213,6 +213,11 @@ export function WorldStageHero(props) {
                 presentationScale().markerTruthNote,
                 presentationScale().zoomTruthNote,
                 presentationScale().softwareSafeNote,
+                tr(
+                  locale(),
+                  "会话边界：本地测试动作按需生成临时玩家密钥；仅托管公开模式需要邮箱登录。",
+                  "Session boundary: local test actions generate an ephemeral player key on demand; only hosted public join requires email sign-in.",
+                ),
               ]}
             />
           </div>
@@ -225,8 +230,8 @@ export function WorldStageHero(props) {
               || gameplaySummary()?.objective
               || tr(
                 locale(),
-                "这张入口页优先保留世界、目标和关键动作；高级诊断与治理能力按需展开。",
-                "This entry keeps the world, objective, and primary actions in front. Advanced diagnostics and governance stay on demand.",
+                "首屏聚焦世界与关键动作；诊断与治理按需展开。",
+                "Keeps world and primary actions up front; diagnostics stay on demand.",
             )}
           </div>
         </div>

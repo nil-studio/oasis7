@@ -50,7 +50,7 @@ export function ProductValidationQuoteCard(props) {
       <div class="panel__header"><div class="stack stack--compact">
         <div class="panel__eyebrow">{tr(locale(), "提交前估价", "Before You Commit")}</div>
         <div class="panel__title">{tr(locale(), "产品验证预估", "Product Validation Quote")}</div>
-        <div class="panel__meta-copy">{tr(locale(), "这是已签名的只读预估；不会提交产品验证、执行模块或生成回执。由于不会执行模块，它不会评估或预测任意模块结果。", "This is a signed read-only quote. It does not submit product validation, execute a module, or create a receipt. Because it does not execute the module, it does not evaluate or predict an arbitrary module outcome.")}</div>
+        <div class="panel__meta-copy">{tr(locale(), "只读预估 · 不提交也不评估任意模块结果。", "Read-only quote · does not evaluate or predict an arbitrary module outcome.")}</div>
       </div></div>
       <div class="panel__body stack">
         <div class="badge-row">

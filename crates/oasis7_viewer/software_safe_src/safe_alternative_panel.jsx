@@ -113,11 +113,11 @@ export function SafeAlternativePanel(props) {
     <details class="safe-alternative-panel" data-safe-alt-active={isActive() ? "true" : "false"} open={isActive() ? true : undefined}>
       <summary>{tr(locale(), "安全移动替代", "Safe movement alternatives")}</summary>
       <div class="safe-alternative-panel__body">
-        <p>
+        <p data-testid="safe-alt-compact-intro">
           {tr(
             locale(),
-            "当前不支持途经点路线与指定到达时刻。请先对比直达移动替代方案，再独立确认并执行；预览与确认本身不会改变世界状态。",
-            "Waypoint routes and arrival timing are unsupported. Compare a direct movement alternative before independently confirming and executing. Preview and confirmation have no world effect.",
+            "不支持途经点与定时到达；先对比直达替代方案，再独立确认并执行（预览无副作用）。",
+            "Waypoints and arrival timing are unsupported; compare a direct move, then confirm and execute (preview has no world effect).",
           )}
         </p>
         <label>
@@ -163,7 +163,7 @@ export function SafeAlternativePanel(props) {
           />
         </div>
         <label>
-          {tr(locale(), "期望到达 Tick（可选）", "Requested arrival tick (optional)")}
+          {tr(locale(), "期望到达步（可选）", "Requested arrival tick (optional)")}
           <input type="number" value={arrival()} onInput={(e) => setArrival(e.currentTarget.value)} />
         </label>
         <div class="safe-alternative-panel__actions safe-alternative-panel__actions--split">
@@ -199,18 +199,12 @@ export function SafeAlternativePanel(props) {
         <Show when={ui()?.record}>
           {(record) => (
             <>
-              <p>{`${tr(locale(), "原目标：", "Original goal: ")}${record().original?.goal || ""}`}</p>
-              <p>
-                {`${tr(locale(), "请求途经点：", "Requested waypoints: ")}${(record().original?.waypoints || [])
-                  .map((pt) => alternativePosition(pt, locale()))
-                  .join(" → ")}`}
-              </p>
-              <p>
-                {`${tr(locale(), "期望到达 Tick：", "Requested arrival tick: ")}${
-                  record().original?.arrival_tick ?? tr(locale(), "无时间约束", "No timing constraint")
-                }`}
-              </p>
-              <p>{`${tr(locale(), "当前状态：", "State: ")}${alternativeStatusLabel(record().state, locale())}`}</p>
+              <div class="safe-alternative-panel__request-strip" data-testid="safe-alt-request-summary">
+                <span>{`${tr(locale(), "原目标：", "Original goal: ")}${record().original?.goal || "—"}`}</span>
+                <span>{`${tr(locale(), "途经点：", "Waypoints: ")}${(record().original?.waypoints || []).map((pt) => alternativePosition(pt, locale())).join(" → ") || "—"}`}</span>
+                <span>{`${tr(locale(), "期望到达步：", "Requested arrival tick: ")}${record().original?.arrival_tick ?? tr(locale(), "不限", "None")}`}</span>
+                <span>{`${tr(locale(), "状态：", "State: ")}${alternativeStatusLabel(record().state, locale())}`}</span>
+              </div>
               <Show when={record().blocker}>
                 <p class="safe-alternative-panel__status" role="status">
                   {alternativeBlockerLabel(record().blocker, locale())}
@@ -220,14 +214,21 @@ export function SafeAlternativePanel(props) {
                 {(candidate) => (
                   <article>
                     <h4>{candidate.goal}</h4>
-                    <p>{`${tr(locale(), "目标坐标：", "Target: ")}${alternativePosition(candidate.to, locale())}`}</p>
-                    <p>{`${tr(locale(), "作用范围：", "Scope: ")}${alternativeScopeLabel(candidate.scope, locale())}`}</p>
-                    <p>{`${tr(locale(), "消耗上限：", "Cost upper bound: ")}${candidate.cost_upper_bound}`}</p>
-                    <p>{`${tr(locale(), "风险提示：", "Risk: ")}${alternativeRiskLabel(candidate.risk, locale())}`}</p>
-                    <p>{`${tr(locale(), "预期后果：", "Consequences: ")}${candidate.consequences}`}</p>
-                    <p>{`${tr(locale(), "可撤回时机：", "Withdrawal: ")}${candidate.retractability}`}</p>
-                    <p>{`${tr(locale(), "推荐依据：", "Reason: ")}${candidate.recommendation}`}</p>
-                    <p>{`${tr(locale(), "所需权限：", "Authority: ")}${alternativeAuthorityLabel(candidate.required_authority, locale())}`}</p>
+                    <div class="safe-alternative-panel__candidate-grid" data-testid="safe-alt-candidate-grid">
+                      <p>{`${tr(locale(), "目标坐标：", "Target: ")}${alternativePosition(candidate.to, locale())}`}</p>
+                      <p>{`${tr(locale(), "消耗上限：", "Cost upper bound: ")}${candidate.cost_upper_bound}`}</p>
+                      <p>{`${tr(locale(), "风险提示：", "Risk: ")}${alternativeRiskLabel(candidate.risk, locale())}`}</p>
+                      <p>{`${tr(locale(), "所需权限：", "Authority: ")}${alternativeAuthorityLabel(candidate.required_authority, locale())}`}</p>
+                    </div>
+                    <details class="safe-alternative-panel__candidate-details" data-testid="safe-alt-candidate-details">
+                      <summary>{tr(locale(), "作用范围、撤回时机与依据", "Scope, withdrawal & rationale")}</summary>
+                      <div class="safe-alternative-panel__candidate-details-body">
+                        <p>{`${tr(locale(), "作用范围：", "Scope: ")}${alternativeScopeLabel(candidate.scope, locale())}`}</p>
+                        <p>{`${tr(locale(), "预期后果：", "Consequences: ")}${candidate.consequences}`}</p>
+                        <p>{`${tr(locale(), "可撤回时机：", "Withdrawal: ")}${candidate.retractability}`}</p>
+                        <p>{`${tr(locale(), "推荐依据：", "Reason: ")}${candidate.recommendation}`}</p>
+                      </div>
+                    </details>
                     <div class="safe-alternative-panel__actions">
                       <button
                         type="button"
@@ -254,7 +255,7 @@ export function SafeAlternativePanel(props) {
               </For>
               <Show when={record().authorization?.state !== "available" && ui()?.status !== "unknown"}>
                 <p id={executeHintId} class="safe-alternative-panel__status" data-testid="safe-alt-execute-hint">
-                  {tr(locale(), "请先在上方确认一个具体候选方案，获得执行授权后再执行。", "Confirm a candidate option above first to unlock execution.")}
+                  {tr(locale(), "先确认上方候选方案以解锁执行。", "Confirm a candidate above first to unlock execution.")}
                 </p>
               </Show>
               <div class="safe-alternative-panel__actions">

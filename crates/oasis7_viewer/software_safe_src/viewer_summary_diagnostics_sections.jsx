@@ -1,11 +1,11 @@
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { tr } from "./viewer_i18n.js";
 import { localizeGameplayProseText } from "./viewer_gameplay_snapshot_i18n.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { JsonBlock, MetricCard } from "./viewer_ui_cards.jsx";
 import { RecoveryOptionComparisonPanel, formatRecoverySummaryForLocale } from "./recovery_option_comparison_panel.jsx";
 
-const PLACEHOLDER_SLOT_RE = /^(等待|待发布|待提交|待回执|待验证|未验证|恢复可行性未知|尚未|暂无|waiting\b|unverified\b|not published\b|not submitted\b|recovery feasibility unknown\b|unavailable\b|n\/a\b|-+$)/i;
+const PLACEHOLDER_SLOT_RE = /^(等待|待发布|待提交|待回执|待验证|未验证|恢复可行性未知|尚未|暂无|waiting\b|unverified\b|not published\b|not submitted\b|recovery feasibility unknown\b|n\/a\b|-+$)/i;
 
 const ATTRACTION_VERDICT_ZH = {
   unverified: "待验证",
@@ -78,6 +78,36 @@ export function isPublishedProofSlot(value) {
 
 function countTruthy(items) {
   return items.filter(isPublishedProofSlot).length;
+}
+
+function CompactProofSlotsGrid(props) {
+  const publishedItems = () => (props.items || []).filter((item) => item.published);
+  const pendingItems = () => (props.items || []).filter((item) => !item.published);
+  return (
+    <>
+      <Show when={publishedItems().length > 0}>
+        <div class="summary-grid">
+          <For each={publishedItems()}>
+            {(item) => <MetricCard label={item.label} value={item.value} detail={item.detail} />}
+          </For>
+        </div>
+      </Show>
+      <Show when={pendingItems().length > 0}>
+        <div class="badge-row" data-testid="gameplay-proof-pending-slots">
+          <span class="feedback-detail">
+            {tr(
+              props.locale,
+              `待运行时发布（${pendingItems().length}）：`,
+              `Awaiting runtime publication (${pendingItems().length}):`,
+            )}
+          </span>
+          <For each={pendingItems()}>
+            {(item) => <Badge class="badge badge--diagnostic">{item.label}</Badge>}
+          </For>
+        </div>
+      </Show>
+    </>
+  );
 }
 
 export function summarizeRendererLabel(rawRenderer, locale) {
@@ -190,7 +220,7 @@ export function AttractionAndProgressionProofSections(props) {
         locale={locale()}
         title={tr(locale(), "吸引力证明", "Attraction Proof")}
         eyebrow={tr(locale(), "首局 0–30 分钟体验", "First 0-30 Min Loop")}
-        meta={tr(locale(), "只从权威玩法快照派生首局吸引力证据；缺失项会显示为等待或未验证。", "Derives first-session attraction evidence only from canonical player_gameplay; missing signals stay waiting or unverified.")}
+        meta={tr(locale(), "只从权威玩法快照派生首局吸引力证据，未发布槽位折叠汇总。", "Derives first-session attraction evidence from canonical gameplay; unpublished slots collapse.")}
         publishedCount={attractionSlots()}
         totalSlots={5}
       >
@@ -202,56 +232,65 @@ export function AttractionAndProgressionProofSections(props) {
             })()}
           </Badge>
         </div>
-        <div class="feedback-summary">
-          {gameplay()?.attractionProof?.summary || tr(locale(), "等待吸引力证据发布。", "Waiting for attraction proof.")}
-        </div>
-        <div class="summary-grid">
-          <MetricCard label={tr(locale(), "我造成了什么", "What I caused")} value={proofVal(gameplay()?.attractionProof?.whatICaused) || tr(locale(), "等待玩家导致的世界变化", "waiting for player-caused world change")} />
-          <MetricCard label={tr(locale(), "新选择", "New option")} value={proofVal(gameplay()?.attractionProof?.newOption) || tr(locale(), "等待新选择", "waiting for new option")} />
-          <MetricCard label={tr(locale(), "为什么继续", "Why continue")} value={proofVal(gameplay()?.attractionProof?.whyContinue) || tr(locale(), "等待下一分支", "waiting for next branch")} />
-          <MetricCard label={tr(locale(), "等待代价", "Waiting cost")} value={proofVal(gameplay()?.attractionProof?.waitingCost) || tr(locale(), "等待 / 未验证", "waiting/unverified")} />
-          <MetricCard label={tr(locale(), "恢复", "Recovery")} value={formatRecoverySummaryForLocale(continuation(), gameplay()?.attractionProof?.recovery, locale()) || tr(locale(), "等待恢复路径", "waiting for recovery path")} />
-        </div>
+        <Show when={gameplay()?.attractionProof?.summary}>
+          <div class="feedback-summary">{gameplay().attractionProof.summary}</div>
+        </Show>
+        <CompactProofSlotsGrid
+          locale={locale()}
+          items={[
+            { label: tr(locale(), "我造成了什么", "What I caused"), value: proofVal(gameplay()?.attractionProof?.whatICaused), published: isPublishedProofSlot(gameplay()?.attractionProof?.whatICaused) },
+            { label: tr(locale(), "新选择", "New option"), value: proofVal(gameplay()?.attractionProof?.newOption), published: isPublishedProofSlot(gameplay()?.attractionProof?.newOption) },
+            { label: tr(locale(), "为什么继续", "Why continue"), value: proofVal(gameplay()?.attractionProof?.whyContinue), published: isPublishedProofSlot(gameplay()?.attractionProof?.whyContinue) },
+            { label: tr(locale(), "等待代价", "Waiting cost"), value: proofVal(gameplay()?.attractionProof?.waitingCost), published: isPublishedProofSlot(gameplay()?.attractionProof?.waitingCost) },
+            { label: tr(locale(), "恢复", "Recovery"), value: formatRecoverySummaryForLocale(continuation(), gameplay()?.attractionProof?.recovery, locale()), published: isPublishedProofSlot(gameplay()?.attractionProof?.recovery) },
+          ]}
+        />
       </GameplayProofDisclosure>
 
       <GameplayProofDisclosure
         testId="gameplay-proof-agency"
         locale={locale()}
         title={tr(locale(), "玩家能动性动词", "Agency Moves")}
-        eyebrow={tr(locale(), "核心能动性 · 打断 / 重排 / 纠偏", "Interrupt · Reprioritize · Correct")}
-        meta={tr(locale(), "只展示已由玩法快照发布或可从现有状态推导的能动性入口，不在观察器里伪造新动作。", "Shows only agency entries published by the gameplay snapshot or derived from current state; the viewer does not invent new actions.")}
+        eyebrow={tr(locale(), "打断 / 重排 / 纠偏", "Interrupt · Reprioritize · Correct")}
+        meta={tr(locale(), "仅展示快照已发布的能动性入口。", "Shows only agency entries published by the gameplay snapshot.")}
         publishedCount={agencySlots()}
         totalSlots={4}
       >
-        <div class="feedback-summary">
-          {gameplay()?.agencyMoves?.summary || tr(locale(), "等待玩家能动性动词发布。", "Waiting for player agency moves.")}
-        </div>
-        <div class="summary-grid">
-          <MetricCard label={tr(locale(), "打断", "Interrupt")} value={proofVal(gameplay()?.agencyMoves?.interrupt) || tr(locale(), "未验证", "unverified")} />
-          <MetricCard label={tr(locale(), "重排", "Reprioritize")} value={proofVal(gameplay()?.agencyMoves?.reprioritize) || tr(locale(), "未验证", "unverified")} />
-          <MetricCard label={tr(locale(), "纠偏", "Correction")} value={proofVal(gameplay()?.agencyMoves?.correction) || tr(locale(), "等待替代意图", "waiting for replacement intent")} />
-          <MetricCard label={tr(locale(), "交接结果", "Handoff")} value={proofVal(gameplay()?.agencyMoves?.handoff) || tr(locale(), "等待新旧意图交接", "waiting for handoff")} />
-        </div>
+        <Show when={gameplay()?.agencyMoves?.summary}>
+          <div class="feedback-summary">{gameplay().agencyMoves.summary}</div>
+        </Show>
+        <CompactProofSlotsGrid
+          locale={locale()}
+          items={[
+            { label: tr(locale(), "打断", "Interrupt"), value: proofVal(gameplay()?.agencyMoves?.interrupt), published: isPublishedProofSlot(gameplay()?.agencyMoves?.interrupt) },
+            { label: tr(locale(), "重排", "Reprioritize"), value: proofVal(gameplay()?.agencyMoves?.reprioritize), published: isPublishedProofSlot(gameplay()?.agencyMoves?.reprioritize) },
+            { label: tr(locale(), "纠偏", "Correction"), value: proofVal(gameplay()?.agencyMoves?.correction), published: isPublishedProofSlot(gameplay()?.agencyMoves?.correction) },
+            { label: tr(locale(), "交接结果", "Handoff"), value: proofVal(gameplay()?.agencyMoves?.handoff), published: isPublishedProofSlot(gameplay()?.agencyMoves?.handoff) },
+          ]}
+        />
       </GameplayProofDisclosure>
 
       <GameplayProofDisclosure
         testId="gameplay-proof-first-win"
         locale={locale()}
         title={tr(locale(), "首胜与反刷", "First Win & Anti-Grind")}
-        eyebrow={tr(locale(), "首场工业破局与杠杆验证", "Small-Player First Industrial Win")}
-        meta={tr(locale(), "把玩家动作、世界变化和杠杆类型放在一起，避免首胜只变成产量数字。", "Pairs player action, world change, and leverage class so the first win is not reduced to output volume.")}
+        eyebrow={tr(locale(), "首场工业破局", "First Industrial Win")}
+        meta={tr(locale(), "对照玩家动作、世界变化与反刷杠杆。", "Pairs player action, world change, and anti-grind leverage.")}
         publishedCount={progressionSlots()}
         totalSlots={4}
       >
-        <div class="feedback-summary">
-          {gameplay()?.progressionProof?.summary || tr(locale(), "等待首胜与反刷证据发布。", "Waiting for first-win and anti-grind evidence.")}
-        </div>
-        <div class="summary-grid">
-          <MetricCard label={tr(locale(), "首胜目标", "First Win")} value={proofVal(gameplay()?.progressionProof?.firstWinGoal) || tr(locale(), "待发布", "not published")} />
-          <MetricCard label={tr(locale(), "玩家动作", "Player Action")} value={proofVal(gameplay()?.progressionProof?.playerAction) || tr(locale(), "待提交", "not submitted")} />
-          <MetricCard label={tr(locale(), "世界变化", "World Change")} value={proofVal(gameplay()?.progressionProof?.worldChange) || tr(locale(), "待回执", "waiting for receipt")} />
-          <MetricCard label={tr(locale(), "反刷杠杆", "Anti-Grind Leverage")} value={proofVal(gameplay()?.progressionProof?.antiGrind) || tr(locale(), "待验证", "unverified")} detail={proofVal(gameplay()?.progressionProof?.leverageVerdict)} />
-        </div>
+        <Show when={gameplay()?.progressionProof?.summary}>
+          <div class="feedback-summary">{gameplay().progressionProof.summary}</div>
+        </Show>
+        <CompactProofSlotsGrid
+          locale={locale()}
+          items={[
+            { label: tr(locale(), "首胜目标", "First Win"), value: proofVal(gameplay()?.progressionProof?.firstWinGoal), published: isPublishedProofSlot(gameplay()?.progressionProof?.firstWinGoal) },
+            { label: tr(locale(), "玩家动作", "Player Action"), value: proofVal(gameplay()?.progressionProof?.playerAction), published: isPublishedProofSlot(gameplay()?.progressionProof?.playerAction) },
+            { label: tr(locale(), "世界变化", "World Change"), value: proofVal(gameplay()?.progressionProof?.worldChange), published: isPublishedProofSlot(gameplay()?.progressionProof?.worldChange) },
+            { label: tr(locale(), "反刷杠杆", "Anti-Grind Leverage"), value: proofVal(gameplay()?.progressionProof?.antiGrind), detail: proofVal(gameplay()?.progressionProof?.leverageVerdict), published: isPublishedProofSlot(gameplay()?.progressionProof?.antiGrind) },
+          ]}
+        />
       </GameplayProofDisclosure>
 
       <GameplayProofDisclosure
@@ -259,18 +298,21 @@ export function AttractionAndProgressionProofSections(props) {
         locale={locale()}
         title={tr(locale(), "成熟世界承接", "Mature-World Continuation")}
         eyebrow={tr(locale(), "修复 / 重建 / 转向", "Repair · Rebuild · Pivot")}
-        meta={tr(locale(), "呈现世界变复杂之后，小玩家是否仍有独立承接路径和可复盘短故事。", "Shows whether small players retain independent continuation paths and replayable story evidence after the world becomes complex.")}
+        meta={tr(locale(), "复杂世界下的独立承接与复盘路径。", "Independent continuation and replay paths in a mature world.")}
         publishedCount={continuationSlots()}
         totalSlots={3}
       >
-        <div class="feedback-summary">
-          {continuation()?.summary || tr(locale(), "等待成熟世界承接证据发布。", "Waiting for mature-world continuation evidence.")}
-        </div>
-        <div class="summary-grid">
-          <MetricCard label={tr(locale(), "依赖状态", "Dependency")} value={(() => { const d = continuation()?.dependencyStatus; return !d || d === "unverified" ? tr(locale(), "待验证", "unverified") : proofVal(d); })()} />
-          <MetricCard label={tr(locale(), "恢复路径", "Recovery Path")} value={formatRecoverySummaryForLocale(continuation(), continuation()?.recoveryPath, locale()) || tr(locale(), "等待运行时指引", "waiting for runtime guidance")} />
-          <MetricCard label={tr(locale(), "分享回放", "Share Replay")} value={proofVal(gameplay()?.shareReplay?.snippet) || tr(locale(), "等待可复盘片段", "waiting for replayable snippet")} detail={gameplay()?.shareReplay?.summary} />
-        </div>
+        <Show when={continuation()?.summary}>
+          <div class="feedback-summary">{continuation().summary}</div>
+        </Show>
+        <CompactProofSlotsGrid
+          locale={locale()}
+          items={[
+            { label: tr(locale(), "依赖状态", "Dependency"), value: proofVal(continuation()?.dependencyStatus), published: isPublishedProofSlot(continuation()?.dependencyStatus) },
+            { label: tr(locale(), "恢复路径", "Recovery Path"), value: formatRecoverySummaryForLocale(continuation(), continuation()?.recoveryPath, locale()), published: isPublishedProofSlot(continuation()?.recoveryPath) },
+            { label: tr(locale(), "分享回放", "Share Replay"), value: proofVal(gameplay()?.shareReplay?.snippet), detail: gameplay()?.shareReplay?.summary, published: isPublishedProofSlot(gameplay()?.shareReplay?.snippet) },
+          ]}
+        />
         <RecoveryOptionComparisonPanel continuation={continuation()} locale={locale()} tr={tr} />
       </GameplayProofDisclosure>
     </>
@@ -290,25 +332,27 @@ export function CapabilityEconomicsDisclosureSection(props) {
       locale={locale()}
       title={tr(locale(), "能力经济可读性", "Capability Economics")}
       eyebrow={tr(locale(), "下一步会带来什么", "What The Next Move Changes")}
-      meta={tr(locale(), "把当前玩法拆成投入、产出、新用途、操作指引和下一步效果，帮助玩家判断现在该补资源、推进一步，还是换目标。", "Break the current loop into input, output, new use, action guidance, and next effect so the player can choose whether to refill resources, advance one step, or switch targets.")}
+      meta={tr(locale(), "拆分投入、产出、新用途与下一步指引。", "Summarizes input, output, unlocked use, and next action guidance.")}
       publishedCount={publishedSlots()}
       totalSlots={5}
     >
-      <div class="summary-grid">
-        <MetricCard label={tr(locale(), "投入", "Input")} value={gameplay()?.economicSurface?.input || tr(locale(), "待发布", "not published")} />
-        <MetricCard label={tr(locale(), "产出", "Output")} value={gameplay()?.economicSurface?.output || tr(locale(), "待发布", "not published")} />
-        <MetricCard label={tr(locale(), "新用途", "New Use")} value={gameplay()?.economicSurface?.unlockedValue || tr(locale(), "待发布", "not published")} />
-        <MetricCard
-          label={tr(locale(), "下一步操作指引", "Next Action Guidance")}
-          value={gameplay()?.economicSurface?.repairAction || tr(locale(), "待发布", "not published")}
-          detail={
-            gameplay()?.economicSurface?.blockerLabel
+      <CompactProofSlotsGrid
+        locale={locale()}
+        items={[
+          { label: tr(locale(), "投入", "Input"), value: gameplay()?.economicSurface?.input, published: isPublishedProofSlot(gameplay()?.economicSurface?.input) },
+          { label: tr(locale(), "产出", "Output"), value: gameplay()?.economicSurface?.output, published: isPublishedProofSlot(gameplay()?.economicSurface?.output) },
+          { label: tr(locale(), "新用途", "New Use"), value: gameplay()?.economicSurface?.unlockedValue, published: isPublishedProofSlot(gameplay()?.economicSurface?.unlockedValue) },
+          {
+            label: tr(locale(), "下一步操作指引", "Next Action Guidance"),
+            value: gameplay()?.economicSurface?.repairAction,
+            detail: gameplay()?.economicSurface?.blockerLabel
               ? tr(locale(), `当前阻塞归类: ${gameplay().economicSurface.blockerLabel}`, `Current blocker class: ${gameplay().economicSurface.blockerLabel}`)
-              : null
-          }
-        />
-        <MetricCard label={tr(locale(), "下一步价值", "Next Value")} value={gameplay()?.economicSurface?.nextValue || tr(locale(), "待发布", "not published")} />
-      </div>
+              : null,
+            published: isPublishedProofSlot(gameplay()?.economicSurface?.repairAction),
+          },
+          { label: tr(locale(), "下一步价值", "Next Value"), value: gameplay()?.economicSurface?.nextValue, published: isPublishedProofSlot(gameplay()?.economicSurface?.nextValue) },
+        ]}
+      />
     </GameplayProofDisclosure>
   );
 }

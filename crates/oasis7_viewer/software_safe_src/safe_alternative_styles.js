@@ -38,14 +38,14 @@ const safeAlternativeStyles = `
 }
 .safe-alternative-panel__body {
   display: grid;
-  gap: 9px;
-  padding: 10px 12px 12px;
+  gap: 8px;
+  padding: 9px 12px 11px;
   min-width: 0;
 }
 .safe-alternative-panel p {
   margin: 0;
   overflow-wrap: anywhere;
-  line-height: 1.45;
+  line-height: 1.4;
   font-size: 12px;
   color: var(--muted-strong, #b8c9bc);
 }
@@ -75,7 +75,7 @@ const safeAlternativeStyles = `
 .safe-alternative-panel textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11.5px;
-  min-height: 54px;
+  min-height: 50px;
   resize: vertical;
 }
 .safe-alternative-panel__actions {
@@ -120,20 +120,53 @@ const safeAlternativeStyles = `
   font-size: 11.5px !important;
   font-weight: 600;
 }
+.safe-alternative-panel__request-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(152, 177, 150, 0.18);
+  background: rgba(7, 12, 10, 0.55);
+  font-size: 11.5px;
+  color: var(--muted-strong, #b8c9bc);
+}
 .safe-alternative-panel article {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   border: 1px solid rgba(152, 177, 150, 0.24);
   border-radius: 8px;
   background: rgba(7, 12, 10, 0.72);
-  padding: 9px 10px;
-  margin-block: 4px;
+  padding: 8px 10px;
+  margin-block: 3px;
   min-width: 0;
 }
 .safe-alternative-panel article h4 {
-  margin: 0 0 2px;
+  margin: 0;
   font-size: 12.5px;
   color: var(--text, #eef4ef);
+}
+.safe-alternative-panel__candidate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 4px 10px;
+  min-width: 0;
+}
+.safe-alternative-panel__candidate-details {
+  border-top: 1px solid rgba(152, 177, 150, 0.14);
+  padding-top: 4px;
+  font-size: 11.5px;
+  color: var(--muted-strong, #b8c9bc);
+}
+.safe-alternative-panel__candidate-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+}
+.safe-alternative-panel__candidate-details-body {
+  display: grid;
+  gap: 3px;
+  padding-top: 4px;
 }
 .safe-alternative-panel :focus-visible {
   outline: 2px solid rgba(244, 193, 93, 0.85);
