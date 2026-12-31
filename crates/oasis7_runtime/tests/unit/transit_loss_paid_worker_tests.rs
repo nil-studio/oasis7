@@ -306,8 +306,10 @@ fn sealed_worker_single_split_and_failed_tail_preserve_shadow_boundaries() {
     let world = sample_due_world();
     let before = world.prepare_due_material_transits_at(10);
     for (size, rate) in [(3, 2), (2, 1), (2, 2)] {
-        let failure =
-            (rate == 1).then_some((PaidRuleFailureKind::CallRateExceeded, FailurePoint::Dispatch));
+        let failure = (rate == 1).then_some((
+            PaidRuleFailureKind::CallRateExceeded,
+            FailurePoint::Dispatch,
+        ));
         shadow(&world, &worker, &memory, size, rate, None, failure);
         assert_eq!(memory.used(), baseline);
         let after = world.prepare_due_material_transits_at(10);
