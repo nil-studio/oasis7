@@ -51,15 +51,11 @@ pub struct Impacts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Rule {
+pub struct RuleHeader {
     pub rule: Reference,
     pub recipe: Reference,
     pub input_edge: String,
     pub required_material: Reference,
-    pub allowed_materials: Vec<Reference>,
-    pub accepted_specs: Vec<String>,
-    pub accepted_quality: Vec<String>,
-    pub accepted_custody: Vec<String>,
     pub owner_ledger_path_policy: Reference,
     pub source_unit: String,
     pub target_unit: String,
@@ -75,8 +71,6 @@ pub struct Rule {
     pub source_loss_numerator: u64,
     pub source_loss_denominator: u64,
     pub impacts: Impacts,
-    pub conversion: Conversion,
-    pub applicable_input_states: Vec<String>,
     pub disposition_policy: Reference,
     pub recheck_policy: Reference,
 }
@@ -114,7 +108,7 @@ impl Reference {
         Ok(())
     }
 }
-fn canonical(values: &[String]) -> Result<(), Error> {
+pub(super) fn canonical(values: &[String]) -> Result<(), Error> {
     if values.is_empty() || values.len() > MAX_SUBSTITUTION_CHOICES {
         return Err(Error::CapacityExceeded);
     }
@@ -126,7 +120,7 @@ fn canonical(values: &[String]) -> Result<(), Error> {
     }
     Ok(())
 }
-impl Rule {
+impl RuleHeader {
     pub(super) fn validate(&self, expected_recipe_id: &str) -> Result<(), Error> {
         for item in [
             &self.rule,
@@ -164,34 +158,37 @@ impl Rule {
         if self.executable_target_quantum == 0 {
             return Err(Error::InvalidQuantum);
         }
-        for values in [
-            &self.accepted_specs,
-            &self.accepted_quality,
-            &self.accepted_custody,
-            &self.applicable_input_states,
-        ] {
-            canonical(values)?;
-        }
-        if self.allowed_materials.is_empty()
-            || self.allowed_materials.len() > MAX_SUBSTITUTION_CHOICES
-        {
-            return Err(Error::CapacityExceeded);
-        }
-        for material in &self.allowed_materials {
-            material.validate()?;
-        }
-        if self
-            .allowed_materials
-            .windows(2)
-            .any(|p| p[0].id >= p[1].id)
-        {
-            return Err(Error::NonCanonicalSet);
-        }
-        if let Conversion::Required { converter } = &self.conversion {
-            converter.validate()?;
-        }
         Ok(())
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Field {
+    Specs,
+    Quality,
+    Custody,
+    States,
+}
+
+pub(super) fn materials(values: &[Reference]) -> Result<(), Error> {
+    if values.is_empty() || values.len() > MAX_SUBSTITUTION_CHOICES {
+        return Err(Error::CapacityExceeded);
+    }
+    for material in values {
+        material.validate()?;
+    }
+    if values.windows(2).any(|p| p[0].id >= p[1].id) {
+        return Err(Error::NonCanonicalSet);
+    }
+    Ok(())
+}
+
+pub(super) fn conversion(value: &Conversion) -> Result<(), Error> {
+    if let Conversion::Required { converter } = value {
+        converter.validate()?;
+    }
+    Ok(())
 }
 
 pub(super) fn capacity(count: u64) -> Result<(), Error> {
@@ -221,16 +218,12 @@ mod tests {
         }
     }
 
-    fn sample(id: &str) -> Rule {
-        Rule {
+    fn sample(id: &str) -> RuleHeader {
+        RuleHeader {
             rule: item(id),
             recipe: item("r"),
             input_edge: "input".into(),
             required_material: item("ore"),
-            allowed_materials: vec![item("a"), item("b")],
-            accepted_specs: vec!["spec".into()],
-            accepted_quality: vec!["quality".into()],
-            accepted_custody: vec!["custody".into()],
             owner_ledger_path_policy: item("ledger"),
             source_unit: "kg".into(),
             target_unit: "kg".into(),
@@ -253,8 +246,6 @@ mod tests {
                 logistics: item("logistics"),
                 buffer: item("buffer"),
             },
-            conversion: Conversion::None,
-            applicable_input_states: vec!["ready".into()],
             disposition_policy: item("disposition"),
             recheck_policy: item("recheck"),
         }
@@ -264,7 +255,7 @@ mod tests {
     fn rule_count_before_items_and_strict_id_order_after_items() {
         use super::super::{Decision::*, Input::*, decide};
 
-        let check = |rules: Vec<Rule>, recipe_id: &str| {
+        let check = |rules: Vec<RuleHeader>, recipe_id: &str| {
             let count = rules.len() as u64;
             match decide(RecipeCount { count }) {
                 ReadRules => {}
@@ -272,13 +263,31 @@ mod tests {
             }
             let mut rule_ids = Vec::new();
             for rule in rules {
+                let id = rule.rule.id.clone();
                 match decide(RecipeRule {
                     recipe_id: recipe_id.into(),
                     rule: Box::new(rule),
                 }) {
-                    CheckedRule { id } => rule_ids.push(id),
+                    ReadChoices { field: Field::Specs } => {}
                     other => return other,
                 }
+                for (field, expected) in [
+                    (Field::Specs, ReadChoices { field: Field::Quality }),
+                    (Field::Quality, ReadChoices { field: Field::Custody }),
+                    (Field::Custody, ReadChoices { field: Field::States }),
+                    (Field::States, ReadMaterials),
+                ] {
+                    let step = RecipeChoices {
+                        field,
+                        values: vec!["value".into()],
+                    };
+                    assert_eq!(decide(step), expected);
+                }
+                let values = vec![item("a"), item("b")];
+                assert_eq!(decide(RecipeMaterials { values }), ReadConversion);
+                let conversion = Conversion::None;
+                assert_eq!(decide(RecipeConversion { conversion }), CheckedRule);
+                rule_ids.push(id);
             }
             decide(RecipeFinish {
                 recipe_id: recipe_id.into(),
@@ -311,14 +320,60 @@ mod tests {
 
     #[test]
     fn sets_require_valid_references_and_canonical_order() {
-        let mut r = sample("a");
-        r.conversion = Conversion::Required { converter: item("") };
-        assert_eq!(r.validate("r"), Err(Error::InvalidReference));
-        r.allowed_materials.reverse();
-        assert_eq!(r.validate("r"), Err(Error::NonCanonicalSet));
-        r.accepted_specs = vec!["z".into(); 33];
-        assert_eq!(r.validate("r"), Err(Error::CapacityExceeded));
-        r.accepted_specs = vec!["界".repeat(86)];
-        assert_eq!(r.validate("r"), Err(Error::InvalidReference));
+        let bad = Conversion::Required { converter: item("") };
+        assert_eq!(conversion(&bad), Err(Error::InvalidReference));
+        let reverse = [item("b"), item("a")];
+        assert_eq!(materials(&reverse), Err(Error::NonCanonicalSet));
+        let invalid = [item("b"), item("")];
+        assert_eq!(materials(&invalid), Err(Error::InvalidReference));
+        let too_many = vec!["a".into(); 33];
+        assert_eq!(canonical(&too_many), Err(Error::CapacityExceeded));
+        let oversize = ["界".repeat(86)];
+        assert_eq!(canonical(&oversize), Err(Error::InvalidReference));
+    }
+
+    #[test]
+    fn largest_lists_fit_individually_in_the_real_envelope() {
+        use serde_json::{Value, json};
+
+        let wire = |action: Value| {
+            let action = serde_cbor::to_vec(&action).unwrap();
+            let envelope = json!({
+                "ctx": {
+                    "time": u64::MAX, "module_id": crate::MODULE_ID,
+                    "module_version": crate::VERSION, "module_kind": "pure",
+                    "module_role": "domain", "stage": "decision_v1"
+                },
+                "action": action
+            });
+            serde_cbor::to_vec(&envelope).unwrap()
+        };
+        let ids: Vec<_> = (0..64).map(|i| format!("{i:0256}")).collect();
+        let values = &ids[..32];
+        let refs: Vec<_> = values
+            .iter()
+            .map(|id| Reference {
+                version: id.clone(),
+                ..item(id)
+            })
+            .collect();
+        let limit = crate::INPUT_LIMIT;
+        let oversized = wire(json!([values, values, values, values]));
+        assert!(oversized.len() > limit);
+        let check = |action: Value, expected: &str| {
+            let request = wire(action);
+            assert!(request.len() <= limit);
+            let output: Value = serde_cbor::from_slice(&crate::dispatch(&request)).unwrap();
+            assert_eq!(output["emits"][0]["payload"]["kind"], expected);
+        };
+        canonical(values).unwrap();
+        materials(&refs).unwrap();
+        ordered(&ids).unwrap();
+        let choices = json!({"kind": "recipe_choices", "field": "specs", "values": values});
+        check(choices, "read_choices");
+        let allowed = json!({"kind": "recipe_materials", "values": refs});
+        check(allowed, "read_conversion");
+        let finish = json!({"kind": "recipe_finish", "recipe_id": ids[0], "rule_ids": ids});
+        check(finish, "valid");
     }
 }

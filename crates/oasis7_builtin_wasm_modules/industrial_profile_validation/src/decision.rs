@@ -89,13 +89,23 @@ pub enum Input {
         profile: Product,
     },
     // Bind count, each original rule and finally the ordered list of
-    // returned IDs to one immutable profile. Never send all rules at once.
+    // validated IDs to one immutable profile. Never send all rules at once.
     RecipeCount {
         count: u64,
     },
     RecipeRule {
         recipe_id: String,
-        rule: Box<substitution::Rule>,
+        rule: Box<substitution::RuleHeader>,
+    },
+    RecipeChoices {
+        field: substitution::Field,
+        values: Vec<String>,
+    },
+    RecipeMaterials {
+        values: Vec<substitution::Reference>,
+    },
+    RecipeConversion {
+        conversion: substitution::Conversion,
     },
     RecipeFinish {
         recipe_id: String,
@@ -121,7 +131,10 @@ pub enum Decision {
     EmptyRoleTag,
     InvalidSubstitution { error: substitution::Error },
     ReadRules,
-    CheckedRule { id: String },
+    ReadChoices { field: substitution::Field },
+    ReadMaterials,
+    ReadConversion,
+    CheckedRule,
     EmptyRecipeId,
     EmptyFactoryId,
     InvalidFactoryTier,
@@ -132,6 +145,7 @@ pub enum Decision {
 
 pub fn decide(input: Input) -> Decision {
     use self::Decision::*;
+    use self::substitution::Field;
     match input {
         Input::Material {
             proposal_id,
@@ -165,7 +179,24 @@ pub fn decide(input: Input) -> Decision {
             Err(error) => InvalidSubstitution { error },
         },
         Input::RecipeRule { recipe_id, rule } => match rule.validate(&recipe_id) {
-            Ok(()) => CheckedRule { id: rule.rule.id },
+            Ok(()) => ReadChoices { field: Field::Specs },
+            Err(error) => InvalidSubstitution { error },
+        },
+        Input::RecipeChoices { field, values } => match substitution::canonical(&values) {
+            Err(error) => InvalidSubstitution { error },
+            Ok(()) => match field {
+                Field::Specs => ReadChoices { field: Field::Quality },
+                Field::Quality => ReadChoices { field: Field::Custody },
+                Field::Custody => ReadChoices { field: Field::States },
+                Field::States => ReadMaterials,
+            },
+        },
+        Input::RecipeMaterials { values } => match substitution::materials(&values) {
+            Ok(()) => ReadConversion,
+            Err(error) => InvalidSubstitution { error },
+        },
+        Input::RecipeConversion { conversion } => match substitution::conversion(&conversion) {
+            Ok(()) => CheckedRule,
             Err(error) => InvalidSubstitution { error },
         },
         Input::RecipeFinish {
