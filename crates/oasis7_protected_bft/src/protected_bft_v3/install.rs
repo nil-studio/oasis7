@@ -490,9 +490,14 @@ fn validate_hash(label: &str, value: &str) -> Result<(), BftSignerErrorV3> {
     Ok(())
 }
 
-fn validate_identity(label: &str, value: &str) -> Result<(), BftSignerErrorV3> {
+pub(super) fn validate_identity(label: &str, value: &str) -> Result<(), BftSignerErrorV3> {
     if value.trim().is_empty() || value.len() > 256 {
         return Err(invalid(format!("BFT V3 {label} is outside its bound")));
+    }
+    if value.trim() != value || value.chars().any(char::is_control) {
+        return Err(invalid(format!(
+            "BFT V3 {label} contains leading/trailing whitespace or control characters"
+        )));
     }
     Ok(())
 }

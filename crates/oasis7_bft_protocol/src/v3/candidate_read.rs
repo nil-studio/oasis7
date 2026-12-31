@@ -130,6 +130,7 @@ impl BftCandidateReadBodyV3 {
             || self.validator_id.is_empty()
             || self.validator_id.len() > 128
             || self.validator_id.trim() != self.validator_id
+            || self.validator_id.chars().any(char::is_control)
         {
             return Err("candidate read schema/height/validator bounds".into());
         }
