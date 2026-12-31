@@ -500,7 +500,8 @@ impl Source for HotGuest<'_> {
         self.calls += 1;
         let result = invoke(self.executor, self.request, &row);
         let output = result.map_err(|_| WorldError::JournalMismatch)?;
-        row.consume(&output).map_err(|_| WorldError::JournalMismatch)
+        row.consume(&output)
+            .map_err(|_| WorldError::JournalMismatch)
     }
 
     fn finish(self) -> HotResult<()> {
@@ -537,7 +538,8 @@ impl Source for Probe {
                 }),
             }],
         };
-        row.consume(&output).map_err(|_| WorldError::JournalMismatch)
+        row.consume(&output)
+            .map_err(|_| WorldError::JournalMismatch)
     }
 
     fn finish(self) -> HotResult<()> {
