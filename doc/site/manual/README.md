@@ -13,7 +13,7 @@
 
 - `site-manual-static-docs.*` 是本子树的主专题，承担当前静态手册架构、镜像边界与维护约定。
 - 已完成的 2026-02 Viewer 手册搬迁碎片已语义收敛并删除；当前能力、退役边界与镜像责任分别由 canonical Viewer 手册和 `site-manual-static-docs.*` 承担。
-- 当前内容真值由 canonical Viewer 手册及实际 `site/doc/**` 镜像共同决定。专题三件套保留任务、范围和审计可追溯性，不能据此覆盖当前产品行为。
+- 当前内容真值由 canonical Viewer 手册及实际 `site/doc/**` 镜像共同决定。专题 `PRD` / `design` 与对应 GitHub Issue / Project 保留范围、设计与审计可追溯性，不能据此覆盖当前产品行为。
 
 ## 删除审计
 

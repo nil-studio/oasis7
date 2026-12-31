@@ -7,7 +7,7 @@
 - 想查同步模式 metrics / runtime bridge / observability：读 `observer-sync-mode-runtime-metrics.prd.md`。
 
 ## 阅读面边界
-- 本页只做 Observer 子域分流，不复制 `doc/p2p/prd.index.md` 的完整三件套长表。
+- 本页只做 Observer 子域分流，不复制 `doc/p2p/prd.index.md` 的完整专题索引表。
 - Observer 专题的 sync source、metrics、runtime bridge 或 observability green 结果只能作为链上大世界状态底座的观测/恢复证据；模块级闭环以 S9A 的 `module_required / module_full / integration_required / release_full` 分层为准。
 - `observer-sync-source-mode` 已吸收 DHT 组合链路差异，是 source-mode 组唯一当前入口。
 - `observer-sync-mode-runtime-metrics` 已吸收 runtime bridge 与 observability，是该组唯一当前入口。
