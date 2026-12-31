@@ -307,6 +307,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/beacon_continuation_recipe.rs"]
+    mod beacon_continuation_recipe;
+    register(beacon_continuation_recipe::cases());
     register(json!([
         ["agent.standing_policy", {
             "action": {
