@@ -79,7 +79,13 @@ fn check_private_paid_tail(fixture: &str, tail: Tail) {
         let mut worker = raw_worker(file, &stop);
         worker.limits.max_output_bytes = 65_536;
         {
-            let expect_limit = remaining < 2 || events_left < 3;
+            let shortfall = match tail {
+                Tail::Exact => None,
+                Tail::ShortCall => Some(paid_worker::FailurePoint::Dispatch),
+                Tail::ShortEventDirect | Tail::ShortEventResumed => {
+                    Some(paid_worker::FailurePoint::Events)
+                }
+            };
             let mut sandbox = CountingSandbox::new();
             let mut prefix = |ledger: &mut StageLogicalLedger| -> Result<_, WorldError> {
                 let (_, adapter) = execute_ordinary_rule_plan_group(
@@ -135,22 +141,22 @@ fn check_private_paid_tail(fixture: &str, tail: Tail) {
             let before = direct.accounting();
             let actual = match tail {
                 Tail::ShortEventDirect => {
-                    paid_worker::run_tail(&first, &worker, memory, direct, true)
+                    paid_worker::run_tail(&first, &worker, memory, direct, shortfall)
                 }
                 Tail::ShortEventResumed => {
-                    paid_worker::run_tail(&second, &worker, memory, resumed, true)
+                    paid_worker::run_tail(&second, &worker, memory, resumed, shortfall)
                 }
                 Tail::Exact | Tail::ShortCall => {
                     let expected =
-                        paid_worker::run_tail(&first, &worker, memory, direct, expect_limit);
+                        paid_worker::run_tail(&first, &worker, memory, direct, shortfall);
                     let actual =
-                        paid_worker::run_tail(&second, &worker, memory, resumed, expect_limit);
+                        paid_worker::run_tail(&second, &worker, memory, resumed, shortfall);
                     assert_eq!(expected, actual);
                     actual
                 }
             };
             assert_eq!(sandbox.rule_plan_calls, 6);
-            if expect_limit {
+            if shortfall.is_some() {
                 assert_eq!(actual, before);
             } else {
                 assert_eq!(actual.used().calls, plan.host_usage().calls);

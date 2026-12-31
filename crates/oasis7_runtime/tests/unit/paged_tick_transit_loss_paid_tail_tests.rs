@@ -46,7 +46,9 @@ fn check_paged_paid_tail(tail: Tail) {
             plan_host::IndexedControlFloorBacking, runtime_adapter::PaidRuleFailureKind,
         },
         rule_plan_stage_dispatch::StageLogicalLedger,
-        rules::transit_loss_rule_adapter::tests::paid_worker::{FrozenBatchCase, paid_batches},
+        rules::transit_loss_rule_adapter::tests::paid_worker::{
+            FailurePoint, FrozenBatchCase, paid_batches,
+        },
     };
     use oasis7_agent_api::world_action::GeoPos;
     use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, SinkPort};
@@ -55,12 +57,13 @@ fn check_paged_paid_tail(tail: Tail) {
     };
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    let failure_at = |code, point| Some((PaidRuleFailureKind::Logical(code), point));
     let (consumed, events, failure) = match tail {
         Tail::Complete => (1, 1, None),
-        Tail::ShortCall => (2, 1, Some(PortError::Limit)),
-        Tail::ShortEvent => (1, 2, Some(PortError::Limit)),
-        Tail::WrongSink => (1, 1, Some(PortError::Refused)),
-        Tail::CancelAfterStage => (1, 1, Some(PortError::Cancelled)),
+        Tail::ShortCall => (2, 1, failure_at(PortError::Limit, FailurePoint::Dispatch)),
+        Tail::ShortEvent => (1, 2, failure_at(PortError::Limit, FailurePoint::Events)),
+        Tail::WrongSink => (1, 1, failure_at(PortError::Refused, FailurePoint::Finish)),
+        Tail::CancelAfterStage => (1, 1, failure_at(PortError::Cancelled, FailurePoint::Finish)),
     };
     let fail = failure.is_some();
 
@@ -236,7 +239,7 @@ fn check_paged_paid_tail(tail: Tail) {
                     Ok(staged)
                 },
                 Some(ledger),
-                failure.map(PaidRuleFailureKind::Logical),
+                failure,
             );
             assert_eq!(stop.load(Ordering::Acquire), tail == Tail::CancelAfterStage);
             assert_eq!(
