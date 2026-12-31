@@ -1,5 +1,6 @@
 //! Bounded fresh decisions follow verified terminal stale originals only.
 use super::*;
+use std::path::PathBuf;
 
 pub(super) fn retain_stale(
     execution: &Execution<'_>,
