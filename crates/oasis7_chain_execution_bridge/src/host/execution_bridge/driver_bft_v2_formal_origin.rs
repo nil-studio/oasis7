@@ -4,12 +4,15 @@
 use super::*;
 
 pub(super) struct QualifiedFormalBftOriginV1 {
+    #[cfg(test)]
     pub(super) target: BftProfileTargetV1,
     pub(super) handoff: VerifiedBftHandoffTargetV1,
     pub(super) schedule: BftHeightProposerScheduleV2,
     pub(super) parent_record: CanonicalRecordV1,
     pub(super) parent_world: RuntimeWorld,
+    #[cfg(test)]
     pub(super) retained_parent: oasis7_runtime::VerifiedFormalRetainedHistoryParentV1,
+    #[cfg(test)]
     pub(super) business_source: Arc<dyn BusinessIndexNodeReader + Send + Sync>,
     pub(super) parent_result_tree: FormalBusinessResultTreeV1,
     pub(super) business_reader: formal_business_package::SharedBusinessReader,
@@ -25,6 +28,7 @@ pub(super) fn restore(
     seed: Vec<(String, Vec<u8>)>,
     strict: bool,
 ) -> Result<QualifiedFormalBftOriginV1, String> {
+    #[cfg(test)]
     let business_source = business_reader.clone();
     let retained_nodes = if strict {
         formal_dependencies::RecordingBusinessIndexReaderV1::new_strict(business_reader, seed)?
@@ -37,6 +41,7 @@ pub(super) fn restore(
     validate_handoff_material(&anchor, &handoff, &h_material)?;
     let restored = restore_handoff_world(&anchor, &h_material, &business_reader)?;
     let parent_world = restored.world;
+    #[cfg(test)]
     let retained_parent = restored.retained_parent;
     let parent_result_tree = restored.result_tree;
     let parent_semantic_root = parent_world
@@ -66,12 +71,15 @@ pub(super) fn restore(
         .initial_schedule_after_handoff_replay(&parent_semantic_root, &parent_manifest_hash)?;
     validate_schedule_against_handoff(&schedule, &handoff, &parent_world)?;
     Ok(QualifiedFormalBftOriginV1 {
+        #[cfg(test)]
         target,
         handoff,
         schedule,
         parent_record,
         parent_world,
+        #[cfg(test)]
         retained_parent,
+        #[cfg(test)]
         business_source,
         parent_result_tree,
         business_reader,

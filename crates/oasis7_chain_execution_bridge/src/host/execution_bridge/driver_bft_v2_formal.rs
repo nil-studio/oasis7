@@ -219,20 +219,14 @@ impl FormalBftReadExecutionV1 {
         let formal_origin::QualifiedFormalBftOriginV1 {
             #[cfg(test)]
             target,
-            #[cfg(not(test))]
-                target: _,
             handoff,
             schedule,
             parent_record,
             parent_world,
             #[cfg(test)]
             retained_parent,
-            #[cfg(not(test))]
-                retained_parent: _,
             #[cfg(test)]
             business_source,
-            #[cfg(not(test))]
-                business_source: _,
             parent_result_tree,
             business_reader,
             retained_nodes,

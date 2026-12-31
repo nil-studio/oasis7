@@ -829,10 +829,6 @@ fn read_generated_cut(
 #[path = "driver_bft_v3_node_network_tests.rs"]
 mod node_network_tests;
 
-// Test-only bridge for the trusted shipping CLI process owner; no production export.
-#[cfg(all(test, unix, not(target_arch = "wasm32")))]
-#[allow(unused_imports)] // The same execution module also has an independent test mount.
-
 fn assert_bft_v3_formal_node_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: impl std::fmt::Display,

@@ -33,14 +33,6 @@ pub(crate) fn test_module_artifact_signing_key() -> SigningKey {
     SigningKey::from_bytes(&seed_bytes)
 }
 
-pub(crate) fn test_module_artifact_signer_public_key_hex() -> String {
-    hex::encode(
-        test_module_artifact_signing_key()
-            .verifying_key()
-            .to_bytes(),
-    )
-}
-
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(sha256_bytes(bytes))
 }
