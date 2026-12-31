@@ -84,7 +84,8 @@ describe("local_gateway / enroll bilingual i18n and site Chinese eyebrow guards 
     expect(zhHomeHtml).not.toContain('<p class="eyebrow">BEFORE YOU BEGIN</p>');
 
     const zhStoryHtml = readFileSync(resolve(repoRoot, "site/story/index.html"), "utf8");
-    expect(zhStoryHtml).toContain('<p class="eyebrow">小说阅读器</p>');
+    expect(zhStoryHtml).toContain('<p class="eyebrow">《绿洲2076》· 世界观长篇小说（中文）</p>');
+    expect(zhStoryHtml).toContain('<div class="reader-toolbar" aria-label="阅读器状态">');
     expect(zhStoryHtml).not.toContain('<p class="eyebrow">Story Reader</p>');
   });
 });
