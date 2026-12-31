@@ -434,68 +434,18 @@ pub(super) fn run_prepared_world_service(ready: &Path) {
 }
 
 fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
-    let mut pool = None;
-    let (dir, mut driver, identity, _, _) =
-        canonical_agent_chat::driver_fixture_without_provider_with_resource_preload(|world| {
-            pool = Some(oasis7_world_service::ordinary_starter::initialize(world).unwrap());
-        });
-    let pool = pool.unwrap();
-    let binding = driver
-        .execution_world
-        .ordinary_starter_status(None)
-        .world_binding
-        .unwrap();
-    let offer = driver
-        .execution_world
-        .state()
-        .ordinary_starter_offer_with_batches(
-            ORDINARY_STARTER_PROFILE_ID,
-            &pool.supplier_agent_id,
-            &binding,
-            &pool.slots,
-            oasis7_world_service::ordinary_starter::INPUT_BATCHES,
-            driver.execution_world.state().time,
-        )
-        .unwrap();
-    driver
-        .execution_world
-        .publish_ordinary_starter_offer(offer)
-        .unwrap();
-    governance::install(&mut driver.execution_world, &identity, 1, true);
-    empty_commit(&mut driver);
-    let root = dir.canonicalize().unwrap();
-    // A longer private fixture slot keeps the unchanged 16-tick context lease
-    // deterministic while genuine HTTP and fsync-backed commits are exercised.
-    pin_resource_identity(&mut driver);
-    let bootstrap =
-        super::super::super::super::local_bootstrap::derive_service_execution_bootstrap(
-            &root.join("world"),
-            &root.join("records"),
-            &root.join("store"),
-            "w1",
-        )
-        .unwrap();
-    let config = oasis7_node::NodeConfig::new("node-a", "w1", NodeRole::Sequencer)
-        .unwrap()
-        .with_tick_interval(if handoff_ready.is_some() {
-            Duration::from_secs(5)
-        } else {
-            Duration::from_millis(500)
-        })
-        .unwrap();
-    let mut runtime = oasis7_node::NodeRuntime::new(config)
-        .with_execution_hook(driver)
-        .with_local_execution_bootstrap(bootstrap);
-    runtime.start().unwrap();
-    let node = Arc::new(Mutex::new(runtime));
-    let service_key = hex::encode([9; 32]);
-    let signer = crate::feedback_submit_api::FeedbackSubmitSigner {
-        public_key_hex: sign_read_request("fixture", (), &service_key)
-            .unwrap()
-            .subject_public_key,
-        private_key_hex: service_key,
-    };
-    let private = PrivateGoalStore::open(&root.join("ordinary-private-goals"), [8; 32]).unwrap();
+    let recovery::OrdinaryStarterFixture {
+        dir,
+        root,
+        identity,
+        node,
+        signer,
+        private,
+    } = recovery::start_ordinary_starter_fixture(if handoff_ready.is_some() {
+        Duration::from_secs(5)
+    } else {
+        Duration::from_millis(500)
+    });
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());

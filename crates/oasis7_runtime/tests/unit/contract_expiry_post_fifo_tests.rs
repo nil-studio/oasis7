@@ -166,6 +166,14 @@ fn exercise(tail: Tail, sealed: bool) {
     for action in [accept(), settle(), fresh] {
         source.submit_action(action);
     }
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    let fixture = sealed.then(|| {
+        use crate::world::paid_rule_budget_scope::decision_batch::release::tests::install;
+        install::<Candidate<'_>>(&mut source, &mut req)
+    });
     let mut hot = source.clone();
     expiry_frame(
         source,
@@ -244,7 +252,8 @@ fn exercise(tail: Tail, sealed: bool) {
                 any(target_arch = "x86_64", target_arch = "aarch64")
             ))]
             if let Some(file) = file {
-                exercise_sealed(frame, memory, file, req, hot, events);
+                let fixture = fixture.as_ref().unwrap();
+                exercise_sealed(frame, memory, file, fixture, req, hot, events);
                 return;
             }
             assert!(file.is_none());
@@ -373,12 +382,14 @@ fn exercise_sealed(
     frame: &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool>>,
     memory: &MemoryBudget,
     file: &std::fs::File,
+    fixture: &crate::world::paid_rule_budget_scope::decision_batch::release::tests::Fixture,
     req: ModuleCallRequest,
     mut hot: crate::World,
     events: Vec<DomainEvent>,
 ) {
+    use super::super::super::module_read_view::ModuleReadView;
     use super::super::super::rule_plan::tests::raw_worker;
-    use crate::world::paid_rule_budget_scope::decision_batch::{Admission, Batch, Failure};
+    use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -388,15 +399,7 @@ fn exercise_sealed(
     let stage = frame.commands.stage.as_ref().unwrap();
     let offset = stage.private_event_count();
     let fuel = req.limits.max_gas;
-    // Fixture only. Live admission must come from the authorized release.
-    let admission = Admission {
-        module: "economic.contract_expiry",
-        version: VERSION,
-        origin: "contract-expiry",
-        digest: hex::decode(&req.wasm_hash).unwrap().try_into().unwrap(),
-        max_bytes: MAX,
-        limits: &req.limits,
-    };
+    let admission = fixture.pin::<Candidate<'_>>(MAX);
     // Two calls through the fuel fault and four on the same-frame retry.
     for cut in [Some(2), None] {
         let stop = AtomicBool::new(false);
@@ -408,12 +411,17 @@ fn exercise_sealed(
             output_bytes: req.limits.max_output_bytes * 4,
             ..Default::default()
         });
-        let open = || Batch::new::<Candidate<'_>>(frame.control, &stop, ledger, admission, &req);
-        let cancelled = open().unwrap();
+        let control = frame.control;
+        let release = fixture.release(frame.base, frame.modules.view());
+        let open =
+            |source| Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, source, &req);
+        let base_only = fixture.release(frame.base, ModuleReadView::base(frame.base));
+        assert!(matches!(open(base_only), Err(Failure::Invalid)));
+        let cancelled = open(release).unwrap();
         stop.store(true, Ordering::Release);
         assert!(cancelled.finish().is_err());
         stop.store(false, Ordering::Release);
-        let batch = open().unwrap();
+        let batch = open(release).unwrap();
         let mut attempts = 0;
         let mut selected = 0;
         let mut total = LogicalUsage::default();

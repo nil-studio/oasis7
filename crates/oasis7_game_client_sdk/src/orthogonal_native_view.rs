@@ -128,7 +128,7 @@ pub fn read_native_session_view(
 ) -> Result<SessionView> {
     use reqwest::header::{CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, TRANSFER_ENCODING};
     let query = NativeViewQuery::prepare(config, session)?;
-    let client = crate::formal_http::direct_read_builder(query.remaining()?)
+    let client = oasis7_game_client_formal::formal_http::direct_read_builder(query.remaining()?)
         .http1_only()
         .build()
         .map_err(|_| "view client unavailable")?;

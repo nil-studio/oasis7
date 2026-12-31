@@ -405,6 +405,27 @@ class TargetedArtifactPartitions(unittest.TestCase):
             selected.extend((entry['binary'], name) for name in names)
         return selected
 
+    def test_paid_tail_and_expiry_keep_distinct_exact_owners(self):
+        tail = ('world::paged_actions::commands::authorization::tick::factory_wear_cutover::'
+                'tests::paid_tail::private_paid_tail_inherits_stage_remainder_across_pause')
+        expiry = ('world::paged_actions::commands::authorization::tick::economic_contracts::'
+                  'expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan')
+        self.assertNotIn(tail, artifacts.SLOW_RUNTIME_CASES)
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=[tail, expiry, tail + '_neighbor'], ignored_tests=[])
+        batch = dict(binary='lib', batch=True, count=3)
+        single = dict(binary='lib', name=tail, ignored=False, exclusive=True)
+        other = dict(single, name=expiry)
+        expand = artifacts.expand_ordinary_batches
+        self.assertCountEqual(expand([batch], {'lib': binary}), [
+            dict(batch, skip_exact=sorted([tail, expiry]), count=1), single, other,
+        ])
+        binary['tests'] = [tail, expiry]
+        self.assertCountEqual(expand([dict(batch, count=2)], {'lib': binary}), [single, other])
+        self.assertEqual(expand([dict(batch, count=1, skip_exact=[tail])], {'lib': binary}), [other])
+        binary['ignored_tests'] = [tail]
+        self.assertEqual(expand([dict(batch, count=1)], {'lib': binary}), [other])
+
     def test_sealed_expiry_runs_once_in_isolation_with_ordinary_limits(self):
         name = ('world::paged_actions::commands::authorization::tick::economic_contracts::'
                 'expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan')

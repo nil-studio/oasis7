@@ -129,12 +129,21 @@ export function AgentClaimChoiceCard(props) {
             <span>{tr("暂不确认", "Wait before confirming")}</span>
             <span class="badge badge--warn">{tr("暂缓", "Defer")}</span>
           </div>
-          <div class="feedback-detail">
+          <div class="feedback-detail" data-testid="claim-defer-summary">
             {tr(
-              `当前可支付 ${upfrontAmount()} upfront，但确认后只能维持 ${upkeepRunway()} 个完整 upkeep epoch。尚未发布 canonical 路线理由，因此不推荐任何候选。请在理由发布且有额外可用于 upkeep 的 eligible balance 后再评估；仅补足资金不等于被推荐。`,
-              `The ${upfrontAmount()} upfront cost is payable now, but confirmation leaves ${upkeepRunway()} full upkeep epochs. No canonical route rationale is published, so no candidate is recommended. Reassess after a rationale is published and you have additional eligible upkeep balance; funding alone does not make a candidate recommended.`,
+              `当前可支付 ${upfrontAmount()} upfront，但确认后只能维持 ${upkeepRunway()} 个完整 upkeep epoch。尚未发布 canonical 路线理由，因此不推荐任何候选。`,
+              `The ${upfrontAmount()} upfront cost is payable now, but confirmation leaves ${upkeepRunway()} full upkeep epochs. No canonical route rationale is published, so no candidate is recommended.`,
             )}
           </div>
+          <details class="diagnostic" data-testid="claim-defer-rationale-details">
+            <summary>{tr("为何暂缓", "Why wait")}</summary>
+            <div class="feedback-detail">
+              {tr(
+                "请在理由发布且有额外可用于 upkeep 的 eligible balance 后再评估；仅补足资金不等于被推荐。",
+                "Reassess after a rationale is published and you have additional eligible upkeep balance; funding alone does not make a candidate recommended.",
+              )}
+            </div>
+          </details>
         </div>
       </Show>
       <Show when={(fallbackLabel() || choiceClassLabel()) && !isRationaleMissingDefer()}>
