@@ -85,10 +85,7 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
     submit_request.fee_asset_id = Some("main_token".to_string());
     submit_request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     submit_request.client_request_id = Some("client-alpha".to_string());
-    let action =
-        oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(
-            &submit_request,
-        );
+    let action = build_transfer_submit_action(&submit_request);
     submit_request.signature = sign_main_token_runtime_action_auth(
         &action,
         submit_request.from_account_id.as_str(),
@@ -421,10 +418,7 @@ fn explorer_p1_endpoints_return_expected_payloads() {
     accepted_request.fee_asset_id = Some("main_token".to_string());
     accepted_request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     accepted_request.client_request_id = Some("client-alpha".to_string());
-    let accepted_action =
-        oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(
-            &accepted_request,
-        );
+    let accepted_action = build_transfer_submit_action(&accepted_request);
     accepted_request.signature = sign_main_token_runtime_action_auth(
         &accepted_action,
         accepted_request.from_account_id.as_str(),

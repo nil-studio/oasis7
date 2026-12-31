@@ -107,10 +107,7 @@ fn build_signed_transfer_request_with_accounts(
     request.chain_id = Some("oasis7-main".to_string());
     request.tx_version = Some(2);
     request.tx_type = Some("asset_transfer".to_string());
-    let action =
-        oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(
-            &request,
-        );
+    let action = build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -142,10 +139,7 @@ fn build_signed_transfer_request(
 }
 
 fn resign_transfer_request(request: &mut ChainTransferSubmitRequest, private_key: &str) {
-    let action =
-        oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(
-            &request,
-        );
+    let action = build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -314,10 +308,7 @@ fn build_transfer_submit_action_payload_carries_v2_context_fields() {
     request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     request.client_request_id = Some("client-alpha".to_string());
 
-    let action =
-        oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(
-            &request,
-        );
+    let action = build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -414,10 +405,7 @@ fn preflight_transfer_rejects_expired_v2_request() {
     request.fee_asset_id = Some("main_token".to_string());
     request.application_payload_hash = Some("sha256:payload-expiry".to_string());
     request.client_request_id = Some("client-expiry".to_string());
-    let action =
-        oasis7_chain_live_services::host::transfer_submit_api_support::build_transfer_submit_action(
-            &request,
-        );
+    let action = build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),

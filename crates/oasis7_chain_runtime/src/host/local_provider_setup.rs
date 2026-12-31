@@ -372,7 +372,7 @@ mod artifact_file_tests;
 mod tests {
     use super::*;
     use crate::cli::CliOptions;
-    use oasis7_runtime::{Action, DomainEvent, WorldEventBody};
+    use oasis7_runtime::{DomainEvent, WorldEventBody};
 
     #[test]
     #[expect(

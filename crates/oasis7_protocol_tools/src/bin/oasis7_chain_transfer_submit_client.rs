@@ -8,8 +8,6 @@ use oasis7_client_api::{
     ChainTransferSubmitRequest, ChainTransferSubmitResponse, MainTokenTransfer,
     MainTokenWireAmount, sign_main_token_transfer,
 };
-#[cfg(test)]
-use oasis7_runtime::Action;
 use reqwest::blocking::Client;
 use serde::Serialize;
 
