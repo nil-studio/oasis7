@@ -1,5 +1,5 @@
 use super::*;
-use crate::execution_bridge_real_tests::real_execution_bridge::governance_authorization_tests as governance;
+use crate::formal_live_governance_test_fixture as governance;
 
 #[allow(clippy::too_many_arguments)]
 fn prepared_recovery_evidence(

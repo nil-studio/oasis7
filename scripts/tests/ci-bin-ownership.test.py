@@ -216,7 +216,7 @@ class Ownership(unittest.TestCase):
                 self.assertNotIn('oasis7::observability::', rust.read_text(), str(rust))
         for package, relative, function in (
             ('oasis7_chain_runtime', 'host.rs', 'resolve_trace_session_id'),
-            ('oasis7_chain_runtime', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
+            ('oasis7_chain_execution_bridge', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
             ('oasis7_runtime_host', 'session_worker/application.rs', 'resolve_trace_session_id'),
             ('oasis7_runtime_host', 'web_session.rs', 'emit_stderr_or_event'),
         ):
@@ -624,24 +624,25 @@ class Ownership(unittest.TestCase):
         owner = ROOT / 'crates/oasis7_runtime_world_host/src/simulator_archive'
         self.assertIn('pub mod kernel_host;', (owner / 'mod.rs').read_text())
         self.assertIn('pub mod persist;', (owner / 'mod.rs').read_text())
-        root = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        cr_root = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        eb_root = ROOT / 'crates/oasis7_chain_execution_bridge/src/host'
         paths = (
-            'execution_bridge/driver.rs',
-            'execution_bridge/driver_bft.rs',
-            'execution_bridge/driver_bft_v2.rs',
-            'execution_bridge/driver_startup_recovery.rs',
-            'execution_bridge/tests/simulator_driver.rs',
-            'execution_bridge/tests/driver.rs',
-            'status_payload_world_resource.rs',
-            'execution_bridge/tests/qa_conformance/viewer_process.rs',
+            (eb_root, 'execution_bridge/driver.rs'),
+            (eb_root, 'execution_bridge/driver_bft.rs'),
+            (eb_root, 'execution_bridge/driver_bft_v2.rs'),
+            (eb_root, 'execution_bridge/driver_startup_recovery.rs'),
+            (eb_root, 'execution_bridge/tests/simulator_driver.rs'),
+            (eb_root, 'execution_bridge/tests/driver.rs'),
+            (cr_root, 'status_payload_world_resource.rs'),
+            (cr_root, 'execution_bridge/tests/qa_conformance/viewer_process.rs'),
         )
-        for path in paths:
-            source = (root / path).read_text()
+        for base_dir, path in paths:
+            source = (base_dir / path).read_text()
             if path != 'execution_bridge/tests/simulator_driver.rs':
                 self.assertNotIn('oasis7::simulator::WorldKernel', source, path)
                 self.assertNotIn('oasis7::simulator::WorldSnapshot', source, path)
             self.assertNotIn('oasis7::simulator::WorldJournal', source, path)
-        source = (root / 'execution_bridge/tests/simulator_driver.rs').read_text()
+        source = (eb_root / 'execution_bridge/tests/simulator_driver.rs').read_text()
         self.assertIn('fn chain_native_composite_archive_has_one_type_identity_and_original_json_wire()', source)
         mirror = (ROOT / 'crates/oasis7_chain_live_services/src/execution_persistence/simulator_mirror.rs').read_text()
         self.assertNotIn('oasis7::simulator::WorldKernel', mirror)
@@ -698,12 +699,16 @@ class Ownership(unittest.TestCase):
         three-argument Service interface. Both real Chain consumers must use
         *one identical* adapter owner with matching executable evidence.
         """
-        root = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        cr_root = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        eb_root = ROOT / 'crates/oasis7_chain_execution_bridge/src/host'
         legacy_import = 'use oasis7::world_service::gameplay;'
         native_import = 'use oasis7_runtime_world_host::gameplay_service as gameplay;'
         accepted_owners = set()
-        for relative in ('world_service_api.rs', 'execution_bridge/world_service_execution.rs'):
-            source = (root / relative).read_text()
+        for base_dir, relative in (
+            (cr_root, 'world_service_api.rs'),
+            (eb_root, 'execution_bridge/world_service_execution.rs'),
+        ):
+            source = (base_dir / relative).read_text()
             self.assertIn('use oasis7_world_service::*;', source, relative)
             self.assertNotIn('use oasis7::world_service::*;', source, relative)
             self.assertNotIn('use oasis7_world_service::gameplay;', source, relative)

@@ -19,7 +19,7 @@ use std::{
 #[cfg(not(test))]
 use super::super::execution_bridge as execution_bridge_runtime;
 #[cfg(test)]
-use super::super::execution_bridge_real_tests::real_execution_bridge as execution_bridge_runtime;
+use oasis7_chain_execution_bridge::execution_bridge as execution_bridge_runtime;
 
 const DESCRIPTOR_API: &str = "oasis7.node-runtime-compatibility/v1";
 

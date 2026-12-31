@@ -204,7 +204,7 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 
 系统计划显式采用经济扣款系数为零的计量表，保留实际用量。[普通调用计费](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)保持原义。新执行版本在同一执行承诺内按逻辑顺序记录计划绑定、组与批次、节点、行范围、调用及结果摘要、实际长度、fuel 和计量表引用，不占业务事件 ID。旧版本保持原编码。当前 Worker 结果不能证明实际 fuel，须由可信执行器提供与调用绑定的用量证据，不能用限额或来宾自报值代替。缺少可重放的记录格式或可信证据时不得激活。
 
-任何一组求值、验收、事件准入、订阅或取消检查失败均丢弃整个私有候选，保留原错误分类及适用失败审计，不继续 FIFO。业务动作自身的正常拒绝仍按原规则处理。提交状态未知先查原决定。产品验证中断时，[执行桥](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/driver_hook.rs)先校验世界、原记录与输入。只有[恢复判定](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/product_validation_intent.rs)确认同高度的当前或前次暂存版本，才跳过推进时钟、前序及 FIFO，续接到期处理。仅有标记和匹配前一高度原状态时按原决定完整重建。权威记录已存在则核对并恢复该记录，证据矛盾则停止。
+任何一组求值、验收、事件准入、订阅或取消检查失败均丢弃整个私有候选，保留原错误分类及适用失败审计，不继续 FIFO。业务动作自身的正常拒绝仍按原规则处理。提交状态未知先查原决定。产品验证中断时，[执行桥](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_hook.rs)先校验世界、原记录与输入。只有[恢复判定](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/product_validation_intent.rs)确认同高度的当前或前次暂存版本，才跳过推进时钟、前序及 FIFO，续接到期处理。仅有标记和匹配前一高度原状态时按原决定完整重建。权威记录已存在则核对并恢复该记录，证据矛盾则停止。
 
 <a id="rule-plan-factory-recovery"></a>
 ##### Stage S1 逐帧交接与恢复（目标）

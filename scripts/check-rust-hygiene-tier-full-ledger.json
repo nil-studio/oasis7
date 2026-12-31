@@ -2,6 +2,111 @@
   "schema_version": 1,
   "description": "Monotonic ratchet ledger of legacy `#[cfg(...feature = \"test_tier_full\"...)]` sites (#11492). New files and sites above `max_unannotated_sites` must carry inline `// tier_full(<io|docker|wasm_fixture|slow|subprocess|network>): <reason>`.",
   "files": {
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v2_formal_prefix_ledger_tests.rs": {
+      "category": "subprocess",
+      "max_unannotated_sites": 2,
+      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_formal.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_formal_node.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_cli_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_echo_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_fairness_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_fetch_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_membership_rotation_tests.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_membership_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_network_tests.rs": {
+      "category": "network",
+      "max_unannotated_sites": 6,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_bft_v3_node_pending_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_construction.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 2,
+      "reason": "Wasm guest module compilation or Wasmtime runtime execution suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_replicated_input.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_durable_set_arm.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_writer_control.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/tests/controlled_live.rs": {
+      "category": "network",
+      "max_unannotated_sites": 2,
+      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/tests/driver_authoritative_recovery.rs": {
+      "category": "io",
+      "max_unannotated_sites": 2,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/tests/driver_authoritative_startup_reconcile_tests.rs": {
+      "category": "io",
+      "max_unannotated_sites": 6,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/tests/mod.rs": {
+      "category": "wasm_fixture",
+      "max_unannotated_sites": 13,
+      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/world_service_cleanup_v2.rs": {
+      "category": "slow",
+      "max_unannotated_sites": 1,
+      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
+    },
+    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/world_service_read.rs": {
+      "category": "io",
+      "max_unannotated_sites": 1,
+      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
+    },
     "crates/oasis7_chain_runtime/src/host/agent_claim_api.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
@@ -16,101 +121,6 @@
       "category": "subprocess",
       "max_unannotated_sites": 1,
       "reason": "Child process / CLI binary invocation and lifecycle verification suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v2_formal_prefix_ledger_tests.rs": {
-      "category": "subprocess",
-      "max_unannotated_sites": 2,
-      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_formal.rs": {
-      "category": "io",
-      "max_unannotated_sites": 1,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_formal_node.rs": {
-      "category": "io",
-      "max_unannotated_sites": 1,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_cli_tests.rs": {
-      "category": "network",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_echo_tests.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_fairness_tests.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_fetch_tests.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_membership_rotation_tests.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_membership_tests.rs": {
-      "category": "network",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_network_tests.rs": {
-      "category": "network",
-      "max_unannotated_sites": 6,
-      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_bft_v3_node_pending_tests.rs": {
-      "category": "io",
-      "max_unannotated_sites": 1,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_construction.rs": {
-      "category": "wasm_fixture",
-      "max_unannotated_sites": 2,
-      "reason": "Wasm guest module compilation or Wasmtime runtime execution suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/driver_replicated_input.rs": {
-      "category": "io",
-      "max_unannotated_sites": 1,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/formal_durable_set_arm.rs": {
-      "category": "io",
-      "max_unannotated_sites": 1,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/formal_writer_control.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/controlled_live.rs": {
-      "category": "network",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs": {
-      "category": "io",
-      "max_unannotated_sites": 2,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_startup_reconcile_tests.rs": {
-      "category": "io",
-      "max_unannotated_sites": 6,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/mod.rs": {
-      "category": "wasm_fixture",
-      "max_unannotated_sites": 15,
-      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
     },
     "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service.rs": {
       "category": "io",
@@ -146,16 +156,6 @@
       "category": "network",
       "max_unannotated_sites": 2,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/world_service_cleanup_v2.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/world_service_read.rs": {
-      "category": "io",
-      "max_unannotated_sites": 1,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
     "crates/oasis7_chain_runtime/src/host/formal_live_business_history_tests.rs": {
       "category": "io",

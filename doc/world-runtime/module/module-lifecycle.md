@@ -523,15 +523,15 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 <a id="activation-evidence-retention"></a>
 #### 受控历史中的激活原件与版本兼容（目标）
 
-本节限定 `controlled_single_authority` profile 2，沿用上述激活字段。仅复用 [P2P profile 1](../../p2p/design-authority-profiles-and-controlled-takeover.md#des-p2p-formal-controlled-authority-v1) 中相同的角色承诺和双端持久证明原则。profile 1 的版本授权不适用于 profile 2。后者以现有[正式包](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_package.rs)和[提交证明验签路径](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/proof_completion.rs)为准。当前没有获准承载这组证据的持久版本。下列条件用于评审写入、读取和恢复能否一起支持某个版本，不授予执行权。
+本节限定 `controlled_single_authority` profile 2，沿用上述激活字段。仅复用 [P2P profile 1](../../p2p/design-authority-profiles-and-controlled-takeover.md#des-p2p-formal-controlled-authority-v1) 中相同的角色承诺和双端持久证明原则。profile 1 的版本授权不适用于 profile 2。后者以现有[正式包](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_package.rs)和[提交证明验签路径](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/proof_completion.rs)为准。当前没有获准承载这组证据的持久版本。下列条件用于评审写入、读取和恢复能否一起支持某个版本，不授予执行权。
 
 **现有材料能证明什么**
 
 | 已有写入点 | 可按原版本核对的事实 | 仍需独立证明 |
 | --- | --- | --- |
-| [初始包](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_initial.rs)和[冻结输入](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_package.rs) | `Rules` 分别绑定初态或执行前的 Manifest、策略和发布安全策略。`Wasm` 绑定该侧注册表及工件引用 | 外部信任锚认可的初始执行版本、清单与激活依据。初始权威证书或 `activation_ref` 单独不能证明规则激活 |
+| [初始包](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_initial.rs)和[冻结输入](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_package.rs) | `Rules` 分别绑定初态或执行前的 Manifest、策略和发布安全策略。`Wasm` 绑定该侧注册表及工件引用 | 外部信任锚认可的初始执行版本、清单与激活依据。初始权威证书或 `activation_ref` 单独不能证明规则激活 |
 | 同一打包器生成的执行后继 | `Rules` 保留前后清单和策略及发布安全策略。`Wasm` 保留前后注册表和两侧工件引用并集。须按各侧快照分别复核注册、声明及实际字节 | 本位置包含的全部激活、原治理证书、计划及发布授权。工件出现在并集内不能证明某一侧已获准使用 |
-| [正式记录](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/record.rs)和[本地已发表文件](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_writer_published.rs) | 记录承诺角色根。`governing_manifest_digest` 属于 Cognition。文件按位置提供候选与分离的提交证明 | 读者须验签并核对记录、前驱、权威和闭包。即使提交证明有效，仍须证明激活 core 属于该记录及该正式块 |
+| [正式记录](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/record.rs)和[本地已发表文件](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_writer_published.rs) | 记录承诺角色根。`governing_manifest_digest` 属于 Cognition。文件按位置提供候选与分离的提交证明 | 读者须验签并核对记录、前驱、权威和闭包。即使提交证明有效，仍须证明激活 core 属于该记录及该正式块 |
 
 **可支持的写入顺序**
 
@@ -550,7 +550,7 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 
 Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
 
-**已有版本。** 下表限定[初始包生成器](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_initial.rs)和[执行原件读取器](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_original_input.rs)。签名正文与正式记录各有独立的 schema_version。初态核对初始签名正文，执行位置核对 Frozen 签名正文。清单列给出 ExecutionManifest 角色的域后缀，初态域以 `oasis7.formal.initial_execution_manifest.` 开头，执行域以 `oasis7.formal.execution_input.` 开头。执行清单的 schema_version 须与后缀数字一致。最后两列按有无持久端集合转换摘要区分正式记录版本。
+**已有版本。** 下表限定[初始包生成器](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_initial.rs)和[执行原件读取器](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_original_input.rs)。签名正文与正式记录各有独立的 schema_version。初态核对初始签名正文，执行位置核对 Frozen 签名正文。清单列给出 ExecutionManifest 角色的域后缀，初态域以 `oasis7.formal.initial_execution_manifest.` 开头，执行域以 `oasis7.formal.execution_input.` 开头。执行清单的 schema_version 须与后缀数字一致。最后两列按有无持久端集合转换摘要区分正式记录版本。
 
 | 位置 | 原生环境角色 | 签名正文 | 执行清单 | 无转换 | 有转换 |
 | --- | --- | --- | --- | --- | --- |
@@ -559,7 +559,7 @@ Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
 | 执行 | 无 | 2 | v1 | 3 | 4 |
 | 执行 | 有 | 3 | v2 | 5 | 6 |
 
-初态 v2 清单同时引用原 v1 清单和原生环境对象。执行位置的[原生附件](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_native_environment.rs)同时更新清单域、角色根和 Frozen 承诺。执行读者须重算转换摘要，核对同一原生环境引用及清单内的角色根。版本 5 可能指初态或执行，必须先辨别记录种类。[前驱验证](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/proof.rs)还要求原生环境根与父记录完全相同，双方须同时缺失或同时存在且值相同。不能据表新增、替换或删除该根。
+初态 v2 清单同时引用原 v1 清单和原生环境对象。执行位置的[原生附件](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_native_environment.rs)同时更新清单域、角色根和 Frozen 承诺。执行读者须重算转换摘要，核对同一原生环境引用及清单内的角色根。版本 5 可能指初态或执行，必须先辨别记录种类。[前驱验证](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/proof.rs)还要求原生环境根与父记录完全相同，双方须同时缺失或同时存在且值相同。不能据表新增、替换或删除该根。
 
 表中组合只是必要条件，仍须验证原决定、双端证明、连续前驱及对象闭包。[记录校验器](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/record.rs)还识别其他布局。表外记录沿原协议处理，不能由此表推断其无效或用相近版本替读。
 
@@ -586,7 +586,7 @@ Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
 | 已声明需要计划，替换正文、删除治理签名、错配应用前态或移用其他块的证书 | 逐项拒绝。保留原身份与最后已验证切点，补齐原件后重新验证。不能改用当前工件或前版计划 |
 | 10 包含 A，12 生效，11 仅留旧清单 | 从独立初锚逐位置重放至目标，含无升级位置。保留 A 的包含依据，11 仍选旧版。12 须核对真实应用及连续前驱，不能将 11 的快照或缓存视为无待生效升级的证明 |
 | 12 同块包含并生效 | 冻结输入可用于暂存计算。共同证明须同时覆盖激活和执行，缺任一绑定不得发表结果。已提交事实不得回滚或重做 |
-| [写入者](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_writer.rs)冻结后中断 | 先查询原决定。仅在缺完整候选、无已决定冲突且冻结闭包完备时按原身份隔离重建。已保存候选从 `candidate_saved` 续办，已有主端决定只补该决定的持久证明 |
+| [写入者](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_writer.rs)冻结后中断 | 先查询原决定。仅在缺完整候选、无已决定冲突且冻结闭包完备时按原身份隔离重建。已保存候选从 `candidate_saved` 续办，已有主端决定只补该决定的持久证明 |
 | `dual_qualified` 后未发表，或 `publication_saved` 后未确认 | 前者复验双端证明并安装原结果。后者回读原证明和结果。均不得再次执行、扣费或派发 |
 | 历史缺页、取消、累计预算耗尽或原件已被回收 | 停止依赖该区间的恢复，释放临时预留。原决定、待生效升级及保留历史所需材料按存储合同保护，不能因尚未生效而提前回收 |
 

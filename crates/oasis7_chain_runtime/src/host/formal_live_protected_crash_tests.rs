@@ -206,13 +206,13 @@ pub(super) fn run_crash_recovery(
     )
     .join("pending.cbor");
     let (original_block_hash, target_position) = if phase == "attempt_output_unlinked" {
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_writer::retirement_test_target(
+        oasis7_chain_execution_bridge::execution_bridge::formal_writer::retirement_test_target(
             pending_file.parent().ok_or("writer root missing")?,
             &marker.with_extension("retirement-target.cbor"),
         )?
     } else {
-        (crate::execution_bridge_real_tests::real_execution_bridge::formal_writer::pending_test_block_hash(&pending_file)?,
-         crate::execution_bridge_real_tests::real_execution_bridge::formal_writer::pending_test_position(&pending_file)?)
+        (oasis7_chain_execution_bridge::execution_bridge::formal_writer::pending_test_block_hash(&pending_file)?,
+         oasis7_chain_execution_bridge::execution_bridge::formal_writer::pending_test_position(&pending_file)?)
     };
     if phase == "primary_published" {
         // Force the retained genesis path to use the endpoint's durable
@@ -236,7 +236,7 @@ pub(super) fn run_crash_recovery(
     let mut exact_effect = None;
     for reopen in 0..2 {
         scenario.report_stage("exact crash recovery reopen started")?;
-        crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::reset_execution_attempts(&original_block_hash);
+        oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::reset_execution_attempts(&original_block_hash);
         let mut runtime = FormalLiveRuntime::open_with_native_history(config)?;
         scenario.report_stage("exact crash recovery open completed")?;
         let control = runtime.published.control_boundaries()?;
@@ -257,7 +257,7 @@ pub(super) fn run_crash_recovery(
         let view = read_until_position(&public, world, target_position)?;
         scenario.report_stage("exact crash recovery signed view verified")?;
         let cut = runtime.published.current()?;
-        let attempts = crate::execution_bridge_real_tests::real_execution_bridge::formal_crash_test_boundary::execution_attempts();
+        let attempts = oasis7_chain_execution_bridge::execution_bridge::formal_crash_test_boundary::execution_attempts();
         let expected_attempts = if reopen == 0
             && matches!(
                 phase,

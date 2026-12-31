@@ -3,10 +3,12 @@
   "case_shards": {
     "runtime-tests": {
       "formal_live_runtime::tests::protected_process_tests::durable_set_tests::formal_protected_healthy_durable_set_cold_original_lookup_after_restart": "storage-recovery",
-      "formal_live_runtime::tests::protected_process_tests::healthy_operation_tests::formal_protected_healthy_durable_set_operation_cli_owner_and_original_result": "lifecycle-cli",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two": "healthy-set",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit": "lifecycle-cli",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_remote_first_local_selection_is_durable_and_keeps_original_digest": "healthy-set"
+      "formal_live_runtime::tests::protected_process_tests::healthy_operation_tests::formal_protected_healthy_durable_set_operation_cli_owner_and_original_result": "lifecycle-cli"
+    },
+    "execution-bridge-tests": {
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two": "healthy-set",
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit": "lifecycle-cli",
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_remote_first_local_selection_is_durable_and_keeps_original_digest": "healthy-set"
     }
   },
   "binary_dependencies": {
@@ -15,6 +17,10 @@
       "endpoint"
     ],
     "distfs-tests": [
+      "endpoint"
+    ],
+    "execution-bridge-tests": [
+      "runtime",
       "endpoint"
     ]
   },
@@ -178,13 +184,19 @@
         "binary": "runtime-tests",
         "name": "node_lifecycle::formal_full_sync::tests::cli_process_tests::formal_full_state_sync_cli_dead_seed_joins_alternate_and_restarts_from_fixed_c0",
         "ignored": true
+      },
+      {
+        "binary": "execution-bridge-tests",
+        "name": "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_cli_tests::wire3_shipping_node_process_output_failure",
+        "ignored": true
       }
     ]
   },
   "environment_formal_batches": {
     "runtime-tests": "runtime-protocol",
     "distfs-tests": "storage-recovery",
-    "distfs-formal-storage-tests": "storage-recovery"
+    "distfs-formal-storage-tests": "storage-recovery",
+    "execution-bridge-tests": "runtime-protocol"
   },
   "shell_tests": {
     "lifecycle-cli": [
@@ -205,6 +217,9 @@
       "formal_endpoint_child_process_dual_qualification_sigkill_reopen_original",
       "recovered_endpoint_children",
       "native_profile2_c10_over_64_records_and_16mib_reopens_and_retries_original_once"
+    ],
+    "execution-bridge-tests": [
+      "wire3_shipping_node_process_output_failure"
     ]
   },
   "auxiliary_entries": {
@@ -223,24 +238,26 @@
   },
   "parallel_cases": {
     "runtime-tests": {
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_recovers_original_publication_intent": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_refuses_lost_pin_or_corrupt_snapshot": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_refuses_missing_original_h_receipt": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_reopens_after_gc_and_pins_exact_cut": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_survives_real_process_kill": 2,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_candidate_read_keyproof_native_opt_in_is_typed_and_does_not_install_voting": 2,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_multivalue_retention_preserves_local_selection_and_cold_originals": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_remote_first_local_selection_is_durable_and_keeps_original_digest": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_selection_pin_loss_is_not_healed_on_cold_reopen": 1,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_actual_node_pending_apply_recovers_after_publication_failure": 2,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_same_node_restart_delivers_original_pending_completion": 2,
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::prefix_ledger_tests::formal_prefix_ledger_installs_reopens_and_recovers_the_original_three_height_world": 2,
-      "execution_bridge_real_tests::real_execution_bridge::formal_package::tests::storage_benchmark::actual_formal_storage_capacity_smoke_10_heights": 2,
-      "execution_bridge_real_tests::real_execution_bridge::formal_snapshot::tests::checkpoint_transition_keeps_the_original_closed_capture_budget": 1,
-      "execution_bridge_real_tests::real_execution_bridge::formal_snapshot::tests::historical_depths_through_thirty_two_remain_readable_and_inheritable": 1,
-      "execution_bridge_real_tests::real_execution_bridge::formal_snapshot::tests::snapshot_closure_rejects_wrong_prestate_missing_base_and_declared_edge_mismatch": 1,
-      "execution_bridge_real_tests::real_execution_bridge::formal_snapshot::tests::sparse_snapshot_history_uses_bounded_checkpoints_and_exact_expanded_state_roots": 1,
       "formal_live_history::governance_history::tests::governance_history_missing_middle_publication_restores_from_authenticated_native_pair": 2
+    },
+    "execution-bridge-tests": {
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_recovers_original_publication_intent": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_refuses_lost_pin_or_corrupt_snapshot": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_refuses_missing_original_h_receipt": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_reopens_after_gc_and_pins_exact_cut": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::ledger_tests::wire3_formal_read_durable_private_prefix_survives_real_process_kill": 2,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_candidate_read_keyproof_native_opt_in_is_typed_and_does_not_install_voting": 2,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_multivalue_retention_preserves_local_selection_and_cold_originals": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_remote_first_local_selection_is_durable_and_keeps_original_digest": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_selection_pin_loss_is_not_healed_on_cold_reopen": 1,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_actual_node_pending_apply_recovers_after_publication_failure": 2,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_same_node_restart_delivers_original_pending_completion": 2,
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::prefix_ledger_tests::formal_prefix_ledger_installs_reopens_and_recovers_the_original_three_height_world": 2,
+      "execution_bridge::formal_package::tests::storage_benchmark::actual_formal_storage_capacity_smoke_10_heights": 2,
+      "execution_bridge::formal_snapshot::tests::checkpoint_transition_keeps_the_original_closed_capture_budget": 1,
+      "execution_bridge::formal_snapshot::tests::historical_depths_through_thirty_two_remain_readable_and_inheritable": 1,
+      "execution_bridge::formal_snapshot::tests::snapshot_closure_rejects_wrong_prestate_missing_base_and_declared_edge_mismatch": 1,
+      "execution_bridge::formal_snapshot::tests::sparse_snapshot_history_uses_bounded_checkpoints_and_exact_expanded_state_roots": 1
     }
   },
   "artifact_policy": {
@@ -284,9 +301,9 @@
     },
     "slow_runtime_scheduling_floor_ms": 85000,
     "ordinary_exclusive_runtime_cases": [
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote"
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two",
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit",
+      "execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote"
     ],
     "ordinary_slow_runtime_cases": [
       "tests::agent_cognition_commit_marker_work::paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs",

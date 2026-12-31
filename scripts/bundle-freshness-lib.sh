@@ -38,6 +38,8 @@ base_scope = [
     "crates/oasis7_chain_entry/src",
     "crates/oasis7_chain_runtime/Cargo.toml",
     "crates/oasis7_chain_runtime/src",
+    "crates/oasis7_chain_execution_bridge/Cargo.toml",
+    "crates/oasis7_chain_execution_bridge/src",
     "crates/oasis7_chain_node_ops/Cargo.toml",
     "crates/oasis7_chain_node_ops/src",
     "crates/oasis7_chain_host_services/Cargo.toml",
@@ -192,6 +194,7 @@ def discover_bundled_cargo_closure_scope(root: Path) -> list[str]:
     bundled_roots = (
         "oasis7_chain_entry",
         "oasis7_chain_runtime",
+        "oasis7_chain_execution_bridge",
         "oasis7_launcher_backend",
         "oasis7_runtime_host",
         "oasis7_ops_tools",

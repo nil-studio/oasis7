@@ -1072,4 +1072,4 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-4
 [r31]: ../../testing-manual.md
 [r32]: ../../crates/oasis7_runtime/src/tests/persistence.rs
 [r33]: ../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs
-[r34]: ../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs
+[r34]: ../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/tests/driver_authoritative_recovery.rs

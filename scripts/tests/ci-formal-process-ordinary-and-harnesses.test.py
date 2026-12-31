@@ -395,7 +395,7 @@ class SupportHandoffSelection(unittest.TestCase):
 class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
     def test_actual_four_live_bootstrap_rotation_owns_the_inline_cpu_budget(self):
         case = (
-            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::'
+            'execution_bridge::driver::bft_execution::v2::'
             'formal_read::tests::header_certificate_v3_tests::node_execution_tests::'
             'node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::'
             'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote'

@@ -1,6 +1,6 @@
 use super::*;
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "test_tier_required"))]
 #[path = "formal_live_protected_process_tests.rs"]
 pub(crate) mod protected_process_tests;
 

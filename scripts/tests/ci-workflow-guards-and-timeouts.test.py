@@ -2232,8 +2232,8 @@ class CiPerformanceAntiRegressionGuardrailTests(unittest.TestCase):
     def test_pr_fast_over_60s_allowlist_ratchet_and_prebuilt_opt2_guardrails(self):
         frozen_legacy_over_60s = {
             'controlled_authority::replicated_protocol::journal_tests::archive_exceeds_previous_entry_and_byte_caps_and_preserves_old_identity',
-            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_multivalue_retention_preserves_local_selection_and_cold_originals',
-            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::wire3_formal_read_actual_node_tcp_provider_cold_object_restart_continues',
+            'execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_multivalue_retention_preserves_local_selection_and_cold_originals',
+            'execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::wire3_formal_read_actual_node_tcp_provider_cold_object_restart_continues',
             'incremental_cognition_proof_ledger_binding::tests::genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data',
             'incremental_module_marketplace::tests::bid_overlay_tests::marketplace_bid_index_middle_delete_has_bounded_growth_with_vec_length',
             'stage_s1_intent_classification::paid_gameplay_host::crash_tests::indexed::indexed_archive_replays_signed_history_after_sigkill_and_three_checkpoints',

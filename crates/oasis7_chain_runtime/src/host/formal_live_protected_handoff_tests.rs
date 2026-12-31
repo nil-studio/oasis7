@@ -123,13 +123,14 @@ fn run_protected_signer_handoff() -> Result<(), String> {
     let state_root = oasis7_runtime::blake3_hex(
         &serde_cbor::to_vec(&world.snapshot()).map_err(|error| error.to_string())?,
     );
-    let bootstrap = crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialNodeBootstrapV1 {
-        height: world.state().time,
-        consensus_block_hash: fixtures::h(81),
-        execution_block_hash: fixtures::h(82),
-        execution_state_root: state_root,
-    };
-    let closure = crate::execution_bridge_real_tests::real_execution_bridge::formal_initial::InitialWorldClosure::
+    let bootstrap =
+        oasis7_chain_execution_bridge::execution_bridge::formal_initial::InitialNodeBootstrapV1 {
+            height: world.state().time,
+            consensus_block_hash: fixtures::h(81),
+            execution_block_hash: fixtures::h(82),
+            execution_state_root: state_root,
+        };
+    let closure = oasis7_chain_execution_bridge::execution_bridge::formal_initial::InitialWorldClosure::
         from_genesis_world_with_node_bootstrap(&world, &identity, &release, bootstrap)?;
     let body = closure.activation_body(definition, policy.clone())?;
     initial_trust.world = identity.clone();
