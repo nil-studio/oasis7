@@ -2,59 +2,19 @@ use super::core_tests::*;
 
 #[test]
 fn governance_recovery_drill_alert_rejects_silence_age_overflow_without_mutation() {
-    let client = sample_client();
-    let alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore::new();
-    let alert_sink = InMemoryMembershipRevocationAlertSink::new();
-    let alert_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertPolicy {
-            max_alert_silence_ms: 100,
-            rollback_streak_threshold: 2,
-            alert_cooldown_ms: 200,
-        };
-    let drill_run_report =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduledRunReport {
-            world_id: "w1".to_string(),
-            node_id: "node-a".to_string(),
-            scheduled_at_ms: 1_000,
-            drill_due: true,
-            drill_executed: true,
-            next_due_at_ms: Some(1_100),
-            drill_report: Some(
-                MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillReport {
-                    world_id: "w1".to_string(),
-                    node_id: "node-a".to_string(),
-                    drill_at_ms: 1_000,
-                    alert_state: MembershipRevocationDeadLetterReplayRollbackAlertState {
-                        last_alert_at_ms: Some(1),
-                    },
-                    governance_state: MembershipRevocationDeadLetterReplayRollbackGovernanceState {
-                        rollback_streak: 3,
-                        last_level:
-                            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-                        last_level_updated_at_ms: Some(980),
-                    },
-                    recent_audits: vec![sample_governance_audit_record(
-                        "w1",
-                        "node-a",
-                        990,
-                        MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-                        3,
-                    )],
-                    has_emergency_history: true,
-                },
-            ),
-        };
+    let harness = ArchiveDrillHarness::new();
+    let drill_run_report = sample_scheduled_emergency_drill_report(Some(1));
 
-    let error = client
+    let error = harness
+        .client
         .emit_revocation_dead_letter_replay_rollback_governance_recovery_drill_alert_if_needed(
             "w1",
             "node-a",
             i64::MIN,
             &drill_run_report,
-            &alert_policy,
-            &alert_state_store,
-            &alert_sink,
+            &default_drill_alert_policy(200),
+            &harness.drill_alert_store,
+            &harness.alert_sink,
         )
         .expect_err("silence age underflow should fail");
     let message = format!("{error:?}");
@@ -62,81 +22,49 @@ fn governance_recovery_drill_alert_rejects_silence_age_overflow_without_mutation
         message.contains("alert silence age overflow"),
         "unexpected error: {message}"
     );
-
-    let stored = alert_state_store
-        .load_state("w1", "node-a")
-        .expect("load drill alert state after overflow");
-    assert_eq!(stored.last_alert_at_ms, None);
+    assert_eq!(
+        harness
+            .drill_alert_store
+            .load_state("w1", "node-a")
+            .expect("load drill alert state after overflow")
+            .last_alert_at_ms,
+        None
+    );
     assert!(
-        alert_sink.list().expect("list emitted alerts").is_empty(),
+        harness
+            .alert_sink
+            .list()
+            .expect("list emitted alerts")
+            .is_empty(),
         "overflow should not emit alerts"
     );
 }
 
 #[test]
 fn governance_recovery_drill_alert_rejects_cooldown_age_overflow_without_mutation() {
-    let client = sample_client();
-    let alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore::new();
-    let alert_sink = InMemoryMembershipRevocationAlertSink::new();
-    let alert_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertPolicy {
-            max_alert_silence_ms: 100,
-            rollback_streak_threshold: 2,
-            alert_cooldown_ms: 200,
-        };
-    alert_state_store
+    let harness = ArchiveDrillHarness::new();
+    harness
+        .drill_alert_store
         .save_state(
             "w1",
             "node-a",
-            &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertState {
+            &DrillAlertState {
                 last_alert_at_ms: Some(1),
             },
         )
         .expect("seed drill alert state");
-    let drill_run_report =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduledRunReport {
-            world_id: "w1".to_string(),
-            node_id: "node-a".to_string(),
-            scheduled_at_ms: 1_000,
-            drill_due: true,
-            drill_executed: true,
-            next_due_at_ms: Some(1_100),
-            drill_report: Some(
-                MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillReport {
-                    world_id: "w1".to_string(),
-                    node_id: "node-a".to_string(),
-                    drill_at_ms: 1_000,
-                    alert_state: MembershipRevocationDeadLetterReplayRollbackAlertState {
-                        last_alert_at_ms: None,
-                    },
-                    governance_state: MembershipRevocationDeadLetterReplayRollbackGovernanceState {
-                        rollback_streak: 3,
-                        last_level:
-                            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-                        last_level_updated_at_ms: Some(980),
-                    },
-                    recent_audits: vec![sample_governance_audit_record(
-                        "w1",
-                        "node-a",
-                        990,
-                        MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-                        3,
-                    )],
-                    has_emergency_history: true,
-                },
-            ),
-        };
+    let drill_run_report = sample_scheduled_emergency_drill_report(None);
 
-    let error = client
+    let error = harness
+        .client
         .emit_revocation_dead_letter_replay_rollback_governance_recovery_drill_alert_if_needed(
             "w1",
             "node-a",
             i64::MIN,
             &drill_run_report,
-            &alert_policy,
-            &alert_state_store,
-            &alert_sink,
+            &default_drill_alert_policy(200),
+            &harness.drill_alert_store,
+            &harness.alert_sink,
         )
         .expect_err("cooldown age underflow should fail");
     let message = format!("{error:?}");
@@ -144,152 +72,90 @@ fn governance_recovery_drill_alert_rejects_cooldown_age_overflow_without_mutatio
         message.contains("alert cooldown age overflow"),
         "unexpected error: {message}"
     );
-
-    let stored = alert_state_store
-        .load_state("w1", "node-a")
-        .expect("load drill alert state after overflow");
-    assert_eq!(stored.last_alert_at_ms, Some(1));
+    assert_eq!(
+        harness
+            .drill_alert_store
+            .load_state("w1", "node-a")
+            .expect("load drill alert state after overflow")
+            .last_alert_at_ms,
+        Some(1)
+    );
     assert!(
-        alert_sink.list().expect("list emitted alerts").is_empty(),
+        harness
+            .alert_sink
+            .list()
+            .expect("list emitted alerts")
+            .is_empty(),
         "overflow should not emit alerts"
     );
 }
 
 #[test]
 fn governance_archive_tiered_offload_drill_alert_orchestration_runs_end_to_end() {
-    let client = sample_client();
-    let hot_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let cold_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let drill_schedule_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduleStateStore::new();
-    let drill_alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore::new();
-    let rollback_alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackAlertStateStore::new();
-    let rollback_governance_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceStateStore::new();
-    let alert_sink = InMemoryMembershipRevocationAlertSink::new();
-
-    rollback_alert_state_store
-        .save_alert_state(
-            "w1",
-            "node-a",
-            &MembershipRevocationDeadLetterReplayRollbackAlertState {
-                last_alert_at_ms: None,
-            },
-        )
-        .expect("save rollback alert state");
-    rollback_governance_state_store
-        .save_governance_state(
-            "w1",
-            "node-a",
-            &MembershipRevocationDeadLetterReplayRollbackGovernanceState {
-                rollback_streak: 3,
-                last_level: MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-                last_level_updated_at_ms: Some(980),
-            },
-        )
-        .expect("save governance state");
-    MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::append(
-        &hot_store,
-        "w1",
+    let harness = ArchiveDrillHarness::new();
+    harness.seed_rollback_state(None, 3, AuditLevel::Emergency, Some(980));
+    append_audits(
+        &harness.hot_store,
         "node-a",
-        &sample_governance_audit_record(
-            "w1",
-            "node-a",
-            700,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Normal,
-            0,
-        ),
-    )
-    .expect("append audit 1");
-    MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::append(
-        &hot_store,
-        "w1",
-        "node-a",
-        &sample_governance_audit_record(
-            "w1",
-            "node-a",
-            900,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-            3,
-        ),
-    )
-    .expect("append audit 2");
+        &[
+            (700, AuditLevel::Normal, 0),
+            (900, AuditLevel::Emergency, 3),
+        ],
+    );
 
-    let retention_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionPolicy {
-            max_records: 2,
-            max_age_ms: 10_000,
-        };
-    let offload_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditTieredOffloadPolicy {
-            hot_max_records: 1,
-            offload_min_age_ms: 200,
-            max_offload_records: 10,
-        };
-    let drill_schedule_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillSchedulePolicy {
-            drill_interval_ms: 100,
-            recent_audit_limit: 5,
-        };
-    let drill_alert_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertPolicy {
-            max_alert_silence_ms: 100,
-            rollback_streak_threshold: 2,
-            alert_cooldown_ms: 500,
-        };
-    let run_report = client
+    let run_report = harness
+        .client
         .run_revocation_dead_letter_replay_rollback_governance_archive_tiered_offload_with_drill_schedule_and_alert(
             "w1",
             "node-a",
             1_000,
-            &retention_policy,
-            &offload_policy,
-            &drill_schedule_policy,
-            &drill_alert_policy,
-            &hot_store,
-            &cold_store,
-            &drill_schedule_state_store,
-            &drill_alert_state_store,
-            &rollback_alert_state_store,
-            &rollback_governance_state_store,
-            &hot_store,
-            &alert_sink,
+            &AuditRetentionPolicy {
+                max_records: 2,
+                max_age_ms: 10_000,
+            },
+            &TieredOffloadPolicy {
+                hot_max_records: 1,
+                offload_min_age_ms: 200,
+                max_offload_records: 10,
+            },
+            &DrillSchedulePolicy {
+                drill_interval_ms: 100,
+                recent_audit_limit: 5,
+            },
+            &default_drill_alert_policy(500),
+            &harness.hot_store,
+            &harness.cold_store,
+            &harness.schedule_store,
+            &harness.drill_alert_store,
+            &harness.rollback_alert_store,
+            &harness.rollback_governance_store,
+            &harness.hot_store,
+            &harness.alert_sink,
         )
         .expect("run orchestration");
     assert_eq!(run_report.prune_report.before, 2);
     assert!(run_report.offload_report.offloaded >= 1);
     assert!(run_report.drill_run_report.drill_executed);
     assert!(run_report.drill_alert_report.alert_emitted);
-
-    let alerts = alert_sink.list().expect("list alerts");
-    assert_eq!(alerts.len(), 1);
+    assert_eq!(harness.alert_sink.list().expect("list alerts").len(), 1);
 }
 
 #[test]
 fn governance_tiered_offload_rejects_invalid_policy() {
-    let client = sample_client();
-    let hot_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let cold_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let invalid_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditTieredOffloadPolicy {
-            hot_max_records: 0,
-            offload_min_age_ms: 10,
-            max_offload_records: 1,
-        };
-    let error = client
+    let harness = ArchiveDrillHarness::new();
+    let error = harness
+        .client
         .offload_revocation_dead_letter_replay_rollback_governance_audit_archive_tiered(
             "w1",
             "node-a",
             1_000,
-            &invalid_policy,
-            &hot_store,
-            &cold_store,
+            &TieredOffloadPolicy {
+                hot_max_records: 0,
+                offload_min_age_ms: 10,
+                max_offload_records: 1,
+            },
+            &harness.hot_store,
+            &harness.cold_store,
         )
         .expect_err("invalid offload policy should fail");
     let message = format!("{error:?}");
@@ -301,35 +167,30 @@ fn governance_tiered_offload_rejects_invalid_policy() {
 
 #[test]
 fn governance_recovery_drill_alert_rejects_invalid_policy() {
-    let client = sample_client();
-    let alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore::new();
-    let alert_sink = InMemoryMembershipRevocationAlertSink::new();
-    let drill_run_report =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduledRunReport {
-            world_id: "w1".to_string(),
-            node_id: "node-a".to_string(),
-            scheduled_at_ms: 1_000,
-            drill_due: false,
-            drill_executed: false,
-            next_due_at_ms: Some(1_100),
-            drill_report: None,
-        };
-    let invalid_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertPolicy {
-            max_alert_silence_ms: 100,
-            rollback_streak_threshold: 0,
-            alert_cooldown_ms: 100,
-        };
-    let error = client
+    let harness = ArchiveDrillHarness::new();
+    let drill_run_report = DrillScheduledRunReport {
+        world_id: "w1".to_string(),
+        node_id: "node-a".to_string(),
+        scheduled_at_ms: 1_000,
+        drill_due: false,
+        drill_executed: false,
+        next_due_at_ms: Some(1_100),
+        drill_report: None,
+    };
+    let error = harness
+        .client
         .emit_revocation_dead_letter_replay_rollback_governance_recovery_drill_alert_if_needed(
             "w1",
             "node-a",
             1_000,
             &drill_run_report,
-            &invalid_policy,
-            &alert_state_store,
-            &alert_sink,
+            &DrillAlertPolicy {
+                max_alert_silence_ms: 100,
+                rollback_streak_threshold: 0,
+                alert_cooldown_ms: 100,
+            },
+            &harness.drill_alert_store,
+            &harness.alert_sink,
         )
         .expect_err("invalid alert policy should fail");
     let message = format!("{error:?}");
@@ -341,79 +202,45 @@ fn governance_recovery_drill_alert_rejects_invalid_policy() {
 
 #[test]
 fn governance_audit_aggregate_query_filters_levels_and_min_time() {
-    let client = sample_client();
-    let hot_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let cold_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    for (tier, node_id, audited_at_ms, level, streak) in [
-        (
-            "hot",
-            "node-a",
-            700,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Normal,
-            0,
-        ),
-        (
-            "hot",
-            "node-a",
-            980,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-            3,
-        ),
-        (
-            "hot",
-            "node-b",
-            960,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Stable,
-            1,
-        ),
-        (
-            "cold",
-            "node-a",
-            940,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-            2,
-        ),
-        (
-            "cold",
-            "node-b",
-            910,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Normal,
-            0,
-        ),
-    ] {
-        let store = if tier == "hot" {
-            &hot_store
-        } else {
-            &cold_store
-        };
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::append(
-            store,
-            "w1",
-            node_id,
-            &sample_governance_audit_record("w1", node_id, audited_at_ms, level, streak),
-        )
-        .expect("append aggregate audit sample");
-    }
-
-    let policy = MembershipRevocationDeadLetterReplayRollbackGovernanceAuditAggregateQueryPolicy {
-        include_hot: true,
-        include_cold: true,
-        max_records: 10,
-        min_audited_at_ms: Some(930),
-        levels: vec![
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Stable,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
+    let harness = ArchiveDrillHarness::new();
+    append_audits(
+        &harness.hot_store,
+        "node-a",
+        &[
+            (700, AuditLevel::Normal, 0),
+            (980, AuditLevel::Emergency, 3),
         ],
-    };
-    let report = client
+    );
+    append_audits(
+        &harness.hot_store,
+        "node-b",
+        &[(960, AuditLevel::Stable, 1)],
+    );
+    append_audits(
+        &harness.cold_store,
+        "node-a",
+        &[(940, AuditLevel::Emergency, 2)],
+    );
+    append_audits(
+        &harness.cold_store,
+        "node-b",
+        &[(910, AuditLevel::Normal, 0)],
+    );
+
+    let report = harness
+        .client
         .query_revocation_dead_letter_replay_rollback_governance_audit_archive_aggregated(
             "w1",
             &["node-a".to_string(), "node-b".to_string()],
-            &policy,
-            &hot_store,
-            &cold_store,
+            &AggregateQueryPolicy {
+                include_hot: true,
+                include_cold: true,
+                max_records: 10,
+                min_audited_at_ms: Some(930),
+                levels: vec![AuditLevel::Stable, AuditLevel::Emergency],
+            },
+            &harness.hot_store,
+            &harness.cold_store,
         )
         .expect("aggregate query");
     assert_eq!(report.world_id, "w1");
@@ -421,37 +248,34 @@ fn governance_audit_aggregate_query_filters_levels_and_min_time() {
     assert_eq!(report.scanned_hot, 3);
     assert_eq!(report.scanned_cold, 2);
     assert_eq!(report.returned, 3);
-    assert_eq!(report.records[0].audit.audited_at_ms, 980);
     assert_eq!(
-        report.records[0].tier,
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditArchiveTier::Hot
+        report
+            .records
+            .iter()
+            .map(|r| r.audit.audited_at_ms)
+            .collect::<Vec<_>>(),
+        vec![980, 960, 940]
     );
-    assert_eq!(report.records[1].audit.audited_at_ms, 960);
-    assert_eq!(report.records[2].audit.audited_at_ms, 940);
+    assert_eq!(report.records[0].tier, ArchiveTier::Hot);
 }
 
 #[test]
 fn governance_audit_aggregate_query_rejects_invalid_policy() {
-    let client = sample_client();
-    let hot_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let cold_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let invalid_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditAggregateQueryPolicy {
-            include_hot: false,
-            include_cold: false,
-            max_records: 10,
-            min_audited_at_ms: None,
-            levels: Vec::new(),
-        };
-    let error = client
+    let harness = ArchiveDrillHarness::new();
+    let error = harness
+        .client
         .query_revocation_dead_letter_replay_rollback_governance_audit_archive_aggregated(
             "w1",
             &["node-a".to_string()],
-            &invalid_policy,
-            &hot_store,
-            &cold_store,
+            &AggregateQueryPolicy {
+                include_hot: false,
+                include_cold: false,
+                max_records: 10,
+                min_audited_at_ms: None,
+                levels: Vec::new(),
+            },
+            &harness.hot_store,
+            &harness.cold_store,
         )
         .expect_err("invalid aggregate query policy should fail");
     let message = format!("{error:?}");
@@ -465,23 +289,17 @@ fn governance_audit_aggregate_query_rejects_invalid_policy() {
 fn governance_recovery_drill_alert_event_bus_file_round_trip() {
     let root = temp_membership_dir("governance-recovery-drill-alert-event-bus");
     fs::create_dir_all(&root).expect("create temp dir");
-    let bus =
-        FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus::new(
-            &root,
-        )
-        .expect("create event bus");
-    let event =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent {
-            world_id: "w1".to_string(),
-            node_id: "node-a".to_string(),
-            event_at_ms: 1_000,
-            outcome: MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::Emitted,
-            reasons: vec!["emergency_history_detected".to_string()],
-            severity: Some(MembershipRevocationAlertSeverity::Critical),
-        };
+    let bus = FileDrillAlertEventBus::new(&root).expect("create event bus");
+    let event = DrillAlertEvent {
+        world_id: "w1".to_string(),
+        node_id: "node-a".to_string(),
+        event_at_ms: 1_000,
+        outcome: DrillAlertOutcome::Emitted,
+        reasons: vec!["emergency_history_detected".to_string()],
+        severity: Some(MembershipRevocationAlertSeverity::Critical),
+    };
     bus.publish("w1", "node-a", &event).expect("publish event");
-    let listed = bus.list("w1", "node-a").expect("list events");
-    assert_eq!(listed, vec![event]);
+    assert_eq!(bus.list("w1", "node-a").expect("list events"), vec![event]);
     let _ = fs::remove_dir_all(root);
 }
 
@@ -489,23 +307,18 @@ fn governance_recovery_drill_alert_event_bus_file_round_trip() {
 fn governance_recovery_drill_alert_event_bus_file_lists_cold_and_hot_records() {
     let root = temp_membership_dir("governance-recovery-drill-alert-event-bus-tiered");
     fs::create_dir_all(&root).expect("create temp dir");
-    let bus =
-        FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus::new(
-            &root,
-        )
-        .expect("create event bus");
+    let bus = FileDrillAlertEventBus::new(&root).expect("create event bus");
 
     let total = 4_100_i64;
     for event_at_ms in 0..total {
         bus.publish(
             "w1",
             "node-a",
-            &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent {
+            &DrillAlertEvent {
                 world_id: "w1".to_string(),
                 node_id: "node-a".to_string(),
                 event_at_ms,
-                outcome:
-                    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::Emitted,
+                outcome: DrillAlertOutcome::Emitted,
                 reasons: vec![format!("reason-{event_at_ms}")],
                 severity: Some(MembershipRevocationAlertSeverity::Warn),
             },
@@ -525,117 +338,56 @@ fn governance_recovery_drill_alert_event_bus_file_lists_cold_and_hot_records() {
             .exists(),
         "tiered offload should create cold refs when hot window overflows"
     );
-
     let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn governance_archive_tiered_offload_drill_alert_event_bus_orchestration_publishes_event() {
-    let client = sample_client();
-    let hot_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let cold_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new();
-    let drill_schedule_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduleStateStore::new();
-    let drill_alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore::new();
-    let rollback_alert_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackAlertStateStore::new();
-    let rollback_governance_state_store =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceStateStore::new();
-    let alert_sink = InMemoryMembershipRevocationAlertSink::new();
-    let event_bus =
-        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus::new();
-
-    rollback_alert_state_store
-        .save_alert_state(
-            "w1",
-            "node-a",
-            &MembershipRevocationDeadLetterReplayRollbackAlertState {
-                last_alert_at_ms: None,
-            },
-        )
-        .expect("save rollback alert state");
-    rollback_governance_state_store
-        .save_governance_state(
-            "w1",
-            "node-a",
-            &MembershipRevocationDeadLetterReplayRollbackGovernanceState {
-                rollback_streak: 3,
-                last_level: MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-                last_level_updated_at_ms: Some(980),
-            },
-        )
-        .expect("save governance state");
-    MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::append(
-        &hot_store,
-        "w1",
+    let harness = ArchiveDrillHarness::new();
+    harness.seed_rollback_state(None, 3, AuditLevel::Emergency, Some(980));
+    append_audits(
+        &harness.hot_store,
         "node-a",
-        &sample_governance_audit_record(
-            "w1",
-            "node-a",
-            900,
-            MembershipRevocationDeadLetterReplayRollbackGovernanceLevel::Emergency,
-            3,
-        ),
-    )
-    .expect("append audit");
+        &[(900, AuditLevel::Emergency, 3)],
+    );
 
-    let retention_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionPolicy {
-            max_records: 2,
-            max_age_ms: 10_000,
-        };
-    let offload_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceAuditTieredOffloadPolicy {
-            hot_max_records: 1,
-            offload_min_age_ms: 200,
-            max_offload_records: 10,
-        };
-    let drill_schedule_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillSchedulePolicy {
-            drill_interval_ms: 100,
-            recent_audit_limit: 5,
-        };
-    let drill_alert_policy =
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertPolicy {
-            max_alert_silence_ms: 100,
-            rollback_streak_threshold: 2,
-            alert_cooldown_ms: 500,
-        };
-
-    let run_report = client
+    let run_report = harness
+        .client
         .run_revocation_dead_letter_replay_rollback_governance_archive_tiered_offload_with_drill_schedule_alert_and_event_bus(
             "w1",
             "node-a",
             1_000,
-            &retention_policy,
-            &offload_policy,
-            &drill_schedule_policy,
-            &drill_alert_policy,
-            &hot_store,
-            &cold_store,
-            &drill_schedule_state_store,
-            &drill_alert_state_store,
-            &rollback_alert_state_store,
-            &rollback_governance_state_store,
-            &hot_store,
-            &alert_sink,
-            &event_bus,
+            &AuditRetentionPolicy {
+                max_records: 2,
+                max_age_ms: 10_000,
+            },
+            &TieredOffloadPolicy {
+                hot_max_records: 1,
+                offload_min_age_ms: 200,
+                max_offload_records: 10,
+            },
+            &DrillSchedulePolicy {
+                drill_interval_ms: 100,
+                recent_audit_limit: 5,
+            },
+            &default_drill_alert_policy(500),
+            &harness.hot_store,
+            &harness.cold_store,
+            &harness.schedule_store,
+            &harness.drill_alert_store,
+            &harness.rollback_alert_store,
+            &harness.rollback_governance_store,
+            &harness.hot_store,
+            &harness.alert_sink,
+            &harness.event_bus,
         )
         .expect("run orchestration with event bus");
     assert!(run_report.run_report.drill_alert_report.alert_emitted);
-    assert_eq!(
-        run_report.alert_event.outcome,
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::Emitted
-    );
-    let events = event_bus
+    assert_eq!(run_report.alert_event.outcome, DrillAlertOutcome::Emitted);
+    let events = harness
+        .event_bus
         .list("w1", "node-a")
         .expect("list event bus records");
     assert_eq!(events.len(), 1);
-    assert_eq!(
-        events[0].outcome,
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::Emitted
-    );
+    assert_eq!(events[0].outcome, DrillAlertOutcome::Emitted);
 }
