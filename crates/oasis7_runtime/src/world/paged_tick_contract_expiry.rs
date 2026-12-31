@@ -1,6 +1,6 @@
 //! Sort the current live contracts by embedded ID before any lifecycle writes.
 use super::*;
-use crate::domains::institutions::economic_contract_expiry::PlannedExpiry;
+use crate::domains::institutions::economic_contract_expiry::{Candidate, Expiry, PlannedExpiry};
 use oasis7_world_state::control_page_cbor::OwnedTickEvent;
 use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
 
@@ -167,6 +167,27 @@ where
         let now = self.clock.time();
         let due = self.contribute(|ctx| self.contracts.due(now, maximum, ctx))?;
         self.publish_selected_expiries(now, maximum, due)
+    }
+
+    /// Private post-FIFO delivery. The caller supplies an admitted session
+    /// on this control page and must discard the candidate on any error.
+    /// Do not hold a contribution across a provider call or settlement.
+    #[allow(dead_code)] // #11649: pending governed post-FIFO source selection
+    pub(in super::super) fn stage_contract_expiries<S, T>(
+        &mut self,
+        maximum: usize,
+        mut session: S,
+        mut decide: impl for<'a> FnMut(&mut S, Candidate<'a>) -> Result<Option<Expiry<'a>>>,
+        finish: impl FnOnce(S) -> Result<T>,
+    ) -> Result<T> {
+        let now = self.clock.time();
+        let mut reader = &*self;
+        let due = self.contracts.select_due(maximum, &mut reader, |row, _| {
+            decide(&mut session, Candidate::new(row, now))
+        })?;
+        let receipt = finish(session)?;
+        self.publish_selected_expiries(now, maximum, due)?;
+        Ok(receipt)
     }
 
     fn publish_selected_expiries(
