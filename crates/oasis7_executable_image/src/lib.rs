@@ -7,7 +7,7 @@ use std::fs::{File, Metadata};
 mod digest;
 // Keep the platform source at its already trusted path for the first policy
 // transition. Only this crate compiles it; Chain Runtime uses the facade below.
-#[path = "../../oasis7_chain_runtime/src/host/executable_image/mod.rs"]
+#[path = "../../oasis7_chain_node_lifecycle/src/host/executable_image/mod.rs"]
 mod executable_image;
 
 /// Open a descriptor bound to the loaded executable, rejecting unsupported hosts.

@@ -1,6 +1,6 @@
 //! Local Unix process spawning and supervision entrypoints over oasis7_chain_node_ops::node_lifecycle::process.
 use super::{local_io as io, model::NodeConfig};
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::process::*;
+pub use oasis7_chain_node_ops::node_lifecycle::process::*;
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::os::unix::{
@@ -24,7 +24,7 @@ fn validated_runtime_args(config: &NodeConfig) -> Result<Vec<String>, String> {
     config.verify_identity()?;
     config.identity.chain.verify()?;
     let args = config.arguments()?;
-    super::super::parse_options(args.iter().map(String::as_str))?;
+    crate::formal_runtime_types::validate_runtime_cli_args(&args)?;
     Ok(args)
 }
 

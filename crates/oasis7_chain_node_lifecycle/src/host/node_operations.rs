@@ -35,11 +35,44 @@ mod store;
 mod tests;
 
 #[cfg(all(test, unix))]
-pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
-    run_with_reads(args, crate::task_read_adapter::DECODERS)
+fn stub_ordinary_decoder(
+    _: &str,
+    _: &[u8],
+) -> Result<Box<dyn crate::task_read::Selection>, String> {
+    Err("task read adapter is not configured in standalone node_operations unit test".into())
 }
 
-pub(super) fn run_with_reads<'a>(
+#[cfg(all(test, unix))]
+fn stub_formal_decoder(
+    _: &[u8],
+) -> Result<crate::task_read::formal::Query<Box<dyn crate::task_read::formal::Request>>, String> {
+    Err("formal task read adapter is not configured in standalone node_operations unit test".into())
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    run_with_reads(
+        args,
+        crate::task_read::Decoders {
+            ordinary: stub_ordinary_decoder,
+            formal: stub_formal_decoder,
+        },
+    )
+}
+
+#[cfg(unix)]
+pub fn run_with_reads_and_hooks<'a>(
+    args: impl Iterator<Item = &'a str>,
+    reads: crate::task_read::Decoders,
+    hooks: &'static crate::formal_runtime_types::FormalLiveOperationHooks,
+    validator: fn(&[String]) -> Result<(), String>,
+) -> Result<(), String> {
+    crate::formal_runtime_types::with_operation_hooks(hooks, validator, || {
+        run_with_reads(args, reads)
+    })
+}
+
+pub fn run_with_reads<'a>(
     args: impl Iterator<Item = &'a str>,
     reads: crate::task_read::Decoders,
 ) -> Result<(), String> {
@@ -136,16 +169,12 @@ fn run_unix(
                 "formal-status-observe requires --request FILE [--owner-config FILE]".into(),
             );
         }
-        use super::formal_live_status_observation::{observe, observe_with_owner, read_pins};
-        let pins = if tail[2] == "-" {
-            read_pins(std::io::stdin().lock())?
-        } else {
-            io::read(std::path::Path::new(&tail[2]))?
-        };
-        let report = match tail.get(4) {
-            Some(path) => observe_with_owner(&pins, std::path::Path::new(path))?,
-            None => observe(&pins)?,
-        };
+        let request_path = (tail[2] != "-").then(|| std::path::Path::new(tail[2].as_str()));
+        let owner_config = tail.get(4).map(|path| std::path::Path::new(path.as_str()));
+        let report = (crate::formal_runtime_types::operation_hooks().observe_formal_status_json)(
+            request_path,
+            owner_config,
+        )?;
         println!(
             "{}",
             serde_json::to_string(&report).map_err(|_| "serialize formal status observation")?
@@ -156,8 +185,10 @@ fn run_unix(
         if tail.len() != 3 || tail[1] != "--config" {
             return Err("formal-protected-observe requires --config FILE".into());
         }
-        let observation =
-            super::formal_live_runtime::observe_operation_owner(std::path::Path::new(&tail[2]))?;
+        let observation = (crate::formal_runtime_types::operation_hooks()
+            .observe_protected_owner_json)(std::path::Path::new(
+            &tail[2],
+        ))?;
         println!(
             "{}",
             serde_json::to_string(&observation).map_err(|_| "serialize protected observation")?

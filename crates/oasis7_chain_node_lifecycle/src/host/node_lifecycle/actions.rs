@@ -4,7 +4,7 @@ use super::{
     model::{CONFIG_FILE, NodeConfig},
     process,
 };
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::actions::*;
+pub use oasis7_chain_node_ops::node_lifecycle::actions::*;
 use std::path::Path;
 
 /// CAS admission for a new local generation. Retrying the same action returns
