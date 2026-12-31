@@ -1182,3 +1182,4 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
   border-color: #38bdf8;
   box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
 }
+@media (max-width: 640px), (pointer: coarse) { .dilemma-stage-pill { min-height: 44px; padding-inline: 10px; } }

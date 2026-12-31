@@ -9,6 +9,8 @@ import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.j
 import { directActionSelection } from "./browser_game_permit.js";
 import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 
+const joinIds = (...ids) => ids.filter(Boolean).join(" ") || undefined;
+
 export function BrowserFirstSessionPane(props) {
  ensureModelConnectionStyles();
  const tr = (cn, en) => String(typeof props.locale === "function" ? props.locale() : props.locale || "en").startsWith("zh") ? cn : en;
@@ -21,7 +23,7 @@ export function BrowserFirstSessionPane(props) {
  const [choice, setChoice] = createSignal("");
  const epochTracker = createScopedEpochTracker();
  onCleanup(() => epochTracker.dispose());
- let installed, installedDriver;
+ let installed, installedDriver, draftHeadingRef = null, previewHeadingRef = null;
  const fence = () => state()?.fence, agentId = () => fence()?.agent_id;
  const setupOnly = () => state()?.phase === "formal_bound";
  const disabled = () => busy() || !state()?.ready || ["running", "direct_running", "preparing"].includes(state()?.phase);
@@ -108,7 +110,21 @@ export function BrowserFirstSessionPane(props) {
   setTransferKind(""); setAmount("1"); setChoice(""); setBusy(false); setError("");
   if ((state()?.ready || setupOnly()) && driver()?.firstSessionView) void act(async () => {});
  });
- function chooseDraft(value) { setDraft(value); setConsent(false); setPreview(null); }
+ function chooseDraft(value) {
+  setDraft(value);
+  setConsent(false);
+  setPreview(null);
+  if (value) queueMicrotask(() => { draftHeadingRef?.focus?.(); });
+ }
+ function cancelDraft() {
+  setDraft(null);
+  setConsent(false);
+ }
+ function cancelPreview() {
+  setPreview(null);
+  setConsent(false);
+  setDelegateBatch(false);
+ }
  const reservedGrant = (objectId, action) => facts()?.allGrants.find(({ grant }) =>
   !grant.revoked && grant.object_id === objectId && grant.action_kinds.includes(action));
  const claimGrant = () => reservedGrant(offerId(), "WorldRule");
@@ -141,9 +157,25 @@ export function BrowserFirstSessionPane(props) {
    ? { site: claim.site_id, factory: claim.factory_id, kind: "factory.smelter.mk1" }
    : { factory: claim.factory_id, recipe: claim.recipe_id, batches: 1 } });
   setDelegateBatch(false); setPreview(result); setDraft(null); setConsent(false);
+  if (result) queueMicrotask(() => { previewHeadingRef?.focus?.(); });
  }
+ const transferMax = () => transferKind() ? Math.max(0, Number(facts()?.agentMaterials?.[transferKind()] ?? 0)) : 0;
+ const transferAmountError = () => {
+  if (!transferKind()) return "";
+  const raw = String(amount() ?? "").trim();
+  const parsed = Number(raw);
+  if (!raw || !/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+   return tr("请输入大于 0 的整数补料数量。", "Enter a whole number greater than 0.");
+  }
+  const available = transferMax();
+  if (parsed > available) {
+   return tr(`补料数量不能超过当前持有上限（最多 ${available}）。`, `Supply amount cannot exceed held stock (max ${available}).`);
+  }
+  return "";
+ };
  function transferDraft() {
-  const factory = facts().factory, count = Number(amount()), kind = transferKind();
+  if (transferAmountError()) return;
+  const factory = facts().factory, count = Number(String(amount() ?? "").trim()), kind = transferKind();
   if (!facts().canTransfer || !factory?.input_ledger?.startsWith("site:") || !Number.isSafeInteger(count) || count <= 0
    || count > (facts().agentMaterials[kind] ?? 0) || !Object.hasOwn(facts().claim.materials, kind)) return;
   const action = { type: "TransferMaterial", data: { requester_agent_id: agentId(), from_ledger: `agent:${agentId()}`,
@@ -214,6 +246,16 @@ export function BrowserFirstSessionPane(props) {
  });
  const unknownOriginalBlocked = () => workspace().blockerKind === "unknown_or_pending_original";
  const actionDisabled = () => disabled() || unknownOriginalBlocked();
+ const readBtnDisabled = () => setupOnly() ? busy() : disabled();
+ const hasStarterBlockerNotice = () => Boolean(facts()?.starter.blocker || !offers().length || !facts()?.starter.eligible);
+ const hasOfferBlockerNotice = () => Boolean(offer()?.blocker && offer()?.blocker !== facts()?.starter.blocker);
+ const claimBtnDisabled = () => actionDisabled() || !slot() || Boolean(offer()?.blocker) || !facts()?.starter.eligible;
+ const setupClaimGrantDisabled = () => busy() || unknownOriginalBlocked();
+ const buildBtnDisabled = () => actionDisabled() || Boolean(facts()?.pendingBuild);
+ const transferBtnDisabled = () => actionDisabled() || !transferKind() || !facts()?.canTransfer || Boolean(transferAmountError());
+ const scheduleBtnDisabled = () => actionDisabled() || Boolean(!facts()?.first && workspace().supply.batchAdmitted);
+ const draftSubmitDisabled = () => (setupOnly() ? busy() || unknownOriginalBlocked() || draft()?.type !== "grant" : actionDisabled()) || !consent();
+ const previewSubmitDisabled = () => actionDisabled() || !consent();
  const progressSteps = () => {
   const f = facts(), ws = workspace();
   const prep = Boolean(ws.anchor.preparationMode);
@@ -390,8 +432,8 @@ export function BrowserFirstSessionPane(props) {
      </div>
     </div>
    </Show>
-   <div class="first-session-workspace__focus">
-    <div data-testid="first-session-primary-blocker">
+   <div class="first-session-workspace__focus" aria-live="polite">
+    <div id="first-session-primary-blocker" data-testid="first-session-primary-blocker">
      <strong>{workspace().blockerKind === "none" ? tr("当前状态", "Current status") : tr("当前主要阻塞", "Current blocker")}:</strong>{" "}
      {primaryBlockerCopy()}
     </div>
@@ -401,7 +443,7 @@ export function BrowserFirstSessionPane(props) {
     </div>
    </div>
   </div>
-  <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => { setDraft(null); void act(async () => {}); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
+  <button type="button" disabled={readBtnDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={readBtnDisabled() ? "first-session-primary-blocker" : undefined} onClick={() => { setDraft(null); void act(async () => {}); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
   <Show when={props.formalOnly && !state()?.ready && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
   <Show when={!state()?.ready && !setupOnly() && !props.formalOnly}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
   <Show when={facts()}>
@@ -422,35 +464,39 @@ export function BrowserFirstSessionPane(props) {
      </>}
     </Show>
    </Show>
-   <For each={facts()?.openPreviews ?? []}>{(pending) => <div class="stack">
-    <p role="status">{rejectedCleanup(pending) ? (previewExpired(pending)
+   <For each={facts()?.openPreviews ?? []}>{(pending, idx) => {
+    const statusId = () => `first-session-open-preview-${idx()}`;
+    const endDisabled = () => actionDisabled() || pending.hasOriginal || pending.mode === "direct";
+    return <div class="stack">
+    <p id={statusId()} role="status">{rejectedCleanup(pending) ? (previewExpired(pending)
      ? tr("先前请求已拒绝或过期，原件保留。原核对期限现已结束，你可以明确发起新的核对；原许可与模型预算保持原状。", "The prior request was rejected or expired and is retained. Its original Context deadline has now passed. You can explicitly request a new check; the action permission and model budget remain unchanged.")
      : tr("先前请求已拒绝或过期，但原核对尚在有效期内。请等待原期限后刷新；不能把被拒绝的结束请求当作已释放。", "The prior request was rejected or expired, but the original check remains active. Wait until its original deadline and refresh; a rejected cleanup does not release it."))
      : pending.hasOriginal ? tr("这次操作已有原件等待核对，请只读查询结果。", "This operation has an original awaiting verification. Look up its result.") : tr("这次条件核对仍占用当前决策。若需要补料、修改授权或报价已过期，可以明确结束后再重新核对。", "This condition check still holds the current decision. If supplies or authority need to change, or the quote expired, explicitly end it before checking again.")}</p>
-    <button type="button" disabled={actionDisabled() || pending.hasOriginal || pending.mode === "direct"} onClick={() => void act(async () => {
+    <button type="button" disabled={endDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={endDisabled() ? joinIds("first-session-primary-blocker", statusId()) : undefined} onClick={() => void act(async () => {
      await driver().endPreview({ confirmedFence: fence(), contextOperationId: pending.contextOperationId, permitId: pending.permitId }); setPreview(null); setConsent(false);
     })}>{tr("结束这次条件核对", "End this condition check")}</button>
     <Show when={rejectedCleanup(pending) && previewExpired(pending) && pending.mode === "direct"}>
      <p>{tr("现在可重新选择并明确确认这次玩家操作。它会创建新的许可；上一次失败原件仍保留，Agent 的单批许可不会重置。", "You may now select and explicitly confirm a new player operation. It receives a new permission; the previous failed original is retained, and the Agent's one-batch permission is unchanged.")}</p>
     </Show>
     <Show when={rejectedCleanup(pending) && previewExpired(pending) && pending.mode !== "direct" && pending.selection?.kind}>
-     <button type="button" disabled={actionDisabled()} onClick={() => void act(() => quote(pending.selection.kind))}>{tr("明确重新核对当前条件", "Explicitly check current conditions again")}</button>
+     <button type="button" disabled={actionDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={actionDisabled() ? joinIds("first-session-primary-blocker", statusId()) : undefined} onClick={() => void act(() => quote(pending.selection.kind))}>{tr("明确重新核对当前条件", "Explicitly check current conditions again")}</button>
     </Show>
-   </div>}</For>
+   </div>;
+   }}</For>
    <Show when={!facts()?.claim}>
     <p>{tr("公共起步方案提供有限的材料、电力与场地。每个账号只能领取一次；可在详情中核对领取记录。", "The public starter provides finite materials, electricity and sites. Each account may claim once; review the claim record in the details.")}</p>
-    <Show when={facts()?.starter.blocker || !offers().length || !facts()?.starter.eligible}><p role="status">{guidance(facts()?.starter.blocker || (!offers().length ? "ordinary_starter_supply_unavailable" : "ordinary_starter_not_eligible"))}</p></Show>
+    <Show when={hasStarterBlockerNotice()}><p id="first-session-starter-blocker" role="status">{guidance(facts()?.starter.blocker || (!offers().length ? "ordinary_starter_supply_unavailable" : "ordinary_starter_not_eligible"))}</p></Show>
     <label class="field">{tr("公开供应", "Published offer")}<select value={offerId()} onChange={(event) => { const id = event.currentTarget.value; setOfferId(id); setSlotId(validSlots(facts().starter.offers[id])[0] || ""); setDraft(null); }}><For each={offers()}>{(item, index) => <option value={item.offer.offer_id}>{tr("冶炼厂起步包", "Smelter starter")} {index() + 1}</option>}</For></select></label>
     <label class="field">{tr("可用场地", "Available site")}<select value={slotId()} onChange={(event) => { setSlotId(event.currentTarget.value); setDraft(null); }}><For each={validSlots(offer())}>{(id, index) => <option value={id}>{tr("场地", "Site")} {index() + 1}</option>}</For></select></label>
     <p>{readable(offer()?.offer.materials)}<br />{tr("建造电力", "Construction electricity")}: {slot()?.construction_electricity ?? "—"}</p>
-    <Show when={offer()?.blocker && offer()?.blocker !== facts()?.starter.blocker}><p role="status">{guidance(offer()?.blocker)}</p></Show>
+    <Show when={hasOfferBlockerNotice()}><p id="first-session-offer-blocker" role="status">{guidance(offer()?.blocker)}</p></Show>
     <Show when={setupOnly()} fallback={
-    <button type="button" disabled={actionDisabled() || !slot() || Boolean(offer()?.blocker) || !facts()?.starter.eligible} onClick={() => void act(async () => {
+    <button type="button" disabled={claimBtnDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={claimBtnDisabled() ? joinIds("first-session-primary-blocker", hasStarterBlockerNotice() && "first-session-starter-blocker", hasOfferBlockerNotice() && "first-session-offer-blocker") : undefined} onClick={() => void act(async () => {
      if (!facts().hasGrant(offerId(), "WorldRule", 1)) grant(offerId(), "WorldRule", 1); else await claimDraft();
     })}>{facts()?.hasGrant(offerId(), "WorldRule", 1) ? tr("核对这份领取操作", "Review this claim") : tr("准备领取权限", "Review claim authority")}</button>
     }>
      <Show when={state()?.formalNative && (claimGrant() || (facts()?.starter.eligible && slot() && !offer()?.blocker))}>
-      <button type="button" disabled={busy() || unknownOriginalBlocked()} onClick={() => grant(offerId(), "WorldRule", 1)}>
+      <button type="button" disabled={setupClaimGrantDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={setupClaimGrantDisabled() ? "first-session-primary-blocker" : undefined} onClick={() => grant(offerId(), "WorldRule", 1)}>
        {claimGrant() ? tr("核对撤销领取权限", "Review claim authority revocation") : tr("准备领取权限", "Review claim authority")}
       </button>
      </Show>
@@ -459,8 +505,8 @@ export function BrowserFirstSessionPane(props) {
    <Show when={facts()?.claim && !setupOnly()}>
     <p>{tr("起步材料、电力与场地已领取。", "Starter materials, electricity and site claimed.")}</p>
     <Show when={!facts()?.factory}>
-     <Show when={facts()?.pendingBuild} fallback={<p>{tr("建厂会使用你持有的材料。先核对当前建厂条件与完整投入，拿到报价后，再由你确认提交建造。", "Construction uses the materials you hold. Review current conditions and full inputs, then confirm whether to build.")}</p>}><p role="status">{tr("建造作业已受理，等待世界结算；不要重复建厂。", "Construction is admitted and awaiting world settlement. Do not submit another build.")}</p></Show>
-     <button type="button" disabled={actionDisabled() || Boolean(facts()?.pendingBuild)} onClick={() => void act(async () => {
+     <Show when={facts()?.pendingBuild} fallback={<p>{tr("建厂会使用你持有的材料。先核对当前建厂条件与完整投入，拿到报价后，再由你确认提交建造。", "Construction uses the materials you hold. Review current conditions and full inputs, then confirm whether to build.")}</p>}><p id="first-session-pending-build-status" role="status">{tr("建造作业已受理，等待世界结算；不要重复建厂。", "Construction is admitted and awaiting world settlement. Do not submit another build.")}</p></Show>
+     <button type="button" disabled={buildBtnDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={buildBtnDisabled() ? joinIds("first-session-primary-blocker", facts()?.pendingBuild && "first-session-pending-build-status") : undefined} onClick={() => void act(async () => {
       const claim = facts().claim; const available = facts().starter.offers?.[claim.offer_id]?.offer.slots?.[claim.slot_id];
       if (!facts().hasGrant(claim.factory_id, "BuildFactory", Math.max(1, available?.construction_electricity ?? 1))) grant(claim.factory_id, "BuildFactory", Math.max(1, available?.construction_electricity ?? 1));
       else await quote("build");
@@ -475,9 +521,10 @@ export function BrowserFirstSessionPane(props) {
        if (kind && (facts()?.agentMaterials?.[kind] ?? 0) > 0) setAmount(String(facts().agentMaterials[kind]));
        setDraft(null);
       }}><option value="">—</option><For each={Object.keys(facts()?.claim.materials ?? {}).filter((kind) => (facts()?.agentMaterials[kind] ?? 0) > 0)}>{(kind) => <option value={kind}>{materialName(kind)} ({facts()?.agentMaterials[kind]})</option>}</For></select></label>
-      <label class="field">{tr("补料数量", "Supply amount")}<input type="number" min="1" step="1" value={amount()} onInput={(event) => { setAmount(event.currentTarget.value); setDraft(null); }} /></label>
-      <button type="button" disabled={actionDisabled() || !transferKind() || !facts()?.canTransfer} onClick={transferDraft}>{tr("核对补料操作", "Review material transfer")}</button>
-      <Show when={!facts()?.canTransfer}><p>{tr("当前地点或场地权限未匹配；不能按本地补料提交。请刷新并核对世界位置事实。", "Current location or site authority does not match. Local transfer is unavailable; refresh the world location facts.")}</p></Show>
+      <label class="field">{tr("补料数量", "Supply amount")}<input type="number" min="1" max={transferKind() ? String(transferMax()) : undefined} step="1" value={amount()} aria-invalid={transferAmountError() ? "true" : undefined} aria-describedby={transferAmountError() ? "first-session-transfer-amount-error" : undefined} onInput={(event) => { setAmount(event.currentTarget.value); setDraft(null); }} /></label>
+      <Show when={transferAmountError()}><p id="first-session-transfer-amount-error" class="first-session-field-error" data-testid="first-session-transfer-amount-error" aria-live="polite">{transferAmountError()}</p></Show>
+      <button type="button" disabled={transferBtnDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={transferBtnDisabled() ? joinIds("first-session-primary-blocker", !facts()?.canTransfer && "first-session-location-blocker", transferAmountError() && "first-session-transfer-amount-error") : undefined} onClick={transferDraft}>{tr("核对补料操作", "Review material transfer")}</button>
+      <Show when={!facts()?.canTransfer}><p id="first-session-location-blocker">{tr("当前地点或场地权限未匹配；不能按本地补料提交。请刷新并核对世界位置事实。", "Current location or site authority does not match. Local transfer is unavailable; refresh the world location facts.")}</p></Show>
      </Show>
      <Show when={facts()?.first}>
       <p role="status">{tr("首批产品已由世界结算", "First product settled by the world")}: {readable(facts()?.first.produce)} · {tr("副产物", "Byproducts")}: {readable(facts()?.first.byproducts)}<br />{tr("消耗", "Consumed")}: {readable(facts()?.first.consume)} · {facts()?.first.power_required} {tr("电力", "electricity")}</p>
@@ -487,7 +534,7 @@ export function BrowserFirstSessionPane(props) {
       <Show when={choice() === "inspect"}><p>{tr("核对上方两处材料账本、电力和权限余量。原件待确认时只查回执；材料不足时自行决定补哪种、多少。", "Inspect both material ledgers, electricity and authority remaining. Look up unresolved originals. If materials are short, choose which inputs and amounts to supply.")}</p></Show>
      </Show>
      <Show when={!facts()?.first || choice() === "produce"}>
-      <button type="button" disabled={actionDisabled() || Boolean(!facts()?.first && workspace().supply.batchAdmitted)} onClick={() => void act(async () => {
+      <button type="button" disabled={scheduleBtnDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={scheduleBtnDisabled() ? "first-session-primary-blocker" : undefined} onClick={() => void act(async () => {
        if (!facts().hasGrant(facts().claim.factory_id, "ScheduleRecipe", 8)) grant(facts().claim.factory_id, "ScheduleRecipe", 8);
        else await quote("schedule");
       })}>{tr("核对单批权限与完整报价", "Review one-batch authority and full quote")}</button>
@@ -495,7 +542,7 @@ export function BrowserFirstSessionPane(props) {
     </Show>
    </Show>
    <Show when={(!setupOnly() || draft()?.type === "grant") && draft()}>
-    <h4>{tr("确认这次玩家操作", "Confirm this player operation")}</h4>
+    <h4 ref={(el) => { draftHeadingRef = el; }} tabIndex="-1" data-testid="first-session-draft-heading">{tr("确认这次玩家操作", "Confirm this player operation")}</h4>
     <Show when={draft()?.type === "grant"} fallback={<p>{draft()?.value.selection.action.type === "TransferMaterial"
      ? `${tr("送入工厂", "Supply factory")}: ${materialName(draft()?.value.selection.action.data.kind)} × ${draft()?.value.selection.action.data.amount}`
      : tr("领取当前选择的公共起步材料、电力和场地。", "Claim the selected public starter materials, electricity and site.")}</p>}>
@@ -504,11 +551,14 @@ export function BrowserFirstSessionPane(props) {
      </Show>
      <p>{tr("这是世界业务授权，和浏览器执行签名身份不同。原生授权限制对象、动作、电力及期限；首批的精确配方、单批和一次提交由本浏览器许可进一步限制。", "This is world action authority, separate from the browser executor signer. Native grants limit object, action, electricity and validity; this browser further limits the first recipe, batch and single original submission.")}</p>
     </Show>
-    <label><input type="checkbox" checked={consent()} disabled={setupOnly() ? busy() || unknownOriginalBlocked() || draft()?.type !== "grant" : actionDisabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{tr("我确认上述具体对象、范围和操作", "I confirm this exact object, scope and action")}</label>
-    <button type="button" disabled={(setupOnly() ? busy() || unknownOriginalBlocked() || draft()?.type !== "grant" : actionDisabled()) || !consent()} onClick={() => void executeDraft()}>{tr("提交这次玩家操作", "Submit this player operation")}</button>
+    <label id="first-session-draft-consent-hint"><input type="checkbox" checked={consent()} disabled={setupOnly() ? busy() || unknownOriginalBlocked() || draft()?.type !== "grant" : actionDisabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{tr("我确认上述具体对象、范围和操作", "I confirm this exact object, scope and action")}</label>
+    <div class="first-session-pane__actions">
+     <button type="button" disabled={draftSubmitDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={draftSubmitDisabled() ? joinIds("first-session-primary-blocker", !consent() && "first-session-draft-consent-hint") : undefined} onClick={() => void executeDraft()}>{tr("提交这次玩家操作", "Submit this player operation")}</button>
+     <button type="button" data-testid="first-session-draft-cancel" disabled={busy()} aria-busy={busy() ? "true" : undefined} aria-describedby={busy() ? "first-session-primary-blocker" : undefined} onClick={cancelDraft}>{tr("取消", "Cancel")}</button>
+    </div>
    </Show>
    <Show when={!setupOnly() && preview()}>
-    <h4>{tr("正式报价", "Authenticated quote")}</h4>
+    <h4 ref={(el) => { previewHeadingRef = el; }} tabIndex="-1" data-testid="first-session-preview-heading">{tr("正式报价", "Authenticated quote")}</h4>
     <p>{preview()?.selection.kind === "first_production" ? tr("这座冶炼厂：铁锭 1 批", "This smelter: one iron-ingot batch") : tr("建造这座冶炼厂", "Build this smelter")}<br />{tr("完整投入上限", "Full input limit")}: {readable(preview()?.selection.maxConsume)} · {tr("电力上限", "Electricity limit")}: {preview()?.selection.maxElectricity}</p>
     <Show when={preview()?.selection.kind === "first_production"} fallback={<p>{tr("本次仅提交这座冶炼厂的建造请求；建厂结算完成只代表设施就位，不代表已产出铁锭。", "This submits construction for this smelter only; settled construction readies the facility and does not settle iron-ingot output.")}</p>}><p>{tr("本次仅铁锭配方 1 批。原件一旦保存就消耗这次许可；等待、未知或拒绝都不会改造另一批。世界回执确认后继续看产品结算。", "This permits one iron-ingot batch. Saving the original spends this permission. Pending, unknown or rejected results never create another batch. Check product settlement after the request receipt.")}</p></Show>
     <Show when={firstBatch() && driver()?.modelSession}>
@@ -519,8 +569,11 @@ export function BrowserFirstSessionPane(props) {
       </select></label>
      </Show>
     </Show>
-    <label><input type="checkbox" checked={consent()} disabled={actionDisabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{delegateBatch() ? (deviceModel() ? tr("我确认这份报价及当前任务；仅使用已安装设备模型，消耗设备资源", "I confirm this quote and current task; use only installed on-device model resources") : tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account")) : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
-    <button type="button" disabled={actionDisabled() || !consent()} onClick={() => void executePreview()}>{delegateBatch() ? tr("让 Agent 只代办这一批", "Let the Agent handle only this batch") : tr("由我提交这次操作", "Submit this action myself")}</button>
+    <label id="first-session-preview-consent-hint"><input type="checkbox" checked={consent()} disabled={actionDisabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{delegateBatch() ? (deviceModel() ? tr("我确认这份报价及当前任务；仅使用已安装设备模型，消耗设备资源", "I confirm this quote and current task; use only installed on-device model resources") : tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account")) : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
+    <div class="first-session-pane__actions">
+     <button type="button" disabled={previewSubmitDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={previewSubmitDisabled() ? joinIds("first-session-primary-blocker", !consent() && "first-session-preview-consent-hint") : undefined} onClick={() => void executePreview()}>{delegateBatch() ? tr("让 Agent 只代办这一批", "Let the Agent handle only this batch") : tr("由我提交这次操作", "Submit this action myself")}</button>
+     <button type="button" data-testid="first-session-preview-cancel" disabled={busy()} aria-busy={busy() ? "true" : undefined} aria-describedby={busy() ? "first-session-primary-blocker" : undefined} onClick={cancelPreview}>{tr("取消", "Cancel")}</button>
+    </div>
    </Show>
    <Show when={workspace().effectiveSubmissionState}><p role="status">{tr("请求结果", "Request result")}: {({ committed: tr("已确认", "Confirmed"), rejected: tr("已拒绝", "Rejected"), expired: tr("已过期", "Expired"), pending: tr("待确认", "Pending"), unknown: tr("未知，需查询原件", "Unknown; look up the original") })[workspace().effectiveSubmissionState] || tr("待核对", "Unverified")} · {state()?.agentDelegated ? tr("已调用模型的 Agent 代办", "Agent work after model invocation") : tr("玩家直接操作", "Direct player action")}<br />{tr("请求确认后，继续以上方世界事实核对建成或产出。", "After request confirmation, check the world facts above for construction or product settlement.")}</p></Show>
    <Show when={state()?.modelNote}><p>{tr("Agent 的判断（建议，结果以世界事实为准）", "Agent assessment (advice; world facts determine the result)")}: {state()?.modelNote}</p></Show>

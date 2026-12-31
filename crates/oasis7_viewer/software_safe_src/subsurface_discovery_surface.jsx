@@ -99,13 +99,27 @@ export function SubsurfaceDiscoverySurface(props) {
     }
   };
 
-  const resolveActiveAgentId = () => String(
-    props.agentId
-    || props.core?.state?.selectedId
-    || Object.keys(snapshot()?.model?.agents || {})[0]
-    || "agent-0",
-  ).trim();
+  const resolveActiveAgentId = () => {
+    const coreState = props.core?.state;
+    const selectedAgentId = coreState?.selectedKind === "agent" ? coreState?.selectedId : "";
+    return String(
+      props.agentId
+      || selectedAgentId
+      || Object.keys(snapshot()?.model?.agents || {})[0]
+      || "agent-0",
+    ).trim();
+  };
   const surveyKey = (agentId, siteId) => `${agentId}::${siteId}`;
+
+  let lastScopeKey;
+  createEffect(() => {
+    const worldId = String(props.core?.state?.worldId ?? snapshot()?.world_id ?? "");
+    const nextScopeKey = `${worldId}::${resolveActiveAgentId()}`;
+    if (lastScopeKey !== undefined && nextScopeKey !== lastScopeKey) {
+      surveyStore.resetScope();
+    }
+    lastScopeKey = nextScopeKey;
+  });
 
   const handleDispatchSurvey = async (siteId) => {
     if (!siteId) return;
@@ -137,7 +151,6 @@ export function SubsurfaceDiscoverySurface(props) {
         data-subsurface-discovery-surface
         data-revealed-count={String(summary().revealedCount)}
         data-masked-count={String(summary().maskedSiteIds.length)}
-        aria-live="polite"
       >
         <div class="badge-row">
           <span class="badge badge--accent">
@@ -223,6 +236,14 @@ export function SubsurfaceDiscoverySurface(props) {
             {(siteId) => {
               const receipt = () => surveyStore.getEntry(surveyKey(resolveActiveAgentId(), siteId));
               const siteName = () => resolveSiteLabel(locationsMap(), siteId, zh());
+              const safeKey = String(siteId).replace(/[^a-zA-Z0-9_-]/g, "-");
+              const receiptId = `subsurface-survey-receipt-${safeKey}`;
+              const errorId = `subsurface-survey-error-${safeKey}`;
+              const describedBy = () => (receipt().status === KEYED_ACTION_STATES.DISPATCHED
+                ? receiptId
+                : receipt().status === KEYED_ACTION_STATES.FAILED
+                  ? errorId
+                  : undefined);
               return (
                 <div
                   class="subsurface-site-row subsurface-site-row--masked"
@@ -249,6 +270,8 @@ export function SubsurfaceDiscoverySurface(props) {
                         class="subsurface-action-btn subsurface-action-btn--survey"
                         data-subsurface-survey-btn={siteId}
                         disabled={receipt().busy || receipt().status === KEYED_ACTION_STATES.DISPATCHED}
+                        aria-busy={receipt().busy ? "true" : undefined}
+                        aria-describedby={describedBy()}
                         onClick={() => void handleDispatchSurvey(siteId)}
                       >
                         {receipt().status === KEYED_ACTION_STATES.DISPATCHED
@@ -258,14 +281,25 @@ export function SubsurfaceDiscoverySurface(props) {
                     </div>
                   </div>
                   <Show when={receipt().status === KEYED_ACTION_STATES.DISPATCHED}>
-                    <div class="subsurface-survey-receipt" data-subsurface-survey-receipt={siteId}>
+                    <div
+                      id={receiptId}
+                      class="subsurface-survey-receipt"
+                      data-subsurface-survey-receipt={siteId}
+                      role="status"
+                      aria-live="polite"
+                    >
                       {zh()
                         ? `✓ 已向 ${siteName()} 下达 SensorPack 深层地震勘探指令`
                         : `✓ SensorPack subsurface survey dispatched for ${siteName()}`}
                     </div>
                   </Show>
                   <Show when={receipt().status === KEYED_ACTION_STATES.FAILED}>
-                    <div class="subsurface-survey-error" data-subsurface-survey-error={siteId}>
+                    <div
+                      id={errorId}
+                      class="subsurface-survey-error"
+                      data-subsurface-survey-error={siteId}
+                      role="alert"
+                    >
                       {zh()
                         ? `⚠ 勘探未提交：${receipt().message}`
                         : `⚠ Survey not sent: ${receipt().message}`}
