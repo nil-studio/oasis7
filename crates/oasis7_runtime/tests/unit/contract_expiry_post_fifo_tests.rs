@@ -119,13 +119,23 @@ fn expiry_frame(
     ))]
     if sealed {
         use super::super::super::build_factory::tests::with_live_owner_frame;
-        use super::super::super::rule_plan::tests::{bootstrap_paged_owner, with_installed_worker};
+        use super::super::super::rule_plan::tests::bootstrap_paged_owner;
+        use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
 
-        return with_installed_worker(|memory, file| {
-            let (owner, _pages) = bootstrap_paged_owner(source, memory);
-            let installed = Some(file);
-            with_live_owner_frame(owner, cancelled, |f, m| run(f, m, installed));
-        });
+        // A standalone raw worker owns its own sealed image, pages and pool.
+        // No governed plan, shared distfs setup or heavy plan fixture lock.
+        let (source_file, length) = binary();
+        let memory = MemoryBudget::new(length.checked_add(700 << 20).unwrap(), 0).unwrap();
+        let worker = install(source_file, length, &memory);
+        let baseline = memory.used();
+        {
+            let (owner, _pages) = bootstrap_paged_owner(source, &memory);
+            with_live_owner_frame(owner, cancelled, |f, m| run(f, m, Some(&worker.file)));
+        }
+        assert_eq!(memory.used(), baseline);
+        drop(worker);
+        assert_eq!(memory.used(), 0);
+        return;
     }
     assert!(!sealed);
     with_frame(source, cancelled, |f, m| run(f, m, None));

@@ -1,7 +1,6 @@
 //! Private ordered decisions over the indexed control, after any protected
 //! rule-plan segment. The caller owns request construction and authorization.
 //! No plan execution, protected tail grant, replay or publication rights.
-use super::plan_evidence::IndexedControlFloorBacking;
 use super::runtime_adapter::PrepareStreamBacking;
 use super::*;
 use crate::world::capability_authorization_command_stage::{
@@ -137,23 +136,17 @@ where
         {
             return Err(Failure::Invalid);
         }
-        // This adapter owns no protected floor. Each operation loans the
-        // same physical control briefly, including the CBOR sizing pass.
-        let floor = ControlBudgetFloor {
-            visits: 0,
-            work_bytes: 0,
-            ordinary_bytes: 0,
-            nodes: 0,
-            read_bytes: 0,
-            write_bytes: 0,
-            operations: 0,
-        };
-        let mut backing = IndexedControlFloorBacking::new(self.control, &floor);
-        let mut scope = PaidRuleBudgetScope::new_with_ledger(&mut backing, ledger)?;
-        let bound = upper(&mut scope, request, self.stop, work)?;
-        if !scope.try_reserve_parallel_logical(self.stop, bound, false)? {
-            return Err(Failure::Budget(PortError::Limit.into()));
-        }
+        // There is no protected tail on this path. Borrow the continuing
+        // page once for the closed CBOR sizing pass, not once per byte.
+        // The loan must end before the worker or consumer can re-enter.
+        let (reserved, bound) = self.control.with_io(|_, _, _, ctx| {
+            let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;
+            let bound = upper(&mut scope, request, self.stop, work)?;
+            if !scope.try_reserve_parallel_logical(self.stop, bound, false)? {
+                return Err(Failure::Budget(PortError::Limit.into()));
+            }
+            Ok((scope.into_ledger(), bound))
+        })?;
         check(self.stop)?;
         let (outcome, receipt) = audited_ordinary_worker(self.control, request, worker)?;
         let output = match outcome {
@@ -176,8 +169,12 @@ where
             output_bytes: usage.output_bytes,
             ..bound
         };
-        scope.settle_parallel_logical(self.stop, bound, actual)?;
-        self.ledger = Some(scope.into_ledger());
+        let next = self.control.with_io(|_, _, _, ctx| {
+            let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, reserved)?;
+            scope.settle_parallel_logical(self.stop, bound, actual)?;
+            Ok::<_, PaidRuleBudgetError>(scope.into_ledger())
+        })?;
+        self.ledger = Some(next);
         Ok((value, actual))
     }
 
