@@ -386,8 +386,8 @@ pub(super) fn check_not_frozen<C: FnMut() -> bool>(
     )
     .map_err(|_| NodeManifestError::Identity)?;
     let freeze_len = writer.len;
-    let freeze_key = std::str::from_utf8(&raw_freeze[..freeze_len])
-        .map_err(|_| NodeManifestError::Identity)?;
+    let freeze_key =
+        std::str::from_utf8(&raw_freeze[..freeze_len]).map_err(|_| NodeManifestError::Identity)?;
     if view.admission_freeze(freeze_key, ctx)?.is_some() {
         return Err(NodeManifestError::Identity.into());
     }

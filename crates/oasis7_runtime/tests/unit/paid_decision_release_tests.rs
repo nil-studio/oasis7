@@ -201,7 +201,12 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
     stale.module_registry.active.remove(Row::MODULE);
     assert_eq!(check(&stale), invalid);
     let mut stale = world.clone();
-    stale.state.module_instances.get_mut(INSTANCE).unwrap().active = false;
+    stale
+        .state
+        .module_instances
+        .get_mut(INSTANCE)
+        .unwrap()
+        .active = false;
     assert_eq!(check(&stale), invalid);
     let mut stale = world.clone();
     stale.state.node_identity_bindings.remove(SIGNER);

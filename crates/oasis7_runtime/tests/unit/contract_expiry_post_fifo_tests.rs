@@ -413,9 +413,8 @@ fn exercise_sealed(
         });
         let control = frame.control;
         let release = fixture.release(frame.base, frame.modules.view());
-        let open = |source| {
-            Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, source, &req)
-        };
+        let open =
+            |source| Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, source, &req);
         let base_only = fixture.release(frame.base, ModuleReadView::base(frame.base));
         assert!(matches!(open(base_only), Err(Failure::Invalid)));
         let cancelled = open(release).unwrap();
