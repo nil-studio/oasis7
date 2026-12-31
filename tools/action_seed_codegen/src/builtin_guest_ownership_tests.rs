@@ -345,6 +345,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs",
     ),
     (
+        "agent.interface_fulfillment",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state_records/src/agent_state.rs",
+    ),
+    (
+        "gameplay.spatial_crisis",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "industrial.build_progression",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/mining_power_progression.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
