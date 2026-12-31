@@ -366,12 +366,10 @@ pub(in crate::world) fn audited_ordinary_worker<
         request,
         worker.maximum_owned,
         &mut |sink, poll, work| {
-            let receipt = host.call_to_audited_usage_v1(
-                request,
-                sink,
-                &mut || poll(),
-                &mut |v, b| work(v, b),
-            );
+            let receipt =
+                host.call_to_audited_usage_v1(request, sink, &mut || poll(), &mut |v, b| {
+                    work(v, b)
+                });
             match receipt {
                 MeteredWorkerOutcomeV1::Delivered(frame) => {
                     assert!(delivered.replace(frame.usage).is_none());
