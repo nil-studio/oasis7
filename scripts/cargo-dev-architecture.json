@@ -2223,23 +2223,6 @@
           "internal-no-default",
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_viewer_codec",
-          "crates/oasis7_viewer_codec/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_viewer_codec"
-        ],
-        "state": "active",
-        "reason": "Existing internal dependency default-feature restriction; preserve exact target and dependency kind pending graph review.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire only after before/after transitive features and production/test coverage are equivalent."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
           "oasis7_wasm_executor",
           "crates/oasis7_wasm_executor/Cargo.toml",
           "normal",

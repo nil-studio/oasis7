@@ -5989,7 +5989,6 @@ dependencies = [
  "oasis7_runtime_world_host",
  "oasis7_simulator",
  "oasis7_task_read_api",
- "oasis7_viewer_codec",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
  "oasis7_wasm_router",
@@ -6518,10 +6517,7 @@ dependencies = [
 name = "oasis7_game_client_sdk"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "blake3",
- "cap-fs-ext",
- "cap-std",
  "ed25519-dalek",
  "getrandom 0.4.4",
  "hex",
@@ -6539,7 +6535,6 @@ dependencies = [
  "serde_cbor_2",
  "serde_ignored",
  "serde_json",
- "sha2 0.10.9",
  "url",
  "zeroize",
 ]
