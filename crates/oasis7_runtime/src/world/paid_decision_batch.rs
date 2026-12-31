@@ -1,0 +1,291 @@
+//! Private ordered decisions over the indexed control, after any protected
+//! rule-plan segment. The caller owns request construction and authorization.
+//! No plan execution, protected tail grant, replay or publication rights.
+use super::runtime_adapter::PrepareStreamBacking;
+use super::*;
+use crate::world::capability_authorization_command_stage::{
+    CommandEffectBackend, IndexedCommandControl, PaidRawModuleFailure, PaidRawModuleOutcome,
+    RawCommandWorker, audited_ordinary_worker,
+};
+use crate::world::effect_event_stage::StageError;
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_wasm_abi::{
+    CanonicalCborStreamContextV1, ModuleCallRequest, ModuleOutput, measure_module_call_request_v1,
+    module_raw_output::validate_module_output_limits_v1,
+};
+use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
+use std::cell::RefCell;
+
+#[derive(Debug)]
+pub(in crate::world) enum Failure {
+    Budget(PaidRuleBudgetError),
+    Stage(StageError),
+    Vm(PaidRawModuleFailure),
+    Invalid,
+}
+
+impl From<PaidRuleBudgetError> for Failure {
+    fn from(error: PaidRuleBudgetError) -> Self {
+        Self::Budget(error)
+    }
+}
+
+impl From<StageError> for Failure {
+    fn from(error: StageError) -> Self {
+        Self::Stage(error)
+    }
+}
+
+fn check(stop: &AtomicBool) -> Result<(), Failure> {
+    if stop.load(Ordering::Acquire) {
+        return Err(Failure::Budget(PortError::Cancelled.into()));
+    }
+    Ok(())
+}
+
+fn upper<B: PaidControlBacking>(
+    scope: &mut PaidRuleBudgetScope<'_, B>,
+    request: &ModuleCallRequest,
+    stop: &AtomicBool,
+    work: CanonicalCborWorkV1,
+) -> Result<LogicalUsage, Failure> {
+    let restricted = scope.restrict_cbor_structure(stop, work)?;
+    let backing = PrepareStreamBacking {
+        scope: RefCell::new(scope),
+        stop,
+        worker_stop: stop,
+        first: RefCell::new(None),
+        #[cfg(any(test, feature = "test-support"))]
+        adapter: None,
+        #[cfg(any(test, feature = "test-support"))]
+        capture: None,
+    };
+    let mut stream =
+        CanonicalCborStreamContextV1::new(&backing, restricted, || backing.is_stopped());
+    let measured = measure_module_call_request_v1(request, &mut stream);
+    if let Some(first) = backing.first.borrow_mut().take() {
+        return Err(first.into());
+    }
+    check(stop)?;
+    Ok(LogicalUsage {
+        calls: 1,
+        input_bytes: request.input.len() as u64,
+        request_bytes: measured.map_err(|_| Failure::Invalid)?.encoded_bytes,
+        fuel: request.limits.max_gas,
+        output_bytes: request.limits.max_output_bytes,
+        ..Default::default()
+    })
+}
+
+/// The ledger is private until the entire scan and its last cancellation
+/// point succeed. Never install an individual row or refund physical work.
+pub(in crate::world) struct Batch<'a, 'io, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
+    control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+    stop: &'a AtomicBool,
+    ledger: Option<LogicalBudgetArithmetic>,
+    _fee: MemoryReservation,
+}
+
+impl<'a, 'io, 'tx, 'ctx, R, W, C> Batch<'a, 'io, 'tx, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    pub(in crate::world) fn new(
+        control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+        stop: &'a AtomicBool,
+        ledger: LogicalBudgetArithmetic,
+    ) -> Result<Self, Failure> {
+        check(stop)?;
+        if control.has_failure() {
+            return Err(Failure::Invalid);
+        }
+        control
+            .charge_work_at_depth(COUNTER_WORK, size_of::<Self>() as u64, 1)
+            .map_err(StageError::from)?;
+        let fee = control
+            .reserve_owned(size_of::<Self>())
+            .map_err(StageError::from)?;
+        check(stop)?;
+        Ok(Self {
+            control,
+            stop,
+            ledger: Some(ledger),
+            _fee: fee,
+        })
+    }
+
+    /// The consumer must validate the typed result for this exact row.
+    /// Its return value and all effects remain private until finish.
+    pub(in crate::world) fn call<T>(
+        &mut self,
+        request: &ModuleCallRequest,
+        worker: RawCommandWorker<'_>,
+        work: CanonicalCborWorkV1,
+        consume: impl FnOnce(&ModuleOutput) -> Option<T>,
+    ) -> Result<(T, LogicalUsage), Failure> {
+        let ledger = self.ledger.take().ok_or(Failure::Invalid)?;
+        check(self.stop)?;
+        if self.control.has_failure()
+            || !std::ptr::eq(self.stop, worker.cancelled)
+            || !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_))
+        {
+            return Err(Failure::Invalid);
+        }
+        // There is no protected tail on this path. Borrow the continuing
+        // page once for the closed CBOR sizing pass, not once per byte.
+        // The loan must end before the worker or consumer can re-enter.
+        let (reserved, bound, metadata) = self.control.with_io(|_, _, _, ctx| {
+            let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;
+            let bound = upper(&mut scope, request, self.stop, work)?;
+            if !scope.try_reserve_parallel_logical(self.stop, bound, false)? {
+                return Err(Failure::Budget(PortError::Limit.into()));
+            }
+            // Retain the paid metadata while releasing the control loan.
+            Ok((scope.ledger, bound, scope._metadata))
+        })?;
+        check(self.stop)?;
+        let (outcome, receipt) = audited_ordinary_worker(self.control, request, worker)?;
+        let output = match outcome {
+            PaidRawModuleOutcome::Output(output) => output,
+            PaidRawModuleOutcome::Vm(failure) => return Err(Failure::Vm(failure)),
+        };
+        check(self.stop)?;
+        let usage = receipt.ok_or(Failure::Invalid)?.usage;
+        if usage.fuel_limit != bound.fuel
+            || usage.fuel_used >= bound.fuel
+            || usage.output_bytes != output.output().output_bytes
+            || validate_module_output_limits_v1(request, output.output()).is_err()
+        {
+            return Err(Failure::Invalid);
+        }
+        let value = consume(output.output()).ok_or(Failure::Invalid)?;
+        drop(output);
+        check(self.stop)?;
+        if self.control.has_failure() {
+            return Err(Failure::Invalid);
+        }
+        let actual = LogicalUsage {
+            fuel: usage.fuel_used,
+            output_bytes: usage.output_bytes,
+            ..bound
+        };
+        let next = self.control.with_io(|_, _, _, ctx| {
+            let mut scope = PaidRuleBudgetScope {
+                ctx,
+                ledger: reserved,
+                _metadata: metadata,
+            };
+            scope.settle_parallel_logical(self.stop, bound, actual)?;
+            Ok::<_, PaidRuleBudgetError>(scope.into_ledger())
+        })?;
+        self.ledger = Some(next);
+        Ok((value, actual))
+    }
+
+    pub(in crate::world) fn finish(self) -> Result<LogicalBudgetArithmetic, Failure> {
+        let ledger = self.ledger.ok_or(Failure::Invalid)?;
+        if self.control.has_failure() {
+            return Err(Failure::Invalid);
+        }
+        self.control
+            .charge_work_at_depth(COUNTER_WORK, 0, 1)
+            .map_err(StageError::from)?;
+        check(self.stop)?;
+        Ok(ledger)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::{ModuleLimits, encode_canonical_cbor};
+
+    #[test]
+    fn exact_request_and_each_cumulative_limit_before_dispatch() {
+        let request = ModuleCallRequest {
+            module_id: "fixture".into(),
+            wasm_hash: "7".repeat(64),
+            trace_id: "9".repeat(64),
+            entrypoint: "call".into(),
+            input: vec![24, 23, 0],
+            limits: ModuleLimits {
+                max_gas: 90,
+                max_output_bytes: 64,
+                ..Default::default()
+            },
+            wasm_bytes: vec![0, 23, 24, 255].into(),
+        };
+        let expected = LogicalUsage {
+            calls: 1,
+            input_bytes: 3,
+            request_bytes: encode_canonical_cbor(&request).unwrap().len() as u64,
+            fuel: 90,
+            output_bytes: 64,
+            ..Default::default()
+        };
+        let stop = AtomicBool::new(false);
+        for short in 0..=5 {
+            let mut limit = LogicalUsage {
+                calls: 2,
+                input_bytes: 6,
+                request_bytes: 2 * expected.request_bytes,
+                fuel: 98,
+                output_bytes: 69,
+                ..Default::default()
+            };
+            match short {
+                1 => limit.calls -= 1,
+                2 => limit.input_bytes -= 1,
+                3 => limit.request_bytes -= 1,
+                4 => limit.fuel -= 1,
+                5 => limit.output_bytes -= 1,
+                _ => {}
+            }
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let baseline = memory.used();
+            let mut scope = PaidRuleBudgetScope::new(&mut ctx, limit).unwrap();
+            let local = CanonicalCborWorkV1 {
+                visits_remaining: 100_000,
+                bytes_remaining: 1 << 20,
+                max_depth: 32,
+                max_map_keys: 64,
+                max_key_bytes: 256,
+            };
+            let bound = upper(&mut scope, &request, &stop, local).unwrap();
+            assert_eq!(bound, expected);
+            let actual = LogicalUsage {
+                fuel: 8,
+                output_bytes: 5,
+                ..bound
+            };
+            let first = scope.try_reserve_parallel_logical(&stop, bound, false);
+            assert!(first.unwrap());
+            scope.settle_parallel_logical(&stop, bound, actual).unwrap();
+            let next = scope.try_reserve_parallel_logical(&stop, bound, false);
+            if short == 0 {
+                assert!(next.unwrap());
+                scope.settle_parallel_logical(&stop, bound, bound).unwrap();
+                assert_eq!(scope.used(), limit);
+            } else {
+                assert!(matches!(
+                    next,
+                    Err(PaidRuleBudgetError::Logical(PortError::Limit))
+                ));
+                assert_eq!(scope.used(), actual);
+            }
+            drop(scope);
+            assert_eq!(ctx.is_poisoned(), short != 0);
+            assert_eq!(memory.used(), baseline);
+        }
+    }
+}
