@@ -195,6 +195,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_agent_api/src/recipe_substitution.rs",
     ),
     (
+        "organization.alliance_admission",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/gameplay_alliance_admission.rs",
+    ),
+    (
+        "economic.contract_admission",
+        "0.1.0",
+        "contracts",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_admission.rs",
+    ),
+    (
+        "logistics.route_registration",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime/src/world/paged_tick_industry_governance.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
