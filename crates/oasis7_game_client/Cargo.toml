@@ -17,7 +17,7 @@ serde_ignored = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.4"
 ed25519-dalek = "3"
 reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }

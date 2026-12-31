@@ -29,7 +29,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 webauthn-rs-core = "=0.5.5"
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
-base64 = "0.22"
+base64 = "0.23"
 oasis7_client_storage = { path = "../oasis7_client_storage" }
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 zeroize = "1"
