@@ -495,6 +495,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
     ),
     (
+        "currency.policy_schedule",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/monetary_policy.rs",
+    ),
+    (
+        "emergency.supply_evidence",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_types.rs",
+    ),
+    (
+        "industrial.release_profile_admission",
+        "0.1.0",
+        "profiles",
+        "crates/oasis7_runtime/src/world/module_actions/release_support.rs",
+    ),
+    (
         "logistics.dispatch",
         "0.1.0",
         "logistics",
