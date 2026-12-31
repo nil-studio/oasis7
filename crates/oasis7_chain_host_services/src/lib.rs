@@ -11,10 +11,10 @@ pub const EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER: &str = "retention-degraded
 #[cfg(not(target_arch = "wasm32"))]
 pub const EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER: &str = "retention-in-progress";
 
+#[cfg(target_os = "linux")]
+pub(crate) use oasis7_chain_node_ops::local_server_error::LocalServerError;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_chain_node_ops::local_server_error::LocalServerError;
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_chain_node_ops::{
+pub(crate) use oasis7_chain_node_ops::{
     node_points_observation, reward_runtime_settlement, stage_s1_intent_verification,
     stage_s1_snapshot_source,
 };

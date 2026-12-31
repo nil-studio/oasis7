@@ -180,7 +180,7 @@ mod tests {
         ] {
             let body = serde_json::to_vec(&json!({"error":code})).unwrap();
             assert_eq!(
-                crate::quote_error_category(path, 409, &mut body.as_slice()),
+                oasis7_game_client_formal::quote_error_category(path, 409, &mut body.as_slice()),
                 None
             );
         }
