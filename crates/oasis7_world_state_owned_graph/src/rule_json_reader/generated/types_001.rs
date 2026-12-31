@@ -44,6 +44,8 @@ json_struct!(oasis7_agent_api::world_action::MainTokenConfig, "MainTokenConfig",
     inflation_policy:("inflation_policy",oasis7_agent_api::world_action::MainTokenInflationPolicy,required,required),
     issuance_split:("issuance_split",oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy,required,required),
     burn_policy:("burn_policy",oasis7_agent_api::world_action::MainTokenBurnPolicy,required,required),
+    tx_base_fee:("tx_base_fee",Option<u128>,default,default),
+    min_account_existential_deposit:("min_account_existential_deposit",Option<u128>,default,default),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: MainTokenFeeKind
