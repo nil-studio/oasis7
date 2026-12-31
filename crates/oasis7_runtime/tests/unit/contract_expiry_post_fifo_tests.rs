@@ -186,17 +186,8 @@ fn exercise(tail: Tail, sealed: bool) {
             assert_eq!(settled.expires_at, now);
             assert!(contracts["b.future"].expires_at > now);
 
-            let mut calls = 0;
-            let events = hot
-                .select_contract_expiries(|row| {
-                    calls += 1;
-                    decide(&mut executor, &mut req, row, now)
-                })
-                .unwrap();
-            assert_eq!(calls, 4);
+            let events = hot.prepared_economic_contract_expiry_events_for_test(now);
             assert_eq!(events.len(), 2);
-            let native = hot.prepared_economic_contract_expiry_events_for_test(now);
-            assert_eq!(events, native);
             for (event, expected_id) in events.iter().zip(["a.due", "z.due"]) {
                 let DomainEvent::EconomicContractExpired { contract_id, .. } = event else {
                     unreachable!()
@@ -205,29 +196,45 @@ fn exercise(tail: Tail, sealed: bool) {
             }
 
             let baseline = memory.used();
-            let mut seen = std::collections::BTreeSet::new();
-            let staged = frame
-                .contribute(|ctx| {
-                    frame.contracts.select_due(MAX, ctx, |row, _| {
-                        assert_eq!(row, &contracts[&row.contract_id]);
-                        assert!(seen.insert(row.contract_id.clone()));
+            // The in-process cases already check both selectors.
+            // For the sealed case compare the paid results directly to Hot.
+            if !sealed {
+                let mut calls = 0;
+                let selected = hot
+                    .select_contract_expiries(|row| {
+                        calls += 1;
                         decide(&mut executor, &mut req, row, now)
                     })
-                })
-                .unwrap();
-            assert_eq!(seen.len(), 4);
-            assert_eq!(staged.len(), events.len());
-            for (due, expected) in staged.iter().zip(&events) {
-                assert_eq!(&*due.event, expected);
+                    .unwrap();
+                assert_eq!(calls, 4);
+                assert_eq!(selected, events);
+                let mut seen = std::collections::BTreeSet::new();
+                let staged = frame
+                    .contribute(|ctx| {
+                        frame.contracts.select_due(MAX, ctx, |row, _| {
+                            assert_eq!(row, &contracts[&row.contract_id]);
+                            assert!(seen.insert(row.contract_id.clone()));
+                            decide(&mut executor, &mut req, row, now)
+                        })
+                    })
+                    .unwrap();
+                assert_eq!(seen.len(), 4);
+                assert_eq!(staged.len(), events.len());
+                for (due, expected) in staged.iter().zip(&events) {
+                    assert_eq!(&*due.event, expected);
+                }
+                drop(staged);
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
             }
-            drop(staged);
-            assert_eq!(memory.used(), baseline);
-            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
 
             // Never call a provider inside frame.contribute: the raw callback
             // itself charges and decodes through this frame's indexed control.
             let fuel = req.limits.max_gas;
-            for (cut, retry) in [(None, false), (Some(2), false), (None, true)] {
+            // A sealed call starts a fresh process. Run the failure and
+            // the complete retry without a redundant four-process warmup.
+            let scans = [(None, false), (Some(2), false), (None, true)];
+            for (cut, retry) in scans.into_iter().skip(usize::from(sealed)) {
                 let mut attempts = 0;
                 let mut selected = 0;
                 let mut reader = &*frame;
