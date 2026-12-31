@@ -1,0 +1,195 @@
+//! Private ordered decisions over the indexed control, after any protected
+//! rule-plan segment. The caller owns request construction and authorization.
+//! No plan execution, protected tail grant, replay or publication rights.
+use super::plan_evidence::IndexedControlFloorBacking;
+use super::runtime_adapter::PrepareStreamBacking;
+use super::*;
+use crate::world::capability_authorization_command_stage::{
+    CommandEffectBackend, IndexedCommandControl, PaidRawModuleFailure, PaidRawModuleOutcome,
+    RawCommandWorker, audited_ordinary_worker,
+};
+use crate::world::effect_event_stage::StageError;
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_wasm_abi::{
+    CanonicalCborStreamContextV1, ModuleCallRequest, ModuleOutput, measure_module_call_request_v1,
+    module_raw_output::validate_module_output_limits_v1,
+};
+use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
+use std::cell::RefCell;
+
+#[derive(Debug)]
+pub(in crate::world) enum Failure {
+    Budget(PaidRuleBudgetError),
+    Stage(StageError),
+    Vm(PaidRawModuleFailure),
+    Invalid,
+}
+
+impl From<PaidRuleBudgetError> for Failure {
+    fn from(error: PaidRuleBudgetError) -> Self {
+        Self::Budget(error)
+    }
+}
+
+impl From<StageError> for Failure {
+    fn from(error: StageError) -> Self {
+        Self::Stage(error)
+    }
+}
+
+fn check(stop: &AtomicBool) -> Result<(), Failure> {
+    if stop.load(Ordering::Acquire) {
+        return Err(Failure::Budget(PortError::Cancelled.into()));
+    }
+    Ok(())
+}
+
+fn upper<B: PaidControlBacking>(
+    scope: &mut PaidRuleBudgetScope<'_, B>,
+    request: &ModuleCallRequest,
+    stop: &AtomicBool,
+    work: CanonicalCborWorkV1,
+) -> Result<LogicalUsage, Failure> {
+    let restricted = scope.restrict_cbor_structure(stop, work)?;
+    let backing = PrepareStreamBacking {
+        scope: RefCell::new(scope),
+        stop,
+        worker_stop: stop,
+        first: RefCell::new(None),
+        #[cfg(any(test, feature = "test-support"))]
+        adapter: None,
+        #[cfg(any(test, feature = "test-support"))]
+        capture: None,
+    };
+    let mut stream =
+        CanonicalCborStreamContextV1::new(&backing, restricted, || backing.is_stopped());
+    let measured = measure_module_call_request_v1(request, &mut stream);
+    if let Some(first) = backing.first.borrow_mut().take() {
+        return Err(first.into());
+    }
+    check(stop)?;
+    Ok(LogicalUsage {
+        calls: 1,
+        input_bytes: request.input.len() as u64,
+        request_bytes: measured.map_err(|_| Failure::Invalid)?.encoded_bytes,
+        fuel: request.limits.max_gas,
+        output_bytes: request.limits.max_output_bytes,
+        ..Default::default()
+    })
+}
+
+/// The ledger is private until the entire scan and its last cancellation
+/// point succeed. Never install an individual row or refund physical work.
+pub(in crate::world) struct Batch<'a, 'io, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
+    control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+    stop: &'a AtomicBool,
+    ledger: Option<LogicalBudgetArithmetic>,
+    _fee: MemoryReservation,
+}
+
+impl<'a, 'io, 'tx, 'ctx, R, W, C> Batch<'a, 'io, 'tx, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    pub(in crate::world) fn new(
+        control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+        stop: &'a AtomicBool,
+        ledger: LogicalBudgetArithmetic,
+    ) -> Result<Self, Failure> {
+        check(stop)?;
+        if control.has_failure() {
+            return Err(Failure::Invalid);
+        }
+        control
+            .charge_work_at_depth(COUNTER_WORK, size_of::<Self>() as u64, 1)
+            .map_err(StageError::from)?;
+        let fee = control
+            .reserve_owned(size_of::<Self>())
+            .map_err(StageError::from)?;
+        check(stop)?;
+        Ok(Self {
+            control,
+            stop,
+            ledger: Some(ledger),
+            _fee: fee,
+        })
+    }
+
+    /// The consumer must validate the typed result for this exact row.
+    /// Its return value and all effects remain private until finish.
+    pub(in crate::world) fn call<T>(
+        &mut self,
+        request: &ModuleCallRequest,
+        worker: RawCommandWorker<'_>,
+        work: CanonicalCborWorkV1,
+        consume: impl FnOnce(&ModuleOutput) -> Option<T>,
+    ) -> Result<(T, LogicalUsage), Failure> {
+        let ledger = self.ledger.take().ok_or(Failure::Invalid)?;
+        check(self.stop)?;
+        if self.control.has_failure()
+            || !std::ptr::eq(self.stop, worker.cancelled)
+            || !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_))
+        {
+            return Err(Failure::Invalid);
+        }
+        // This adapter owns no protected floor. Each operation loans the
+        // same physical control briefly, including the CBOR sizing pass.
+        let floor = ControlBudgetFloor {
+            visits: 0,
+            work_bytes: 0,
+            ordinary_bytes: 0,
+            nodes: 0,
+            read_bytes: 0,
+            write_bytes: 0,
+            operations: 0,
+        };
+        let mut backing = IndexedControlFloorBacking::new(self.control, &floor);
+        let mut scope = PaidRuleBudgetScope::new_with_ledger(&mut backing, ledger)?;
+        let bound = upper(&mut scope, request, self.stop, work)?;
+        if !scope.try_reserve_parallel_logical(self.stop, bound, false)? {
+            return Err(Failure::Budget(PortError::Limit.into()));
+        }
+        check(self.stop)?;
+        let (outcome, receipt) = audited_ordinary_worker(self.control, request, worker)?;
+        let output = match outcome {
+            PaidRawModuleOutcome::Output(output) => output,
+            PaidRawModuleOutcome::Vm(failure) => return Err(Failure::Vm(failure)),
+        };
+        check(self.stop)?;
+        let usage = receipt.ok_or(Failure::Invalid)?.usage;
+        if usage.fuel_limit != bound.fuel
+            || usage.fuel_used >= bound.fuel
+            || usage.output_bytes != output.output().output_bytes
+            || validate_module_output_limits_v1(request, output.output()).is_err()
+        {
+            return Err(Failure::Invalid);
+        }
+        let value = consume(output.output()).ok_or(Failure::Invalid)?;
+        drop(output);
+        let actual = LogicalUsage {
+            fuel: usage.fuel_used,
+            output_bytes: usage.output_bytes,
+            ..bound
+        };
+        scope.settle_parallel_logical(self.stop, bound, actual)?;
+        self.ledger = Some(scope.into_ledger());
+        Ok((value, actual))
+    }
+
+    pub(in crate::world) fn finish(self) -> Result<LogicalBudgetArithmetic, Failure> {
+        let ledger = self.ledger.ok_or(Failure::Invalid)?;
+        if self.control.has_failure() {
+            return Err(Failure::Invalid);
+        }
+        self.control
+            .charge_work_at_depth(COUNTER_WORK, 0, 1)
+            .map_err(StageError::from)?;
+        check(self.stop)?;
+        Ok(ledger)
+    }
+}

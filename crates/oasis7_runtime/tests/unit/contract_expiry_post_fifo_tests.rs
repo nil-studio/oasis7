@@ -237,6 +237,38 @@ fn exercise(tail: Tail, sealed: bool) {
             for (cut, retry) in scans.into_iter().skip(usize::from(sealed)) {
                 let mut attempts = 0;
                 let mut selected = 0;
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                let mut total = oasis7_wasm_orchestrator::LogicalUsage::default();
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                let mut batch = file.map(|_| {
+                    use crate::world::paid_rule_budget_scope::decision_batch::Batch;
+                    use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
+
+                    let ledger = LogicalBudgetArithmetic::new(LogicalUsage {
+                        calls: 4,
+                        fuel: fuel * 4,
+                        input_bytes: 4 << 20,
+                        request_bytes: 8 << 20,
+                        output_bytes: req.limits.max_output_bytes * 4,
+                        ..Default::default()
+                    });
+                    let cancelled = Batch::new(frame.control, &stop, ledger).unwrap();
+                    stop.store(true, std::sync::atomic::Ordering::Release);
+                    assert!(cancelled.finish().is_err());
+                    stop.store(false, std::sync::atomic::Ordering::Release);
+                    Batch::new(frame.control, &stop, ledger).unwrap()
+                });
                 let mut reader = &*frame;
                 let scan = frame.contracts.select_due(MAX, &mut reader, |row, _| {
                     attempts += 1;
@@ -257,13 +289,51 @@ fn exercise(tail: Tail, sealed: bool) {
                         ))]
                         Some(file) => {
                             use super::super::super::rule_plan::tests::raw_worker;
-                            use crate::world::capability_authorization_command_stage as stage;
+                            use crate::world::paid_rule_budget_scope::decision_batch::Failure;
 
-                            let stop = std::sync::atomic::AtomicBool::new(false);
                             let mut worker = raw_worker(file, &stop);
                             worker.limits.max_request_bytes = 2 << 20;
                             worker.limits.wall_time_ms = 30_000;
-                            stage::audited_ordinary_worker(frame.control, &req, worker)
+                            let result = batch.as_mut().unwrap().call(
+                                &req,
+                                worker,
+                                oasis7_wasm_abi::CanonicalCborWorkV1 {
+                                    visits_remaining: 64_000_000,
+                                    bytes_remaining: 64 << 20,
+                                    max_depth: 32,
+                                    max_map_keys: 256,
+                                    max_key_bytes: 256,
+                                },
+                                |output| {
+                                    assert!(memory.used() > used);
+                                    candidate.consume(output).ok()
+                                },
+                            );
+                            let (decision, usage) = match result {
+                                Ok(delivery) => delivery,
+                                Err(Failure::Vm(failure)) => {
+                                    assert_eq!(cut, Some(attempts));
+                                    let code = &failure.failure().code;
+                                    assert_eq!(code, &ModuleCallErrorCode::OutOfFuel);
+                                    drop(failure);
+                                    assert_eq!(memory.used(), used);
+                                    return Err(invalid());
+                                }
+                                Err(other) => panic!("decision batch failed: {other:?}"),
+                            };
+                            assert_eq!(memory.used(), used);
+                            assert_eq!(usage.calls, 1);
+                            assert_eq!(usage.input_bytes, req.input.len() as u64);
+                            assert!((1..fuel).contains(&usage.fuel));
+                            assert!(usage.output_bytes > 0);
+                            assert!(usage.request_bytes > req.wasm_bytes.len() as u64);
+                            total.calls += 1;
+                            total.fuel += usage.fuel;
+                            total.input_bytes += usage.input_bytes;
+                            total.request_bytes += usage.request_bytes;
+                            total.output_bytes += usage.output_bytes;
+                            selected += usize::from(decision.is_some());
+                            return Ok(decision);
                         }
                         #[cfg(not(all(
                             target_os = "linux",
@@ -303,6 +373,21 @@ fn exercise(tail: Tail, sealed: bool) {
                         }
                     }
                 });
+                #[cfg(all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                if let Some(batch) = batch {
+                    if cut.is_some() {
+                        assert_eq!(total.calls, 1);
+                        assert!(batch.finish().is_err());
+                    } else {
+                        let settled = batch.finish().unwrap();
+                        assert_eq!(total.calls, 4);
+                        assert_eq!(settled.used(), total);
+                        assert_eq!(settled.outstanding(), Default::default());
+                    }
+                }
                 if cut.is_some() {
                     assert!(scan.is_err());
                     assert_eq!((attempts, selected), (2, 1));
