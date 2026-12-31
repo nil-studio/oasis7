@@ -98,6 +98,13 @@ fn check_node_manifest<C: FnMut() -> bool>(
     )? {
         return Err(NodeManifestError::ManifestHash.into());
     }
+    check_callable_domain(manifest, ctx)
+}
+
+pub(super) fn check_callable_domain<C: FnMut() -> bool>(
+    manifest: &ModuleManifest,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PlanCandidateError> {
     let mut callable = false;
     for export in &manifest.exports {
         ctx.charge_work(1, 8)?;
@@ -194,7 +201,7 @@ impl World {
     /// Verify the existing modsig payload against this immutable World's key
     /// binding. The caller still owes proof of the historical World, the
     /// activation's artifact identity digest and release authorization.
-    fn check_rule_artifact_identity<C: FnMut() -> bool>(
+    pub(super) fn check_rule_artifact_identity<C: FnMut() -> bool>(
         &self,
         manifest: &ModuleManifest,
         expected: &ModuleArtifactIdentity,
@@ -323,28 +330,6 @@ impl World {
         max_artifact_bytes: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ResolvedRuleNodeCandidate<'a>, PlanCandidateError> {
-        struct FreezeKeyBuf<'b> {
-            buf: &'b mut [u8],
-            len: usize,
-        }
-        impl std::io::Write for FreezeKeyBuf<'_> {
-            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-                let end = self
-                    .len
-                    .checked_add(data.len())
-                    .filter(|end| *end <= self.buf.len())
-                    .ok_or_else(|| {
-                        std::io::Error::new(std::io::ErrorKind::WriteZero, "freeze key overflow")
-                    })?;
-                self.buf[self.len..end].copy_from_slice(data);
-                self.len = end;
-                Ok(data.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-
         if &node.metering_schedule_hash != expected_metering_hash {
             return Err(NodeManifestError::MeteringMismatch.into());
         }
@@ -353,29 +338,60 @@ impl World {
         }
         let resolved =
             Self::resolve_rule_node_candidate_in_view(view, node, max_artifact_bytes, ctx)?;
-        let mut raw_freeze = [0u8; 4096];
-        let mut writer = FreezeKeyBuf {
-            buf: &mut raw_freeze,
-            len: 0,
-        };
-        serde_json::to_writer(
-            &mut writer,
-            &(
-                node.module_id.as_str(),
-                node.module_version.as_str(),
-                resolved.manifest.wasm_hash.as_str(),
-            ),
-        )
-        .map_err(|_| NodeManifestError::Identity)?;
-        let freeze_len = writer.len;
-        let freeze_key = std::str::from_utf8(&raw_freeze[..freeze_len])
-            .map_err(|_| NodeManifestError::Identity)?;
-        if view.admission_freeze(freeze_key, ctx)?.is_some() {
-            return Err(NodeManifestError::Identity.into());
-        }
+        check_not_frozen(view, resolved.manifest, ctx)?;
         self.check_rule_artifact_identity(resolved.manifest, expected_identity, ctx)?;
         Ok(resolved)
     }
+}
+
+pub(super) fn check_not_frozen<C: FnMut() -> bool>(
+    view: ModuleReadView<'_>,
+    manifest: &ModuleManifest,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PlanCandidateError> {
+    struct FreezeKeyBuf<'b> {
+        buf: &'b mut [u8],
+        len: usize,
+    }
+    impl std::io::Write for FreezeKeyBuf<'_> {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            let end = self
+                .len
+                .checked_add(data.len())
+                .filter(|end| *end <= self.buf.len())
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::WriteZero, "freeze key overflow")
+                })?;
+            self.buf[self.len..end].copy_from_slice(data);
+            self.len = end;
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut raw_freeze = [0u8; 4096];
+    let mut writer = FreezeKeyBuf {
+        buf: &mut raw_freeze,
+        len: 0,
+    };
+    serde_json::to_writer(
+        &mut writer,
+        &(
+            manifest.module_id.as_str(),
+            manifest.version.as_str(),
+            manifest.wasm_hash.as_str(),
+        ),
+    )
+    .map_err(|_| NodeManifestError::Identity)?;
+    let freeze_len = writer.len;
+    let freeze_key =
+        std::str::from_utf8(&raw_freeze[..freeze_len]).map_err(|_| NodeManifestError::Identity)?;
+    if view.admission_freeze(freeze_key, ctx)?.is_some() {
+        return Err(NodeManifestError::Identity.into());
+    }
+    Ok(())
 }
 
 /// Independent resolver output, in the declaration order of a decoded plan.

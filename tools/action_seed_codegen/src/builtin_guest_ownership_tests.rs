@@ -147,6 +147,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
     ),
     (
+        "starter.slot_admission",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "currency.genesis_allocation",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+    ),
+    (
+        "emergency.supply_review",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
+    ),
+    (
         "logistics.beacon_release",
         "0.1.0",
         "logistics",

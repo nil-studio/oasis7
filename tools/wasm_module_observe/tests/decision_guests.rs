@@ -256,6 +256,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/slot_genesis_review.rs"]
+    mod slot_genesis_review;
+    register(slot_genesis_review::cases());
     #[path = "decision_guests/power_rewards_transit.rs"]
     mod power_rewards_transit;
     register(power_rewards_transit::cases());
@@ -890,9 +893,6 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/bond_remedy_progression.rs"]
     mod bond_remedy_progression;
     register(bond_remedy_progression::cases());
-    #[path = "decision_guests/slot_genesis_review.rs"]
-    mod slot_genesis_review;
-    register(slot_genesis_review::cases());
     cases
 }
 
