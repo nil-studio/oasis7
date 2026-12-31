@@ -434,6 +434,75 @@ type HotResult<T> = std::result::Result<T, WorldError>;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+pub(in super::super::super) struct PaidProbe<'a> {
+    memory: &'a MemoryBudget,
+    cut: Option<usize>,
+    attempts: usize,
+    selected: usize,
+    used: usize,
+    encoded: u64,
+    fuel: u64,
+    wasm_bytes: u64,
+    total: oasis7_wasm_orchestrator::LogicalUsage,
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+impl PaidProbe<'_> {
+    pub(super) fn before(
+        &mut self,
+        req: &ModuleCallRequest,
+        now: u64,
+        candidate: &Candidate<'_>,
+    ) -> u64 {
+        self.attempts += 1;
+        self.used = self.memory.used();
+        assert!(req.input.is_empty());
+        let cap = if self.cut == Some(self.attempts) {
+            100
+        } else {
+            self.fuel
+        };
+        // Independent wire oracle. Never supply a decision or change the row.
+        let mut oracle = req.clone();
+        oracle.limits.max_gas = cap;
+        self.encoded = decision_guest::encode(
+            &oracle,
+            VERSION,
+            "contract-expiry",
+            now,
+            &candidate.input(),
+        )
+        .len() as u64;
+        cap
+    }
+
+    pub(super) fn delivered(
+        &mut self,
+        usage: oasis7_wasm_orchestrator::LogicalUsage,
+        selected: bool,
+    ) {
+        assert_eq!(self.memory.used(), self.used);
+        assert_eq!(usage.calls, 1);
+        assert_eq!(usage.input_bytes, self.encoded);
+        assert!((1..self.fuel).contains(&usage.fuel));
+        assert!(usage.output_bytes > 0);
+        assert!(usage.request_bytes > self.wasm_bytes);
+        self.total.calls += 1;
+        self.total.fuel += usage.fuel;
+        self.total.input_bytes += usage.input_bytes;
+        self.total.request_bytes += usage.request_bytes;
+        self.total.output_bytes += usage.output_bytes;
+        self.selected += usize::from(selected);
+    }
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn exercise_sealed(
     frame: &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool>>,
     memory: &MemoryBudget,
@@ -448,7 +517,6 @@ fn exercise_sealed(
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let now = frame.clock.time();
     let before = frame.prefix_state_root(MAX).unwrap();
     let baseline = memory.used();
     let stage = frame.commands.stage.as_ref().unwrap();
@@ -476,87 +544,56 @@ fn exercise_sealed(
         stop.store(true, Ordering::Release);
         assert!(cancelled.finish().is_err());
         stop.store(false, Ordering::Release);
-        let batch = open().unwrap();
-        let mut attempts = 0;
-        let mut selected = 0;
-        let mut total = LogicalUsage::default();
-        let result = frame.scan_expiries(
-            MAX,
-            Some(batch),
-            |session, candidate| {
-                attempts += 1;
-                let cap = if cut == Some(attempts) { 100 } else { fuel };
-                let used = memory.used();
-                let mut worker = raw_worker(file, &stop);
-                worker.limits.max_request_bytes = 2 << 20;
-                worker.limits.wall_time_ms = 30_000;
-                // Only the wire oracle is built outside paid control.
-                let mut oracle = req.clone();
-                oracle.limits.max_gas = cap;
-                let expected = decision_guest::encode(
-                    &oracle,
-                    VERSION,
-                    "contract-expiry",
-                    now,
-                    &candidate.input(),
-                );
-                let expected_size = expected.len() as u64;
-                drop(expected);
-                let result = session.as_mut().unwrap().call(
-                    cap,
-                    candidate,
-                    worker,
-                    oasis7_wasm_abi::CanonicalCborWorkV1 {
-                        visits_remaining: 64_000_000,
-                        bytes_remaining: 64 << 20,
-                        max_depth: 32,
-                        max_map_keys: 256,
-                        max_key_bytes: 256,
-                    },
-                );
-                let (decision, usage) = match result {
-                    Ok(delivery) => delivery,
-                    Err(Failure::Vm(failure)) => {
-                        assert_eq!(cut, Some(attempts));
-                        let code = &failure.failure().code;
-                        assert_eq!(code, &ModuleCallErrorCode::OutOfFuel);
-                        drop(failure);
-                        assert_eq!(memory.used(), used);
-                        assert!(session.take().unwrap().finish().is_err());
-                        return Err(invalid());
-                    }
-                    Err(other) => panic!("decision batch failed: {other:?}"),
-                };
-                assert_eq!(memory.used(), used);
-                assert_eq!(usage.calls, 1);
-                assert!(req.input.is_empty());
-                assert_eq!(usage.input_bytes, expected_size);
-                assert!((1..fuel).contains(&usage.fuel));
-                assert!(usage.output_bytes > 0);
-                assert!(usage.request_bytes > req.wasm_bytes.len() as u64);
-                total.calls += 1;
-                total.fuel += usage.fuel;
-                total.input_bytes += usage.input_bytes;
-                total.request_bytes += usage.request_bytes;
-                total.output_bytes += usage.output_bytes;
-                selected += usize::from(decision.is_some());
-                Ok(decision)
+        let mut worker = raw_worker(file, &stop);
+        worker.limits.max_request_bytes = 2 << 20;
+        worker.limits.wall_time_ms = 30_000;
+        let delivery = paid::Delivery {
+            admission,
+            release,
+            request: &req,
+            worker,
+            work: oasis7_wasm_abi::CanonicalCborWorkV1 {
+                visits_remaining: 64_000_000,
+                bytes_remaining: 64 << 20,
+                max_depth: 32,
+                max_map_keys: 256,
+                max_key_bytes: 256,
             },
-            |session| {
-                assert!(cut.is_none());
-                Ok(session.unwrap().finish().unwrap())
-            },
-        );
+        };
+        let mut probe = PaidProbe {
+            memory,
+            cut,
+            attempts: 0,
+            selected: 0,
+            used: 0,
+            encoded: 0,
+            fuel,
+            wasm_bytes: req.wasm_bytes.len() as u64,
+            total: LogicalUsage::default(),
+        };
+        let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
+        let PaidProbe {
+            attempts,
+            selected,
+            total,
+            ..
+        } = probe;
         if cut.is_some() {
-            assert!(result.is_err());
+            match result {
+                Err(paid::Error::Decision(Failure::Vm(failure))) => {
+                    let code = &failure.failure().code;
+                    assert_eq!(code, &ModuleCallErrorCode::OutOfFuel);
+                }
+                Err(error) => panic!("expected paid fuel failure: {error:?}"),
+                Ok(_) => panic!("expected paid fuel failure"),
+            }
             assert_eq!((attempts, selected, total.calls), (2, 1, 1));
             assert_eq!(memory.used(), baseline);
             let stage = frame.commands.stage.as_ref().unwrap();
             assert_eq!(stage.private_event_count(), offset);
             assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
         } else {
-            let (due, settled) = result.unwrap();
-            frame.publish_selected_expiries(now, MAX, due).unwrap();
+            let settled = result.unwrap();
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert_eq!(settled.used(), total);
             assert_eq!(settled.outstanding(), Default::default());
