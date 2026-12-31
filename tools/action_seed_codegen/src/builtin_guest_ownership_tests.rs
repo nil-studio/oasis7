@@ -117,6 +117,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/module_actions/release_actions.rs",
     ),
     (
+        "power.site_attenuation",
+        "0.1.0",
+        "power",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "currency.node_points_bridge",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+    ),
+    (
+        "logistics.tariff_settlement",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/state/industry_transition/material_transit.rs",
+    ),
+    (
         "currency.treasury_distribution",
         "0.1.0",
         "currency",
