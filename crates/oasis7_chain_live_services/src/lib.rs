@@ -18,7 +18,8 @@ pub(crate) use oasis7_executable_image as executable_image;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod execution_bridge {
     pub(crate) use crate::execution_persistence::{
-        load_execution_world, load_execution_world_with_context,
+        load_cached_execution_world_for_preflight, load_execution_world,
+        load_execution_world_with_context,
     };
     pub(crate) mod world_service_read {
         pub(crate) use crate::execution_persistence::identity;

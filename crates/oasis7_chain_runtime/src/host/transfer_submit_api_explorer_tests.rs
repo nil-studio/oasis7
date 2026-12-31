@@ -69,7 +69,7 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
     let mut submit_request = build_signed_transfer_request_with_accounts(
         main_token_account_id_from_node_public_key(public_key.as_str()),
         main_token_account_id_from_node_public_key(to_public_key.as_str()),
-        5,
+        15_000_000,
         10,
         public_key.clone(),
         private_key.clone(),
@@ -81,7 +81,7 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
     submit_request.tx_version = Some(2);
     submit_request.tx_type = Some("asset_transfer".to_string());
     submit_request.valid_until_unix_ms = Some(crate::now_unix_ms() + 60_000);
-    submit_request.max_fee = Some(42);
+    submit_request.max_fee = Some(1_500_000);
     submit_request.fee_asset_id = Some("main_token".to_string());
     submit_request.application_payload_hash = Some("sha256:payload-alpha".to_string());
     submit_request.client_request_id = Some("client-alpha".to_string());
@@ -240,7 +240,7 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
         tx_list_item.valid_until_unix_ms,
         submit_request.valid_until_unix_ms
     );
-    assert_eq!(tx_list_item.max_fee, Some(42));
+    assert_eq!(tx_list_item.max_fee, Some(1_500_000));
     assert_eq!(tx_list_item.fee_asset_id.as_deref(), Some("main_token"));
     assert_eq!(
         tx_list_item.application_payload_hash.as_deref(),
@@ -292,7 +292,7 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
         tx_detail.valid_until_unix_ms,
         submit_request.valid_until_unix_ms
     );
-    assert_eq!(tx_detail.max_fee, Some(42));
+    assert_eq!(tx_detail.max_fee, Some(1_500_000));
     assert_eq!(tx_detail.fee_asset_id.as_deref(), Some("main_token"));
     assert_eq!(
         tx_detail.application_payload_hash.as_deref(),

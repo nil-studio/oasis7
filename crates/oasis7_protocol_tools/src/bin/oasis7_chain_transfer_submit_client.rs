@@ -46,6 +46,8 @@ enum Command {
     Submit,
 }
 
+const DEFAULT_TRANSFER_MAX_FEE_ATOMIC: MainTokenWireAmount = 1_000_000;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliConfig {
     command: Command,
@@ -54,6 +56,8 @@ struct CliConfig {
     to_account_id: String,
     amount: MainTokenWireAmount,
     nonce: u64,
+    max_fee: MainTokenWireAmount,
+    priority_tip: Option<MainTokenWireAmount>,
     chain_id: String,
     memo: Option<String>,
     chain_base_url: Option<String>,
@@ -75,6 +79,8 @@ impl CliConfig {
         let mut to_account_id = None;
         let mut amount = None;
         let mut nonce = None;
+        let mut max_fee = DEFAULT_TRANSFER_MAX_FEE_ATOMIC;
+        let mut priority_tip = None;
         let mut chain_id = None;
         let mut memo = None;
         let mut chain_base_url = None;
@@ -100,6 +106,24 @@ impl CliConfig {
                         raw.parse::<u64>()
                             .map_err(|_| format!("invalid --nonce value `{raw}`"))?,
                     );
+                    continue;
+                }
+                "--max-fee" => {
+                    let raw = args
+                        .next()
+                        .ok_or_else(|| "--max-fee requires a value".to_string())?;
+                    let parsed = parse_oc_amount_adapter(raw.as_str())?;
+                    if parsed == 0 {
+                        return Err("--max-fee must be > 0".to_string());
+                    }
+                    max_fee = parsed;
+                    continue;
+                }
+                "--priority-tip" => {
+                    let raw = args
+                        .next()
+                        .ok_or_else(|| "--priority-tip requires a value".to_string())?;
+                    priority_tip = Some(parse_oc_amount_adapter(raw.as_str())?);
                     continue;
                 }
                 "--chain-base-url" => &mut chain_base_url,
@@ -134,6 +158,8 @@ impl CliConfig {
                 .ok_or_else(|| "--to-account-id is required".to_string())?,
             amount: amount.ok_or_else(|| "--amount is required".to_string())?,
             nonce: nonce.ok_or_else(|| "--nonce is required".to_string())?,
+            max_fee,
+            priority_tip,
             chain_id: chain_id
                 .or_else(|| std::env::var("OASIS7_CHAIN_ID").ok())
                 .map(|value| value.trim().to_string())
@@ -225,6 +251,9 @@ fn build_signed_transfer_request(config: &CliConfig) -> Result<ChainTransferSubm
     );
     action.memo = config.memo.clone();
     action.chain_id = Some(config.chain_id.clone());
+    action.max_fee = Some(config.max_fee);
+    action.priority_tip = config.priority_tip;
+    action.fee_asset_id = Some("main_token".to_string());
     let proof = sign_main_token_transfer(
         &action,
         persona.account_id.as_str(),
@@ -249,6 +278,9 @@ fn build_signed_transfer_request(config: &CliConfig) -> Result<ChainTransferSubm
     request.memo = config.memo.clone();
     request.tx_version = tx_version;
     request.tx_type = tx_type;
+    request.max_fee = Some(config.max_fee);
+    request.priority_tip = config.priority_tip;
+    request.fee_asset_id = Some("main_token".to_string());
     Ok(request)
 }
 
@@ -439,19 +471,22 @@ mod tests {
             keys_file: path.clone(),
             persona: "happy_path".to_string(),
             to_account_id: "oc:bridge:test-route".to_string(),
-            amount: 100,
+            amount: 10_000_000,
             nonce: 42,
+            max_fee: 1_500_000,
+            priority_tip: Some(250_000),
             chain_id: "oasis7-main".to_string(),
             memo: None,
             chain_base_url: None,
             timeout_ms: 5_000,
         };
         let request = build_signed_transfer_request(&config).expect("signed request");
-        let action = oasis7_client_api::build_transfer_main_token_action(
+        let action = oasis7_client_api::build_transfer_main_token_action_with_priority_tip(
             request.from_account_id.clone(),
             request.to_account_id.clone(),
             request.amount,
             request.nonce,
+            request.priority_tip,
             oasis7_client_api::MainTokenTransferActionMeta {
                 asset_id: request.asset_id.clone(),
                 memo: request.memo.clone(),
@@ -489,8 +524,10 @@ mod tests {
             keys_file: path.clone(),
             persona: "happy_path".to_string(),
             to_account_id: "oc:bridge:test-route".to_string(),
-            amount: 100,
+            amount: 10_000_000,
             nonce: 42,
+            max_fee: DEFAULT_TRANSFER_MAX_FEE_ATOMIC,
+            priority_tip: None,
             chain_id: "oasis7-main".to_string(),
             memo: Some("bridge:deposit:route-000001".to_string()),
             chain_base_url: None,
@@ -498,11 +535,12 @@ mod tests {
         };
         let memo_request =
             build_signed_transfer_request(&memo_config).expect("memo signed request");
-        let memo_action = oasis7_client_api::build_transfer_main_token_action(
+        let memo_action = oasis7_client_api::build_transfer_main_token_action_with_priority_tip(
             memo_request.from_account_id.clone(),
             memo_request.to_account_id.clone(),
             memo_request.amount,
             memo_request.nonce,
+            memo_request.priority_tip,
             oasis7_client_api::MainTokenTransferActionMeta {
                 asset_id: memo_request.asset_id.clone(),
                 memo: memo_request.memo.clone(),

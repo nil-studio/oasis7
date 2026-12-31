@@ -50,6 +50,10 @@ enum MainTokenSubmitRequest {
         bucket_id: String,
         beneficiary: String,
         nonce: u64,
+        #[serde(default, with = "oasis7_client_api::decimal_u128_wire::option")]
+        max_fee: Option<oasis7_client_api::MainTokenWireAmount>,
+        #[serde(default, with = "oasis7_client_api::decimal_u128_wire::option")]
+        priority_tip: Option<oasis7_client_api::MainTokenWireAmount>,
         auth: MainTokenSubmitAuthRequest,
     },
 }
@@ -190,8 +194,18 @@ fn parse_main_token_submit_request(body: &[u8]) -> Result<MainTokenSubmitRequest
             bucket_id,
             beneficiary,
             nonce,
+            max_fee,
+            priority_tip,
             auth,
         } => {
+            if max_fee == &Some(0) {
+                return Err("main token claim max_fee must be > 0 when present".to_string());
+            }
+            if priority_tip.is_some() && max_fee.is_none() {
+                return Err(
+                    "main token claim max_fee is required when priority_tip is present".to_string(),
+                );
+            }
             *bucket_id =
                 normalize_required_field(bucket_id.as_str(), "main token claim bucket_id")?;
             *beneficiary =
@@ -247,11 +261,15 @@ fn build_main_token_submit_action(request: &MainTokenSubmitRequest) -> Action {
             bucket_id,
             beneficiary,
             nonce,
+            max_fee,
+            priority_tip,
             ..
-        } => oasis7_client_api::build_claim_main_token_vesting_action(
+        } => oasis7_client_api::build_claim_main_token_vesting_action_with_fee(
             bucket_id.clone(),
             beneficiary.clone(),
             *nonce,
+            *max_fee,
+            *priority_tip,
         ),
     }
 }
