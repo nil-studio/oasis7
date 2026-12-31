@@ -1,11 +1,42 @@
-import { Show } from "solid-js";
+import { createSignal, createUniqueId, Show } from "solid-js";
+
+const FAILURE_TOKEN_LABELS = {
+  iron_ore: ["铁矿石", "Iron ore"],
+  copper_ore: ["铜矿石", "Copper ore"],
+  silicate_ore: ["硅酸盐矿", "Silicate ore"],
+  carbon_fuel: ["碳燃料", "Carbon fuel"],
+  iron_ingot: ["铁锭", "Iron ingot"],
+  slag: ["炉渣", "Slag"],
+  structural_frame: ["结构框架", "Structural frame"],
+  heat_coil: ["加热线圈", "Heat coil"],
+  maintenance_part: ["维护部件", "Maintenance part"],
+  insufficient_power: ["供电不足", "Insufficient power"],
+  powershortfall: ["供电缺口", "Power shortfall"],
+  insufficient_material: ["原料不足", "Insufficient material"],
+  materialshortage: ["原料短缺", "Material shortage"],
+  output_backpressure: ["输出容器满容", "Output backpressure"],
+  rejected: ["已拒绝", "Rejected"],
+  aborted: ["已中止", "Aborted"],
+  rolled_back: ["已回滚", "Rolled back"],
+};
+
+function formatFailureToken(raw, locale) {
+  const key = String(raw || "").trim();
+  if (!key) return "";
+  const isZh = String(locale || "en").toLowerCase().startsWith("zh");
+  const hit = FAILURE_TOKEN_LABELS[key] || FAILURE_TOKEN_LABELS[key.toLowerCase()];
+  if (hit) return isZh ? hit[0] : hit[1];
+  return key.includes("_") ? key.replace(/_/g, " ") : key;
+}
 
 function formatInputs(inputs, locale, localeText) {
   if (!Array.isArray(inputs) || inputs.length === 0) {
     return localeText(locale, "未记录", "None recorded");
   }
   return inputs.map((input) => {
-    const kind = input?.kind || localeText(locale, "未知物料", "Unknown material");
+    const kind = input?.kind
+      ? formatFailureToken(input.kind, locale)
+      : localeText(locale, "未知物料", "Unknown material");
     return input?.amount == null ? kind : `${kind} × ${input.amount}`;
   }).join(", ");
 }
@@ -19,24 +50,54 @@ export function FactoryProductionFailureDispositionCard(props) {
   const disposition = () => props.disposition || null;
   const recoveryAction = () => disposition()?.recoveryAction || null;
   const text = (zh, en) => props.localeText(locale(), zh, en);
+  const disabledReasonId = createUniqueId();
+  const [submitting, setSubmitting] = createSignal(false);
+  const isBusy = () => Boolean(props.actionPending) || submitting();
+
+  const handleRecoveryClick = (action) => {
+    if (action.disabledReason || isBusy()) return;
+    setSubmitting(true);
+    try {
+      const maybePromise = props.onAction?.(action);
+      if (maybePromise && typeof maybePromise.finally === "function") {
+        maybePromise.finally(() => setSubmitting(false));
+      } else {
+        setSubmitting(false);
+      }
+    } catch (err) {
+      setSubmitting(false);
+      throw err;
+    }
+  };
 
   return (
     <Show when={disposition()}>
       <div
         class="event-card event-card--factory-failure"
         data-testid="viewer-factory-production-failure-disposition"
-        role="status"
-        aria-live="polite"
       >
         <div class="event-card__title">
           <span>{text("生产结果未通过验证", "Production result failed validation")}</span>
-          <span class="badge badge--warn">{disposition().dispositionKind || text("已记录", "Recorded")}</span>
+          <span class="badge badge--warn">
+            {disposition().dispositionKind
+              ? formatFailureToken(disposition().dispositionKind, locale())
+              : text("已记录", "Recorded")}
+          </span>
         </div>
         <div class="event-card__meta">
           {`${text("工厂", "Factory")}: ${disposition().factoryId || text("未知", "unknown")} · ${text("配方", "Recipe")}: ${disposition().recipeId || text("未知", "unknown")}`}
         </div>
-        <div class="feedback-summary">
-          {`${text("阻塞", "Blocker")}: ${disposition().blockerKind || text("生产受阻", "Production blocked")}`}
+        <div
+          class="feedback-summary"
+          data-testid="factory-failure-blocker-summary"
+          role="status"
+          aria-live="polite"
+        >
+          {`${text("阻塞", "Blocker")}: ${
+            disposition().blockerKind
+              ? formatFailureToken(disposition().blockerKind, locale())
+              : text("生产受阻", "Production blocked")
+          }`}
         </div>
         <Show when={disposition().blockerDetail}>
           <div class="feedback-detail">{`${text("详情", "Detail")}: ${disposition().blockerDetail}`}</div>
@@ -71,7 +132,11 @@ export function FactoryProductionFailureDispositionCard(props) {
                 {`${text("恢复动作", "Recovery action")}: ${action().actionId}`}
               </div>
               <Show when={action().disabledReason}>
-                <div class="feedback-detail" data-testid="factory-failure-recovery-disabled-reason">
+                <div
+                  id={disabledReasonId}
+                  class="feedback-detail"
+                  data-testid="factory-failure-recovery-disabled-reason"
+                >
                   {`${text("暂不可用", "Unavailable")}: ${action().disabledReason}`}
                 </div>
               </Show>
@@ -80,10 +145,10 @@ export function FactoryProductionFailureDispositionCard(props) {
                   class="button button--secondary"
                   type="button"
                   data-testid="factory-failure-recovery-action"
-                  disabled={Boolean(action().disabledReason)}
-                  onClick={() => {
-                    if (!action().disabledReason) props.onAction?.(action());
-                  }}
+                  disabled={Boolean(action().disabledReason) || isBusy()}
+                  aria-busy={isBusy() ? "true" : undefined}
+                  aria-describedby={action().disabledReason ? disabledReasonId : undefined}
+                  onClick={() => handleRecoveryClick(action())}
                 >
                   {action().label}
                 </button>

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 
 function text(locale, zh, en) {
   return String(locale || "en").toLowerCase().startsWith("zh") ? zh : en;
@@ -35,22 +35,27 @@ function directorRecoveryText(locale, state) {
 
 function formatSelectionLabel(locale, model, selectedKind, selectedId) {
   if (!selectedKind || !selectedId) return "-";
-  if (!String(locale || "en").toLowerCase().startsWith("zh")) return `${selectedKind}:${selectedId}`;
   const entity = selectedKind === "agent" ? model.agents?.[selectedId] : model.locations?.[selectedId];
   const readableName = typeof entity?.name === "string" && entity.name.trim() && entity.name.trim() !== selectedId
     ? `${entity.name.trim()} (${selectedId})`
     : selectedId;
-  const kindLabel = selectedKind === "agent" ? "行动体" : selectedKind === "location" ? "地点" : selectedKind;
+  const isZh = String(locale || "en").toLowerCase().startsWith("zh");
+  const kindLabel = selectedKind === "agent"
+    ? (isZh ? "行动体" : "Agent")
+    : selectedKind === "location"
+    ? (isZh ? "地点" : "Location")
+    : selectedKind;
   return `${kindLabel} · ${readableName}`;
 }
 
 function formatExpiryBadge(locale, expiresAtUnixMs) {
-  if (!expiresAtUnixMs) return text(locale, "有效期：未设置", "expires=-");
-  if (!String(locale || "en").toLowerCase().startsWith("zh")) return `expires=${expiresAtUnixMs}`;
+  if (!expiresAtUnixMs) return text(locale, "有效期：未设置", "Expires: unset");
   const date = new Date(Number(expiresAtUnixMs));
-  return Number.isFinite(date.getTime())
-    ? `有效期至 ${date.toISOString().slice(11, 19)} UTC`
-    : `有效期=${expiresAtUnixMs}`;
+  if (Number.isFinite(date.getTime())) {
+    const utcClock = date.toISOString().slice(11, 19);
+    return text(locale, `有效期至 ${utcClock} UTC`, `Expires ${utcClock} UTC`);
+  }
+  return text(locale, `有效期 ${expiresAtUnixMs}`, `Expires ${expiresAtUnixMs}`);
 }
 
 function readSnapshot(core, locale) {
@@ -69,8 +74,12 @@ function readSnapshot(core, locale) {
   };
 }
 
+function resolveLocaleProp(rawLocale) {
+  return (typeof rawLocale === "function" ? rawLocale() : rawLocale) || "en";
+}
+
 export function DirectorSurface(props) {
-  const locale = () => props.locale?.() || props.locale || "en";
+  const locale = () => resolveLocaleProp(props.locale);
   const [revision, setRevision] = createSignal(0);
   onMount(() => {
     const unsubscribe = props.controller?.subscribe?.(() => setRevision((value) => value + 1));
@@ -119,7 +128,7 @@ export function DirectorSurface(props) {
         </div>
         <div class="panel__body stack">
           <div class="badge-row" aria-label={text(locale(), "Director 权限状态", "Director capability status")}>
-            <span class="badge badge--good">{text(locale(), "服务器已核验", "server_validated")}</span>
+            <span class="badge badge--good">{text(locale(), "服务器已核验", "Server verified")}</span>
             <span class="badge">{state().capability?.issuer || "-"}</span>
             <span class="badge">{formatExpiryBadge(locale(), state().capability?.expiresAtUnixMs)}</span>
           </div>
@@ -130,21 +139,12 @@ export function DirectorSurface(props) {
             <div class="hero-focus-card"><div class="hero-focus-card__label">{text(locale(), "当前选择", "Current Selection")}</div><div class="hero-focus-card__value hero-focus-card__value--body">{snapshot().selected}</div></div>
           </div>
           <div class="badge-row">
-            <span class="badge">{text(locale(), `行动体 ${snapshot().agents}`, `agents=${snapshot().agents}`)}</span>
-            <span class="badge">{text(locale(), `地点 ${snapshot().locations}`, `locations=${snapshot().locations}`)}</span>
-            <span class="badge">{text(locale(), `近期事件 ${snapshot().events}`, `recentEvents=${snapshot().events}`)}</span>
+            <span class="badge">{text(locale(), `行动体 ${snapshot().agents}`, `Agents ${snapshot().agents}`)}</span>
+            <span class="badge">{text(locale(), `地点 ${snapshot().locations}`, `Locations ${snapshot().locations}`)}</span>
+            <span class="badge">{text(locale(), `近期事件 ${snapshot().events}`, `Recent events ${snapshot().events}`)}</span>
           </div>
           <div class="feedback-detail">
-            {text(locale(), "此视图只读，按 Esc 或点击右上角退出不会清空世界快照或当前选择。", "This view is read-only; exit or capability loss does not clear the world snapshot or current selection.")}
-          </div>
-          <div class="director-density-list" aria-label={text(locale(), "Director 可见性摘要", "Director visibility summary")}>
-            <For each={[
-              text(locale(), "世界快照", "World snapshot"),
-              text(locale(), "空间对象密度", "Spatial entity density"),
-              text(locale(), "最近事件窗口", "Recent event window"),
-            ]}>
-              {(label) => <div class="director-density-list__row"><span>{label}</span><span class="badge badge--diagnostic">{text(locale(), "只读", "read-only")}</span></div>}
-            </For>
+            {text(locale(), "此视图只读，按 Esc 或点击右上角退出不会清空世界快照或当前选择。", "This view is read-only; press Esc or click Exit to return without clearing the world snapshot or current selection.")}
           </div>
         </div>
       </section>
@@ -153,7 +153,7 @@ export function DirectorSurface(props) {
 }
 
 export function DirectorEntryCard(props) {
-  const locale = () => props.locale?.() || props.locale || "en";
+  const locale = () => resolveLocaleProp(props.locale);
   const [revision, setRevision] = createSignal(0);
   onMount(() => {
     const unsubscribe = props.controller?.subscribe?.(() => setRevision((value) => value + 1));
@@ -163,19 +163,21 @@ export function DirectorEntryCard(props) {
     revision();
     return props.controller?.getState?.() || { mode: "player", status: "idle" };
   };
+  const isPending = () => state().status === "pending";
   return (
     <div class="director-entry-card" data-director-status={state().status || "idle"}>
       <div class="panel__title">{text(locale(), "Director 可见性", "Director Visibility")}</div>
-      <div class="feedback-detail">{directorRecoveryText(locale(), state())}</div>
+      <div class="feedback-detail" role="status" aria-live="polite">{directorRecoveryText(locale(), state())}</div>
       <div class="toolbar">
         <button
           id="viewer-director-entry"
           type="button"
           class="button button--secondary"
-          disabled={state().status === "pending"}
+          disabled={isPending()}
+          aria-busy={isPending() ? "true" : undefined}
           onClick={() => props.onRequest?.()}
         >
-          {state().status === "pending" ? text(locale(), "正在核验…", "Validating…") : text(locale(), "打开 Director", "Open Director")}
+          {isPending() ? text(locale(), "正在核验…", "Validating…") : text(locale(), "打开 Director", "Open Director")}
         </button>
       </div>
     </div>
