@@ -56,9 +56,10 @@ export function BrowserFirstSessionPane(props) {
   if (["agent_busy", "already_running"].includes(code)) return tr("同一 Agent 正在执行其他操作。请先等待该操作结束，或在发起它的页面停止，再只读核对原件。", "This Agent is already executing another operation. Wait for it to finish or stop it on the page that started it, then look up the original operations.");
   return tr("未能完成这次核对。请检查登录、连接和浏览器存储，在下方只读核对已有原件，再读取当前资源与作业；结果未知时不要重复提交。技术原因可在下方凭据详情中查看。", "This check could not be completed. Check sign-in, connectivity and browser storage, look up existing original operations below, then read current resources and jobs. Do not resubmit while a result is unknown; technical details are available below.");
  }
- async function refresh() {
+ async function refresh({ reconcileOriginals = false } = {}) {
+  if (!state()?.ready && !setupOnly()) return;
   const current = driver(), isCurrent = epochTracker.capture();
-  const observed = await current.firstSessionView();
+  const observed = await current.firstSessionView(reconcileOriginals ? { reconcileOriginals: true } : undefined);
   if (current !== driver() || !isCurrent()) return;
   const value = firstSessionFacts(observed, agentId());
   batch(() => {
@@ -84,14 +85,14 @@ export function BrowserFirstSessionPane(props) {
    }
   });
  }
- async function act(action) {
+ async function act(action, { reconcileOriginals = false } = {}) {
   if (busy()) return;
   const isCurrent = epochTracker.capture(); setBusy(true); setError(""); setConsent(false);
   try { await action(); }
   catch (failure) { if (isCurrent()) setError(failure?.code || "game_operation_failed"); }
   finally {
    if (isCurrent()) {
-    try { await refresh(); }
+    try { await refresh({ reconcileOriginals }); }
     catch (failure) {
      if (isCurrent()) {
       if (setupOnly()) { setFacts(null); setDraft(null); }
@@ -223,11 +224,18 @@ export function BrowserFirstSessionPane(props) {
   error: error(),
   busy: busy(),
   formalOnly: Boolean(props.formalOnly),
-  canRefreshReadOnly: setupOnly() ? !busy() : !disabled(),
+  canRefreshReadOnly: !busy()
+   && !["running", "direct_running", "preparing"].includes(state()?.phase)
+   && (setupOnly() || Boolean(state()?.ready) || (!["unprepared", "stopped"].includes(state()?.phase) && typeof driver()?.recover === "function")),
   refreshReadOnly: () => {
-   if (setupOnly() ? busy() : disabled()) return;
+   if (busy() || ["running", "direct_running", "preparing"].includes(state()?.phase)) return;
    setDraft(null);
-   void act(async () => {});
+   if (!setupOnly() && !state()?.ready) {
+    if (["unprepared", "stopped"].includes(state()?.phase) || typeof driver()?.recover !== "function") return;
+    void act(async () => { await driver().recover(); });
+    return;
+   }
+   void act(async () => {}, { reconcileOriginals: true });
   },
   endConditionCheck: (pending) => {
    if (!pending?.contextOperationId || !pending?.permitId || actionDisabled()) return;
@@ -469,7 +477,7 @@ export function BrowserFirstSessionPane(props) {
     </div>
    </div>
   </div>
-  <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => { setDraft(null); void act(async () => {}); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
+  <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => { setDraft(null); void act(async () => {}, { reconcileOriginals: true }); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
   <Show when={props.formalOnly && !state()?.ready && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
   <Show when={!state()?.ready && !setupOnly() && !props.formalOnly}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
   <Show when={facts()}>

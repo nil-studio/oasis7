@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserFirstSessionPane } from "./browser_first_session_pane.jsx";
 import { boundedFirstProductionSelection } from "./browser_game_permit.js";
 import { FirstSessionSmelterFocusCard } from "./first_session_smelter_focus_card.jsx";
+import { readFirstSessionSmelterFocusSource } from "./first_session_smelter_focus.js";
 import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
 
 afterEach(cleanup);
@@ -176,6 +177,7 @@ function createSmelterHarness({ locale = "en", selectedFacility = { kind: "facto
     operationId: opId,
     state: "committed",
     modelInvoked: false,
+    jobId: 43,
    });
    observation.world.view.state.pending_recipe_jobs = {
     job_43: { job_id: 43, factory_id: "factory", requester_agent_id: "agent", recipe_id: claim.recipe_id, ready_at: 25 },
@@ -193,6 +195,7 @@ function createSmelterHarness({ locale = "en", selectedFacility = { kind: "facto
     operationId: opId,
     state: "committed",
     modelInvoked: true,
+    jobId: 42,
    });
    observation.world.view.state.pending_recipe_jobs = {
     job_42: { job_id: 42, factory_id: "factory", requester_agent_id: "agent", recipe_id: claim.recipe_id, ready_at: 18 },
@@ -351,6 +354,7 @@ describe("first-session smelter map focus surface (#8373)", () => {
    operationId: "preview:permit-1:action",
    state: "committed",
    modelInvoked: true,
+   jobId: 42,
   });
   h.observation.world.view.state.material_ledgers["site:site"] = {
    iron_ore: 4,
@@ -454,6 +458,7 @@ describe("first-session smelter map focus surface (#8373)", () => {
    operationId: "direct:manual-1:action",
    state: "committed",
    modelInvoked: false,
+   jobId: 42,
   });
   h.observation.owner.view.ordinary_starter.claim.first_production = { ...h.settledFirst };
 
@@ -473,6 +478,7 @@ describe("first-session smelter map focus surface (#8373)", () => {
   const viewCallsBefore = h.driver.firstSessionView.mock.calls.length;
   fireEvent.click(refreshBtn);
   await waitFor(() => expect(h.driver.firstSessionView.mock.calls.length).toBe(viewCallsBefore + 1));
+  expect(h.driver.firstSessionView).toHaveBeenLastCalledWith({ reconcileOriginals: true });
   expect(within(focusCard).getAllByText(/First output milestone recorded \(production_only\)/)).toHaveLength(1);
   expect(h.driver.start).not.toHaveBeenCalled();
   expect(h.driver.directAction).not.toHaveBeenCalled();
@@ -533,5 +539,125 @@ describe("first-session smelter map focus surface (#8373)", () => {
   expect(screen.queryByTestId("owner-energy-loop-summary")).toBeNull();
   fireEvent.click(screen.getByTestId("c10-learn-btn"));
   expect(screen.getByTestId("c10-inline-delegation-guide")).toBeVisible();
+ });
+
+ it("reconciles unknown originals during read-only lookup and retains unrecorded attribution when Batch 1 settled in another browser before a local Batch 2", async () => {
+  const h = createSmelterHarness({ locale: "en" });
+  const facilitySurface = await screen.findByTestId("focus-command-facility-surface");
+  const focusCard = await within(facilitySurface).findByTestId("first-session-smelter-focus-card");
+
+  // Batch 1 (job #42) was already settled in another browser -> absent from this browser's local actionOriginals.
+  h.observation.owner.view.ordinary_starter.claim.first_production = { ...h.settledFirst };
+  // Now the player submits a 2nd manual batch in THIS browser whose response was initially lost (unknown).
+  h.observation.actionOriginals = [{
+   selection,
+   mode: "direct",
+   operationId: "preview:permit-2:action",
+   state: "unknown",
+   modelInvoked: false,
+  }];
+  h.setState((old) => ({
+   ...old,
+   phase: "paused",
+   code: "operation_unknown",
+   submissionState: "unknown",
+   agentDelegated: false,
+   originalOperationId: "preview:permit-2:action",
+  }));
+
+  // Wire firstSessionView({ reconcileOriginals: true }) to simulate read-only lookup settling Batch 2 (job #43) with canonical Rust Cognition receipt { commit_record, lineage, feedback }.
+  let serverCommittedBatch2 = false;
+  h.driver.firstSessionView.mockImplementation(async (opts) => {
+   const unknownIdx = h.observation.actionOriginals.findIndex((item) => item.state === "unknown");
+   if (opts?.reconcileOriginals && serverCommittedBatch2 && unknownIdx >= 0) {
+    h.observation.actionOriginals[unknownIdx] = {
+     ...h.observation.actionOriginals[unknownIdx],
+     state: "committed",
+     receipt: {
+      rawJson: JSON.stringify({
+       outcome: {
+        status: "committed",
+        receipt: {
+         commit_record: { action_id: "action:43" },
+         lineage: { action_id: "action:43", receipt_id: "rcpt-43" },
+         feedback: { status: "committed", candidate_action_id: 43, runtime_receipt_id: "rcpt-43" },
+        },
+       },
+      }),
+     },
+    };
+    h.setState((old) => ({ ...old, phase: "ready", code: null, submissionState: "committed" }));
+   }
+   return h.observation;
+  });
+
+  const refreshBtn = within(focusCard).getByTestId("smelter-focus-readonly-refresh");
+  await waitFor(() => expect(refreshBtn).toBeEnabled());
+  fireEvent.click(refreshBtn);
+  await waitFor(() => expect(focusCard).toHaveAttribute("data-smelter-focus-phase", "unknown"));
+
+  // Server commits Batch 2 (job #43) and world finishes running Batch 2 -> read-only refresh reconciles the original!
+  serverCommittedBatch2 = true;
+  await waitFor(() => expect(refreshBtn).toBeEnabled());
+  fireEvent.click(refreshBtn);
+  await waitFor(() => expect(focusCard).toHaveAttribute("data-smelter-focus-phase", "settled"));
+  expect(h.driver.firstSessionView).toHaveBeenLastCalledWith({ reconcileOriginals: true });
+
+  // Batch 2 (job #43) MUST NOT be misattributed to historical Batch 1 receipt (job #42): retains unrecorded submitter attribution!
+  const adoption = within(focusCard).getByTestId("smelter-focus-adoption");
+  expect(adoption).toHaveTextContent("Verified from world record (local submitter mode unrecorded)");
+  expect(adoption).not.toHaveTextContent("Submitted directly by player");
+  expect(adoption).not.toHaveTextContent("preview:permit-2:action");
+
+  // Conversely, when a local original carries a canonical Cognition receipt matching settled job #42, it DOES match Batch 1!
+  h.observation.actionOriginals.unshift({
+   selection,
+   mode: "agent",
+   operationId: "preview:permit-1:action",
+   state: "committed",
+   modelInvoked: true,
+   receipt: {
+    rawJson: JSON.stringify({
+     outcome: {
+      status: "committed",
+      receipt: {
+       commit_record: { action_id: "action:42" },
+       lineage: { action_id: "action:42", receipt_id: "rcpt-42" },
+       feedback: { status: "committed", candidate_action_id: 42, runtime_receipt_id: "rcpt-42" },
+      },
+     },
+    }),
+   },
+  });
+  await waitFor(() => expect(refreshBtn).toBeEnabled());
+  fireEvent.click(refreshBtn);
+  await waitFor(() => expect(within(focusCard).getByTestId("smelter-focus-adoption")).toHaveTextContent("Adopted by 1-batch Agent delegation"));
+  expect(within(focusCard).getByTestId("smelter-focus-adoption")).toHaveTextContent("Original preview:permit-1:action");
+
+  // And if another browser admits Batch 3 (job #99) while this browser's latest original was rejected, admittedOriginal stays unrecorded rather than matching the rejected local original.
+  h.observation.actionOriginals.push({
+   selection,
+   mode: "direct",
+   operationId: "preview:permit-rejected:action",
+   state: "rejected",
+   modelInvoked: false,
+  });
+  h.observation.world.view.state.pending_recipe_jobs = {
+   job_99: { job_id: 99, factory_id: "factory", requester_agent_id: "agent", recipe_id: "recipe.smelter.iron_ingot", ready_at: 40 },
+  };
+  h.setState((old) => ({ ...old, originalOperationId: null }));
+  await waitFor(() => expect(refreshBtn).toBeEnabled());
+  fireEvent.click(refreshBtn);
+  await waitFor(() => expect(focusCard).toHaveAttribute("data-smelter-focus-phase", "admitted"));
+  expect(within(focusCard).getByTestId("smelter-focus-adoption")).toHaveTextContent("Verified from world record (local submitter mode unrecorded)");
+  expect(within(focusCard).getByTestId("smelter-focus-adoption")).not.toHaveTextContent("preview:permit-rejected:action");
+
+  // When !ready && !setupOnly (e.g. blocked recovery_required), refreshReadOnly calls driver.recover() without calling firstSessionView() with world:null.
+  h.driver.recover = vi.fn(async () => true);
+  h.driver.firstSessionView.mockClear();
+  h.setState((old) => ({ ...old, ready: false, phase: "blocked", code: "recovery_required" }));
+  readFirstSessionSmelterFocusSource().refreshReadOnly();
+  await waitFor(() => expect(h.driver.recover).toHaveBeenCalledTimes(1));
+  expect(h.driver.firstSessionView).not.toHaveBeenCalled();
  });
 });

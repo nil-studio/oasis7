@@ -1,5 +1,7 @@
 import { createSignal } from "solid-js";
 import { firstSessionWorkspaceState } from "./browser_first_session_facts.js";
+import { extractCommittedRecipeJobId as extractOriginalCommittedJobId } from "./browser_game_permit.js";
+export { extractOriginalCommittedJobId };
 
 const [smelterFocusSourceRevision, setSmelterFocusSourceRevision] = createSignal(0);
 let activeSmelterFocusSourceGetter = null;
@@ -192,7 +194,12 @@ export function resolveFirstSessionSmelterFocusModel({
   && item.selection.factory === claim.factory_id
   && item.selection.recipe === claim.recipe_id);
  const latestOriginal = matchingOriginals.at(-1) || null;
- const firstCommittedOriginal = matchingOriginals.find((item) => item.state === "committed") || null;
+ const firstSettledJobId = Number.isSafeInteger(facts.first?.job_id) && facts.first.job_id >= 0
+  ? facts.first.job_id
+  : null;
+ const firstCommittedOriginal = firstSettledJobId !== null
+  ? (matchingOriginals.find((item) => extractOriginalCommittedJobId(item) === firstSettledJobId) || null)
+  : null;
  const latestCommittedOriginal = [...matchingOriginals].reverse().find((item) => item.state === "committed") || null;
  const matchingOpenPreview = (facts.openPreviews ?? []).find((item) => isMatchingSchedulePreview(item, claim.factory_id)) || null;
  const stagedQuote = (!setupOnly && !executorUnready && preview?.selection?.kind === "first_production"
@@ -253,6 +260,15 @@ export function resolveFirstSessionSmelterFocusModel({
  else if (hasActivePendingJob) phase = "admitted";
  else if (facts.first) phase = "settled";
 
+ const pendingJobId = Number.isSafeInteger(facts.pendingRecipe?.job_id) && facts.pendingRecipe.job_id >= 0
+  ? facts.pendingRecipe.job_id
+  : null;
+ const admittedOriginal = pendingJobId !== null
+  ? ([...matchingOriginals].reverse().find((item) => extractOriginalCommittedJobId(item) === pendingJobId)
+   || [...matchingOriginals].reverse().find((item) => item?.state === "committed" && extractOriginalCommittedJobId(item) === null && item !== firstCommittedOriginal)
+   || null)
+  : (latestOriginal || latestCommittedOriginal);
+
  const preSubmissionPhase = phase === "quoted"
   || phase === "checking"
   || (phase === "rejected" && quoteOnlyRejected);
@@ -260,9 +276,12 @@ export function resolveFirstSessionSmelterFocusModel({
   ? null
   : phase === "settled"
    ? firstCommittedOriginal
-   : (latestOriginal || latestCommittedOriginal);
+   : phase === "admitted"
+    ? admittedOriginal
+    : (latestOriginal || latestCommittedOriginal);
  const sessionMatchesOriginal = Boolean(
   !preSubmissionPhase
+   && phase !== "settled"
    && state?.originalOperationId
    && (!activeOriginal || activeOriginal.operationId === state.originalOperationId),
  );
