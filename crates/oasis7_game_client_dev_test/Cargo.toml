@@ -36,7 +36,7 @@ workspace = true
 
 [dev-dependencies]
 oasis7_game_client_identity = { path = "../oasis7_game_client_identity", features = ["test-support"] }
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.4"
 
 [package.metadata.ci]

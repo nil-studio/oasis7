@@ -13,7 +13,7 @@ oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.4"
 zeroize = "1"
 blake3 = "1"

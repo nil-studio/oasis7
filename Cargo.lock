@@ -6059,7 +6059,7 @@ dependencies = [
 name = "oasis7_client_dev_test_tools"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -6187,7 +6187,7 @@ dependencies = [
 name = "oasis7_custody_core"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "ed25519-dalek",
  "oasis7_agent_api",
@@ -6403,7 +6403,7 @@ dependencies = [
 name = "oasis7_game_client"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "cap-fs-ext",
  "cap-std",
@@ -6431,7 +6431,7 @@ dependencies = [
 name = "oasis7_game_client_dev_test"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "getrandom 0.4.4",
  "hex",
@@ -6494,7 +6494,7 @@ dependencies = [
 name = "oasis7_game_client_identity"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -6556,7 +6556,7 @@ name = "oasis7_launcher_backend"
 version = "0.1.0"
 dependencies = [
  "aliyun-tablestore-rs",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "chacha20poly1305 0.11.0",
  "chrono",
