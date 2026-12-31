@@ -129,6 +129,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
     ),
     (
+        "starter.offer_admission",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "industrial.assembler_feasibility",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/starter_industrial.rs",
+    ),
+    (
+        "logistics.spatial_loss",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
         "logistics.tariff_settlement",
         "0.1.0",
         "logistics",
