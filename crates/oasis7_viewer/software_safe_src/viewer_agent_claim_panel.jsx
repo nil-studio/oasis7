@@ -15,7 +15,6 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-
 const {
   buildAgentClaimAction,
   buildAgentClaimTargets,
@@ -36,17 +35,20 @@ export function AgentClaimSessionBoundaryCard(props) {
       <div class="feedback-summary">
         {tr(
           locale(),
-          "这个世界已经有 Agent，但当前账号还没有可作为认领主体的绑定 Agent。",
-          "This world already has Agents, but the current account has no bound Agent that can act as the claimer.",
+          "当前账号尚无绑定认领主体，可先只读观察世界对象。",
+          "No bound claimer Agent on this account yet; observe world objects read-only first.",
         )}
       </div>
-      <div class="feedback-detail">
-        {tr(
-          locale(),
-          "可以先观察世界对象；认领入口必须来自当前会话绑定与正式首槽位报价，不能从世界里的第一个 Agent 推断。",
-          "You can observe world objects first; claim entry must come from the current session binding and canonical slot-1 quote, not from the first Agent in the world.",
-        )}
-      </div>
+      <details class="diagnostic" data-testid="claim-boundary-rules-details">
+        <summary>{tr(locale(), "认领入口边界说明", "Claim entry boundary rules")}</summary>
+        <div class="feedback-detail">
+          {tr(
+            locale(),
+            "认领入口必须来自当前会话绑定与正式首槽位报价，不能从世界里的第一个 Agent 推断。",
+            "Claim entry must come from the current session binding and canonical slot-1 quote, not from the first Agent in the world.",
+          )}
+        </div>
+      </details>
       <div class="badge-row">
         <Badge>{tr(locale(), `绑定行动体：${core.state.auth.boundAgentId || "未绑定"}`, `boundAgent=${core.state.auth.boundAgentId || "-"}`)}</Badge>
         <Badge>{tr(locale(), `认领主体：${agentClaim()?.claimer_agent_id || "未指定"}`, `claimer=${agentClaim()?.claimer_agent_id || "-"}`)}</Badge>
@@ -56,6 +58,7 @@ export function AgentClaimSessionBoundaryCard(props) {
     </CalloutCard>
   );
 }
+
 export function AgentClaimPanel(props) {
   const { CalloutCard, renderGameplayAction } = props;
   const locale = () => props.locale ?? uiLocale();
@@ -89,12 +92,11 @@ export function AgentClaimPanel(props) {
     >
       <div class="feedback-summary">
         {agentClaim()?.objective
-          || tr(locale(), "选择一个未被占用的 Agent，并用当前玩家会话提交认领。", "Pick an unclaimed agent and submit the claim with the current player session.")}
+          || tr(locale(), "选择未被占用的 Agent 提交认领（首槽位可用新手认领额度抵扣前置费）。", "Pick an unclaimed Agent to claim (first slot-1 claim uses starter allowance for upfront costs).")}
       </div>
-      <div class="feedback-detail">
-        {agentClaim()?.progress_detail
-          || tr(locale(), "首次首槽位认领可使用专用新手认领额度补足前置费用。", "The first slot-1 claim can use the dedicated starter claim allowance for upfront costs.")}
-      </div>
+      <Show when={agentClaim()?.progress_detail}>
+        {(detail) => <div class="feedback-detail">{detail()}</div>}
+      </Show>
       <div class="badge-row">
         <Badge>{tr(locale(), `认领主体：${agentClaim()?.claimer_agent_id || "未指定"}`, `claimer=${agentClaim()?.claimer_agent_id || "-"}`)}</Badge>
         <Badge>{tr(locale(), `已认领 ${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`, `owned=${agentClaim()?.owned_claim_count ?? 0}/${agentClaim()?.claim_cap ?? "-"}`)}</Badge>

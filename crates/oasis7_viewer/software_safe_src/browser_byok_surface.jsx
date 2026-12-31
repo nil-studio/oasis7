@@ -8,8 +8,10 @@ import { createBrowserOwnerEntry, goalContentBytes } from "./browser_owner_entry
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
 import { BrowserFirstDelegation } from "./browser_first_delegation.jsx";
 import { BrowserFirstSessionPane } from "./browser_first_session_pane.jsx";
+import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 
 export function BrowserByokSurface(props) {
+  ensureModelConnectionStyles();
   const uid = createUniqueId();
   const formalGoalHintId = `byok-formal-goal-hint-${uid}`;
   const prepareEntryHintId = `byok-prepare-entry-hint-${uid}`;
@@ -34,7 +36,6 @@ export function BrowserByokSurface(props) {
   };
   const chooseSource = (source) => {
     if (!["manual", "device", "byok"].includes(source) || (source === "byok" && !byokEnabled()) || source === modelSource()) return;
-    // Stop before changing context. A new driver starts unprepared; only explicit lookup inspects retained originals.
     driver()?.stop();
     setConfirm(false); setRunConsent(false); setConfirmForgetKey(false); setError(null); setSourceChoice(source);
   };
@@ -144,8 +145,6 @@ export function BrowserByokSurface(props) {
   createEffect(() => {
     const accountId = read(props.accountId), selectedAgent = read(props.agentId), owner = read(props.ownerSigner), trusted = config();
     const canonicalAgent = entryState()?.state === "ready" || entryState()?.formalInspection ? entryState().agentId : null;
-    // A Viewer target change invalidates the prior executor confirmation even
-    // while the signed canonical participant remains this account's target.
     const source = modelSource();
     const key = `${entryState()?.state}:${entryKey}:${canonicalAgent || ""}:${selectedAgent || ""}:${source}`;
     if (key === contextKey) return;
@@ -162,12 +161,8 @@ export function BrowserByokSurface(props) {
       const captured = contextKey, capturedEntry = entryKey;
       const signer = installedSigner(owner, capturedEntry);
       const session = (props.createSession || createBrowserGameSession)({ config: trusted, formalOnly: entryState()?.formalInspection === true, modelSource: source, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
-      // The first-session screen disposes this driver before it can know
-      // whether re-verification is a logout, an account change or a refresh.
       const existingLogout = source !== "device" && session.modelSession?.logout;
       if (byokEnabled() || existingLogout) {
-        // Preserve the previous model-session logout hook, even if this driver has no active paid route.
-        // When manual/device is selected, forget any retained BYOK key via its account store.
         previousModelLogout = existingLogout
           ? () => session.modelSession.logout()
           : () => (props.createModelStore || createBrowserModelStore)({ accountId }).clear();
@@ -218,12 +213,16 @@ export function BrowserByokSurface(props) {
   return <section class="stack" style="overflow-wrap:anywhere;min-width:0" aria-label={byokEnabled() ? tr("浏览器自带模型 Agent", "Browser BYOK Agent") : tr("浏览器游戏", "Browser game")}>
     <Show when={config()} fallback={<p role="status">{tr("此部署尚未启用浏览器 Game Client。不会收集本地模型 Key。", "This deployment has not enabled the browser Game Client. Model keys are not collected.")}</p>}>
       <Show when={read(props.accountId) && read(props.ownerSigner)} fallback={<p role="status">{tr("先登录并恢复本机玩家身份，才能准备游戏任务。", "Sign in and restore your browser owner identity before preparing a game task.")}</p>}>
-        <p>{tr("先核对本账号的游戏权限。首次登记才创建玩家和 Agent；已有绑定由世界核对并复用，身份不符时停止。不会自动登记执行方或启动模型。", "Verify this account's game permissions. First registration creates the player and Agent; the world reuses an existing binding and rejects a different owner. This does not register an executor or start a model.")}</p>
+        <p class="model-connection-panel__compact-strip" data-testid="byok-entry-compact-strip">{tr("核对本账号游戏权限 · 首次登记才建 Agent，不自动启动模型", "Verify account game permissions · creates Agent only on first registration; no auto-start")}</p>
+        <details class="diagnostic" data-testid="byok-entry-rules-disclosure">
+          <summary>{tr("账号绑定与入口规则", "Account binding & entry rules")}</summary>
+          <p>{tr("首次登记才创建玩家和 Agent；已有绑定由世界核对并复用，身份不符时停止。不会自动登记执行方或启动模型。", "First registration creates the player and Agent; the world reuses an existing binding and rejects a different owner. This does not register an executor or start a model.")}</p>
+        </details>
         <p role="status">{tr("账号入口状态", "Account entry state")}: {entryBusy() ? tr("只读核对或处理原件中", "Checking entry or original operation") : entryLabel()}</p>
         <button type="button" disabled={(!entry() && !entryBusy()) || entryState()?.state === "stopped"} onClick={stopEntry}>{tr("停止入口准备", "Stop entry preparation")}</button>
-        <Show when={entryState()?.state === "stopped"}><p role="status">{tr("已取消后续入口写入。已经发送的原件仍可能生效；重新打开后仅只读核对，不自动重发或继续准备。", "Further entry writes are cancelled. Already submitted originals may still commit. Reopen with read-only inspection; preparation is never automatically resumed or resubmitted.")}</p><button type="button" onClick={resumeEntryReadOnly}>{tr("重新打开并只读核对入口原件", "Reopen and inspect entry originals")}</button></Show>
+        <Show when={entryState()?.state === "stopped"}><p role="status">{tr("已提交原件仍可能生效；后续写入已取消，重开仅只读核对。", "Already submitted originals may still commit; further writes cancelled, reopen inspects read-only.")}</p><button type="button" onClick={resumeEntryReadOnly}>{tr("重新打开并只读核对入口原件", "Reopen and inspect entry originals")}</button></Show>
         <Show when={entryState()?.agentId}><p>{tr("实际绑定 Agent", "Canonical Agent")}: {entryState()?.agentId} · Task={entryState()?.taskId || "—"}</p></Show>
-        <Show when={projectionPending()}><p role="status">{tr("世界已确认实际 Agent，Viewer 投影仍待同步；以下操作使用上方正式绑定。", "The world confirmed the canonical Agent; the Viewer projection is still syncing. Operations below use the confirmed binding above.")}</p></Show>
+        <Show when={projectionPending()}><p role="status">{tr("世界已确认实际 Agent（Viewer 投影同步中，以下操作使用正式绑定）。", "Canonical Agent confirmed (Viewer projection is still syncing; operations below use the confirmed binding).")}</p></Show>
         <Show when={entry() && entryState()?.state !== "ready"}>
           <Show when={entryState()?.formalTask}>
             <Show when={entryState().formalGoal}>
@@ -232,17 +231,17 @@ export function BrowserByokSurface(props) {
                 disabled={entryBusy() || Boolean(entryState()?.goal)} onInput={event => { setGoal(event.currentTarget.value); setEntryConsent(false); }} /></label>
               <p role="status">{tr("含格式的目标字节数", "Encoded goal bytes")} {goalContentBytes(goal())} / 4096</p>
               <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy()} onChange={event => setEntryConsent(event.currentTarget.checked)} />
-                {tr("我确认将目标正文保留在本机和主节点的私有存储中，仅公开目标引用。发布不会启动生产。", "Keep the goal text on this device and in private storage on the primary node. Publish only its reference. This does not start production.")}</label>
+                {tr("目标正文仅存本机与主节点私有存储（只公开引用，不启动生产）。", "Keep the goal text local and in primary-node private storage (reference only; no production start).")}</label>
               <button type="button" aria-busy={entryBusy() ? "true" : undefined} aria-describedby={(!entryBusy() && (!entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096)) ? formalGoalHintId : undefined} disabled={entryBusy() || !entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096} onClick={() => void publishFirstGoal()}>
                 {entryState().goal ? tr("继续发布原目标", "Continue with retained goal") : tr("发布任务目标", "Publish task goal")}
               </button>
               <Show when={!entryBusy() && (!entryConsent() || !goal().trim() || goalContentBytes(goal()) > 4096)}>
                 <p id={formalGoalHintId} class="model-connection-panel__hint" data-testid="byok-formal-goal-hint">
                   {!goal().trim()
-                    ? tr("请先填写上方任务目标，并勾选私有存储确认项。", "Enter a task goal above and check the private storage confirmation box first.")
+                    ? tr("填写任务目标并勾选确认。", "Enter a task goal and check confirmation.")
                     : goalContentBytes(goal()) > 4096
-                      ? tr("任务目标超出 4096 字节上限，请精简后再发布。", "Task goal exceeds the 4096-byte limit; shorten it before publishing.")
-                      : tr("请先勾选上方私有存储确认项，再发布任务目标。", "Check the private storage confirmation box above to publish the task goal.")}
+                      ? tr("目标超出 4096 字节上限。", "Task goal exceeds 4096 bytes.")
+                      : tr("勾选私有存储确认项以发布。", "Check private storage confirmation to publish.")}
                 </p>
               </Show>
             </Show>
@@ -256,21 +255,21 @@ export function BrowserByokSurface(props) {
           <Show when={entryState() && !entryState().formalTask}>
             <label>{tr("任务目标", "Task goal")}<textarea aria-label={tr("任务目标", "Task goal")} value={goal()} maxlength="8192" disabled={entryBusy() || Boolean(entryState()?.state === "unsent" && entryState()?.goal)} onInput={(event) => { setGoal(event.currentTarget.value); setEntryConsent(false); }} /></label>
             <p role="status">{tr("目标按 UTF-8 字节计量", "Goal size in UTF-8 bytes")}: {goalBytes()} / 8192</p>
-            <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy() || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state)} onChange={(event) => setEntryConsent(event.currentTarget.checked)} />{tr("确认使用当前本机玩家身份登记或核对本账号原绑定，仅为缺失任务或目标使用上述目标；已有任务目标保持原状，原绑定不符时停止，不替换 Agent。", "Confirm registration or verification of this account's binding with the current browser owner identity and use this goal only for a missing Task or goal. Preserve an existing task goal. Stop on an owner mismatch; never replace the Agent.")}</label>
+            <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy() || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state)} onChange={(event) => setEntryConsent(event.currentTarget.checked)} />{tr("确认以本机身份登记或核对绑定（仅缺失时补齐目标，不替换既有目标或 Agent）。", "Confirm registration or verification with this browser owner identity (uses goal only when missing; never replaces existing goal or Agent).")}</label>
             <button type="button" aria-busy={entryBusy() ? "true" : undefined} aria-describedby={(entryState()?.state !== "unsent" && (entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state))) ? prepareEntryHintId : undefined} disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending", "unsent"].includes(entryState()?.state)} onClick={() => void prepareEntry()}>{tr("准备玩家、Agent 与任务", "Prepare player, Agent and Task")}</button>
             <Show when={entryState()?.state !== "unsent" && (entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state))}>
               <p id={prepareEntryHintId} class="model-connection-panel__hint" data-testid="byok-prepare-entry-hint">
                 {["failed", "owner_mismatch", "pending"].includes(entryState()?.state)
-                  ? tr("当前入口存在未确认或冲突状态，请先只读核对账号入口原件。", "Entry has an unconfirmed or mismatched state; inspect account entry originals first.")
+                  ? tr("请先只读核对账号入口原件。", "Inspect account entry originals first.")
                   : !goal().trim()
-                    ? tr("请先填写上方任务目标，并勾选身份与目标确认项。", "Enter a task goal above and check the identity confirmation box first.")
+                    ? tr("填写任务目标并勾选确认。", "Enter a task goal and check confirmation.")
                     : goalBytes() > 8192
-                      ? tr("任务目标超出 8192 字节上限，请精简后再继续。", "Task goal exceeds the 8192-byte limit; shorten it before continuing.")
-                      : tr("请勾选上方身份与目标确认项后再准备入口。", "Check the identity and goal confirmation box above to enable preparation.")}
+                      ? tr("目标超出 8192 字节上限。", "Task goal exceeds 8192 bytes.")
+                      : tr("勾选身份确认项以准备入口。", "Check identity confirmation to prepare entry.")}
               </p>
             </Show>
             <Show when={entryState()?.state === "unsent"}>
-              <p role="status">{tr("可靠本机记录证明此原件尚未进入发送边界。确认当前身份和目标后，可继续发送同一原件；只读核对不会发送。可能已发送的原件仍只能查询。", "A durable local record confirms this original has not reached the send boundary. Confirm the current identity and goal to continue with the same original. Read-only lookup never sends it; possibly sent originals remain lookup-only.")}</p>
+              <p role="status">{tr("本机记录确认该原件尚未发送；勾选确认后可继续发送同一原件。", "Local record confirms this original was unsent; confirm identity and goal to send it.")}</p>
               <button type="button" aria-busy={entryBusy() ? "true" : undefined} disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192} onClick={() => void prepareEntry(true)}>{tr("继续发送保留的原件", "Continue sending the retained original")}</button>
             </Show>
           </Show>
@@ -289,8 +288,11 @@ export function BrowserByokSurface(props) {
             <Show when={byokEnabled()}><option value="byok">{tr("自带模型 Key (BYOK)", "Bring your own key (BYOK)")}</option></Show>
           </select>
         </label>
-        <p>{tr("切换先停止旧执行，本机保留原任务与请求。请只读核对原件并重新确认；不会自动重发或改用其他模型。", "Switching stops the previous executor. The task and originals are retained. Inspect originals and confirm again; no resubmission or automatic model fallback.")}</p>
-        <p>{tr("实际执行入口：当前浏览器。模型 Key 不授予游戏权限；下面的执行身份登记仅复用上方已确认的玩家/Agent/Task，不创建新的 Agent。", "Execution location: this browser. A model key grants no game authority. Executor registration below reuses the confirmed player, Agent and Task above; it creates no Agent.")}</p>
+        <p class="model-connection-panel__compact-strip" data-testid="byok-executor-compact-strip">{tr("执行端：当前浏览器 · 仅复用已绑定 Agent · 切换不自动重发", "Executor: this browser · reuses bound Agent · no auto-resubmit on switch")}</p>
+        <details class="diagnostic" data-testid="byok-executor-rules-disclosure">
+          <summary>{tr("执行身份与切换边界", "Executor & switching rules")}</summary>
+          <p>{tr("切换先停止旧执行，本机保留原任务与请求。请只读核对原件并重新确认；不会自动重发或改用其他模型。模型 Key 不授予游戏权限；执行身份登记仅复用已确认的玩家/Agent/Task，不创建新的 Agent。", "Switching stops the previous executor. The task and originals are retained. Inspect originals and confirm again; no resubmission or automatic model fallback. A model key grants no game authority. Executor registration below reuses the confirmed player, Agent and Task above; it creates no Agent.")}</p>
+        </details>
         <Show when={state()?.fence}>
           {(fence) => (
             <div role="status" data-testid="byok-verified-task-summary">
@@ -304,13 +306,13 @@ export function BrowserByokSurface(props) {
         </Show>
         <button type="button" disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
         <Show when={!entryState()?.formalInspection || entryState()?.state === "formal_executor_setup"}>
-        <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{entryState()?.formalInspection ? tr("确认任务并首次登记本机执行身份，不接管其他设备。", "Confirm this task and register this browser without replacing another executor.") : tr("确认核对既有任务并授权此浏览器执行身份；若已有其他执行方，明确同意切换。", "Confirm the existing task and authorize this browser executor; explicitly switch if another executor is bound.")}</label>
+        <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{entryState()?.formalInspection ? tr("确认任务并首次登记本机执行身份（不接管其他设备）。", "Confirm this task and register this browser without replacing another executor.") : tr("确认既有任务并授权此浏览器执行身份（如有旧执行方则明确切换）。", "Confirm the existing task and authorize this browser executor (explicitly switching if bound elsewhere).")}</label>
         <button type="button" aria-describedby={(!["running", "preparing"].includes(state()?.phase) && (!state()?.fence || !confirm())) ? registerExecutorHintId : undefined} disabled={!state()?.fence || !confirm() || ["running", "preparing"].includes(state()?.phase)} onClick={() => { const confirmedFence = state()?.fence; setConfirm(false); void act((session) => session.prepare({ takeover: !entryState()?.formalInspection, confirmedFence }), "executor_prepare"); }}>{tr("核对任务并登记执行身份", "Check task and register executor")}</button>
         <Show when={!["running", "preparing"].includes(state()?.phase) && (!state()?.fence || !confirm())}>
           <p id={registerExecutorHintId} class="model-connection-panel__hint" data-testid="byok-register-executor-hint">
             {!state()?.fence
-              ? tr("请先点击「只读核对当前任务」获取已核对任务围栏，再确认登记执行身份。", "Click Inspect current task first to load the verified task fence before registering this browser executor.")
-              : tr("请勾选上方执行身份确认项，再完成本机执行身份登记。", "Check the executor confirmation box above to register this browser executor.")}
+              ? tr("先点击「只读核对当前任务」。", "Click Inspect current task first.")
+              : tr("勾选确认项以登记执行身份。", "Check confirmation to register executor.")}
           </p>
         </Show>
         </Show>
@@ -325,14 +327,19 @@ export function BrowserByokSurface(props) {
           <BrowserDeviceModelPanel locale={props.locale} executionReady={() => state()?.ready === true} session={() => driver()?.modelSession} onStop={() => driver()?.stop()} />
         </Show>
         <Show when={modelSource() !== "manual" && !props.firstSession && !entryState()?.formalInspection}>
-        <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{modelSource() === "device" ? tr("确认上述实际 Agent、任务和目标；仅使用已安装模型的设备资源。每轮最多 8 次、131072 UTF-8 字节预留、120 秒。", "Confirm the actual Agent, Task and goal. Use only installed on-device model resources: at most 8 calls, 131072 reserved UTF-8 bytes and 120 seconds per run.") : tr("确认上述实际 Agent、任务和目标；开始后供应商账户计费。检查与执行共享本站账号最多 8 次调用、131072 token；每次执行输出最多 512 token，本轮 120 秒。", "Confirm the actual Agent, Task and goal above. Starting charges your provider account. Checks and execution share an account limit of 8 calls and 131072 reserved tokens. Each execution call allows 512 output tokens; this run lasts 120 seconds.")}</label>
+        <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{modelSource() === "device" ? tr("确认实际 Agent、任务和目标；仅使用已安装本机模型资源。", "Confirm the actual Agent, Task and goal. Use only installed on-device model resources.") : tr("确认实际 Agent、任务和目标；启动后由供应商账号计费。", "Confirm the actual Agent, Task and goal; starting charges your provider account.")}</label>
+        <p class="model-connection-panel__compact-strip" data-testid="byok-run-budget-chips">
+          {modelSource() === "device"
+            ? tr("单轮预算：≤8 次调用 · 131072 B 预留 · 120s", "Run budget: ≤8 calls · 131072 B reserved · 120s")
+            : tr("共享预算：≤8 次调用 · 131072 token · 单次 ≤512 out · 120s", "Shared budget: ≤8 calls · 131072 tokens · ≤512 out · 120s")}
+        </p>
         <Show when={state()?.phase !== "running" && (!state()?.ready || !modelReady() || !runConsent())}>
           <p id={startAgentHintId} class="model-connection-panel__hint" data-testid="byok-start-agent-hint">
             {!state()?.ready
-              ? tr("请先只读核对当前任务并完成本机执行身份登记。", "Inspect the current task and register this browser executor first.")
+              ? tr("先核对当前任务并登记执行身份。", "Inspect current task and register executor first.")
               : !modelReady()
-                ? tr("请先在模型连接面板保存密钥并通过一次连接测试（或检查设备本地模型就绪）。", "Save an API key and pass one connectivity check (or verify on-device model readiness) first.")
-                : tr("请勾选上方计费与预算确认项后再启动。", "Check the billing and run-limit confirmation box above to enable starting.")}
+                ? tr("先保存密钥并通过连接测试（或确认本地模型就绪）。", "Save an API key and pass connectivity check (or verify on-device model) first.")
+                : tr("勾选确认项以启动 Agent。", "Check confirmation to start Agent.")}
           </p>
         </Show>
         <div class="model-connection-panel__actions">

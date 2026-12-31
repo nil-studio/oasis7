@@ -28,8 +28,6 @@ export function BrowserCanonicalEntry(props) {
 
   async function refresh() {
     const current = epochTracker.next();
-    // Unmount before waiting for the account. Abort old operations and discard
-    // consent even if verification never completes or returns the same account.
     setBusy(true); setBinding(null); setAgentId(null); props.onCanonicalAgent?.(null); setError(""); setErrorCode("");
     async function verifyAccount() {
       let account = null;
@@ -104,7 +102,7 @@ export function BrowserCanonicalEntry(props) {
         {participantStateLabel()}
       </span>
     </div>
-    <p>{tr("先登录账号，再核对本世界的玩家身份。新账号通过正式参与者入口分配独立玩家身份，已有账号恢复原归属绑定。", "Sign in, then verify your player identity in this world. New accounts receive a dedicated player identity through canonical participant entry, and returning accounts recover their existing binding.")}</p>
+    <p>{tr("登录后创建或恢复本世界玩家身份。", "Sign in to create or recover your player identity in this world.")}</p>
     <div class="toolbar">
       <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
       <Show when={!binding() && !busy()}>
@@ -126,7 +124,7 @@ export function BrowserCanonicalEntry(props) {
         </button>
       </Show>
     </div>
-    <Show when={!binding() && !busy() && !error()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
+    <Show when={!binding() && !busy() && !error()}><p role="status">{tr("请先在账号面板完成登录。", "Sign in via Account Entry first.")}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
     <Show keyed when={binding()}>{verified =>
       <BrowserByokSurface {...props.surfaceProps} firstSession={true} delegationPins={props.delegationPins} locale={props.locale} config={verified.config}
