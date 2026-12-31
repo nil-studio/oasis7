@@ -96,6 +96,8 @@ pub(in crate::world) mod module_failure;
 mod module_instance_prepare;
 #[path = "paged_tick_module_instance_publication.rs"]
 mod module_instance_publication;
+#[path = "paged_tick_decision_source.rs"]
+pub(in crate::world) mod decision_source;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_registry.rs"]
