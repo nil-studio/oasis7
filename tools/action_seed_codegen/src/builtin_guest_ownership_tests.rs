@@ -339,6 +339,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/industrial_completion.rs",
     ),
     (
+        "module.release_application",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_support.rs",
+    ),
+    (
+        "industrial.order_delivery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial.rs",
+    ),
+    (
+        "industrial.job_termination",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_terminate.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
