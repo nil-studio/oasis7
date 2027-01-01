@@ -477,10 +477,46 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_settlement.rs",
     ),
     (
+        "organization.case_open",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "organization.case_transition",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "organization.case_visibility",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
         "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "currency.tx_fee",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state_records/src/main_token_fee.rs",
+    ),
+    (
+        "currency.transfer",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
+    ),
+    (
+        "currency.treasury_funding",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
     ),
     (
         "currency.vesting",
@@ -577,6 +613,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "logistics",
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/logistics_helpers.rs",
+    ),
+    (
+        "industrial.substitution_candidate",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution/evaluation.rs",
+    ),
+    (
+        "industrial.substitution_confirmation",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution.rs",
+    ),
+    (
+        "industrial.substitution_execution",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution/execution.rs",
     ),
     (
         "industrial.recipe_compatibility",
