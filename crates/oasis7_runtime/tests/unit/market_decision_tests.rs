@@ -308,3 +308,81 @@ fn missing_payer_and_unadmitted_legacy_orders_fail_closed() {
         assert!(result.is_err());
     }
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn paired_market_events_match_hot_and_paged_books_without_publishing() {
+    use crate::domains::module_lifecycle::market_book_decision::{stage_event, test_port};
+
+    let cancel = DomainEvent::ModuleArtifactBidCancelled {
+        bidder_agent_id: "b".into(),
+        wasm_hash: "hash".into(),
+        order_id: 1,
+        reason: "cancelled".into(),
+    };
+    for body in [cancel, sale_event("b", 1), sale_event("b", 0)] {
+        let mut source = book();
+        let order = match &body {
+            DomainEvent::ModuleArtifactSaleCompleted {
+                bid_order_id: Some(order),
+                ..
+            } => *order,
+            _ => 1,
+        };
+        let rows = (0..35)
+            .map(|index| match index {
+                0 | 34 => bid("a", order),
+                31 => bid("b", 3),
+                _ => bid("b", order),
+            })
+            .collect();
+        let state = &mut source.state;
+        state
+            .module_artifact_listings
+            .insert("hash".into(), listing());
+        state.module_artifact_bids.insert("hash".into(), rows);
+        let frozen = state.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let now = frame.clock.time();
+                let Some(mut port) = test_port(now) else {
+                    return;
+                };
+                let root = frame.prefix_state_root(MAX).unwrap();
+                let baseline = memory.used();
+                let mut hot = frozen.clone();
+                let batch = hot.prepare_module_marketplace_event(&body, now).unwrap();
+                batch.install_infallible(&mut hot);
+
+                // The independent oracle and scratch live in the test. Only
+                // the native reconstruction uses the original control page.
+                let input = Book {
+                    listing: frozen.module_artifact_listings.get("hash").cloned(),
+                    bids: frozen.module_artifact_bids.get("hash").cloned(),
+                };
+                let scratch = Vec::with_capacity(35);
+                let edit = stage_event(&mut port, now, &body, "hash", input, scratch).unwrap();
+                assert_eq!(edit.bids.as_ref().unwrap().len(), 3);
+                let bids = hot.module_artifact_bids.get("hash");
+                let listed = hot.module_artifact_listings.get("hash");
+                assert_eq!(edit.bids.as_ref(), bids);
+                assert_eq!(edit.listing.as_ref(), listed);
+                frame
+                    .contribute(|ctx| {
+                        let (_, native, _) = frame.next_book(&body, "hash", MAX, ctx)?;
+                        assert_eq!(native.value().listing, edit.listing);
+                        assert_eq!(native.value().bids, edit.bids);
+                        Ok::<_, PagedActionError>(())
+                    })
+                    .unwrap();
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*root);
+            },
+        );
+    }
+}

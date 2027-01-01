@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 type Guest = (WasmExecutor, ModuleCallRequest);
 
 struct Pair {
+    now: u64,
     order: Guest,
     book: Guest,
     calls: usize,
@@ -21,6 +22,7 @@ impl Pair {
         static ORDER: OnceLock<ModuleCallRequest> = OnceLock::new();
         static BOOK: OnceLock<ModuleCallRequest> = OnceLock::new();
         Some(Self {
+            now: 9,
             order: decision_guest::guest(Row::MODULE, &ORDER)?,
             book: decision_guest::guest(Edit::MODULE, &BOOK)?,
             calls: 0,
@@ -34,6 +36,12 @@ impl Pair {
         self.calls = 0;
         stage(self, 9, cancel(), rows, scratch)
     }
+}
+
+pub(crate) fn test_port(now: u64) -> Option<impl Port<Error = usize>> {
+    let mut pair = Pair::new()?;
+    pair.now = now;
+    Some(pair)
 }
 
 impl Port for Pair {
@@ -50,7 +58,7 @@ impl Port for Pair {
             &mut self.book
         };
         assert_eq!(req.module_id, D::MODULE);
-        assert_eq!(row.time(), 9);
+        assert_eq!(row.time(), self.now);
         req.input = decision_guest::encode(req, D::VERSION, D::ORIGIN, row.time(), &row.input());
         let mut out = vm.call(req).unwrap();
         if let Some((at, value)) = &self.replace
@@ -182,4 +190,36 @@ fn market_pair_rejects_incomplete_or_unbound_book_edits_before_install() {
     pair.replace = None;
     assert_eq!(before, crossing());
     assert_eq!(pair.cancel(Some(before)).unwrap().bids.unwrap().len(), 3);
+}
+
+#[test]
+fn market_event_rejects_wrong_artifact_or_unmatched_sale_before_calling() {
+    struct Never;
+    impl Port for Never {
+        type Error = ();
+
+        fn call<D: SystemDecision>(&mut self, _: &D) -> Result<ModuleOutput, ()> {
+            panic!("unbound market event")
+        }
+    }
+
+    let sale = |bid_order_id| DomainEvent::ModuleArtifactSaleCompleted {
+        buyer_agent_id: "buyer".into(),
+        seller_agent_id: "seller".into(),
+        wasm_hash: "hash".into(),
+        price_kind: ResourceKind::Data,
+        price_amount: 5,
+        sale_id: 42,
+        listing_order_id: Some(4),
+        bid_order_id,
+    };
+    for (key, body) in [("other", sale(Some(7))), ("hash", sale(None))] {
+        let input = Book {
+            bids: Some(crossing()),
+            listing: None,
+        };
+        let scratch = Vec::with_capacity(35);
+        let result = stage_event(&mut Never, 9, &body, key, input, scratch);
+        assert!(matches!(result, Err(Failure::Invalid)));
+    }
 }
