@@ -651,6 +651,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state_records/src/main_token_fee.rs",
     ),
     (
+        "industrial.output_container",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/capability_backpressure_output.rs",
+    ),
+    (
+        "industrial.subsurface_reveal",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/subsurface_discovery.rs",
+    ),
+    (
+        "gameplay.war_admission",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/war_declaration_admission.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",

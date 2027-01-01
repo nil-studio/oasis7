@@ -561,6 +561,7 @@ impl<'a> PaidProbe<'a> {
     ) {
         assert_eq!(self.memory.used(), self.used);
         assert_eq!(usage.calls, 1);
+        assert_eq!(usage.original_events, 0);
         assert_eq!(usage.input_bytes, self.encoded);
         assert!((1..self.fuel).contains(&usage.fuel));
         assert!(usage.output_bytes > 0);
@@ -606,6 +607,7 @@ fn exercise_sealed(
         let stop = AtomicBool::new(false);
         let ledger = LogicalBudgetArithmetic::new(LogicalUsage {
             calls: 4 + commit_bound().calls,
+            original_events: 2,
             fuel: fuel * 4,
             input_bytes: 4 << 20,
             request_bytes: 8 << 20,
@@ -657,7 +659,11 @@ fn exercise_sealed(
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert!(settled.uses_budget(memory));
             assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
-            assert_eq!(settled.used(), total);
+            let expected = LogicalUsage {
+                original_events: events.len() as u64,
+                ..total
+            };
+            assert_eq!(settled.used(), expected);
             assert_eq!(settled.outstanding(), commit_bound());
         }
     }
