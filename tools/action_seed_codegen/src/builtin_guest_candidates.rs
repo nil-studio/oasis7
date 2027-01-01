@@ -21,6 +21,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/domains/industrial/recipe_quote.rs",
     ),
     (
+        "logistics.transfer_quote_outcome",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime/src/domains/industrial/logistics.rs",
+    ),
+    (
+        "currency.node_credit_budget",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/state/support.rs",
+    ),
+    (
+        "starter.first_production",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
         "power.generation_settlement",
         "0.1.0",
         "power",
