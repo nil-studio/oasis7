@@ -273,6 +273,10 @@ mod native_capability_tests {
             json!(oasis7_agent_api::world_quote::PROGRESSION_MINING_RECIPE_IDS)
         );
         assert_eq!(
+            result["progression_supply_chain_recipes"],
+            json!(oasis7_agent_api::world_quote::SUPPLY_CHAIN_PROGRESSION_RECIPE_IDS)
+        );
+        assert_eq!(
             result["quotable_recipes"],
             json!(crate::native_tools::quotable_recipe_ids())
         );

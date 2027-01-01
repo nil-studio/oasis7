@@ -3,8 +3,9 @@
 
 use oasis7_agent_api::world_quote::{
     BUILTIN_FACTORY_KIND_IDS, BUILTIN_RECIPE_IDS, PROGRESSION_FACTORY_KIND_IDS,
-    PROGRESSION_MINING_RECIPE_IDS, is_builtin_factory_kind, is_builtin_recipe_id,
-    is_progression_factory_kind_id, is_progression_mining_recipe_id,
+    PROGRESSION_MINING_RECIPE_IDS, SUPPLY_CHAIN_PROGRESSION_RECIPE_IDS, is_builtin_factory_kind,
+    is_builtin_recipe_id, is_progression_factory_kind_id, is_progression_mining_recipe_id,
+    is_supply_chain_progression_recipe_id,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,9 +16,12 @@ pub fn is_quotable_factory_kind(kind: &str) -> bool {
     is_builtin_factory_kind(kind) || is_progression_factory_kind_id(kind)
 }
 
-/// Returns `true` if `recipe` is a canonical built-in or progression mining recipe ID.
+/// Returns `true` if `recipe` is a canonical built-in, progression mining, or
+/// supply-chain progression recipe ID.
 pub fn is_quotable_recipe_id(recipe: &str) -> bool {
-    is_builtin_recipe_id(recipe) || is_progression_mining_recipe_id(recipe)
+    is_builtin_recipe_id(recipe)
+        || is_progression_mining_recipe_id(recipe)
+        || is_supply_chain_progression_recipe_id(recipe)
 }
 
 /// Returns all 5 canonical quotable factory kinds (2 built-in + 3 progression).
@@ -29,11 +33,12 @@ pub fn quotable_factory_kind_ids() -> Vec<&'static str> {
         .collect()
 }
 
-/// Returns all 14 canonical quotable recipe IDs (11 built-in + 3 progression mining).
+/// Returns all 25 canonical quotable recipe IDs (11 built-in + 4 progression mining + 10 supply-chain progression).
 pub fn quotable_recipe_ids() -> Vec<&'static str> {
     BUILTIN_RECIPE_IDS
         .iter()
         .chain(PROGRESSION_MINING_RECIPE_IDS.iter())
+        .chain(SUPPLY_CHAIN_PROGRESSION_RECIPE_IDS.iter())
         .copied()
         .collect()
 }
@@ -591,6 +596,7 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
         "factory_catalog": factory_catalog,
         "builtin_recipes": BUILTIN_RECIPE_IDS,
         "progression_mining_recipes": PROGRESSION_MINING_RECIPE_IDS,
+        "progression_supply_chain_recipes": SUPPLY_CHAIN_PROGRESSION_RECIPE_IDS,
         "quotable_recipes": quotable_recipes,
         "wait_bounds": {
             "min_ticks": MIN_WAIT_TICKS,
@@ -760,13 +766,24 @@ mod tests {
             PROGRESSION_MINING_RECIPE_IDS
         );
 
+        let supply_chain_recipes: Vec<&str> = metadata["progression_supply_chain_recipes"]
+            .as_array()
+            .expect("progression supply-chain recipes array")
+            .iter()
+            .map(|v| v.as_str().expect("string progression supply-chain recipe"))
+            .collect();
+        assert_eq!(
+            supply_chain_recipes.as_slice(),
+            SUPPLY_CHAIN_PROGRESSION_RECIPE_IDS
+        );
+
         let quotable_recipes: Vec<&str> = metadata["quotable_recipes"]
             .as_array()
             .expect("quotable recipes array")
             .iter()
             .map(|v| v.as_str().expect("string quotable recipe"))
             .collect();
-        assert_eq!(quotable_recipes.len(), 14);
+        assert_eq!(quotable_recipes.len(), 25);
         assert_eq!(quotable_recipes, quotable_recipe_ids());
         for recipe in &quotable_recipes {
             assert!(builtin_or_progression_recipe_plan(recipe, 1).is_some());

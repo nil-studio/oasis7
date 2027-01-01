@@ -927,6 +927,7 @@ fn capability_response(
         "factory_catalog":catalog["factory_catalog"],
         "builtin_recipes":catalog["builtin_recipes"],
         "progression_mining_recipes":catalog["progression_mining_recipes"],
+        "progression_supply_chain_recipes":catalog["progression_supply_chain_recipes"],
         "quotable_recipes":catalog["quotable_recipes"],
         "wait_bounds":catalog["wait_bounds"],
         "module_capability_catalog":agent_context.as_ref().map(|context| &context.capability_catalog),

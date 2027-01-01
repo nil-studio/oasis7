@@ -237,9 +237,13 @@ pub const fn phase3_comparative_advantage_recipes() -> &'static [Phase3RecipeSpe
 }
 
 /// Returns the progression mining recipe IDs unlocked under `mode`.
+///
+/// `RECIPE_MINER_EXTRACT_SILICATE_ORE` is promoted into baseline [`PROGRESSION_MINING_RECIPE_IDS`]
+/// so `LegacyDisabled` worlds can extract `silicate_ore` natively for `refractory_brick` and
+/// `polymer_resin`; `mode.is_active()` guards against duplicate entries.
 pub fn progression_mining_recipe_ids_for_mode(mode: Phase3MidgameRuleModeV1) -> Vec<&'static str> {
     let mut ids = PROGRESSION_MINING_RECIPE_IDS.to_vec();
-    if mode.is_active() {
+    if mode.is_active() && !ids.contains(&RECIPE_MINER_EXTRACT_SILICATE_ORE) {
         ids.push(RECIPE_MINER_EXTRACT_SILICATE_ORE);
     }
     ids
@@ -324,7 +328,7 @@ mod tests {
         let active_mining =
             progression_mining_recipe_ids_for_mode(Phase3MidgameRuleModeV1::ActiveV1);
         assert!(active_mining.contains(&RECIPE_MINER_EXTRACT_SILICATE_ORE));
-        assert_eq!(active_mining.len(), PROGRESSION_MINING_RECIPE_IDS.len() + 1);
+        assert_eq!(active_mining.len(), PROGRESSION_MINING_RECIPE_IDS.len());
 
         for spec in recipes {
             assert!(!spec.inputs.is_empty());

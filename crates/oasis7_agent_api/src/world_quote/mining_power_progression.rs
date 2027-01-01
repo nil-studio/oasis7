@@ -34,24 +34,28 @@ pub const PROGRESSION_FACTORY_KIND_IDS: &[&str] = &[
 pub const MATERIAL_FRAGMENT_IRON_VEIN: &str = "fragment_iron_vein";
 pub const MATERIAL_FRAGMENT_COPPER_VEIN: &str = "fragment_copper_vein";
 pub const MATERIAL_FRAGMENT_CARBON_VEIN: &str = "fragment_carbon_vein";
+pub const MATERIAL_FRAGMENT_SILICATE_VEIN: &str = "fragment_silicate_vein";
 
 /// Zero-alloc list of finite site-fragment vein material kinds.
 pub const PROGRESSION_VEIN_MATERIAL_KINDS: &[&str] = &[
     MATERIAL_FRAGMENT_IRON_VEIN,
     MATERIAL_FRAGMENT_COPPER_VEIN,
     MATERIAL_FRAGMENT_CARBON_VEIN,
+    MATERIAL_FRAGMENT_SILICATE_VEIN,
 ];
 
 /// Canonical progression mining extraction recipe IDs executed on `Miner MK1`.
 pub const RECIPE_MINER_EXTRACT_IRON_ORE: &str = "recipe.miner.extract_iron_ore";
 pub const RECIPE_MINER_EXTRACT_COPPER_ORE: &str = "recipe.miner.extract_copper_ore";
 pub const RECIPE_MINER_EXTRACT_CARBON_FUEL: &str = "recipe.miner.extract_carbon_fuel";
+pub use crate::phase3_midgame_economy::RECIPE_MINER_EXTRACT_SILICATE_ORE;
 
 /// Zero-alloc list of canonical progression mining extraction recipe IDs.
 pub const PROGRESSION_MINING_RECIPE_IDS: &[&str] = &[
     RECIPE_MINER_EXTRACT_IRON_ORE,
     RECIPE_MINER_EXTRACT_COPPER_ORE,
     RECIPE_MINER_EXTRACT_CARBON_FUEL,
+    RECIPE_MINER_EXTRACT_SILICATE_ORE,
 ];
 
 /// Returns `true` if `factory_kind` is a canonical post-first-product progression kind.
@@ -302,7 +306,8 @@ pub fn progression_mining_recipe_base_duration_ticks(recipe_id: &str) -> Option<
     match recipe_id.trim().to_ascii_lowercase().as_str() {
         RECIPE_MINER_EXTRACT_IRON_ORE
         | RECIPE_MINER_EXTRACT_COPPER_ORE
-        | RECIPE_MINER_EXTRACT_CARBON_FUEL => Some(1),
+        | RECIPE_MINER_EXTRACT_CARBON_FUEL
+        | RECIPE_MINER_EXTRACT_SILICATE_ORE => Some(1),
         _ => None,
     }
 }
@@ -312,7 +317,8 @@ pub fn progression_mining_recipe_throughput_quantum_k(recipe_id: &str) -> Option
     match recipe_id {
         RECIPE_MINER_EXTRACT_IRON_ORE
         | RECIPE_MINER_EXTRACT_COPPER_ORE
-        | RECIPE_MINER_EXTRACT_CARBON_FUEL => Some(2),
+        | RECIPE_MINER_EXTRACT_CARBON_FUEL
+        | RECIPE_MINER_EXTRACT_SILICATE_ORE => Some(2),
         _ => None,
     }
 }
@@ -322,7 +328,8 @@ pub fn progression_mining_recipe_batch_preset_counts(recipe_id: &str) -> Option<
     match recipe_id {
         RECIPE_MINER_EXTRACT_IRON_ORE
         | RECIPE_MINER_EXTRACT_COPPER_ORE
-        | RECIPE_MINER_EXTRACT_CARBON_FUEL => Some([1, 2, 4]),
+        | RECIPE_MINER_EXTRACT_CARBON_FUEL
+        | RECIPE_MINER_EXTRACT_SILICATE_ORE => Some([1, 2, 4]),
         _ => None,
     }
 }
@@ -385,6 +392,11 @@ pub fn progression_mining_recipe_plan_with_work_v1<E>(
             literal_stacks(&[("carbon_fuel", 6)], work)?,
             3_i64,
         ),
+        RECIPE_MINER_EXTRACT_SILICATE_ORE => (
+            literal_stacks(&[(MATERIAL_FRAGMENT_SILICATE_VEIN, 1)], work)?,
+            literal_stacks(&[("silicate_ore", 2)], work)?,
+            4_i64,
+        ),
         _ => return Ok(None),
     };
     let Some(consume_scaled) = scale_stacks(&consume, scale, work)? else {
@@ -429,8 +441,8 @@ pub fn progression_mining_recipe_plan(
     }
 }
 
-/// Metered resolver covering both the 11 starter built-in recipes and the 3
-/// progression mining extraction recipes.
+/// Metered resolver covering the 11 starter built-in recipes, the 4 progression
+/// mining extraction recipes, and the 10 supply-chain progression recipes.
 pub fn builtin_or_progression_recipe_plan_with_work_v1<E>(
     recipe_id: &str,
     accepted_batches: u32,
@@ -440,7 +452,12 @@ pub fn builtin_or_progression_recipe_plan_with_work_v1<E>(
     {
         return Ok(Some(plan));
     }
-    progression_mining_recipe_plan_with_work_v1(recipe_id, accepted_batches, work)
+    if let Some(plan) =
+        progression_mining_recipe_plan_with_work_v1(recipe_id, accepted_batches, work)?
+    {
+        return Ok(Some(plan));
+    }
+    super::supply_chain_progression_recipe_plan_with_work_v1(recipe_id, accepted_batches, work)
 }
 
 /// Non-metered wrapper around [`builtin_or_progression_recipe_plan_with_work_v1`].
@@ -474,7 +491,12 @@ pub fn builtin_or_progression_paced_recipe_plan_with_work_v1<E>(
     let Some(mut plan) =
         progression_mining_recipe_plan_with_work_v1(recipe_id, accepted_batches, work)?
     else {
-        return Ok(None);
+        return super::supply_chain_progression_paced_recipe_plan_with_work_v1(
+            recipe_id,
+            accepted_batches,
+            pacing,
+            work,
+        );
     };
     if pacing == BuiltinRecipePacingParams::default() {
         return Ok(Some(plan));
@@ -669,8 +691,13 @@ mod tests {
             assert!(progression_mining_recipe_plan(recipe_id, 0).is_none());
             let single =
                 progression_mining_recipe_plan(recipe_id, 1).expect("single mining batch plan");
+            let expected_power = if recipe_id == RECIPE_MINER_EXTRACT_SILICATE_ORE {
+                4
+            } else {
+                3
+            };
             assert_eq!(single.accepted_batches, 1);
-            assert_eq!(single.power_required, 3);
+            assert_eq!(single.power_required, expected_power);
             assert_eq!(single.duration_ticks, 1);
             assert!(single.byproducts.is_empty());
 
@@ -685,8 +712,7 @@ mod tests {
             )
             .expect("paced mining plan");
             assert_eq!(paced.duration_ticks, 2);
-            // Base 4 * 3 = 12; +25% degraded surcharge => 15.
-            assert_eq!(paced.power_required, 15);
+            assert_eq!(paced.power_required, expected_power * 5);
         }
         assert!(progression_factory_spec(FACTORY_KIND_MINER_MK1, "").is_none());
         assert!(progression_factory_spec(FACTORY_KIND_MINER_MK1, " padded ").is_none());
