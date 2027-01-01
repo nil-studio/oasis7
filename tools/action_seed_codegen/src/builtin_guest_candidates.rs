@@ -477,6 +477,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_settlement.rs",
     ),
     (
+        "organization.case_open",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "organization.case_transition",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "organization.case_visibility",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
