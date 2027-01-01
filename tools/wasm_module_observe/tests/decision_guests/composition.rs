@@ -751,7 +751,6 @@ fn bounty_funding(call: &mut impl FnMut(&str, Value) -> Value) {
     }
 }
 
-
 fn delivery_and_recognition(call: &mut impl FnMut(&str, Value) -> Value) {
     // Two units of the same seven-unit receipt already cover [0, 2).
     let request = call(
