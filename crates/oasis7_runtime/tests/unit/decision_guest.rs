@@ -4,12 +4,40 @@ use oasis7_wasm_abi::{
 };
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 const TARGET: &str = "wasm32-unknown-unknown";
 
-fn build_guest(module_id: &str) -> Vec<u8> {
+// Cargo may reuse dependencies across the sequential builds in one call.
+// Never share the directory between tests, binaries or worker processes.
+struct GuestTarget(PathBuf);
+
+impl GuestTarget {
+    fn new() -> Self {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let scratch = format!("decision-guests-{}-{nonce}", std::process::id());
+        // keep(raw_temp_dir): exclusive target removed on scope exit.
+        let target = std::env::temp_dir().join(scratch);
+        std::fs::create_dir(&target).unwrap();
+        Self(target)
+    }
+}
+
+impl Drop for GuestTarget {
+    fn drop(&mut self) {
+        let result = std::fs::remove_dir_all(&self.0);
+        if !std::thread::panicking() {
+            result.unwrap();
+        }
+    }
+}
+
+fn build_guest(module_id: &str, target: &Path) -> Vec<u8> {
     let cwd = std::env::current_dir().unwrap();
     let local = Path::new(env!("CARGO_MANIFEST_DIR"));
     let name = module_id.replace('.', "_");
@@ -20,14 +48,6 @@ fn build_guest(module_id: &str) -> Vec<u8> {
         .map(|root| root.join(&guest))
         .find(|dir| dir.join("Cargo.toml").is_file())
         .expect("checked out decision guest");
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let scratch = format!("{name}-{}-{nonce}", std::process::id());
-    // keep(raw_temp_dir): exclusive target directory removed before any build assertions.
-    let target = std::env::temp_dir().join(scratch);
-    std::fs::create_dir(&target).unwrap();
     // Test artifacts run outside Cargo. Pin the job's installed toolchain
     // for every rustc child so parallel build scripts never run rustup sync.
     // The test binary can move to a different runner than its build toolchain.
@@ -40,15 +60,13 @@ fn build_guest(module_id: &str) -> Vec<u8> {
         .arg("--manifest-path")
         .arg(dir.join("Cargo.toml"))
         .env("RUSTUP_AUTO_INSTALL", "0")
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target)
         .status();
     let file = target
         .join(TARGET)
         .join(format!("release/oasis7_builtin_wasm_{name}.wasm"));
-    let bytes = std::fs::read(file);
-    std::fs::remove_dir_all(target).unwrap();
     assert!(status.expect("launch cargo from test PATH").success());
-    bytes.unwrap()
+    std::fs::read(file).unwrap()
 }
 
 fn request(module_id: &str, bytes: Vec<u8>) -> ModuleCallRequest {
@@ -109,8 +127,15 @@ pub(crate) fn encode(
 
 pub(crate) fn guest(
     module_id: &str,
-    cache: &std::sync::OnceLock<ModuleCallRequest>,
+    cache: &OnceLock<ModuleCallRequest>,
 ) -> Option<(WasmExecutor, ModuleCallRequest)> {
+    let [single] = guests([(module_id, cache)])?;
+    Some(single)
+}
+
+pub(crate) fn guests<const N: usize>(
+    modules: [(&str, &OnceLock<ModuleCallRequest>); N],
+) -> Option<[(WasmExecutor, ModuleCallRequest); N]> {
     if std::env::var_os("CI").is_none() {
         let installed = Command::new("rustup")
             .args(["target", "list", "--installed"])
@@ -118,16 +143,24 @@ pub(crate) fn guest(
         if let Ok(output) = installed {
             let list = String::from_utf8_lossy(&output.stdout);
             if output.status.success() && !list.lines().any(|line| line.trim() == TARGET) {
-                eprintln!("skipping {module_id} sandbox test without {TARGET}");
+                eprintln!("skipping decision guest sandbox tests without {TARGET}");
                 return None;
             }
         }
     }
-    let req = cache
-        .get_or_init(|| request(module_id, build_guest(module_id)))
-        .clone();
-    assert_eq!(req.module_id, module_id);
-    let config = WasmExecutorConfig::default();
-    let executor = WasmExecutor::new_for_deterministic_replay(config).unwrap();
-    Some((executor, req))
+    // Allocate only on the first cache miss. Release each cache lock
+    // before entering the next one, including when a single test races us.
+    let target = OnceLock::new();
+    Some(modules.map(|(module_id, cache)| {
+        let req = cache
+            .get_or_init(|| {
+                let dir = target.get_or_init(GuestTarget::new);
+                request(module_id, build_guest(module_id, &dir.0))
+            })
+            .clone();
+        assert_eq!(req.module_id, module_id);
+        let config = WasmExecutorConfig::default();
+        let executor = WasmExecutor::new_for_deterministic_replay(config).unwrap();
+        (executor, req)
+    }))
 }
