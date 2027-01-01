@@ -85,6 +85,30 @@ fn safe_blocker_class(blocker: Option<&str>) -> &'static str {
     "other"
 }
 
+fn local_request_for_binding(
+    operation_id: &str,
+    kind: Kind,
+    config: &std::path::Path,
+    binding: &actions::LocalBinding,
+    current: &super::super::node_lifecycle::LocalInstance,
+) -> Request {
+    Request {
+        api_version: "oasis7.local-operation/v1".into(),
+        operation_id: operation_id.into(),
+        world_id: binding.world_id.clone(),
+        chain_id: binding.chain_id.clone(),
+        kind,
+        config: config.to_path_buf(),
+        expected_generation: current.generation,
+        expected_config_digest: binding.config_digest.clone(),
+        expected_instance: Some(current.clone()),
+        managed_target: None,
+        migration: None,
+        authorization: None,
+        package_upgrade: None,
+    }
+}
+
 fn safe_stage(stage: &str) -> &'static str {
     match stage {
         "prepared" => "prepared",
@@ -134,21 +158,7 @@ fn operation_store_real_stop_readback_cas_identity_and_reserved_resources() {
     let (_fixture, config, receiver_cleanup, current) = operation_fixture_with_stop_signal();
     let binding = actions::binding(&config).unwrap();
     let root = binding.data_dir.join("management");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "stop-one".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config,
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request = local_request_for_binding("stop-one", Kind::Stop, &config, &binding, &current);
     let mut store = Store::open(&root).unwrap();
     assert_non_empty_debug_err(&Store::open(&root), "Store::open(&root)");
     let record = store
@@ -201,21 +211,8 @@ fn operation_cancel_before_or_without_native_admission_keeps_process_running() {
 
     for (operation_id, mark_dispatched) in [("cancel-before", false), ("cancel-no-admission", true)]
     {
-        let request = Request {
-            api_version: "oasis7.local-operation/v1".into(),
-            operation_id: operation_id.into(),
-            world_id: binding.world_id.clone(),
-            chain_id: binding.chain_id.clone(),
-            kind: Kind::Stop,
-            config: config.clone(),
-            expected_generation: current.generation,
-            expected_config_digest: binding.config_digest.clone(),
-            expected_instance: Some(current.clone()),
-            managed_target: None,
-            migration: None,
-            authorization: None,
-            package_upgrade: None,
-        };
+        let request =
+            local_request_for_binding(operation_id, Kind::Stop, &config, &binding, &current);
         let mut record = store.admit(planner::plan(request).unwrap()).unwrap();
         if mark_dispatched {
             record.dispatched = true;
@@ -259,21 +256,13 @@ fn operation_store_opens_pre_result_v1_records_without_rewriting_their_identity(
     let (_fixture, config, handle, current) = operation_fixture();
     let binding = actions::binding(&config).unwrap();
     let root = binding.data_dir.join("management-legacy-result");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "legacy-result-compat".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config: config.clone(),
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request = local_request_for_binding(
+        "legacy-result-compat",
+        Kind::Stop,
+        &config,
+        &binding,
+        &current,
+    );
     let record = planner::plan(request).unwrap();
     let mut legacy_record = serde_json::to_value(&record).unwrap();
     legacy_record
@@ -310,21 +299,8 @@ fn operation_timeout_cancel_reconciles_original_effect_then_forward_completes() 
         super::super::node_lifecycle::tests::operation_stubborn_fixture();
     let binding = actions::binding(&config).unwrap();
     let root = binding.data_dir.join("management");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "stop-pending".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config,
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request =
+        local_request_for_binding("stop-pending", Kind::Stop, &config, &binding, &current);
     let mut store = Store::open(&root).unwrap();
     let record = store.admit(planner::plan(request).unwrap()).unwrap();
     let pending = executor::resume(&mut store, "stop-pending", record.revision).unwrap();
@@ -358,21 +334,8 @@ fn operation_lost_ledger_query_only_recovery_keeps_original_goal_and_old_instanc
     let (_fixture, config, receiver_cleanup, current) = operation_fixture_with_stop_signal();
     let binding = actions::binding(&config).unwrap();
     let root = binding.data_dir.join("management");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "recover-old-stop".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config: config.clone(),
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request =
+        local_request_for_binding("recover-old-stop", Kind::Stop, &config, &binding, &current);
     let mut store = Store::open(&root).unwrap();
     let admitted = store
         .admit(planner::plan(request.clone()).unwrap())
@@ -429,21 +392,8 @@ fn operation_lost_ledger_missing_native_receipt_remains_unknown_without_signal()
     let (_fixture, config, handle, current) = operation_fixture();
     let binding = actions::binding(&config).unwrap();
     let root = binding.data_dir.join("management");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "recover-unknown".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config: config.clone(),
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request =
+        local_request_for_binding("recover-unknown", Kind::Stop, &config, &binding, &current);
     let admitted = planner::plan(request.clone()).unwrap();
     let context = management::ManagementRequestBinding {
         api_version: "oasis7.local-management-request/v1".into(),
@@ -496,21 +446,8 @@ fn operation_binding_cannot_race_or_retroactively_adopt_native_admission() {
     use super::super::node_lifecycle::management;
     let (_fixture, config, handle, current) = operation_fixture();
     let binding = actions::binding(&config).unwrap();
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "binding-race".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config: config.clone(),
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request =
+        local_request_for_binding("binding-race", Kind::Stop, &config, &binding, &current);
     let planned = planner::plan(request.clone()).unwrap();
     let context = management::ManagementRequestBinding {
         api_version: "oasis7.local-management-request/v1".into(),
@@ -560,21 +497,8 @@ fn operation_result_collector_keeps_status_separate_from_protocol_and_runtime_ap
     use super::result::{OperationOutcomeV1, OperationResultV1};
     let (_fixture, config, handle, current) = operation_fixture();
     let binding = actions::binding(&config).unwrap();
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "result-collector".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config: config.clone(),
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request =
+        local_request_for_binding("result-collector", Kind::Stop, &config, &binding, &current);
     let mut store = Store::open(
         &actions::binding(&config)
             .unwrap()
@@ -607,21 +531,13 @@ fn operation_result_collector_keeps_status_separate_from_protocol_and_runtime_ap
 fn critical_replica_removal_is_refused_before_any_operation_is_admitted() {
     let (_fixture, config, handle, current) = operation_fixture();
     let binding = actions::binding(&config).unwrap();
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "critical-remove-one".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::RemoveCriticalReplica,
-        config: config.clone(),
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
+    let request = local_request_for_binding(
+        "critical-remove-one",
+        Kind::RemoveCriticalReplica,
+        &config,
+        &binding,
+        &current,
+    );
     let concurrent = {
         let mut second = request.clone();
         second.operation_id = "critical-remove-two".into();
