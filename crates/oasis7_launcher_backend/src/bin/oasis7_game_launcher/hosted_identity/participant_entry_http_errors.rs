@@ -8,7 +8,7 @@ use oasis7_client_api::world_service::{
 pub(super) fn handle_non_200(
     path: &str,
     response: reqwest::blocking::Response,
-    failure: impl Fn(&str) -> StoreError,
+    failure: impl Fn(&'static str) -> StoreError,
 ) -> Result<Value, StoreError> {
     let status = response.status().as_u16();
     let status_code = match status {
