@@ -74,13 +74,9 @@ pub mod snapshot {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod state;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod task_terminal_v2 {
-    pub use oasis7_world_state_records::task_terminal_v2::{
-        TaskTerminalIndexV2, TaskTerminalRecordV2,
-    };
+pub(crate) mod task_terminal_v2 {
+    pub(crate) use oasis7_world_state_records::task_terminal_v2::TaskTerminalRecordV2;
 }
-#[cfg(not(target_arch = "wasm32"))]
-pub use task_terminal_v2::{TaskTerminalIndexV2, TaskTerminalRecordV2};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod types {
     pub use oasis7_world_state_records::types::*;

@@ -1,8 +1,8 @@
 //! Deterministic consensus-to-world execution bridge, formal BFT read engines,
 //! durable checkpointing, and Stage S1 frozen worker handoffs.
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_chain_host_services::{
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+pub(crate) use oasis7_chain_host_services::{
     EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER, EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER,
     RuntimePaths, execution_config, write_bytes_atomic,
 };

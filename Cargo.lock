@@ -5807,7 +5807,6 @@ dependencies = [
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_game_client_formal",
- "oasis7_hosted_access",
  "oasis7_net",
  "oasis7_node",
  "oasis7_observability",
@@ -5827,7 +5826,6 @@ dependencies = [
  "sha2 0.11.0",
  "toml 1.1.6+spec-1.1.0",
  "tracing",
- "zeroize",
 ]
 
 [[package]]
@@ -6260,7 +6258,6 @@ dependencies = [
  "serde_json",
  "subtle",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "worker",
  "zeroize",
@@ -7561,7 +7558,6 @@ version = "0.1.0"
 dependencies = [
  "oasis7_agent_api",
  "oasis7_client_api",
- "oasis7_domain_types",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_wasm_abi",

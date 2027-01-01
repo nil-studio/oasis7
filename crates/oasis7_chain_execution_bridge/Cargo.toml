@@ -9,7 +9,6 @@ oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
-oasis7_hosted_access = { path = "../oasis7_hosted_access" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_consensus = { path = "../oasis7_consensus" }
 oasis7_simulator = { path = "../oasis7_simulator" }
@@ -46,7 +45,6 @@ reqwest = { version = "0.13.4", features = ["blocking", "json", "rustls"], defau
 toml = "1.1.6"
 tracing = "0.1"
 libc = "0.2"
-zeroize = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
