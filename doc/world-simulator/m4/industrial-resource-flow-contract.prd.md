@@ -57,7 +57,7 @@ Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-43
 
 - **首厂向首座装配机扩张无循环前置**：首座 `Assembler MK1` 所需的 `structural_frame` 以及扩建第二座 `Smelter MK1` 所需的 `refractory_brick`、`heat_coil` 均须在 `bootstrap` 阶段即可由 `Smelter MK1` 消费同期已开放采矿/基础冶炼产物独立合成，严禁依赖 `Assembler MK1` 产物或 `scale_out` 阶段锁定的中间品（如 `alloy_plate`）造成建厂循环死锁。
 - **副产物单输入零残渣清仓与严格收缩守恒**：针对 `slag`、`waste_resin`、`assembly_scrap`、`calibration_scrap`、`precision_scrap` 与 `structural_waste` 的回炉清仓配方必须采用单种废料独立成批（禁止绑定两种及以上不同副产物共批而引发比例锁死）且自身零副产物输出；折算基础金属/树脂回收率必须严格小于 `100%` 并消耗正向 `Electricity`（及必要燃料），保证与 `FactoryRecycled` 组合后全图谱谱半径严格小于 `1`，消除无限刷料套利。
-- **维护耗材（`maintenance_sink`）与规则版本门控对齐**：`extract_silicate_ore` 与 `hardware_part` 制造配方并入常驻推进目录以闭合常规电子链与 `MaintainFactory` 维修备件来源；同时 `ProductProfileV1.maintenance_sink` 在排产消耗合并（`recipe_consume_with_maintenance`）中仅在 `Phase3MidgameRuleModeV1::ActiveV1` 激活时叠乘扣减，保持 `LegacyDisabled` 默认回放零哈希漂移且不阻断基础组件排产。
+- **维护耗材（`maintenance_sink`）存量语义保持与前置配方常驻下放**：保持 `ProductProfileV1.maintenance_sink` 在 Hot（`recipe_consume_with_maintenance`）、Paged（`paged_tick_recipe_native.rs` `recipe_consume_with_product_lookup`）、常驻方针（`standing_policy_submission.rs`）与 Viewer 就绪度投影（`schedule_readiness.rs` `recipe_consume_with_maintenance_sinks`）全路径的现行无条件合并扣减语义 100% 不变（确保既有 `World::new()` 回放与含自定义铁锭维护耗材的 `ordinary_starter_offer_digest` 夹具零漂移）；通过将 `extract_silicate_ore`（`bootstrap`）与无维护耗材前置的 `hardware_part` 组装配方（`scale_out`，消费 `alloy_plate + gear`）常驻下放至 `builtin_or_progression_recipe_plan`，在不改任何扣费算式的前提下自然闭合 `ScaleOut` 组件排产与 `MaintainFactory` 备件来源。
 
 <a id="industrial-quote-ledger-semantics"></a>
 ### 报价账本、净缺口与转移失败边界
