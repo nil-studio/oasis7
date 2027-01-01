@@ -15,8 +15,13 @@ const ISSUE: &str = "starter.grant_admission";
 const SUPPLY: &str = "gameplay.checkpoint_supply";
 const WAR: &str = "gameplay.war_quote";
 
-pub(super) const IDS: [&str; 11] = [
-    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR,
+const CONTAINER: &str = "industrial.output_container";
+const REVEAL: &str = "industrial.subsurface_reveal";
+const DECLARE: &str = "gameplay.war_admission";
+
+pub(super) const IDS: [&str; 14] = [
+    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR, CONTAINER,
+    REVEAL, DECLARE,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -49,7 +54,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     risk(&mut invoke);
     grants(&mut invoke);
     checkpoint_quotes(&mut invoke);
-    assert_eq!(calls, 33);
+    discovery_capacity(&mut invoke);
+    mobilization(&mut invoke);
+    assert_eq!(calls, 49);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -199,5 +206,84 @@ fn checkpoint_quotes(call: &mut impl FnMut(&str, Value) -> Value) {
         assert_eq!(result["recommended"], advice);
         action["runway"]["attacker_wins"] = json!(!wins);
         assert_eq!(call(WAR, action)["kind"], "inconsistent_runway");
+    }
+}
+
+fn discovery_capacity(call: &mut impl FnMut(&str, Value) -> Value) {
+    let settled = call(
+        CONTAINER,
+        json!({
+            "kind":"settled","amount":2,"explicit":true,"input":1,
+            "output":1,"material":"iron_ore"
+        }),
+    );
+    assert_eq!(settled["kind"], "track");
+    let stack = call(
+        CONTAINER,
+        json!({"kind":"stack","planned":false,"amount":1,"blank":false}),
+    );
+    assert_eq!(stack["kind"], "read_aggregate");
+    let reserved = call(
+        CONTAINER,
+        json!({"kind":"add","prior":0,"units":stack["units"]}),
+    );
+    assert_eq!(reserved["kind"], "store");
+    let mut extra = json!(0);
+    for (delivered, held) in [(2, 4), (0, 6)] {
+        let split = call(
+            REVEAL,
+            json!({
+                "kind":"split","amount":6,"balance":2,"reserved":reserved["total"],
+                "extra":extra,"occupied":settled["kind"] == "track",
+                "distinct":1,"slots":1,"capacity":5
+            }),
+        );
+        assert_eq!(split["kind"], "partition");
+        assert_eq!(split["delivered"], delivered);
+        assert_eq!(split["held"], held);
+        assert_eq!(split["occupy"], false);
+        extra = split["extra"].clone();
+        assert_eq!(extra, 2);
+    }
+}
+
+fn mobilization(call: &mut impl FnMut(&str, Value) -> Value) {
+    for (i, electricity, data, ok) in [
+        (1, 16, 11, true),
+        (1, 15, 11, false),
+        (10, 52, 38, true),
+        (10, 52, 37, false),
+    ] {
+        let quote = call(
+            WAR,
+            json!({
+                "kind":"resources","intensity":i,"electricity":electricity,"data":data
+            }),
+        );
+        assert_eq!(quote["kind"], "scan_wars");
+        assert_eq!(quote["affordable"], ok);
+        // Admission uses independent balances. Never grant permission
+        // based on a preview or read data after an electricity shortfall.
+        let mut input = json!({
+            "kind":"balance","intensity":i,"electricity":electricity,"data":null
+        });
+        let first = call(DECLARE, input.clone());
+        let verdict = if first["kind"] == "read_data" {
+            assert_eq!(first["required"], quote["data_required"]);
+            input["data"] = json!(data);
+            call(DECLARE, input)
+        } else {
+            assert_eq!(first["resource"], "electricity");
+            first
+        };
+        if ok {
+            assert_eq!(verdict["kind"], "declare");
+            assert_eq!(verdict["electricity"], quote["electricity_required"]);
+            assert_eq!(verdict["data"], quote["data_required"]);
+        } else {
+            assert_eq!(verdict["kind"], "insufficient");
+            let resource = if i == 1 { "electricity" } else { "data" };
+            assert_eq!(verdict["resource"], resource);
+        }
     }
 }
