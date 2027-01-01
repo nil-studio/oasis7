@@ -918,16 +918,8 @@ fn guest_expiry_retry_discards_a_partly_published_private_frame() {
             );
         }
     };
-    let (owner, ()) = with_frame_owner(
-        source,
-        || false,
-        |frame, _| run(frame, exact - 1),
-    );
+    let (owner, ()) = with_frame_owner(source, || false, |frame, _| run(frame, exact - 1));
     // The failing frame was dropped. Retry against the same original owner.
-    let _ = with_live_owner_frame(
-        owner,
-        || false,
-        |frame, _| run(frame, exact),
-    );
+    let _ = with_live_owner_frame(owner, || false, |frame, _| run(frame, exact));
     replay_tail(snapshot, &hot);
 }
