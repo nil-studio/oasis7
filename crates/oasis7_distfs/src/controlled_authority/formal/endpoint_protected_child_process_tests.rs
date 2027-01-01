@@ -146,10 +146,8 @@ pub(super) fn read_endpoint_ready_address(
     }
 }
 
-#[test]
-#[ignore = "requires real endpoint binary path in OASIS7_FORMAL_ENDPOINT_TEST_BIN; simulated oracle only"]
 #[cfg(unix)]
-fn formal_endpoint_child_process_dual_qualification_sigkill_reopen_original() {
+pub(super) fn exercise_child_process_dual_qualification_sigkill_reopen_original() {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::process::{Command, Stdio};
     let binary = std::env::var_os("OASIS7_FORMAL_ENDPOINT_TEST_BIN")

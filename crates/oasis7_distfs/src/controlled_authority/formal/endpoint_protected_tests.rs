@@ -503,6 +503,13 @@ mod child_process_tests;
 #[cfg(unix)]
 use child_process_tests::{EndpointChild, read_endpoint_ready_address};
 
+#[test]
+#[ignore = "requires real endpoint binary path in OASIS7_FORMAL_ENDPOINT_TEST_BIN; simulated oracle only"]
+#[cfg(unix)]
+fn formal_endpoint_child_process_dual_qualification_sigkill_reopen_original() {
+    child_process_tests::exercise_child_process_dual_qualification_sigkill_reopen_original();
+}
+
 #[path = "endpoint_committed_material_rpc_tests.rs"]
 mod committed_material_rpc_tests;
 #[cfg(unix)]

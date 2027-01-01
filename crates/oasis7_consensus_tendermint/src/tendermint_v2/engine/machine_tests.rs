@@ -43,50 +43,40 @@ fn v2_machine_reaches_qc_and_applies_only_its_verified_schedule_successor() {
     let block_value = BftVoteValueV2::Block {
         block_id: proposal_id,
     };
-    let mut precommit_intent = None;
-    for (index, vote) in remote_votes(
-        &schedule,
-        &keys,
-        &local_id,
-        0,
-        BftVotePhaseV2::Prevote,
-        block_value.clone(),
+    let precommit_intent = extract_sign_vote_intent(
+        feed_remote_votes(
+            &mut machine,
+            &schedule,
+            &keys,
+            &local_id,
+            0,
+            BftVotePhaseV2::Prevote,
+            block_value.clone(),
+            103,
+        ),
+        BftVotePhaseV2::Precommit,
     )
-    .into_iter()
-    .enumerate()
-    {
-        for action in machine.receive_vote(vote, 103 + index as i64).unwrap() {
-            if let BftConsensusActionV2::SignVote(intent) = action
-                && intent.phase == BftVotePhaseV2::Precommit
-            {
-                precommit_intent = Some(intent);
-            }
-        }
-    }
-    let precommit_intent = precommit_intent.expect("prevote quorum locks and requests precommit");
+    .expect("prevote quorum locks and requests precommit");
     let local_precommit = precommit_intent.sign(&set, local_key).unwrap();
     machine
         .record_local_vote(local_precommit, 110)
         .expect("persisted local precommit is accepted");
 
-    let mut certificate = None;
-    for (index, vote) in remote_votes(
+    let certificate = feed_remote_votes(
+        &mut machine,
         &schedule,
         &keys,
         &local_id,
         0,
         BftVotePhaseV2::Precommit,
         block_value,
+        111,
     )
     .into_iter()
-    .enumerate()
-    {
-        for action in machine.receive_vote(vote, 111 + index as i64).unwrap() {
-            if let BftConsensusActionV2::Commit(value) = action {
-                certificate = Some(value);
-            }
-        }
-    }
+    .find_map(|action| match action {
+        BftConsensusActionV2::Commit(value) => Some(value),
+        _ => None,
+    });
     let certificate = certificate.expect("precommit quorum emits full QC");
     let token = verify_commit_certificate_token_v2(&schedule, &certificate).unwrap();
     machine
@@ -143,14 +133,7 @@ fn conflicting_signed_header_is_retained_when_its_block_fails_schedule_validatio
     let proposer_id = schedule.expected_proposer_for_round(0).unwrap();
     let mut machine =
         BftConsensusMachineV2::new(schedule.clone(), proposer_id, 100, TIMEOUTS).unwrap();
-    let accepted = plain_proposal(
-        &scope,
-        &set,
-        &schedule,
-        &keys,
-        0,
-        fixture_block(&scope, &set, &schedule, 1),
-    );
+    let accepted = marker_proposal(&schedule, &keys, 0, 1);
     machine
         .receive_proposal(accepted.clone(), true, 101)
         .unwrap();
@@ -173,18 +156,11 @@ fn conflicting_signed_header_is_retained_when_its_block_fails_schedule_validatio
 
 #[test]
 fn accepted_future_proposal_is_promoted_when_its_round_becomes_current() {
-    let (scope, keys, set, schedule) = machine_fixture("future-proposal-promotion");
+    let (_, keys, _, schedule) = machine_fixture("future-proposal-promotion");
     let local_id = schedule.expected_proposer_for_round(0).unwrap();
     let mut machine =
         BftConsensusMachineV2::new(schedule.clone(), local_id, 100, TIMEOUTS).unwrap();
-    let proposal = plain_proposal(
-        &scope,
-        &set,
-        &schedule,
-        &keys,
-        1,
-        fixture_block(&scope, &set, &schedule, 1),
-    );
+    let proposal = marker_proposal(&schedule, &keys, 1, 1);
     let proposal_id = proposal.header.block_id.clone();
 
     machine
@@ -469,6 +445,44 @@ pub(super) fn fixture_vote(
         key,
     )
     .unwrap()
+}
+
+pub(super) fn marker_proposal(
+    schedule: &BftHeightProposerScheduleV2,
+    keys: &[(String, SigningKey)],
+    round: u64,
+    marker: u8,
+) -> BftProposalV2 {
+    let block = fixture_block(schedule.scope(), schedule.active_set(), schedule, marker);
+    plain_proposal(
+        schedule.scope(),
+        schedule.active_set(),
+        schedule,
+        keys,
+        round,
+        block,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn feed_remote_votes(
+    machine: &mut BftConsensusMachineV2,
+    schedule: &BftHeightProposerScheduleV2,
+    keys: &[(String, SigningKey)],
+    local_id: &str,
+    round: u64,
+    phase: BftVotePhaseV2,
+    value: BftVoteValueV2,
+    base_ms: i64,
+) -> Vec<BftConsensusActionV2> {
+    let mut out = Vec::new();
+    for (index, vote) in remote_votes(schedule, keys, local_id, round, phase, value)
+        .into_iter()
+        .enumerate()
+    {
+        out.extend(machine.receive_vote(vote, base_ms + index as i64).unwrap());
+    }
+    out
 }
 
 pub(super) fn remote_votes(

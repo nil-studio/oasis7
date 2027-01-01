@@ -26,7 +26,7 @@ fn cast_mixed_quorum_votes(
 
 #[test]
 fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
-    let (scope, keys, set, schedule) = machine_fixture("lock-boundary");
+    let (_, keys, set, schedule) = machine_fixture("lock-boundary");
     let local_id = schedule.expected_proposer_for_round(0).unwrap();
     let local_key = fixture_key(&keys, &local_id);
     let mut machine =
@@ -58,14 +58,7 @@ fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
     assert_eq!(machine.round(), 1);
 
     let round_one_now = machine.step_deadline_ms().unwrap() - TIMEOUTS.propose_ms as i64;
-    let proposal_a = plain_proposal(
-        &scope,
-        &set,
-        &schedule,
-        &keys,
-        1,
-        fixture_block(&scope, &set, &schedule, 10),
-    );
+    let proposal_a = marker_proposal(&schedule, &keys, 1, 10);
     let block_a_id = proposal_a.header.block_id.clone();
     let actions = machine
         .receive_proposal(proposal_a, true, round_one_now + 1)
@@ -77,7 +70,8 @@ fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
     machine
         .record_local_vote(local_prevote, round_one_now + 2)
         .unwrap();
-    for vote in remote_votes(
+    feed_remote_votes(
+        &mut machine,
         &schedule,
         &keys,
         &local_id,
@@ -86,9 +80,8 @@ fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
         BftVoteValueV2::Block {
             block_id: block_a_id.clone(),
         },
-    ) {
-        machine.receive_vote(vote, round_one_now + 3).unwrap();
-    }
+        round_one_now + 3,
+    );
     assert_eq!(machine.locked(), Some((block_a_id.as_str(), 1)));
 
     // Equality is safe: a validRound equal to the lock round permits a
@@ -127,16 +120,16 @@ fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
     )));
 
     // A quorum of nil precommits arms the phase timeout without committing A.
-    for vote in remote_votes(
+    feed_remote_votes(
+        &mut machine,
         &schedule,
         &keys,
         &local_id,
         1,
         BftVotePhaseV2::Precommit,
         BftVoteValueV2::Nil,
-    ) {
-        machine.receive_vote(vote, round_one_now + 4).unwrap();
-    }
+        round_one_now + 4,
+    );
     let deadline = machine.step_deadline_ms().unwrap();
     machine.on_timeout(deadline, &local_id).unwrap();
     assert_eq!(machine.round(), 2);
@@ -173,22 +166,19 @@ fn nil_prevotes_advance_to_nil_precommit_without_emitting_a_commit() {
             .is_empty()
     );
 
-    let mut precommit_intent = None;
-    for vote in remote_votes(
-        &schedule,
-        &keys,
-        &local_id,
-        0,
-        BftVotePhaseV2::Prevote,
-        BftVoteValueV2::Nil,
-    ) {
-        if let Some(intent) = extract_sign_vote_intent(
-            machine.receive_vote(vote, 202).unwrap(),
-            BftVotePhaseV2::Precommit,
-        ) {
-            precommit_intent = Some(intent);
-        }
-    }
+    let precommit_intent = extract_sign_vote_intent(
+        feed_remote_votes(
+            &mut machine,
+            &schedule,
+            &keys,
+            &local_id,
+            0,
+            BftVotePhaseV2::Prevote,
+            BftVoteValueV2::Nil,
+            202,
+        ),
+        BftVotePhaseV2::Precommit,
+    );
     let precommit_intent = precommit_intent.expect("nil prevote quorum requests nil precommit");
     assert_eq!(precommit_intent.value, BftVoteValueV2::Nil);
     let local_precommit = precommit_intent.sign(&set, local_key).unwrap();
@@ -252,7 +242,7 @@ fn future_round_advances_only_after_unique_power_exceeds_one_third() {
 
 #[test]
 fn quorum_of_any_prevote_value_arms_timeout_when_entering_prevote() {
-    let (scope, keys, set, schedule) = machine_fixture("any-vote-timeout");
+    let (_, keys, _, schedule) = machine_fixture("any-vote-timeout");
     let mut machine =
         BftConsensusMachineV2::new(schedule.clone(), "observer", 100, TIMEOUTS).unwrap();
     cast_mixed_quorum_votes(
@@ -266,14 +256,7 @@ fn quorum_of_any_prevote_value_arms_timeout_when_entering_prevote() {
     assert_eq!(machine.step(), BftStepV2::Propose);
     assert_eq!(machine.step_deadline_ms(), Some(200));
 
-    let proposal = plain_proposal(
-        &scope,
-        &set,
-        &schedule,
-        &keys,
-        0,
-        fixture_block(&scope, &set, &schedule, 21),
-    );
+    let proposal = marker_proposal(&schedule, &keys, 0, 21);
     machine.receive_proposal(proposal, true, 150).unwrap();
     assert_eq!(machine.step(), BftStepV2::Prevote);
     assert_eq!(machine.step_deadline_ms(), Some(250));
