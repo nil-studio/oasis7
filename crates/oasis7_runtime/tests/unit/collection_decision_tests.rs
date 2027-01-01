@@ -161,6 +161,21 @@ fn output(kind: &str, payload: serde_json::Value) -> ModuleOutput {
 }
 
 #[test]
+fn an_invalid_debit_cannot_be_skipped_to_read_or_deny_the_credit() {
+    let found = || Admission {
+        prefix: Prefix::Collector(true),
+        ..Admission::start(37, 0, -1)
+    };
+    let name = "data.collection.decision.v1";
+    let read = output(name, json!({"kind":"read_lease"}));
+    assert!(found().accept(&read).is_none());
+    let invalid = |amount: i64| output(name, json!({"kind":"invalid_amount","amount":amount}));
+    assert!(found().accept(&invalid(-1)).is_none());
+    let error = found().accept(&invalid(0)).unwrap().unwrap_err();
+    assert_eq!(error, Rejection::Amount(0));
+}
+
+#[test]
 fn malformed_or_unbound_outputs_cannot_advance_or_publish_one_stock() {
     let name = "data.collection.decision.v1";
     let start = || Admission::start(37, 2, 3);

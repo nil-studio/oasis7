@@ -184,18 +184,23 @@ impl SystemDecision for Admission {
         use AdmissionReply::*;
         let reply = payload(output, "data.collection.decision.v1")?;
         let denial = match (self.prefix, AdmissionReply::deserialize(reply).ok()?) {
-            (Prefix::Start, ReadCollector {})
-            | (Prefix::Collector(true), ReadLease {})
-            | (Prefix::Lease(false), ReadElectricity {}) => return Some(Ok(Next(self))),
+            (Prefix::Start, ReadCollector {}) | (Prefix::Lease(false), ReadElectricity {}) => {
+                return Some(Ok(Next(self)));
+            }
+            (Prefix::Collector(true), ReadLease {}) if self.cost > 0 && self.amount > 0 => {
+                return Some(Ok(Next(self)));
+            }
             (Prefix::Electricity(power), Collect {})
                 if self.cost > 0 && self.amount > 0 && power >= self.cost =>
             {
                 return Some(Ok(Next(self)));
             }
             (Prefix::Collector(false), AgentNotFound {}) => Rejection::Missing,
-            (Prefix::Collector(true), InvalidAmount { amount })
-                if amount <= 0 && (amount == self.cost || amount == self.amount) =>
-            {
+            (Prefix::Collector(true), InvalidAmount { amount }) => {
+                let first = if self.cost <= 0 { self.cost } else { self.amount };
+                if amount > 0 || amount != first {
+                    return None;
+                }
                 Rejection::Amount(amount)
             }
             (Prefix::Lease(true), PioneerLeaseEscrow {}) => Rejection::Escrow,
