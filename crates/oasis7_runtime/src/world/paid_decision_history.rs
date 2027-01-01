@@ -1,0 +1,132 @@
+//! Private comparison only. No production issuer, execution registration or
+//! fallback. A future issuer must supply the canonical cut and approved route
+//! independently of the historical selection and of the request being run.
+use super::release::Release;
+use super::*;
+use crate::world::governed_rule_plan_binding::GovernedRuleCut;
+use oasis7_wasm_abi::ModuleLimits;
+
+const VISITS: u64 = 64;
+const WIDTH: u64 = 256;
+
+#[derive(Clone, Copy, PartialEq)]
+struct Meter<'a> {
+    version: u32,
+    digest: [u8; 32],
+    limits: &'a ModuleLimits,
+    max_bytes: usize,
+    visits: u64,
+    bytes: u64,
+    depth: usize,
+    keys: usize,
+    key_bytes: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Selection<'a> {
+    cut: GovernedRuleCut<'a>,
+    chain: &'a str,
+    genesis: &'a str,
+    activation: [u8; 32],
+    effective: u64,
+    rolled_back: bool,
+    execution: [u8; 32],
+    post_fifo: bool,
+    stage: &'a str,
+    module: &'static str,
+    version: &'static str,
+    origin: &'static str,
+    instance: &'a str,
+    manifest: [u8; 32],
+    artifact: [u8; 32],
+    meter: Meter<'a>,
+}
+
+fn bounded(value: &str) -> bool {
+    (1..=WIDTH as usize).contains(&value.len()) && !value.trim().is_empty()
+}
+
+impl Selection<'_> {
+    fn bounded(&self) -> bool {
+        let scope = self.cut.scope;
+        [
+            scope.world_id,
+            scope.branch_id,
+            scope.profile_id,
+            self.chain,
+            self.genesis,
+            self.stage,
+            self.module,
+            self.version,
+            self.origin,
+            self.instance,
+        ]
+        .into_iter()
+        .all(bounded)
+    }
+}
+
+// Keep the approved signed identity separate. Release::verify compares it to
+// the actual manifest and signer on this frame after the selection matches.
+pub(in crate::world) struct Evidence<'a> {
+    approved: Selection<'a>,
+    selected: Selection<'a>,
+    release: Release<'a>,
+}
+
+impl<'a> Evidence<'a> {
+    pub(in crate::world) fn resolve<D: SystemDecision>(
+        self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+        stop: &AtomicBool,
+        base: &crate::World,
+    ) -> Result<(Admission<'a>, Release<'a>, CanonicalCborWorkV1), Failure> {
+        check(stop)?;
+        // Prepay both sets of bounded text scans and comparisons, including
+        // the additional fixed frame, route and release checks below.
+        let bytes = 2 * size_of::<Self>() + 2 * size_of::<ModuleLimits>();
+        ctx.charge_work(VISITS, bytes as u64 + 96 * WIDTH)?;
+        let route = self.approved;
+        let current = &base.chain_resource_manifest;
+        if !route.bounded()
+            || !self.selected.bounded()
+            || self.selected != route
+            || route.cut.scope.world_id != current.world_id
+            || route.chain != current.chain_id
+            || Some(route.genesis) != current.genesis_ref.as_deref()
+            || route.effective > route.cut.height
+            || route.rolled_back
+            || !route.post_fifo
+            || route.stage != "decision_v1"
+            || route.module != D::MODULE
+            || route.version != D::VERSION
+            || route.origin != D::ORIGIN
+            || route.instance != self.release.instance
+            || route.manifest != *self.release.manifest_hash
+        {
+            return Err(Failure::Invalid);
+        }
+        check(stop)?;
+        let meter = route.meter;
+        let admission = Admission {
+            module: route.module,
+            version: route.version,
+            origin: route.origin,
+            digest: route.artifact,
+            max_bytes: meter.max_bytes,
+            limits: meter.limits,
+        };
+        let work = CanonicalCborWorkV1 {
+            visits_remaining: meter.visits,
+            bytes_remaining: meter.bytes,
+            max_depth: meter.depth,
+            max_map_keys: meter.keys,
+            max_key_bytes: meter.key_bytes,
+        };
+        Ok((admission, self.release, work))
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/paid_decision_history_tests.rs"]
+pub(in crate::world) mod tests;
