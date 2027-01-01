@@ -21,6 +21,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/veteran_doctrine_and_corridor.rs",
     ),
     (
+        "industrial.research_closure",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/duo_rd_fast_track/settlement.rs",
+    ),
+    (
+        "industrial.blueprint_rights",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/duo_rd_fast_track/settlement.rs",
+    ),
+    (
+        "gameplay.outcome_bounty",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/peacetime_coordination_and_season.rs",
+    ),
+    (
         "agent.move_admission",
         "0.1.0",
         "agent_body",
@@ -913,6 +931,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "supply_orders",
         "crates/oasis7_world_state/src/pitstop_and_regional_recognition.rs",
+    ),
+    (
+        "logistics.corridor_activation",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/veteran_doctrine_and_corridor.rs",
+    ),
+    (
+        "industrial.duo_research",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/duo_rd_fast_track/lifecycle.rs",
+    ),
+    (
+        "gameplay.storm_mutual_aid",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/peacetime_coordination_and_season.rs",
     ),
     (
         "industrial.recipe_inputs",
