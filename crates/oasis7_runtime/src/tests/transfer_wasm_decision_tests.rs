@@ -46,6 +46,7 @@ fn builtin_transfer_wasm_matches_native_fifo() {
     builtin_transfer_fifo();
 }
 
+// tier_full(wasm_fixture): load the current built guest instead of the historical bytes.
 #[cfg(feature = "test_tier_full")]
 pub(crate) fn builtin_transfer_fifo() -> [Prefix; 2] {
     compare_fifo(bootstrapped_m1_transfer_rule_world(), None)

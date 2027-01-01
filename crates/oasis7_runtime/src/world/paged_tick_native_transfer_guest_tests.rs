@@ -76,7 +76,21 @@ fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
                 .unwrap_or_else(|_| panic!("private transfer prologue"));
             let mut drained = phase
                 .drain_native_fifo(&mut worker, MAX)
-                .unwrap_or_else(|_| panic!("private transfer FIFO"));
+                .unwrap_or_else(|failure| {
+                    use super::NativeBuildFifoFailure::*;
+                    use crate::world::capability_authorization_command_stage::{
+                        event_route::EventRouteFailure as E, rule_phase::RulePhaseFailure as R,
+                    };
+                    match failure {
+                        Control(err) => panic!("transfer FIFO control: {err:?}"),
+                        Rule(R::Fatal(err)) => panic!("transfer FIFO rule: {err:?}"),
+                        Rule(R::Vm(_)) => panic!("transfer FIFO rule VM"),
+                        Rule(R::Business(_)) => panic!("transfer FIFO rule business"),
+                        Event(E::Fatal(err)) => panic!("transfer FIFO event: {err:?}"),
+                        Event(E::Vm(_)) => panic!("transfer FIFO event VM"),
+                        Event(E::Business(_)) => panic!("transfer FIFO event business"),
+                    }
+                });
             let frame = &mut drained.frame;
             let stage = frame.commands.stage.as_ref().unwrap();
             assert_eq!(stage.private_event_count(), expected.len());
