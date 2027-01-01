@@ -64,6 +64,13 @@ impl Store {
             .cloned()
             .ok_or("operation absent".into())
     }
+    pub fn get_at_revision(&self, id: &str, expected_revision: u64) -> Result<Record, String> {
+        let record = self.get(id)?;
+        if record.revision != expected_revision {
+            return Err("operation CAS revision changed".into());
+        }
+        Ok(record)
+    }
     pub fn existing(&self, id: &str) -> Option<Record> {
         self.get(id).ok()
     }

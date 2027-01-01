@@ -7,7 +7,7 @@ use super::{
     ABSENT_API, LOCAL_NATIVE_PROFILE, LocalActionRecord, LocalInstance, PROFILE, PROMOTION_API,
     PackageOperationState, PackagePromotionReceiptV1, PackageRollbackReceiptV1,
     PackageStageReceiptV1, PackageUpgradeProgressV1, PackageUpgradeV1, ROLLBACK_API, STAGE_API,
-    action_id, is_digest,
+    action_id, build_progress, is_digest,
 };
 use serde::Serialize;
 use std::{
@@ -73,19 +73,13 @@ pub(crate) fn verified_runtime_artifact(
     stage: &PackageStageReceiptV1,
     promotion: &PackagePromotionReceiptV1,
 ) -> Result<LocalRuntimeArtifactV1, String> {
-    validate_progress(
-        &PackageUpgradeProgressV1 {
-            api_version: "oasis7.local-package-upgrade-progress/v1".into(),
-            profile: request.profile.clone(),
-            operation_id: operation_id.into(),
-            operation_request_digest: operation_request_digest.into(),
-            stage_receipt: Some(stage.clone()),
-            promotion_receipt: Some(promotion.clone()),
-            rollback_receipt: None,
-        },
+    validate_progress_fields(
         request,
         operation_id,
         operation_request_digest,
+        stage.clone(),
+        Some(promotion.clone()),
+        None,
     )?;
     let runtime_path = request
         .node_root
@@ -152,19 +146,13 @@ pub(crate) fn verified_rollback_runtime_artifact(
     operation_request_digest: &str,
     rollback: &PackageRollbackReceiptV1,
 ) -> Result<LocalRuntimeArtifactV1, String> {
-    validate_progress(
-        &PackageUpgradeProgressV1 {
-            api_version: "oasis7.local-package-upgrade-progress/v1".into(),
-            profile: request.profile.clone(),
-            operation_id: operation_id.into(),
-            operation_request_digest: operation_request_digest.into(),
-            stage_receipt: Some(rollback.stage.clone()),
-            promotion_receipt: Some(rollback.promotion.clone()),
-            rollback_receipt: Some(rollback.clone()),
-        },
+    validate_progress_fields(
         request,
         operation_id,
         operation_request_digest,
+        rollback.stage.clone(),
+        Some(rollback.promotion.clone()),
+        Some(rollback.clone()),
     )?;
     let current = request.node_root.join("current");
     let current_target = fs::read_link(&current).map_err(|error| error.to_string())?;
@@ -839,6 +827,29 @@ fn promotion_receipt_digest<T: Serialize>(value: &T) -> Result<String, String> {
             .or_insert(serde_json::Value::Null);
     }
     io::digest(&value)
+}
+
+pub(crate) fn validate_progress_fields(
+    request: &PackageUpgradeV1,
+    operation_id: &str,
+    operation_request_digest: &str,
+    stage_receipt: PackageStageReceiptV1,
+    promotion_receipt: Option<PackagePromotionReceiptV1>,
+    rollback_receipt: Option<PackageRollbackReceiptV1>,
+) -> Result<(), String> {
+    validate_progress(
+        &build_progress(
+            request,
+            operation_id,
+            operation_request_digest,
+            stage_receipt,
+            promotion_receipt,
+            rollback_receipt,
+        ),
+        request,
+        operation_id,
+        operation_request_digest,
+    )
 }
 
 #[cfg(test)]
