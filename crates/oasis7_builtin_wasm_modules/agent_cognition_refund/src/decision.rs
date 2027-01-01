@@ -12,7 +12,7 @@
 //! the exact reason and parent. On a miss validate the lease before Terms.
 //! Reason uses original UTF-8, with overlength input rejected by byte count
 //! before reading text. Validate a found parent before passing its fields.
-//! Compare against the original settlement key and recomputed digest.
+//! Check key, lease and parent handles before recomputing the digest.
 //!
 //! Feed every journal header in order. Count to two without stopping. Read
 //! the sole matching event by its captured position only after the full scan.
@@ -102,9 +102,13 @@ pub enum Input {
         linked: Option<u64>,
     },
     Origin {
-        expected: [u64; 4],
+        expected: [u64; 3],
         #[serde(deserialize_with = "Option::deserialize")]
-        actual: Option<[u64; 4]>,
+        actual: Option<[u64; 3]>,
+    },
+    Digest {
+        expected: u64,
+        actual: u64,
     },
     Header {
         lease: u64,
@@ -176,6 +180,7 @@ pub enum Decision {
     ValidateParent,
     RefundParentReceiptInvalid,
     ReadOrigin,
+    ReadSettlementDigest,
     RefundSettlementProvenanceInvalid,
     Scan {
         matches: u8,
@@ -280,7 +285,8 @@ pub fn decide(input: Input) -> Decision {
                 D::RefundParentReceiptInvalid
             }
         }
-        Origin { expected, actual } if actual == Some(expected) => D::Scan {
+        Origin { expected, actual } if actual == Some(expected) => D::ReadSettlementDigest,
+        Digest { expected, actual } if expected == actual => D::Scan {
             matches: 0,
             capture: false,
         },
@@ -306,7 +312,7 @@ pub fn decide(input: Input) -> Decision {
         {
             D::Next { total: 0 }
         }
-        Origin { .. } | Header { .. } | End { .. } | Evidence { .. } => {
+        Origin { .. } | Digest { .. } | Header { .. } | End { .. } | Evidence { .. } => {
             D::RefundSettlementProvenanceInvalid
         }
         Filter {
@@ -447,8 +453,18 @@ mod tests {
         assert_eq!(run(row.clone()), D::ReadOrigin);
         row["linked"] = Value::Null;
         assert_eq!(run(row), D::RefundParentReceiptInvalid);
-        let origin = json!({"kind":"origin","expected":[1,3,7,4],"actual":[1,3,7,5]});
-        assert_eq!(run(origin), D::RefundSettlementProvenanceInvalid);
+        let origin = |actual| {
+            decide(I::Origin {
+                expected: [1, 3, 7],
+                actual,
+            })
+        };
+        for row in [None, Some([2, 3, 7]), Some([1, 4, 7]), Some([1, 3, 8])] {
+            assert_eq!(origin(row), D::RefundSettlementProvenanceInvalid);
+        }
+        assert_eq!(origin(Some([1, 3, 7])), D::ReadSettlementDigest);
+        let mismatch = json!({"kind":"digest","expected":4,"actual":5});
+        assert_eq!(run(mismatch), D::RefundSettlementProvenanceInvalid);
     }
 
     #[test]
@@ -461,7 +477,8 @@ mod tests {
                 matches,
             })
         };
-        for (id, count, matches, capture) in [(1, 0, 1, true), (2, 1, 1, false), (1, 2, 2, false)] {
+        let cases = [(1, 0, 1, true), (2, 1, 1, false), (1, 2, 2, false)];
+        for (id, count, matches, capture) in cases {
             assert_eq!(row(id, count), D::Scan { matches, capture });
         }
         assert_eq!(decide(I::End { matches: 1 }), D::ReadEvent);
