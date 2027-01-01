@@ -296,3 +296,72 @@ where
     }
     Ok(reached)
 }
+
+pub fn check_local_vote_intent_slot<Phase: Ord + Copy, V, Val: PartialEq>(
+    validator_id: &str,
+    local_validator_id: &str,
+    slot: (u64, Phase),
+    current_round: u64,
+    local_votes: &BTreeMap<(u64, Phase), V>,
+    value: &Val,
+    vote_value: impl Fn(&V) -> &Val,
+) -> Result<bool, String> {
+    if validator_id != local_validator_id {
+        return Err("BFT vote intent validator is not the local signer".into());
+    }
+    if slot.0 != current_round {
+        return Err("BFT local signing intent must target the current round".into());
+    }
+    if let Some(existing) = local_votes.get(&slot) {
+        if vote_value(existing) != value {
+            return Err("BFT local signing slot already contains a different value".into());
+        }
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+pub fn record_local_vote_slot<Phase: Ord + Copy, V: Clone + PartialEq>(
+    local_validator_id: &str,
+    current_round: u64,
+    vote_validator_id: &str,
+    vote_round: u64,
+    slot: (u64, Phase),
+    local_votes: &mut BTreeMap<(u64, Phase), V>,
+    vote: &V,
+) -> Result<(), String> {
+    if vote_validator_id != local_validator_id || vote_round != current_round {
+        return Err("local BFT vote identity or round is not current".into());
+    }
+    if let Some(previous) = local_votes.get(&slot) {
+        if previous != vote {
+            return Err("BFT local signing slot conflicts with persisted vote".into());
+        }
+    } else {
+        local_votes.insert(slot, vote.clone());
+    }
+    Ok(())
+}
+
+pub fn validate_proposal_window_and_proposer(
+    proposal_height: u64,
+    current_height: u64,
+    proposal_round: u64,
+    current_round: u64,
+    max_tracked_rounds: u64,
+    proposer_id: &str,
+    expected_proposer: &str,
+) -> Result<(), String> {
+    if proposal_height != current_height {
+        return Err("BFT proposal height is not current".into());
+    }
+    if proposal_round > current_round
+        && proposal_round.saturating_sub(current_round) > max_tracked_rounds
+    {
+        return Err("BFT proposal round exceeds bounded window".into());
+    }
+    if expected_proposer != proposer_id {
+        return Err("BFT proposal does not come from deterministic proposer".into());
+    }
+    Ok(())
+}

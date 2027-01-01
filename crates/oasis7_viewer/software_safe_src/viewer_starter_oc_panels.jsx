@@ -63,7 +63,7 @@ export function StarterOcGuide(props) {
 }
 
 export function StarterOcOnboardingPanel(props) {
-  const { FeedbackCard, renderGameplayAction } = props;
+  const { renderGameplayAction } = props;
   const locale = () => props.locale;
   const gameplay = () => props.gameplay;
   const action = () => starterOcAction(gameplay());
@@ -235,6 +235,7 @@ export function StarterOcRequiredGate(props) {
   let previousFocus = null;
   let releaseFocusGuard = null;
   let primaryButtonRef;
+  let programmaticFocusInFlight = false;
   let scheduledAutoConfirmAttempt = -1;
   const timers = createScopedTimerRegistry();
   const clearFocusTimer = () => timers.clearNamed("focus");
@@ -279,7 +280,12 @@ export function StarterOcRequiredGate(props) {
         releaseFocusGuard = keepFocusInDialog(() => dialogRef);
       }
       timers.setNamedTimeout("focus", () => {
-        (primaryButtonRef || dialogRef)?.focus();
+        programmaticFocusInFlight = true;
+        try {
+          (primaryButtonRef || dialogRef)?.focus();
+        } finally {
+          programmaticFocusInFlight = false;
+        }
       }, 0);
     } else if (releaseFocusGuard) {
       releaseFocusGuard();
@@ -359,6 +365,8 @@ export function StarterOcRequiredGate(props) {
             class="auth-gate__dialog"
             onMouseEnter={() => { if (creditConfirmed()) setConfirmHold(true); }}
             onMouseLeave={() => setConfirmHold(false)}
+            onPointerDown={() => { if (creditConfirmed()) setConfirmHold(true); }}
+            onFocusIn={() => { if (!programmaticFocusInFlight && creditConfirmed()) setConfirmHold(true); }}
           >
             <div class="auth-gate__header">
               <div>
@@ -412,7 +420,12 @@ export function StarterOcRequiredGate(props) {
                       </div>
                     </div>
                   </div>
-                  <StarterOcGuide locale={locale()} />
+                  <details class="diagnostic" data-testid="starter-oc-guide-disclosure">
+                    <summary>
+                      {tr(locale(), "等待时先看：第一笔 OC 用途与下一步", "While syncing: starter OC purpose & next step")}
+                    </summary>
+                    <StarterOcGuide locale={locale()} />
+                  </details>
                   <Show when={submittedFeedback()}>
                     {(feedback) => (
                       <FeedbackCard
@@ -434,13 +447,13 @@ export function StarterOcRequiredGate(props) {
                 {(preview) => <FirstChatUnlockPreview preview={preview()} locale={locale()} tr={tr} />}
               </Show>
             </Show>
-            <Show when={!firstChatUnlockPreview()}><div class="feedback-detail">
-              {creditConfirmed()
-                ? tr(locale(), "OC 会作为第一次 Agent 对话的启动预算；用它向 Agent 发第一条指令，推动产线恢复。", "OC is the starter budget for the first LLM/Agent chat. Use it to send the first command and move production forward.")
-                : pendingCredit()
-                ? tr(locale(), "不用空等：系统会自动推进确认。若本地世界暂时没有回执，下面的按钮可以手动补一次确认。", "No need to idle: confirmation runs automatically. If the local world has not responded yet, the button below can retry one confirmation.")
-                : tr(locale(), "这是进入 Agent 聊天和早期玩法动作前必须完成的一步。领取后会进入入账确认。", "This step is required before Agent chat and early gameplay actions. Claiming it moves you to credit confirmation.")}
-            </div></Show>
+            <Show when={(!pendingCredit() || creditConfirmed()) && !firstChatUnlockPreview()}>
+              <div class="feedback-detail">
+                {creditConfirmed()
+                  ? tr(locale(), "OC 会作为第一次 Agent 对话的启动预算；用它向 Agent 发第一条指令，推动产线恢复。", "OC is the starter budget for the first Agent chat. Use it to send the first command and move production forward.")
+                  : tr(locale(), "这是进入 Agent 聊天和早期玩法动作前必须完成的一步。领取后会进入入账确认。", "This step is required before Agent chat and early gameplay actions. Claiming it moves you to credit confirmation.")}
+              </div>
+            </Show>
             <Show when={primaryAction() && gameplayActionDisabledReason(primaryAction(), gameplay(), locale())}>
               {(reason) => (
                 <div id={`starter-oc-gate-${gameplayActionBlockedReasonId(primaryAction())}`} class="feedback-detail" data-testid="starter-oc-gate-blocked-reason" role="status">

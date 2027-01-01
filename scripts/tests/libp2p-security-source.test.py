@@ -31,7 +31,7 @@ class NetworkSourceContract(unittest.TestCase):
         self.assertNotIn("libp2p-rendezvous", root["patch"][URL])
         self.assertNotIn("libp2p-swarm", root["patch"][URL])
         self.assertEqual(list(ROOT.glob("vendor-*")), [])
-        expected_vendor = {"actions-cache-explicit-context", "if-watch-3.2.2", "libp2p-quic-0.15.0", "snow-0.10.0"}
+        expected_vendor = {"actions-cache-explicit-context", "eventsource-stream-0.2.3", "if-watch-3.2.2", "libp2p-quic-0.15.0", "snow-0.10.0"}
         rustls = ROOT / "vendor/rustls-0.23.46"
         if rustls.is_dir():
             expected_vendor.add(rustls.name)
@@ -176,6 +176,35 @@ class NetworkSourceContract(unittest.TestCase):
         watchers = [p for p in packages if p["name"] == "if-watch"]
         self.assertEqual(len(watchers), 1)
         self.assertNotIn("source", watchers[0])
+
+    def test_eventsource_stream_patch_provenance_and_bom_fix(self):
+        vendor = ROOT / "vendor/eventsource-stream-0.2.3"
+        provenance = json.loads((vendor / "upstream-source-sha256.json").read_text())
+        patched = json.loads((vendor / "local-patch-sha256.json").read_text())
+        self.assertEqual(
+            provenance["crate_archive_sha256"],
+            "74fef4569247a5f429d9156b9d0a2599914385dd189c539334c625d8099d90ab",
+        )
+        self.assertEqual(set(patched), {"src/event_stream.rs"})
+        self.assertTrue(set(provenance["unchanged_files_sha256"]).isdisjoint(patched))
+        actual = {
+            str(p.relative_to(vendor)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in (vendor / "src").rglob("*.rs")
+        }
+        self.assertEqual(actual, provenance["unchanged_files_sha256"] | patched)
+        event_stream_rs = (vendor / "src/event_stream.rs").read_text(encoding="utf-8")
+        self.assertNotIn("&string[1..]", event_stream_rs)
+        self.assertIn("&string['\\u{feff}'.len_utf8()..]", event_stream_rs)
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        self.assertIn("vendor/eventsource-stream-0.2.3", root["workspace"]["exclude"])
+        self.assertEqual(
+            root["patch"]["crates-io"]["eventsource-stream"]["path"],
+            "vendor/eventsource-stream-0.2.3",
+        )
+        packages = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+        es_pkgs = [p for p in packages if p["name"] == "eventsource-stream"]
+        self.assertEqual(len(es_pkgs), 1)
+        self.assertNotIn("source", es_pkgs[0])
 
 
 if __name__ == "__main__":

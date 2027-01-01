@@ -22,14 +22,7 @@ fn equal_valid_round_authorizes_local_prevote_after_lock() {
     let actions = machine
         .receive_proposal(first_proposal, true, 1)
         .expect("validated round-zero proposal");
-    let first_prevote = actions
-        .into_iter()
-        .find_map(|action| match action {
-            BftConsensusActionV1::SignVote(intent) if intent.phase == BftVotePhaseV1::Prevote => {
-                Some(intent)
-            }
-            _ => None,
-        })
+    let first_prevote = find_vote_intent(actions, BftVotePhaseV1::Prevote)
         .expect("local round-zero prevote intent");
     machine
         .record_local_vote(
@@ -42,13 +35,13 @@ fn equal_valid_round_authorizes_local_prevote_after_lock() {
 
     let locked_id = locked_block.block_id().expect("locked block id");
     let mut precommit_intent = None;
-    for (index, key) in keys.iter().enumerate().skip(1) {
+    for index in 1..keys.len() {
         let actions = machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Prevote,
                     BftVoteValueV1::Block {
@@ -58,16 +51,8 @@ fn equal_valid_round_authorizes_local_prevote_after_lock() {
                 2 + index as i64,
             )
             .expect("round-zero prevote");
-        precommit_intent = precommit_intent.or_else(|| {
-            actions.into_iter().find_map(|action| match action {
-                BftConsensusActionV1::SignVote(intent)
-                    if intent.phase == BftVotePhaseV1::Precommit =>
-                {
-                    Some(intent)
-                }
-                _ => None,
-            })
-        });
+        precommit_intent =
+            precommit_intent.or_else(|| find_vote_intent(actions, BftVotePhaseV1::Precommit));
         if precommit_intent.is_some() {
             break;
         }
@@ -86,13 +71,13 @@ fn equal_valid_round_authorizes_local_prevote_after_lock() {
     // The fixture uses a hostile >1/3 equivocation: the same q validators
     // first lock A and then provide a separate q proof for B at validRound 0.
     // It tests signer/replay consistency, not safety under the BFT fault bound.
-    for (index, key) in keys.iter().enumerate().skip(1).take(quorum - 1) {
+    for index in 1..quorum {
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Precommit,
                     BftVoteValueV1::Nil,
@@ -122,15 +107,12 @@ fn equal_valid_round_authorizes_local_prevote_after_lock() {
     );
     let proof = BftValidRoundEvidenceV1 {
         proposal: proof_proposal.header,
-        prevotes: keys
-            .iter()
-            .enumerate()
-            .take(quorum)
-            .map(|(index, key)| {
-                vote(
+        prevotes: (0..quorum)
+            .map(|index| {
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Prevote,
                     BftVoteValueV1::Block {
@@ -152,15 +134,8 @@ fn equal_valid_round_authorizes_local_prevote_after_lock() {
     let actions = machine
         .receive_proposal(reproposal, true, deadline + 1)
         .expect("equal valid round permits replacing the locked value");
-    let local_prevote = actions
-        .into_iter()
-        .find_map(|action| match action {
-            BftConsensusActionV1::SignVote(intent) if intent.phase == BftVotePhaseV1::Prevote => {
-                Some(intent)
-            }
-            _ => None,
-        })
-        .expect("round-one local prevote intent");
+    let local_prevote =
+        find_vote_intent(actions, BftVotePhaseV1::Prevote).expect("round-one local prevote intent");
     assert_eq!(
         local_prevote.value,
         BftVoteValueV1::Block {
