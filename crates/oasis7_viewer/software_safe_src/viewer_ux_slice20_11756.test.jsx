@@ -46,7 +46,7 @@ describe("Round-7 Slice UX-20 (#11756): I25–I30 Chat, Backpressure, Advanced P
     vi.restoreAllMocks();
   });
 
-  it("I25: InteractionPanel disables Send Chat on empty draft, announces sync rejection via role=alert, marks aria-busy while in flight, and isolates feedback per agent", () => {
+  it("I25: InteractionPanel disables Send Chat on empty draft, preserves sync rejection across unrelated revision ticks, marks aria-busy while in flight, and clears/isolates feedback on agent switch", () => {
     const [rev, setRev] = createSignal(0);
     const bump = () => setRev((n) => n + 1);
 
@@ -69,7 +69,10 @@ describe("Round-7 Slice UX-20 (#11756): I25–I30 Chat, Backpressure, Advanced P
       player_gameplay: {},
     };
 
-    vi.spyOn(core, "selectedAgentId").mockImplementation(() => core.state.selectedId);
+    vi.spyOn(core, "selectedAgentId").mockImplementation(() => {
+      rev();
+      return core.state.selectedId;
+    });
     vi.spyOn(core, "isAgentVisibleToCurrentSession").mockReturnValue(true);
     vi.spyOn(core, "buildGameplaySummary").mockReturnValue({});
     vi.spyOn(core, "buildAuthSurfaceModel").mockReturnValue({
@@ -147,6 +150,11 @@ describe("Round-7 Slice UX-20 (#11756): I25–I30 Chat, Backpressure, Advanced P
     expect(view.getByTestId("interaction-chat-send-error")).toHaveTextContent("Chat rate limit active");
     expect(textarea).toHaveAttribute("aria-invalid", "true");
 
+    // Unrelated viewer state revision ticks keep the rejection alert and aria-invalid intact while agent-a stays selected
+    bump();
+    expect(view.getByTestId("interaction-chat-send-error")).toHaveTextContent("Chat rate limit active");
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+
     // In-flight state sets aria-busy="true" and announces Sending…
     inFlight = true;
     bump();
@@ -158,6 +166,7 @@ describe("Round-7 Slice UX-20 (#11756): I25–I30 Chat, Backpressure, Advanced P
     core.state.selectedId = "agent-b";
     bump();
     expect(view.queryByTestId("interaction-chat-send-error")).toBeNull();
+    expect(textarea).not.toHaveAttribute("aria-invalid");
     expect(view.container.textContent).not.toContain("alpha_timeout");
   });
 

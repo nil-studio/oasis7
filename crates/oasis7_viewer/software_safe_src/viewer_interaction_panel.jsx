@@ -364,9 +364,13 @@ export function InteractionPanel(props) {
   };
   const [draftRevision, setDraftRevision] = createSignal(0);
   const [localSendError, setLocalSendError] = createSignal("");
+  let previousAgentId;
   createEffect(() => {
-    agentId();
-    setLocalSendError("");
+    const currentAgentId = normalizedId(agentId());
+    if (previousAgentId !== undefined && currentAgentId !== previousAgentId) {
+      setLocalSendError("");
+    }
+    previousAgentId = currentAgentId;
   });
   const chatDraftMessage = () => {
     revision();
