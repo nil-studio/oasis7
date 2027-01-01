@@ -16,6 +16,8 @@ use std::io::Write;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+// tier_full(slow): 10-action out-of-process debug Cranelift raw worker transfer drain exceeds 60s pr-fast ceiling; in-process Wasm parity and direct-emit worker drain remain in pr-fast
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
     let start = Instant::now();

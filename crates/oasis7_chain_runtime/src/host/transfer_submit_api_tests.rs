@@ -186,12 +186,28 @@ fn seed_world_for_explorer_p1(temp_dir: &Path) {
     state
         .main_token_transfer_nonces
         .insert("player:alice".to_string(), 7);
+    let (p1_alice_pk, _) = transfer_test_signer(51);
+    let (p1_bob_pk, _) = transfer_test_signer(52);
+    let p1_alice_acct = main_token_account_id_from_node_public_key(p1_alice_pk.as_str());
+    let p1_bob_acct = main_token_account_id_from_node_public_key(p1_bob_pk.as_str());
+    state.main_token_balances.insert(
+        p1_alice_acct.clone(),
+        MainTokenAccountBalance {
+            account_id: p1_alice_acct.clone(),
+            liquid_balance: 1200,
+            vested_balance: 300,
+            restricted_starter_claim_balance: 125,
+        },
+    );
+    state
+        .main_token_transfer_nonces
+        .insert(p1_alice_acct.clone(), 7);
     state.economic_contracts.insert(
         "contract:alpha".to_string(),
         EconomicContractState {
             contract_id: "contract:alpha".to_string(),
-            creator_agent_id: "player:alice".to_string(),
-            counterparty_agent_id: "player:bob".to_string(),
+            creator_agent_id: p1_alice_acct,
+            counterparty_agent_id: p1_bob_acct,
             fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
             settlement_kind: ResourceKind::Electricity,
             settlement_amount: 88,

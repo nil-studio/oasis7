@@ -1,7 +1,14 @@
 //! Active-path governed `ActiveRuleBinding` cutover tests across `World`,
 //! `TickFrame`, and `Stage S1` live execution + WAL cold recovery (`#9175`).
 
-use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
 
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::GeoPos;
@@ -96,15 +103,14 @@ fn assert_missing_before_fifo(
 }
 
 struct CountingSandbox {
-    inner: WasmExecutor,
+    inner: Option<WasmExecutor>,
     rule_plan_calls: usize,
 }
 
 impl CountingSandbox {
     fn new() -> Self {
         Self {
-            inner: WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default())
-                .expect("wasm executor"),
+            inner: None,
             rule_plan_calls: 0,
         }
     }
@@ -115,8 +121,26 @@ impl ModuleSandbox for CountingSandbox {
         if request.module_id == RULE_FACTORY_WEAR_V1_MODULE_ID {
             self.rule_plan_calls += 1;
         }
-        self.inner.call(request)
+        self.inner
+            .get_or_insert_with(|| {
+                WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default())
+                    .expect("wasm executor")
+            })
+            .call(request)
     }
+}
+
+fn shared_hydrated_wear_distfs() -> &'static Path {
+    static DISTFS_ROOT: OnceLock<PathBuf> = OnceLock::new();
+    DISTFS_ROOT
+        .get_or_init(|| {
+            let dir = temp_distfs_dir("shared_cutover_distfs");
+            hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
+            let path = dir.to_path_buf();
+            std::mem::forget(dir);
+            path
+        })
+        .as_path()
 }
 
 struct TestStageS1Storage(Pages);
@@ -198,9 +222,8 @@ fn with_in_process_budget(test: impl FnOnce(&MemoryBudget)) {
 #[test]
 fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
     with_in_process_budget(|memory| {
-        let dir = temp_distfs_dir("ordinary_stage_admission");
-        hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
-        let fx = GovernedFactoryWearFixture::build_from_distfs(&World::new(), &dir, 8, 4, 1);
+        let dir = shared_hydrated_wear_distfs();
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&World::new(), dir, 8, 4, 1);
         let ActiveRuleBinding::GovernedPlan(plan) = fx.mint_binding_at(memory, 1, 1) else {
             panic!("expected governed activation");
         };
@@ -265,11 +288,10 @@ fn ordinary_group_keeps_completed_charges_but_withholds_unfunded_results() {
     use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage};
 
     with_in_process_budget(|memory| {
-        let dir = temp_distfs_dir("ordinary_stage_event_limit");
-        hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
+        let dir = shared_hydrated_wear_distfs();
         let mut base = build_cutover_base_world();
         base.state.time = 1;
-        let fx = GovernedFactoryWearFixture::build_from_distfs(&base, &dir, 8, 4, 1);
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&base, dir, 8, 4, 1);
         let ActiveRuleBinding::GovernedPlan(plan) = fx.mint_binding_at(memory, 2, 2) else {
             panic!("expected governed activation");
         };
@@ -351,11 +373,10 @@ fn resumed_stage_budget_keeps_paid_calls_bytes_and_live_peak() {
     use oasis7_wasm_orchestrator::{LogicalBudgetPort, LogicalUsage, PortError};
 
     with_in_process_budget(|memory| {
-        let dir = temp_distfs_dir("ordinary_stage_pause");
-        hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
+        let dir = shared_hydrated_wear_distfs();
         let mut base = build_cutover_base_world();
         base.state.time = 1;
-        let fx = GovernedFactoryWearFixture::build_from_distfs(&base, &dir, 8, 4, 1);
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&base, dir, 8, 4, 1);
         let ActiveRuleBinding::GovernedPlan(plan) = fx.mint_binding_at(memory, 2, 2) else {
             panic!("expected governed activation");
         };
@@ -483,10 +504,9 @@ mod paid_tail;
 #[test]
 fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_failing_closed() {
     with_installed_worker(|memory, worker_file| {
-        let distfs_dir = temp_distfs_dir("cutover_active_path");
-        hydrate_rule_factory_wear_v0_1_0_to_distfs(&distfs_dir).unwrap();
+        let distfs_dir = shared_hydrated_wear_distfs();
         let base_world = build_cutover_base_world();
-        let fx = GovernedFactoryWearFixture::build_from_distfs(&base_world, &distfs_dir, 8, 4, 1);
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&base_world, distfs_dir, 8, 4, 1);
 
         // 1. Unactivated "v0" world executes unchanged without ActiveRuleBinding.
         let mut native_world = base_world.clone();
@@ -646,15 +666,14 @@ fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_fai
 #[test]
 fn governed_cutover_executes_stage_s1_batch_and_recovers_from_wal_deterministically() {
     with_installed_worker(|_, worker_file| {
-        let distfs_dir = temp_distfs_dir("cutover_stage_s1");
-        hydrate_rule_factory_wear_v0_1_0_to_distfs(&distfs_dir).unwrap();
+        let distfs_dir = shared_hydrated_wear_distfs();
 
         let (mut base_s1, mut intent_req) = funded_smelter();
         base_s1.state.factories.insert(
             "factory-wear-s1".into(),
             mk_factory("factory-wear-s1", 800_000, 1, 2, 0),
         );
-        let fx = GovernedFactoryWearFixture::build_from_distfs(&base_s1, &distfs_dir, 8, 4, 2);
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&base_s1, distfs_dir, 8, 4, 2);
         let s1_world = fx.world_at(1).clone();
 
         intent_req.client_seq = 1;
@@ -662,10 +681,12 @@ fn governed_cutover_executes_stage_s1_batch_and_recovers_from_wal_deterministica
         intent_req.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
         let wire_bytes = intent_req.encode().unwrap();
 
+        static NEXT_S1_SEQ: AtomicU64 = AtomicU64::new(1);
         let dir = TempDirGuard(std::env::temp_dir().join(format!(
-            "o7-cutover-s1-{}-{}",
+            "o7-cutover-s1-{}-{}-{}",
             std::process::id(),
-            s1_world.state.time
+            s1_world.state.time,
+            NEXT_S1_SEQ.fetch_add(1, Ordering::Relaxed)
         )));
         std::fs::create_dir_all(&dir.0).unwrap();
         let lock = LocalFlockSequencer::acquire(&dir.0).unwrap();

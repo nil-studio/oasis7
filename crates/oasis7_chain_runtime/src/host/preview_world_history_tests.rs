@@ -1,7 +1,10 @@
 //! Real signed Node commits, hot-window compaction and isolated driver replay.
 use super::super::super::preview_world_history::{
-    PublicationBudget, ReplayBudget, create_scratch, reconstruct, rehydrate,
+    PublicationBudget, ReplayBudget, create_scratch, rehydrate,
 };
+// tier_full(io): 34-height live NodeRuntime compaction and scratch history reconstruction soak suite
+#[cfg(feature = "test_tier_full")]
+use super::super::super::preview_world_history::reconstruct;
 use super::*;
 
 fn preview_history_wait_budget() -> Duration {
@@ -31,6 +34,8 @@ fn publication_budget() -> PublicationBudget {
     }
 }
 
+// tier_full(io): 34-height live NodeRuntime compaction and scratch history reconstruction soak suite
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn preview_history_reconstructs_compacted_original_without_changing_source() {
     let directory = Directory::new();
@@ -622,6 +627,8 @@ fn preview_history_pin_namespace_symlinks_refuse_reads_and_publication() {
     }
 }
 
+// tier_full(io): helper for 34-height live preview history compaction soak suite
+#[cfg(feature = "test_tier_full")]
 fn source_business_bytes(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     fn visit(
         root: &Path,
@@ -654,6 +661,8 @@ fn source_business_bytes(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec
     visit(root, root, &mut bytes);
     bytes
 }
+// tier_full(io): CLI verification helper for 34-height live preview history compaction soak suite
+#[cfg(feature = "test_tier_full")]
 fn exercise_verify_cli(directory: &Directory, options: &Options, pin: &str, height: u64) {
     let mut args = vec![
         "--storage-profile".to_owned(),
