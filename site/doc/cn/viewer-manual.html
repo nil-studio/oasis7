@@ -28,6 +28,7 @@
       <nav class="nav" aria-label="主导航" data-menu data-section-nav>
         <a href="#quickstart">本地真实测试</a>
         <a href="#web-loop">Web 闭环</a>
+        <a href="#scope">能力边界</a>
         <a href="#troubleshooting">排查</a>
       </nav>
       <button class="menu-button" type="button" aria-label="切换菜单" data-menu-toggle>☰</button>
@@ -90,7 +91,9 @@
 python3 -m http.server 4174 --bind 127.0.0.1 --directory crates/oasis7_viewer/.viewer-test-dist</code></pre>
         <p>下方脚本默认 <code>release</code>；测试服务就绪后，才在采证终端设置 <code>export VIEWER_CAPTURE_MODE=visual-test</code>。不要用 <code>run-viewer-web.sh</code> 代替测试产物服务，也不要将 <code>.viewer-test-dist</code> 当 release 发布。<code>test_api=1</code> 只是测试构建的额外 opt-in，不会改变 release 构建、授予玩家权限或提供正式接入凭证。记录所选 profile、source/build 身份与 URL。</p>
         <p>使用并通过 <code>agent-browser 0.37.1</code> 的 <code>--version</code> 验证，先运行 <code>doctor --offline --quick --json</code>；每轮创建 worktree-scoped named session，必要时用 <code>session info/list --json</code> 记录诊断，并只关闭本轮自有 session。</p>
-        <pre><code>set -euo pipefail
+        <details class="doc-script-details" data-doc-script-disclosure>
+          <summary>展开 agent-browser 完整采证脚本与退出码约定（51 行）</summary>
+          <pre><code>set -euo pipefail
 VIEWER_CAPTURE_MODE="${VIEWER_CAPTURE_MODE:-release}"
 case "$VIEWER_CAPTURE_MODE" in
   release) VIEWER_CAPTURE_PORT=4173 ;;
@@ -141,11 +144,12 @@ if [[ "$VIEWER_CAPTURE_MODE" == "visual-test" ]]; then
 fi
 agent-browser --session "$AB_SESSION" console | tee "$VIEWER_EVIDENCE_DIR/console.log"
 agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-web.png"</code></pre>
-        <p>保留采样原失败码；采样成功但 close 失败则返回非零。当前目录的 close.log / cleanup.status 保存 cleanup blocker 诊断；close 非零不代表进程必然仍活着，只回收本轮 session。</p>
+          <p>保留采样原失败码；采样成功但 close 失败则返回非零。当前目录的 close.log / cleanup.status 保存 cleanup blocker 诊断；close 非零不代表进程必然仍活着，只回收本轮 session。</p>
+        </details>
         <p>最小采证标准：release/UI 页面可加载、<code>__AW_TEST__</code> 不存在，并保留可见连接状态或明确 blocker 的截图与 console。visual-test 另要求显式构建及 opt-in 后 API 可用、<code>getState().renderMode=viewer</code>（唯一可接受的运行态值；旧静态 alias URL 不会返回第二种模式）并保留 state。页面加载或测试 API 可用不证明 renderer-ready、真实输入或正式玩法通过。</p>
       </section>
 
-      <section class="section" data-reveal>
+      <section id="scope" class="section" data-reveal>
         <h2>当前能力边界</h2>
         <ul>
           <li>支持中英文切换、实时观察、formal gameplay summary、最小 prompt/chat 控制面。</li>
@@ -158,12 +162,21 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
       <section id="troubleshooting" class="section" data-reveal>
         <h2>常见问题排查</h2>
         <ul>
-        <li>页面空白：若走真实本地测试，先确认 <code>run-launcher-stack.sh</code> 输出了 <code>GAME_URL</code>；若走 Viewer/debug，确认 <code>run-viewer-web.sh</code> 已完成构建并监听端口。</li>
-          <li>连接失败：检查 Launcher 会话 是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
+          <li>页面空白：若走真实本地测试，先确认 <code>run-launcher-stack.sh</code> 输出了 <code>GAME_URL</code>；若走 Viewer/debug，确认 <code>run-viewer-web.sh</code> 已完成构建并监听端口。</li>
+          <li>连接失败：检查 Launcher 会话是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
           <li>无法进入正式玩法时检查模型提供方和授权配置。Launcher 需要可用的模型。</li>
           <li><code>agent-browser</code> 异常：先检查本地 CLI 与浏览器依赖。</li>
         </ul>
       </section>
     </main>
+
+    <footer class="footer">
+      <div class="footer-links">
+        <a href="index.html">返回文档中心</a>
+        <a href="project-overview.html">项目总览</a>
+        <a href="../../index.html">返回主站</a>
+      </div>
+      <p>© <span data-year></span> oasis7 docs · Viewer 使用手册静态镜像</p>
+    </footer>
   </body>
 </html>

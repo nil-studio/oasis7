@@ -37,8 +37,37 @@
   max-width: var(--container);
 }
 
+.docs-main .docs-hero h1 {
+  max-width: 24ch;
+  font-size: clamp(1.9rem, 3.6vw, 2.85rem);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
 .docs-hero .subtitle {
   max-width: 66ch;
+}
+
+.docs-main details {
+  margin: 0.85rem 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: rgba(8, 19, 29, 0.72);
+  padding: 0 0.95rem;
+}
+
+.docs-main details[open] {
+  padding-bottom: 0.85rem;
+}
+
+.docs-main details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.55rem 0;
+  cursor: pointer;
+  color: #d7f5ea;
+  font-weight: 700;
 }
 
 .docs-grid {
@@ -425,6 +454,21 @@
   padding: 0 1.25rem 2rem;
   color: #8ea8bb;
   font-size: 0.83rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1.1rem;
+  margin-bottom: 0.35rem;
+}
+
+.content-page .text-link,
+.footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 [data-reveal] {
