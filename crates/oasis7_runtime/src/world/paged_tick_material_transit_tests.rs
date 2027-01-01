@@ -619,3 +619,187 @@ pub(super) fn missing_post_event(source: &mut World, label: &str) {
         },
     );
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod corridor {
+    use super::super::super::build_factory::tests::with_live_owner_frame;
+    use super::*;
+    use crate::world::paged_actions::tests::Pages;
+
+    const UNSUPPORTED: &str = "phase4 wave2 corridor logistics evidence requires hot settlement";
+    const JOB: ActionId = 3;
+    type Cancel = Box<dyn FnMut() -> bool>;
+    type Frame<'a, 'b, 'c, 'd> = TickFrame<'a, 'b, 'c, 'd, Pages, Pages, Cancel>;
+
+    fn pending(ready_at: WorldTime) -> World {
+        let mut source = fixture();
+        source.state.pending_material_transits.insert(
+            JOB,
+            MaterialTransitJobState {
+                job_id: JOB,
+                requester_agent_id: OPERATOR.into(),
+                from_ledger: MaterialLedgerId::site("source"),
+                to_ledger: MaterialLedgerId::site("target"),
+                kind: "ore".into(),
+                amount: 5,
+                distance_km: 100,
+                loss_bps: 20,
+                priority: MaterialTransitPriority::Standard,
+                route_id: None,
+                path_id: None,
+                route_ids: vec![],
+                tariff_electricity_total: 0,
+                reroute_count: 0,
+                ready_at,
+            },
+        );
+        source
+    }
+
+    fn events(frame: &Frame<'_, '_, '_, '_>) -> usize {
+        frame
+            .commands
+            .stage
+            .as_ref()
+            .map_or(0, |stage| stage.private_event_count())
+    }
+
+    fn assert_clean(frame: &Frame<'_, '_, '_, '_>, before: usize) {
+        assert_eq!(events(frame), before);
+        assert!(frame.transit.direct_receipts.is_empty());
+        assert!(frame.transit.industry.settlements.is_empty());
+        assert!(frame.transit.pending.is_empty());
+        assert!(frame.transit.route_reservations.is_empty());
+    }
+
+    fn assert_discard_and_retry(
+        mut source: World,
+        reject: impl Fn(&mut Frame<'_, '_, '_, '_>) -> ActionId,
+    ) {
+        source
+            .enable_phase4_wave2_doctrine_corridor_and_merit()
+            .unwrap();
+        let root = source.current_state_root_hash().unwrap();
+        let journal = source.journal.events.clone();
+        let pending = source.state.pending_material_transits.clone();
+        let check = |world: &World| {
+            assert_eq!(world.current_state_root_hash().unwrap(), root);
+            assert_eq!(world.journal.events, journal);
+            assert_eq!(world.state.pending_material_transits, pending);
+        };
+        let run = |frame: &mut Frame<'_, '_, '_, '_>| {
+            let id = reject(frame);
+            frame.control.with_io(|tx, _, _, ctx| {
+                assert!(ctx.is_poisoned());
+                assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+            });
+            assert!(frame.prefix_state_root(8 << 20).is_err());
+            id
+        };
+        let (owner, first) = with_frame_owner(source, || false, |frame, _| run(frame));
+        check(&owner.state().world);
+        let roots = owner.roots().clone();
+        // Drop the failed private frame, then use the same indexed owner and mode.
+        let (owner, second) = with_live_owner_frame(owner, || false, |frame, _| run(frame));
+        assert_eq!(second, first);
+        assert_eq!(owner.roots(), &roots);
+        check(&owner.state().world);
+    }
+
+    fn direct(frame: &mut Frame<'_, '_, '_, '_>, active: bool) -> ActionId {
+        let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+        let id = front.original.id;
+        let cancelled = AtomicBool::new(false);
+        let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+        let treasury = frame.base.state.resources.clone();
+        let settled = frame
+            .run_and_settle_front_rule(
+                &front,
+                TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                },
+                &mut worker(&cancelled),
+                &[],
+                MAX,
+            )
+            .unwrap_or_else(|_| panic!("direct transfer Rule admission"));
+        let before = events(frame);
+        let result = frame.publish_material_transfer(&front, settled, MAX);
+        if active {
+            let Err(PagedActionError::Unsupported(reason)) = result else {
+                panic!("expected direct corridor refusal");
+            };
+            assert_eq!(reason, UNSUPPORTED);
+            assert_clean(frame, before);
+        } else {
+            assert!(result.unwrap().is_some());
+            assert!(frame.transit.direct_receipts.contains_key(&id));
+            assert!(events(frame) > before);
+            assert!(frame.prefix_state_root(8 << 20).is_ok());
+        }
+        id
+    }
+
+    #[test]
+    fn corridor_direct_transfer_rejects_before_publication_on_each_attempt() {
+        let mut source = fixture();
+        let target = MaterialLedgerId::site("target");
+        source.submit_action(transfer(target, 0, None, false));
+        with_frame(source.clone(), || false, |frame, _| direct(frame, false));
+        assert_discard_and_retry(source, |frame| direct(frame, true));
+    }
+
+    #[test]
+    fn corridor_due_transit_rejects_before_settlement_on_each_attempt() {
+        let cancelled = AtomicBool::new(false);
+        let source = pending(1);
+        with_frame(
+            source.clone(),
+            || false,
+            |frame, _| {
+                let before = events(frame);
+                let result = frame.run_due_material_transits(&mut worker(&cancelled), MAX);
+                assert!(matches!(result, Ok(1)));
+                assert!(frame.transit.industry.settlements.contains_key(&JOB));
+                assert_eq!(events(frame), before + 1);
+                assert!(frame.prefix_state_root(8 << 20).is_ok());
+            },
+        );
+        assert_discard_and_retry(source, |frame| {
+            let before = events(frame);
+            let result = frame.run_due_material_transits(&mut worker(&cancelled), MAX);
+            let Err(EventRouteFailure::Fatal(error)) = result else {
+                panic!("expected fatal corridor refusal");
+            };
+            assert!(matches!(error, PagedActionError::Unsupported(UNSUPPORTED)));
+            assert_clean(frame, before);
+            frame.base.state.pending_material_transits[&JOB].job_id
+        });
+    }
+
+    #[test]
+    fn corridor_future_transit_skips_settlement_without_poisoning() {
+        let mut source = pending(2);
+        source
+            .enable_phase4_wave2_doctrine_corridor_and_merit()
+            .unwrap();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                assert_eq!(frame.clock.time(), 1);
+                let before = events(frame);
+                let root = frame.prefix_state_root(8 << 20).unwrap();
+                let cancelled = AtomicBool::new(false);
+                let result = frame.run_due_material_transits(&mut worker(&cancelled), MAX);
+                assert!(matches!(result, Ok(0)));
+                assert_clean(frame, before);
+                assert_eq!(&*frame.prefix_state_root(8 << 20).unwrap(), &*root);
+            },
+        );
+    }
+}
