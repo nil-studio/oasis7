@@ -411,6 +411,24 @@ impl ParticipantEntry {
                 500..=599 => "upstream_unavailable",
                 _ => "participant_read_http_status",
             };
+            if status == 403
+                && matches!(
+                    path,
+                    PARTICIPANT_OWNER_VIEW_PATH | SUBMIT_PATH | LOOKUP_PATH
+                )
+            {
+                let mut error = Vec::new();
+                response
+                    .take(4097)
+                    .read_to_end(&mut error)
+                    .map_err(|_| failure("participant_read_response_read"))?;
+                if error.len() <= 4096
+                    && let Ok(value) = parse_request::<Value>(&error)
+                    && value["error"].as_str() == Some("participant_owner_mismatch")
+                {
+                    return Err(reject("participant_owner_mismatch"));
+                }
+            }
             if path == PARTICIPANT_OWNER_VIEW_PATH {
                 return Err(failure(status_code));
             }
