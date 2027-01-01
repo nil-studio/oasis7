@@ -59,10 +59,10 @@ fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
             let route = FactoryDepreciationRoute::WithModules(&mut worker);
             let phase = TickFrame::begin_before_fifo(&owner, &control, route, MAX)
                 .unwrap_or_else(|_| panic!("private transfer prologue"));
-            let drained = phase
+            let mut drained = phase
                 .drain_native_fifo(&mut worker, MAX)
                 .unwrap_or_else(|_| panic!("private transfer FIFO"));
-            let frame = &drained.frame;
+            let frame = &mut drained.frame;
             let stage = frame.commands.stage.as_ref().unwrap();
             assert_eq!(stage.private_event_count(), expected.len());
             for (index, event) in expected.iter().enumerate() {
