@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 import {
  readFirstSessionSmelterFocusSource,
  resolveFirstSessionSmelterFocusModel,
@@ -8,6 +8,8 @@ import { ensureModelConnectionStyles } from "./model_connection_styles.js";
 
 export function FirstSessionSmelterFocusCard(props) {
  ensureModelConnectionStyles();
+ const uid = createUniqueId();
+ const consentHintId = `smelter-focus-consent-hint-${uid}`;
  const [nextConsent, setNextConsent] = createSignal(false);
  const [stoppedHere, setStoppedHere] = createSignal(false);
  const rawLocale = () => (typeof props.locale === "function" ? props.locale() : props.locale || "en");
@@ -16,6 +18,7 @@ export function FirstSessionSmelterFocusCard(props) {
  const activeSource = () => (typeof props.source === "function"
   ? props.source()
   : (props.source ?? readFirstSessionSmelterFocusSource()));
+ const isBusy = () => Boolean(activeSource()?.busy);
  const moduleEntity = () => (typeof props.module === "function" ? props.module() : props.module);
  const projectedProfile = () => (typeof props.projectedProfile === "function" ? props.projectedProfile() : props.projectedProfile);
  const model = () => resolveFirstSessionSmelterFocusModel({
@@ -357,22 +360,30 @@ export function FirstSessionSmelterFocusCard(props) {
       </p>
      </Show>
 
+     <Show when={isBusy()}>
+      <div class="feedback-detail" role="status" data-testid="smelter-focus-busy-status">
+       {tr("正在等待世界核对结果…", "Waiting for world response…")}
+      </div>
+     </Show>
+
      <Show when={info().continuation.canConfirmNextQuote}>
       <div class="stack" data-testid="smelter-focus-next-confirm-box">
        <label class="smelter-delegation-focus__check">
         <input
          type="checkbox"
          checked={nextConsent()}
-         disabled={Boolean(activeSource()?.busy)}
+         disabled={isBusy()}
          onChange={(event) => setNextConsent(event.currentTarget.checked)}
         />
-        <span>{tr("确认下一批投入与电力上限，由我手动提交（不调用模型）", "Confirm next-batch input & power limits and submit directly (no model call)")}</span>
+        <span id={consentHintId}>{tr("确认下一批投入与电力上限，由我手动提交（不调用模型）", "Confirm next-batch input & power limits and submit directly (no model call)")}</span>
        </label>
        <div class="smelter-delegation-focus__actions">
         <button
          type="button"
          data-testid="smelter-focus-submit-next-batch"
-         disabled={!nextConsent() || Boolean(activeSource()?.busy)}
+         aria-busy={isBusy() ? "true" : undefined}
+         aria-describedby={!nextConsent() ? consentHintId : undefined}
+         disabled={!nextConsent() || isBusy()}
          onClick={() => {
           setStoppedHere(false);
           setNextConsent(false);
@@ -384,7 +395,8 @@ export function FirstSessionSmelterFocusCard(props) {
         <button
          type="button"
          data-testid="smelter-focus-stop-from-quote"
-         disabled={Boolean(activeSource()?.busy)}
+         aria-busy={isBusy() ? "true" : undefined}
+         disabled={isBusy()}
          onClick={() => {
           setNextConsent(false);
           setStoppedHere(true);
@@ -402,7 +414,8 @@ export function FirstSessionSmelterFocusCard(props) {
        <button
         type="button"
         data-testid="smelter-focus-readonly-refresh"
-        disabled={Boolean(activeSource()?.busy) || !activeSource()?.canRefreshReadOnly}
+        aria-busy={isBusy() ? "true" : undefined}
+        disabled={isBusy() || !activeSource()?.canRefreshReadOnly}
         onClick={() => activeSource()?.refreshReadOnly?.()}
        >
         {tr("只读回读原请求与结果", "Read back original request and result")}
@@ -413,7 +426,8 @@ export function FirstSessionSmelterFocusCard(props) {
        <button
         type="button"
         data-testid="smelter-focus-end-check"
-        disabled={Boolean(activeSource()?.busy)}
+        aria-busy={isBusy() ? "true" : undefined}
+        disabled={isBusy()}
         onClick={() => activeSource()?.endConditionCheck?.(info().conditionCheck)}
        >
         {tr("结束这次条件核对", "End this condition check")}
@@ -424,7 +438,8 @@ export function FirstSessionSmelterFocusCard(props) {
        <button
         type="button"
         data-testid="smelter-focus-request-next-quote"
-        disabled={Boolean(activeSource()?.busy)}
+        aria-busy={isBusy() ? "true" : undefined}
+        disabled={isBusy()}
         onClick={() => {
          setStoppedHere(false);
          activeSource()?.requestNextBatchQuote?.();

@@ -10,7 +10,12 @@ export function AgentActivitySurface(props) {
   const locale = () => props.locale || "en";
   const model = () => describeAgentActivity(props.activity, locale());
   return (
-    <div class="agent-activity" data-agent-activity-state={model().kind}>
+    <div
+      class="agent-activity"
+      role="status"
+      aria-live="polite"
+      data-agent-activity-state={model().kind}
+    >
       <div class="agent-activity__heading metric__label">{activityCopy(locale(), "currentActivity")}</div>
       <div class="agent-activity__state">{model().label}</div>
       <Show when={model().kind === "blocked" && model().operation}>
@@ -19,7 +24,7 @@ export function AgentActivitySurface(props) {
           <span>{model().operation}</span>
         </div>
       </Show>
-      <Show when={model().kind !== "unavailable" && model().kind !== "idle" && model().kind !== "unavailable" && model().targetLabel}>
+      <Show when={model().kind !== "unavailable" && model().kind !== "idle" && model().targetLabel}>
         <div class="agent-activity__field">
           <span class="metric__label">{activityCopy(locale(), "target")}</span>
           <span>{model().targetLabel}</span>
