@@ -6,7 +6,7 @@
 ## 1. Executive Summary
 
 - **Authority:** 本三件套是主链 Token signed transaction metadata envelope 的稳定专业权威；它吸收已删除的 dated ideal-transaction source triad，并承接其 `PRD-P2P-ITX-001/002/003` 追溯身份。
-- **Current contract:** `TransferMainToken` 的 Phase 1 已实现范围限于 signed metadata / API 合同，不代表所有 UI 展示义务均已验收。真实 fee debit、sponsor、fee payer 与 priority fee 仍不属于当前实现，不能据此作 mainnet-grade economics、钱包/keystore 或公开交易执行宣称。
+- **Current contract:** `TransferMainToken` 已完成 signed metadata / API 合同及 `#11200` 真实协议手续费扣除（`required_fee = tx_base_fee + priority_tip <= max_fee`，`tx_base_fee` 按 `gas_base_fee_burn_bps` 销毁、余数与 `priority_tip` 入 `gas_fee_treasury`）、新账户最小存活存款（`min_account_existential_deposit = 10_000_000` 原子单位 = `0.01 OC`）与零余额普通账户稀疏裁剪、以及进程内 `Arc<PreflightWorldView>` 零磁盘反序列化 RPC 预检快照缓存，不代表所有客户端 UI 展示义务均已验收。独立 `fee_payer`、`sponsor`、动态基础费调节与 mempool 竞价排序仍不属于当前实现，不能据此作外部钱包/keystore 或完整公网经济宣称。
 - **Success criteria:** runtime、node-local re-verification、submit、explorer、launcher 与 transfer auth helper 对同一字段集合和签名 payload 一致；客户端只从 live runtime chain status 获取 chain/network identity。
 
 ## 2. User Experience & Functionality
@@ -18,10 +18,11 @@
 | `tx_version` / `tx_type` | implemented | 全量采用 `octransferauth:v2:` 规范签名信封（`octransferauth:v1:` 已退役）；携带 v2 context 字段时强制 `2` / `asset_transfer`。 |
 | `valid_until_unix_ms` | implemented | 携带时非正或相对已提交区块确定性时间戳（`committed_tick_unix_ms` / `committed_at_unix_ms > valid_until_unix_ms`）已过期即 reject；状态机执行不读取本地物理墙钟。 |
 | `asset_id` / `memo` / `application_payload_hash` | implemented | 均为 signed/displayed metadata；主链 Token 当前 asset 为 `main_token`。 |
-| `max_fee` / `fee_asset_id` | implemented metadata-only | 报价槽位，`max_fee=0` 或缺 fee asset 即 reject；不扣费、不结算。 |
+| `max_fee` / `priority_tip` / `fee_asset_id` | implemented (`#11200`) | 真实链上协议手续费字段（均纳入 `octransferauth:v2:` 签名绑定）：硬化配置下 `tx_base_fee = 1_000_000`（`0.001 OC`），强制 `required_fee = tx_base_fee + priority_tip <= max_fee` 且发送方 `liquid_balance >= amount + required_fee`（否则原子拒绝）；`F_burn = floor(tx_base_fee * gas_base_fee_burn_bps / 10000)` 直接销毁（`total_supply -= F_burn`, `total_burned += F_burn`），`F_treasury = required_fee - F_burn` 贷记 `gas_fee_treasury`，`circulating_supply -= required_fee`。 |
+| `min_account_existential_deposit` | implemented (`#11200`) | 硬化默认 `10_000_000`（`0.01 OC`）：向不存在（或已裁剪）的接收方创建新账户要求交易后总余额 `>= min_account_existential_deposit`（粉尘建户请求在 RPC 预检与状态机双层拒绝且零新键落树，已存活账户小额入账不受影响）；普通 `oc:pk:<64-lowercase-hex>` 账户总余额归零且无活跃受限授权/认领押金/未解锁创世桶时自动从 `main_token_balances` 裁剪，同时保留 `main_token_transfer_nonces`。 |
 | `client_request_id` | implemented metadata-only | signed audit/idempotency metadata，不承诺 consensus-level dedupe。 |
 
-All implemented fields are included in `TransferMainToken` signing payload and in node-local signature rebuild/reverification. Explorer p0/p1 and launcher surface the submitted metadata; fee quote display must remain explicitly metadata-only.
+All implemented fields (including `max_fee` and optional `priority_tip`) are included in `TransferMainToken` signing payload and in node-local signature rebuild/reverification. HTTP preflight (`transfer_submit_api.rs` and `agent_claim_api.rs`) reads from the commit-refreshed in-memory `Arc<PreflightWorldView>` cache (`0` per-request disk snapshot deserializations on the hot path). Explorer p0/p1 and launcher surface the submitted metadata, while `DomainEvent::{MainTokenTransferred, MainTokenTreasuryFunded, MainTokenVestingClaimed}` record exact `fee_paid`, `fee_burned`, and `fee_treasury` settlement amounts.
 
 This remains a display obligation: JSON metadata tests do not verify native/wasm UI labels, Chinese/English quote wording, or actual rendering; those surfaces require their own evidence and are not included in the completed scope.
 
@@ -31,7 +32,7 @@ This remains a display obligation: JSON metadata tests do not verify native/wasm
 {
   "from_account_id": "oc:pk:<public_key_hex>",
   "to_account_id": "oc:pk:<recipient_public_key_hex>",
-  "amount": 42,
+  "amount": "20000000",
   "nonce": 7,
   "public_key": "<public_key_hex>",
   "signature": "<signature_hex>",
@@ -43,7 +44,8 @@ This remains a display obligation: JSON metadata tests do not verify native/wasm
   "asset_id": "main_token",
   "memo": "optional note",
   "application_payload_hash": "blake3:<hex>",
-  "max_fee": 10,
+  "max_fee": "1500000",
+  "priority_tip": "250000",
   "fee_asset_id": "main_token",
   "client_request_id": "client-generated-id"
 }
@@ -59,7 +61,7 @@ This remains a display obligation: JSON metadata tests do not verify native/wasm
 
 ### Explicit non-goals and future gate
 
-`fee_payer`, `sponsor`, `priority_fee`, real fee debit, fee-market, mempool priority, multi-party authorization, sponsor allowance/revocation, treasury/burn settlement, explorer fee events and consensus dedupe are **not** current features. A Phase 2+ fee/auth execution authority must define authorization, affordability, debit/settlement, abuse controls, audit events, priority policy and replay semantics before any of them may be implemented or claimed.
+`fee_payer`, `sponsor`, dynamic EIP-1559 congestion base-fee adjustment, mempool priority-tip ordering, multi-party sponsor allowance/revocation, and consensus-level `client_request_id` dedupe are **not** current features (fixed protocol-configured `tx_base_fee` + optional signed `priority_tip` ledger deduction and burn/`gas_fee_treasury` settlement landed in `#11200`). A separate sponsor/fee-market authority must define third-party payer authorization, sponsor allowance/revocation, dynamic base-fee feedback, and mempool ordering semantics before any of those extensions may be implemented or claimed.
 
 ### Integration and verification
 

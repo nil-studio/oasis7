@@ -28,7 +28,7 @@ Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-1bd30efb-22b7-40
 ## 4. 约束与边界
 - 总量与分配比例必须可追溯、可审计。
 - 分配执行不得绕过治理与密码学鉴权约束：策略更新要求 `GovernanceAuthorizationV1` 证明及已批准或已应用 proposal；控制器多签货币动作强制绑定 `(chain_id, controller_nonce > 0)`；纪元增发与费用结算仅可经协议内生钩子执行。
-- distribution 会改变 recipient liquid balance 与 circulating supply，但不改变 total supply；反向 `FundMainTokenTreasury` 扣减出资方 `liquid_balance` 与 `circulating_supply` 并贷记受控运行时金库桶，同样保持 `total_supply` 守恒。
+- distribution 会改变 recipient liquid balance 与 circulating supply，但不改变 total supply；反向 `FundMainTokenTreasury` 扣减出资方 `liquid_balance` 与 `circulating_supply` 并贷记受控运行时金库桶，且与 `TransferMainToken`、`ClaimMainTokenVesting` 统一执行 `#11200` 真实手续费结算（`tx_base_fee` 按 `gas_base_fee_burn_bps` 销毁扣减 `total_supply`、余数及 `priority_tip` 入 `gas_fee_treasury`）、新账户最小存活存款（`min_account_existential_deposit = 10_000_000`）校验与零余额普通 `oc:pk:<hex>` 账户稀疏裁剪（保留 `main_token_transfer_nonces`）。
 - 全链资产账户主键统一收口为 `oc:pk:<64-lowercase-hex>`（用户）与 `protocol:<id>` / `msig.<id>`（系统/多签），零 `agent_id` 余额孤岛与零双读兜底；`ClaimAgent` / `ReleaseAgentClaim` 强制绑定 `owner_account_id` 及 Ed25519 所有者签名（`ocagentclaimauth:v1:` / `ocagentclaimreleaseauth:v1:`，`mtctrl:<owner_account_id>` 独立单调防重放水位），不扩展为外部钱包/跨链协议，也不改变经济参数。
 
 ## 5. 设计演进计划

@@ -136,11 +136,11 @@ DomainEvent::NodePointsSettlementApplied {
   - `effective_rate = clamp(base + gain * (target - actual) / 10000, min, max)`；
   - `issued = floor(circulating_supply * rate / epochs_per_year / 10000)`；
   - 分配到 `staking/node_service/ecosystem/security`（余数归并到 `security_reserve`）。
-- 费用结算（协议内生执行）：
-  - 外部共识准入与 runtime `evaluate_monetary` 均拒绝外部直接提交 `Action::SettleMainTokenFee`，统一收口至协议内生原语 `World::apply_endogenous_main_token_fee_settlement`；
-  - 按 `fee_kind` 的 burn bps 计算 `burn_amount`；
-  - 剩余进入对应 treasury bucket；
-  - 同步更新 `total_supply/circulating_supply/total_burned`。
+- 真实用户交易手续费、最小存活存款与费用结算（`#11200` + 协议内生执行）：
+  - 硬化主网配置（`production_hardened_main_token_config()`）默认激活 `tx_base_fee = 1_000_000`（`0.001 OC`）与 `min_account_existential_deposit = 10_000_000`（`0.01 OC`），并同步纳入增量世界状态 `MainTokenConfigColumnV1::{TxBaseFee, MinAccountExistentialDeposit}`（`66` cells）及两 epoch 治理延迟调参；
+  - `TransferMainToken`、`FundMainTokenTreasury`、`ClaimMainTokenVesting` 强制校验 `required_fee = tx_base_fee + priority_tip <= max_fee` 与可用余额充足（`ClaimAgent` 额外支持可选签名绑定 `max_fee >= activation_fee_amount` 上限保护）；单笔交易内生结算销毁 `F_burn = floor(tx_base_fee * gas_base_fee_burn_bps / 10000)`（`total_supply -= F_burn`, `total_burned += F_burn`），其余 `F_treasury = required_fee - F_burn`（含全部 `priority_tip`）贷记 `gas_fee_treasury`，并同步扣减 `circulating_supply -= required_fee`；
+  - 新建（或裁剪后重开）接收方账户要求交易后总余额 `>= min_account_existential_deposit`（粉尘建户交易零新键原子拒绝）；普通用户 `oc:pk:<64-lowercase-hex>` 账户总余额归零且无活跃受限授权、认领押金或未领完创世桶时自动从 `main_token_balances` 稀疏移除，同时永久保留 `main_token_transfer_nonces` 防重放水位；
+  - 外部共识准入与 runtime `evaluate_monetary` 均拒绝外部直接提交 `Action::SettleMainTokenFee`，独立模块/罚没费用结算统一收口至协议内生原语 `World::apply_endogenous_main_token_fee_settlement`，按 `fee_kind` 的 burn bps 同步更新 `total_supply/circulating_supply/total_burned` 与对应 treasury bucket。
 - 治理更新：
   - `UpdateMainTokenPolicy` 在节点共识准入（`ConsensusGovernanceIngressPolicy` `governance_required`）与 runtime `action_authorization_gate` 双重强制验证绑定 `(proposal_id, next)` 的 `GovernanceAuthorizationV1` 密码学证明，并走参数边界校验；
   - <a id="tam-policy-delay"></a>固定延迟 `2` 个 epoch 生效（`MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS = 2`）；

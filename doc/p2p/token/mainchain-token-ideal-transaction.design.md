@@ -19,7 +19,9 @@ This stable design absorbs the dated 2026-06-08 ideal-transaction design. Its pu
 | Context | All `TransferMainToken` proofs sign `octransferauth:v2:`; `tx_version=2` and `tx_type=asset_transfer` are required whenever v2 context fields are present. |
 | Expiry | `valid_until_unix_ms` is signed; non-positive values or requests expired relative to deterministic committed block timestamp (`committed_at_unix_ms > valid_until_unix_ms`) are rejected without consulting wall-clock time in runtime state-machine evaluation. |
 | Asset/application | `asset_id`, `memo`, and `application_payload_hash` are signed and displayable. |
-| Quote | `max_fee` is non-zero when present and requires `fee_asset_id`; both are metadata only, with no debit. |
+| Protocol gas fee & priority tip (`#11200`) | `max_fee` and optional `priority_tip` are signed on `TransferMainToken`, `FundMainTokenTreasury`, and `ClaimMainTokenVesting` (plus `max_fee >= activation_fee_amount` cap on `ClaimAgent`). Hardened config sets `tx_base_fee = 1_000_000` (`0.001 OC`), enforces `required_fee = tx_base_fee + priority_tip <= max_fee` and `liquid_balance >= amount + required_fee`, burns `floor(tx_base_fee * gas_base_fee_burn_bps / 10000)` (`total_supply`↓, `total_burned`↑), routes the remainder + `priority_tip` to `gas_fee_treasury`, and decrements `circulating_supply` by `required_fee`. |
+| Existential deposit & pruning (`#11200`) | Hardened config sets `min_account_existential_deposit = 10_000_000` (`0.01 OC`): creating/reopening an account in `main_token_balances` requires resulting total balance `>= min_account_existential_deposit` (dust account creation rejected with `0` new keys inserted; existing funded accounts and internal `__m4_escrow_beacon_oc__:` slots unaffected). Zero-balance ordinary `oc:pk:<64-lowercase-hex>` accounts with no active restricted grant, claim bond, or unvested genesis bucket are pruned from `main_token_balances` while preserving `main_token_transfer_nonces`. |
+| In-memory preflight cache (`#11200`) | `oasis7_chain_live_services::execution_persistence::preflight_snapshot_cache` maintains a commit-refreshed `Arc<PreflightWorldView>` updated on `persist_execution_world*`, serving `preflight_validate_transfer_request` and `preflight_agent_claim_action` with `0` disk snapshot deserializations on the RPC hot path. |
 | Client audit | `client_request_id` is signed audit/idempotency metadata only, not consensus dedupe. |
 
 The signing payload and node-local signature rebuild use the same implemented fields. A submission whose live chain identity is unavailable fails before signing; structural validation rejects invalid v2 context and incomplete quote metadata.
@@ -29,7 +31,7 @@ The signing payload and node-local signature rebuild use the same implemented fi
 - Runtime action: `Action::TransferMainToken` carries the implemented metadata.
 - Node: locally rebuilds/reverifies the same `octransferauth:v2:` signed payload against `NodeRuntime::effective_chain_id()` (resolving explicit bound/BFT `chain_id` ahead of `world_id`); no legacy `v1` fallback or node-local bypass.
 - Explorer/launcher: display submitted metadata for audit without requiring raw JSON reconstruction.
-- Fees: `max_fee` and `fee_asset_id` are labelled quote metadata, never evidence of fee charging.
+- Fees (`#11200`): `max_fee` and `priority_tip` enforce deterministic on-chain fee charging (`required_fee = tx_base_fee + priority_tip <= max_fee`), recording `fee_paid`, `fee_burned`, and `fee_treasury` on `DomainEvent::{MainTokenTransferred, MainTokenTreasuryFunded, MainTokenVestingClaimed}`; third-party `fee_payer`/`sponsor` and dynamic mempool priority sorting remain future non-goals.
 
 ## Phase 2+ design boundary
 
