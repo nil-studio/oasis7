@@ -321,6 +321,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_agent_api/src/recipe_substitution.rs",
     ),
     (
+        "organization.availability_interval",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_availability_commands.rs",
+    ),
+    (
+        "organization.activity_close",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_activity_close.rs",
+    ),
+    (
+        "organization.alliance_protection",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_alliance_protection.rs",
+    ),
+    (
         "organization.alliance_admission",
         "0.1.0",
         "organizations",
