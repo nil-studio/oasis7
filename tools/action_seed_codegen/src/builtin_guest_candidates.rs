@@ -3,6 +3,24 @@
 // Promotion removes the candidate row in the same change as registration.
 pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "agent.move_admission",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime_kernel/src/world/movement_plan.rs",
+    ),
+    (
+        "market.book_transition",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
+    ),
+    (
+        "industrial.recipe_quote_outcome",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/domains/industrial/recipe_quote.rs",
+    ),
+    (
         "power.generation_settlement",
         "0.1.0",
         "power",
