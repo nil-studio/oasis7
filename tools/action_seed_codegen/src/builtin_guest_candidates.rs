@@ -801,6 +801,30 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/economy_emit.rs",
     ),
     (
+        "agent.acquisition_merit",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/merit_reputation_tracks.rs",
+    ),
+    (
+        "gameplay.checkpoint_window",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "agent.delegation_beacon_quote",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/agent_delegation_decision.rs",
+    ),
+    (
+        "industrial.construction_obligation",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/factory_build_admission.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",
