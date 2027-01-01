@@ -316,6 +316,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/beacon_continuation_recipe.rs"]
     mod beacon_continuation_recipe;
     register(beacon_continuation_recipe::cases());
+    #[path = "decision_guests/drone_order_completion.rs"]
+    mod drone_order_completion;
+    register(drone_order_completion::cases());
     #[path = "decision_guests/policy_and_data.rs"]
     mod policy_and_data;
     register(policy_and_data::cases());
