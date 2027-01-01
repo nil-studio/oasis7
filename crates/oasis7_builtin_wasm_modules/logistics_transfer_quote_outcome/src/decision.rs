@@ -206,7 +206,7 @@ fn project(p: Projection) -> Decision {
 }
 
 pub fn decide(input: Input) -> Decision {
-    use Decision::*;
+    use self::Decision::*;
     match input {
         Input::Resolve { result } => match result {
             Resolution::Resolved {} => RetainPlan {
