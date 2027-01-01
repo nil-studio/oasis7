@@ -273,6 +273,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/gameplay_vote_admission.rs",
     ),
     (
+        "logistics.resource_transfer_admission",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime/src/domains/industrial/resource_transfer_admission.rs",
+    ),
+    (
+        "gameplay.war_quote",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime/src/domains/institutions/war_declaration_quote.rs",
+    ),
+    (
+        "agent.owner_budget_quote",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_agent_api/src/owner_budget_quote.rs",
+    ),
+    (
         "logistics.route_selection",
         "0.1.0",
         "logistics",
