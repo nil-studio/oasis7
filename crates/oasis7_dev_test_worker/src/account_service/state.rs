@@ -601,6 +601,37 @@ impl State {
         Some((&a.credential, a.credential_version))
     }
 
+    pub(super) fn account_credential_detail(
+        &self,
+        c: &Config,
+        account_ref: &str,
+    ) -> Option<(CredentialSource, u64, String, String, String, String, bool)> {
+        if let Some(dir) = &self.dynamic {
+            let a = dir.accounts.get(account_ref)?;
+            return Some((
+                a.credential.clone(),
+                a.credential_version,
+                a.account_id.clone(),
+                a.alias.clone(),
+                a.provider.clone(),
+                a.environment.clone(),
+                a.disabled,
+            ));
+        }
+        let a = c.accounts.get(account_ref)?;
+        Some((
+            CredentialSource::WorkerSecret {
+                secret_name: a.credential_secret.clone(),
+            },
+            a.credential_version,
+            a.account_id.clone(),
+            a.alias.clone(),
+            a.provider.clone(),
+            a.environment.clone(),
+            a.disabled,
+        ))
+    }
+
     pub(super) fn open_credential_target(
         &self,
         c: &Config,

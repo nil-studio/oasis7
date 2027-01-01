@@ -20,6 +20,8 @@ pub(super) mod js_admin {
         pub async fn seal_cred(kek: &str, aad: &str, raw: &str) -> Result<String, JsValue>;
         #[wasm_bindgen(js_name = verifyAccountCredential)]
         pub async fn verify_cred(state: &JsValue, kek: &str, key: &str, aad: &str) -> JsValue;
+        #[wasm_bindgen(js_name = unsealAccountCredential)]
+        pub async fn unseal_cred(state: &JsValue, kek: &str, key: &str, aad: &str) -> JsValue;
     }
 }
 
@@ -38,7 +40,7 @@ pub(super) fn kek_hex(env: &Env, config: &Config) -> Option<String> {
 }
 
 pub async fn handle(raw: &JsValue, env: &Env, request: Request) -> Result<Response, &'static str> {
-    let (policy, _) = managed::control::inputs(raw, env)?;
+    let (policy, control_env) = managed::control::inputs(raw, env)?;
     let settings = managed::configured(env)?;
     let config = managed::policy(&policy, settings.is_some())?;
     let url = request.url().map_err(|_| "request_denied")?;
@@ -50,6 +52,19 @@ pub async fn handle(raw: &JsValue, env: &Env, request: Request) -> Result<Respon
         }
         managed::legacy_guard(raw)?;
         return super::admin_http::handle(raw, env, &policy, &config, &url, request).await;
+    }
+    if url.path().starts_with("/accounts/tester/") {
+        return super::tester_http::handle(
+            raw,
+            env,
+            &policy,
+            &config,
+            settings,
+            control_env,
+            &url,
+            request,
+        )
+        .await;
     }
     if url.origin().ascii_serialization() != config.origin
         || url.path() != "/accounts/mcp"

@@ -95,6 +95,10 @@ impl DirectorySnapshot {
         self.policy_generation
     }
 
+    pub(super) fn accounts(&self) -> &[DirectoryEntry] {
+        &self.accounts
+    }
+
     // Reject a misrouted directory before rendering any row.
     pub(super) fn belongs_to(&self, environment: &str) -> bool {
         self.accounts
