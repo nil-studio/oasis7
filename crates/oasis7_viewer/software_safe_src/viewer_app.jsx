@@ -3,37 +3,15 @@ import { localizeAuthNoticeText, localizeAuthSurfaceReason } from "./viewer_auth
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import { AttractionAndProgressionProofSections, CapabilityEconomicsDisclosureSection, RuntimeTransportAndExecutionLanes } from "./viewer_summary_diagnostics_sections.jsx";
-import {
-  CalloutCard,
-  ClaimAgentChoiceCard,
-  DiagnosticDetails,
-  EventCard,
-  ExpansionTradeoffCards,
-  FeedbackCard,
-  InlineHelpTip,
-  PanelSection,
-} from "./viewer_ui_cards.jsx";
+import { CalloutCard, ClaimAgentChoiceCard, DiagnosticDetails, EventCard, ExpansionTradeoffCards, FeedbackCard, InlineHelpTip, PanelSection } from "./viewer_ui_cards.jsx";
 import { TargetsPanel as TargetsPanelView } from "./viewer_targets_panel.jsx";
-import {
-  EmptyEntityRecoveryCard as EmptyEntityRecoveryCardView,
-  HostedLoginForm,
-  HostedLoginGate as HostedLoginGateView,
-  ViewerEntryMenu as ViewerEntryMenuView,
-} from "./viewer_hosted_login_gate.jsx";
+import { EmptyEntityRecoveryCard as EmptyEntityRecoveryCardView, HostedLoginForm, HostedLoginGate as HostedLoginGateView, ViewerEntryMenu as ViewerEntryMenuView } from "./viewer_hosted_login_gate.jsx";
 import { WorldStageHero as WorldStageHeroView } from "./viewer_world_stage_hero.jsx";
-import {
-  StarterOcOnboardingPanel as StarterOcOnboardingPanelView,
-  StarterOcRequiredGate as StarterOcRequiredGateView,
-} from "./viewer_starter_oc_panels.jsx";
-import {
-  AgentClaimPanel as AgentClaimPanelView,
-  AgentClaimSessionBoundaryCard as AgentClaimSessionBoundaryCardView,
-} from "./viewer_agent_claim_panel.jsx";
+import { StarterOcOnboardingPanel as StarterOcOnboardingPanelView, StarterOcRequiredGate as StarterOcRequiredGateView } from "./viewer_starter_oc_panels.jsx";
+import { AgentClaimPanel as AgentClaimPanelView, AgentClaimSessionBoundaryCard as AgentClaimSessionBoundaryCardView } from "./viewer_agent_claim_panel.jsx";
 import { InteractionPanel as InteractionPanelView } from "./viewer_interaction_panel.jsx";
 import { DetailsPanel } from "./viewer_details_panel.jsx";
-import {
-  expansionBranchCards,
-} from "./viewer_claim_formatters.js";
+import { expansionBranchCards } from "./viewer_claim_formatters.js";
 import {
   starterOcAction,
   markStarterOcClaimPending,
@@ -78,10 +56,7 @@ import { Phase4Wave1IndustrialFrontierCard } from "./phase4_wave1_industrial_fro
 import { GameplayQuoteSimulatorsSection } from "./gameplay_quote_panels.jsx";
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
 import { createViewerAgentClaimDisplayModel } from "./viewer_agent_claim_display_model.js";
-import {
-  LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
-  isHostedPublicJoinDeploymentMode,
-} from "./software_safe_constants.js";
+import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE, isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 import { FactoryProductionFailureDispositionCard } from "./factory_production_failure_disposition_card.jsx";
 import { ControlProofPanel } from "./control_proof_panel.jsx";
 import { pixelWorldBlockerPresentation, pixelWorldConnectionPresentation } from "./pixel_world_presentation.js";
@@ -241,7 +216,7 @@ function TargetsPanel() {
   );
 }
 
-function WorldSummaryPanel(props = {}) {
+export function WorldSummaryPanel(props = {}) {
   observeViewerStateRevision();
   const locale = () => uiLocale();
   const state = core.state;
@@ -308,9 +283,10 @@ function WorldSummaryPanel(props = {}) {
   const diagnosticsSummaryBadges = () => {
     const raw = state.auth.available ? state.auth.registrationStatus || "ready" : "missing";
     const zhAuth = { registered: "已注册", ready: "已就绪", pending: "注册中", unverified: "待核验", missing: "未登录" }[raw] || raw;
+    const enAuth = { registered: "Registered", ready: "Ready", pending: "Registering", unverified: "Unverified", missing: "Signed out" }[raw] || raw;
     return [
-      tr(locale(), `认证：${zhAuth}`, `auth=${raw}`),
-      tr(locale(), `近期事件 ${state.recentEvents.length}`, `events=${state.recentEvents.length}`),
+      tr(locale(), `认证：${zhAuth}`, `Auth: ${enAuth}`),
+      tr(locale(), `近期事件 ${state.recentEvents.length}`, `Recent events: ${state.recentEvents.length}`),
     ];
   };
   const gameplaySummaryBadges = () => {
@@ -319,7 +295,7 @@ function WorldSummaryPanel(props = {}) {
     const actionsCount = visibleGameplayActionsForPanels(gp).length;
     return [
       gameplayStageLabel(gp.stageStatus, locale()),
-      tr(locale(), `动作 ${actionsCount} 项`, `actions=${actionsCount}`),
+      tr(locale(), `动作 ${actionsCount} 项`, `${actionsCount} ${actionsCount === 1 ? "action" : "actions"}`),
     ];
   };
 
@@ -436,33 +412,15 @@ function WorldSummaryPanel(props = {}) {
                   );
                   const metaParts = () => [
                     feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback"),
-                    feedback().targetAgentId ? tr(locale(), `目标 ${feedback().targetAgentId}`, `target=${feedback().targetAgentId}`) : null,
-                    feedback().requestId ? tr(locale(), `请求 ${feedback().requestId}`, `request=${feedback().requestId}`) : null,
-                    feedback().code ? `code=${feedback().code}` : null,
+                    feedback().targetAgentId ? tr(locale(), `目标 ${feedback().targetAgentId}`, `Target: ${feedback().targetAgentId}`) : null,
+                    feedback().requestId ? tr(locale(), `请求 ${feedback().requestId}`, `Request: ${feedback().requestId}`) : null,
+                    feedback().code ? tr(locale(), `状态码：${feedback().code}`, `Code: ${feedback().code}`) : null,
                   ].filter(Boolean).join(" · ");
+                  const stageZhMap = { accepted: "已接受", submitted: "已提交", queued: "已入队", ack: "已受理", completed: "已完成", committed: "已生效", blocked: "受阻", rejected: "已拒绝", expired: "已过期", pending: "待确认", received: "已接收", sent: "已发送", error: "异常", unknown: "待确认" };
                   return (
                     <EventCard
                       title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
-                      badge={feedback().codeLabel || tr(
-                        locale(),
-                        ({
-                          accepted: "已接受",
-                          submitted: "已提交",
-                          queued: "已入队",
-                          ack: "已受理",
-                          completed: "已完成",
-                          committed: "已生效",
-                          blocked: "受阻",
-                          rejected: "已拒绝",
-                          expired: "已过期",
-                          pending: "待确认",
-                          received: "已接收",
-                          sent: "已发送",
-                          error: "异常",
-                          unknown: "待确认",
-                        })[stageNorm()] || feedback().stage || "-",
-                        feedback().stage || "-",
-                      )}
+                      badge={feedback().codeLabel || tr(locale(), stageZhMap[stageNorm()] || feedback().stage || "-", feedback().stage || "-")}
                       badgeClass={badgeTone()}
                       meta={metaParts()}
                     >
@@ -638,8 +596,8 @@ function WorldSummaryPanel(props = {}) {
                   <Show when={gameplay().branchHint}><div class="feedback-detail">{gameplay().branchHint}</div></Show>
                   <Show when={gameplay().entityCounts}>
                     <div class="badge-row">
-                      <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
-                      <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
+                      <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `Agents: ${gameplay().entityCounts.agents}`)}</Badge>
+                      <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `Locations: ${gameplay().entityCounts.locations}`)}</Badge>
                     </div>
                   </Show>
                 </EventCard>
@@ -698,40 +656,29 @@ function WorldSummaryPanel(props = {}) {
             <Badge class={state.auth.available ? "badge badge--good" : "badge badge--warn"}>
               {(() => {
                 const rawAuth = state.auth.available ? state.auth.registrationStatus || "ready" : "missing";
-                const authZh = ({
-                  ready: "就绪",
-                  missing: "缺失",
-                  registered: "已注册",
-                  bound: "已绑定",
-                  unverified: "未核验",
-                  pending: "待确认",
-                })[rawAuth] || rawAuth;
-                return tr(locale(), `认证：${authZh}`, `auth=${rawAuth}`);
+                const authZh = ({ ready: "就绪", missing: "缺失", registered: "已注册", bound: "已绑定", unverified: "未核验", pending: "待确认" })[rawAuth] || rawAuth;
+                const authEn = ({ ready: "Ready", missing: "Missing", registered: "Registered", bound: "Bound", unverified: "Unverified", pending: "Pending" })[rawAuth] || rawAuth;
+                return tr(locale(), `认证：${authZh}`, `Auth: ${authEn}`);
               })()}
             </Badge>
             <Badge class="badge badge--accent">
               {(() => {
                 const rawTier = authSurface().currentTier;
-                const tierZh = ({
-                  guest: "访客",
-                  observer: "观察者",
-                  player_session: "玩家会话",
-                  hosted_account: "托管账号",
-                  operator: "操作员",
-                })[rawTier] || rawTier;
-                return tr(locale(), `层级：${tierZh}`, `tier=${rawTier}`);
+                const tierZh = ({ guest: "访客", observer: "观察者", player_session: "玩家会话", hosted_account: "托管账号", operator: "操作员" })[rawTier] || rawTier;
+                const tierEn = ({ guest: "Guest", observer: "Observer", player_session: "Player session", hosted_account: "Hosted account", operator: "Operator" })[rawTier] || rawTier;
+                return tr(locale(), `层级：${tierZh}`, `Tier: ${tierEn}`);
               })()}
             </Badge>
-            <Badge>{tr(locale(), `玩家：${state.auth.playerId || "未分配"}`, `player=${state.auth.playerId || "-"}`)}</Badge>
-            <Badge>{tr(locale(), `绑定行动体：${state.auth.boundAgentId || "未绑定"}`, `boundAgent=${state.auth.boundAgentId || "-"}`)}</Badge>
+            <Badge>{tr(locale(), `玩家：${state.auth.playerId || "未分配"}`, `Player: ${state.auth.playerId || "unassigned"}`)}</Badge>
+            <Badge>{tr(locale(), `绑定行动体：${state.auth.boundAgentId || "未绑定"}`, `Bound Agent: ${state.auth.boundAgentId || "none"}`)}</Badge>
           </div>
           <EmptyState>
             {hostedRecoveryHint()?.detail
               || localizeAuthNoticeText(state.auth.rebindNotice, locale())
               || localizeAuthSurfaceReason(authSurface().currentTierReason, locale())}
           </EmptyState>
-          <Show when={hostedRecoveryHint()}>
-            {(hint) => <EmptyState>{hint().detail}</EmptyState>}
+          <Show when={hostedRecoveryHint()?.detail && state.auth.rebindNotice && localizeAuthNoticeText(state.auth.rebindNotice, locale()) !== hostedRecoveryHint()?.detail}>
+            <EmptyState>{localizeAuthNoticeText(state.auth.rebindNotice, locale())}</EmptyState>
           </Show>
           <Show
             when={
