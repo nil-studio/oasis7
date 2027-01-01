@@ -111,6 +111,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "industrial.site_wear",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_kernel/src/world/factory_depreciation.rs",
+    ),
+    (
+        "industrial.product_acceptance",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/event_processing/product_validation_result.rs",
+    ),
+    (
+        "agent.capability_mount",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
         "market.matching",
         "0.1.0",
         "module_market",
