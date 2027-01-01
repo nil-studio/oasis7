@@ -269,9 +269,22 @@ fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) -> [Prefix; 2
         }
     }
     let ordinary = prefix(source, &guest, last_id);
-    let independent = prefix(direct, &native, last_id);
+    // Direct Emit still shares the movement subscription. Keep the
+    // module-free native oracle for terminal outcomes only.
+    let mut direct_hot = direct.clone();
+    direct_hot.step_with_modules(&mut sandbox).unwrap();
+    let independent = prefix(direct, &direct_hot, last_id);
     // Direct Emit is an input. No guest decision or rewrite authorizes it.
     for event in &independent.1 {
+        if let (
+            Some(CausedBy::Action(id)),
+            WorldEventBody::Domain(
+                DomainEvent::ResourceTransferred { .. } | DomainEvent::ActionRejected { .. },
+            ),
+        ) = (&event.caused_by, &event.body)
+        {
+            assert_eq!(terminal(&direct_hot, *id), terminal(&native, *id));
+        }
         assert!(!matches!(
             &event.body,
             WorldEventBody::RuleDecisionRecorded(_) | WorldEventBody::ActionOverridden(_)
