@@ -839,3 +839,84 @@ fn paged_delivery_settles_even_empty_scans_and_preserves_private_deltas() {
         );
     }
 }
+
+#[test]
+fn guest_expiry_retry_discards_a_partly_published_private_frame() {
+    use super::super::super::build_factory::tests::{with_frame_owner, with_live_owner_frame};
+
+    let Some((mut executor, mut req)) = guest() else {
+        return;
+    };
+    let mut source = world(ResourceKind::Electricity);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    let first = contract("a.due");
+    let mut last = contract("z.due");
+    // Description is absent from the decision and the event. It is charged
+    // when reserving the terminal row, after the first private append.
+    last.description = "z".repeat(16 << 10);
+    let exact = size_of::<EconomicContractState>()
+        + last.contract_id.len()
+        + last.creator_agent_id.len()
+        + last.counterparty_agent_id.len()
+        + last.description.len()
+        + AtomicContractExpiry::NOTES.len();
+    for row in [last, first] {
+        source
+            .state
+            .economic_contracts
+            .insert(row.contract_id.clone(), row);
+    }
+    let mut hot = source.clone();
+    hot.state.time = 1;
+    let before = hot.current_state_root_hash().unwrap();
+    let snapshot = hot.clone();
+    let start = hot.journal.events.len();
+    let events = hot.prepared_economic_contract_expiry_events_for_test(1);
+    assert_eq!(events.len(), 2);
+    for event in events {
+        hot.append_event(WorldEventBody::Domain(event), None)
+            .unwrap();
+    }
+    let expected = &hot.journal.events[start..];
+    type Stop = Box<dyn FnMut() -> bool>;
+    let mut run = |frame: &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Stop>, limit| {
+        assert_eq!(frame.clock.time(), 1);
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &before);
+        let offset = frame.commands.stage.as_ref().unwrap().private_event_count();
+        let mut finished = false;
+        let result = frame.stage_contract_expiries(
+            limit,
+            0,
+            |calls, row| {
+                *calls += 1;
+                let output = invoke(&mut executor, &mut req, &row).map_err(|_| invalid())?;
+                row.consume(&output).map_err(|_| invalid())
+            },
+            |calls| {
+                assert_eq!(calls, 2);
+                finished = true;
+                Ok(())
+            },
+        );
+        assert!(finished);
+        let stage = frame.commands.stage.as_ref().unwrap();
+        let published = stage.indexed_lifecycle_fields_for_test().2;
+        if limit < exact {
+            assert!(result.is_err());
+            assert_eq!(&published[offset..], &expected[..1]);
+        } else {
+            result.unwrap();
+            assert_eq!(&published[offset..], expected);
+            assert_eq!(
+                &*frame.prefix_state_root(MAX).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        }
+    };
+    let (owner, ()) = with_frame_owner(source, || false, |frame, _| run(frame, exact - 1));
+    // The failing frame was dropped. Retry against the same original owner.
+    let _ = with_live_owner_frame(owner, || false, |frame, _| run(frame, exact));
+    replay_tail(snapshot, &hot);
+}

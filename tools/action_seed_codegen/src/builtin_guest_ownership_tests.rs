@@ -405,6 +405,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/body/body_expansion.rs",
     ),
     (
+        "industrial.root_admission",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs",
+    ),
+    (
+        "industrial.job_start",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_start.rs",
+    ),
+    (
+        "emergency.supply_delivery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
+    ),
+    (
         "agent.claim_due",
         "0.1.0",
         "starter_claims",
