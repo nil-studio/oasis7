@@ -63,6 +63,7 @@ fn build_signed_claim_request(
         nonce,
         public_key,
         signature: proof.signature.expect("claim signature"),
+        max_fee: None,
     }
 }
 

@@ -31,6 +31,12 @@ pub struct ChainAgentClaimSubmitRequest {
     pub nonce: u64,
     pub public_key: String,
     pub signature: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::decimal_u128_wire::option"
+    )]
+    pub max_fee: Option<u128>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -252,9 +258,12 @@ fn build_signed_claim_action(request: ChainAgentClaimSubmitRequest) -> Result<Ac
     if request.nonce == 0 {
         return Err("agent claim nonce must be > 0".to_string());
     }
+    if request.max_fee == Some(0) {
+        return Err("agent claim max_fee must be > 0 when present".to_string());
+    }
     let public_key = normalize_required_claim_field(&request.public_key, "public_key")?;
     let signature = normalize_required_claim_field(&request.signature, "signature")?;
-    Ok(oasis7_client_api::build_claim_agent_signed_action(
+    Ok(oasis7_client_api::build_claim_agent_signed_action_with_fee(
         claimer_agent_id,
         target_agent_id,
         owner_account_id,
@@ -262,6 +271,7 @@ fn build_signed_claim_action(request: ChainAgentClaimSubmitRequest) -> Result<Ac
         request.nonce,
         public_key,
         signature,
+        request.max_fee,
     ))
 }
 
@@ -367,17 +377,21 @@ fn handle_agent_claim_action(
     write_agent_claim_json_response(stream, 200, &response)
 }
 
-fn preflight_agent_claim_action(
+pub fn preflight_agent_claim_action(
     execution_world_dir: &Path,
     action: Action,
 ) -> Result<ChainAgentClaimActionPreview, (String, String)> {
-    let mut world =
-        super::execution_bridge::load_execution_world(execution_world_dir).map_err(|err| {
-            (
-                AGENT_CLAIM_ERROR_INTERNAL.to_string(),
-                format!("load execution world failed: {err}"),
-            )
-        })?;
+    let cached_view =
+        super::execution_bridge::load_cached_execution_world_for_preflight(execution_world_dir)
+            .map_err(|err| {
+                (
+                    AGENT_CLAIM_ERROR_INTERNAL.to_string(),
+                    format!("load execution world failed: {err}"),
+                )
+            })?;
+    let mut world = cached_view
+        .materialize_dry_run_world()
+        .map_err(|err| (AGENT_CLAIM_ERROR_INTERNAL.to_string(), err))?;
     let journal_len_before = world.journal().events.len();
     world.submit_action(action);
     world.step().map_err(|err| {

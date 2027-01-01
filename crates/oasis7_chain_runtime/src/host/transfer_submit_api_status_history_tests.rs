@@ -88,7 +88,7 @@ fn transfer_status_and_history_endpoint_report_confirmed_record() {
     let runtime = Arc::new(Mutex::new(node_runtime));
 
     let (mut submit_server, mut submit_client) = tcp_stream_pair();
-    let mut submit_request = build_signed_transfer_request(21, 22, 3, 8);
+    let mut submit_request = build_signed_transfer_request(21, 22, 15_000_000, 8);
     let (_, submit_private_key) = transfer_test_signer(21);
     submit_request.asset_id = Some("main_token".to_string());
     submit_request.memo = Some("confirmed-history".to_string());
@@ -97,7 +97,7 @@ fn transfer_status_and_history_endpoint_report_confirmed_record() {
     submit_request.tx_version = Some(2);
     submit_request.tx_type = Some("asset_transfer".to_string());
     submit_request.valid_until_unix_ms = Some(1_900_000_123_456);
-    submit_request.max_fee = Some(42);
+    submit_request.max_fee = Some(1_500_000);
     submit_request.fee_asset_id = Some("main_token".to_string());
     submit_request.application_payload_hash = Some("sha256:confirmed-history".to_string());
     submit_request.client_request_id = Some("confirmed-history-client".to_string());
@@ -182,7 +182,7 @@ fn transfer_status_and_history_endpoint_report_confirmed_record() {
             assert_eq!(status.tx_version, Some(2));
             assert_eq!(status.tx_type.as_deref(), Some("asset_transfer"));
             assert_eq!(status.valid_until_unix_ms, Some(1_900_000_123_456));
-            assert_eq!(status.max_fee, Some(42));
+            assert_eq!(status.max_fee, Some(1_500_000));
             assert_eq!(status.fee_asset_id.as_deref(), Some("main_token"));
             assert_eq!(
                 status.application_payload_hash.as_deref(),
@@ -257,7 +257,7 @@ fn transfer_status_and_history_endpoint_report_confirmed_record() {
         history_response.items[0].valid_until_unix_ms,
         Some(1_900_000_123_456)
     );
-    assert_eq!(history_response.items[0].max_fee, Some(42));
+    assert_eq!(history_response.items[0].max_fee, Some(1_500_000));
     assert_eq!(
         history_response.items[0].fee_asset_id.as_deref(),
         Some("main_token")
@@ -298,7 +298,7 @@ fn explorer_overview_and_transaction_queries_return_expected_payloads() {
     let runtime = Arc::new(Mutex::new(node_runtime));
 
     let (mut submit_server, mut submit_client) = tcp_stream_pair();
-    let submit_request = build_signed_transfer_request(31, 32, 4, 9);
+    let submit_request = build_signed_transfer_request(31, 32, 15_000_000, 9);
     let submit_body = serde_json::to_string(&submit_request).expect("serialize request");
     let submit_http = format!(
         "POST /v1/chain/transfer/submit HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{}",
