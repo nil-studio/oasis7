@@ -46,6 +46,7 @@ const DEFAULT_HEALTH_PATH: &str = "/healthz";
 const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_COOLDOWN_SECS: u64 = 24 * 60 * 60;
 const MAX_TRACKED_FAUCET_CLAIMANTS: usize = 4096;
+const DEFAULT_FAUCET_MAX_FEE_ATOMIC: MainTokenWireAmount = 1_000_000;
 
 #[derive(Debug, Clone)]
 enum Command {
@@ -89,6 +90,8 @@ struct ClaimVestingOptions {
     bucket_id: String,
     beneficiary: String,
     nonce: u64,
+    max_fee: MainTokenWireAmount,
+    priority_tip: Option<MainTokenWireAmount>,
     public_key: String,
     private_key: String,
     request_timeout_secs: u64,
@@ -270,10 +273,12 @@ fn run_submit_genesis(options: SubmitGenesisOptions) -> Result<(), String> {
 
 fn run_claim_vesting(options: ClaimVestingOptions) -> Result<(), String> {
     let client = build_http_client(options.request_timeout_secs)?;
-    let action = oasis7_client_api::build_claim_main_token_vesting_action(
+    let action = oasis7_client_api::build_claim_main_token_vesting_action_with_fee(
         options.bucket_id.clone(),
         options.beneficiary.clone(),
         options.nonce,
+        Some(options.max_fee),
+        options.priority_tip,
     );
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
@@ -284,13 +289,17 @@ fn run_claim_vesting(options: ClaimVestingOptions) -> Result<(), String> {
         options.private_key.as_str(),
     )
     .map_err(|err| format!("sign claim request failed: {err}"))?;
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "action": "claim_main_token_vesting",
         "bucket_id": options.bucket_id,
         "beneficiary": options.beneficiary,
         "nonce": options.nonce,
+        "max_fee": options.max_fee.to_string(),
         "auth": proof,
     });
+    if let Some(tip) = options.priority_tip {
+        payload["priority_tip"] = serde_json::Value::String(tip.to_string());
+    }
     let response: ChainTransferSubmitResponse = post_json(
         &client,
         options.upstream.as_str(),
@@ -465,12 +474,14 @@ impl FaucetService {
                 ));
             }
         };
-        if snapshot.liquid_balance < into_u128(self.options.amount) {
+        let max_fee = resolve_faucet_max_fee()?;
+        let required_balance = into_u128(self.options.amount).saturating_add(into_u128(max_fee));
+        if snapshot.liquid_balance < required_balance {
             return Ok(self.claim_error_response(
                 "insufficient_balance",
                 format!(
-                    "faucet balance too low: liquid_balance={} amount={}",
-                    snapshot.liquid_balance, self.options.amount
+                    "faucet balance too low: liquid_balance={} amount={} max_fee={}",
+                    snapshot.liquid_balance, self.options.amount, max_fee
                 ),
             ));
         }
@@ -640,13 +651,16 @@ fn build_signed_transfer_request(
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "oasis7-testnet-1".to_string());
-    let transfer = MainTokenTransfer::new_for_chain(
+    let max_fee = resolve_faucet_max_fee()?;
+    let mut transfer = MainTokenTransfer::new_for_chain(
         chain_id.clone(),
         from_account_id,
         to_account_id,
         amount,
         nonce,
     );
+    transfer.max_fee = Some(max_fee);
+    transfer.fee_asset_id = Some("main_token".to_string());
     let proof = sign_main_token_transfer(&transfer, from_account_id, public_key, private_key)
         .map_err(|err| format!("sign transfer request failed: {err}"))?;
     let mut request = ChainTransferSubmitRequest::new_signed(
@@ -665,7 +679,22 @@ fn build_signed_transfer_request(
     request.chain_id = Some(chain_id);
     request.tx_version = Some(2);
     request.tx_type = Some("asset_transfer".to_string());
+    request.max_fee = Some(max_fee);
+    request.fee_asset_id = Some("main_token".to_string());
     Ok(request)
+}
+
+fn resolve_faucet_max_fee() -> Result<MainTokenWireAmount, String> {
+    match env::var("OASIS7_FAUCET_MAX_FEE") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let parsed = faucet_cli::parse_oc_amount_adapter(raw.trim(), "OASIS7_FAUCET_MAX_FEE")?;
+            if parsed == 0 {
+                return Err("OASIS7_FAUCET_MAX_FEE must be > 0".to_string());
+            }
+            Ok(parsed)
+        }
+        _ => Ok(DEFAULT_FAUCET_MAX_FEE_ATOMIC),
+    }
 }
 
 fn fetch_faucet_account_snapshot(

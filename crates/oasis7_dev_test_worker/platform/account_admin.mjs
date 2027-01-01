@@ -19,11 +19,16 @@ export async function sealAccountCredential(kekHex, aadText, rawMaterial) {
   return JSON.stringify({version: 1, iv: hex(iv), ciphertext: hex(cipher)});
 }
 export async function verifyAccountCredential(state, kekHex, recordKey, aadText) {
+  return (await unsealAccountCredential(state, kekHex, recordKey, aadText)) !== null;
+}
+export async function unsealAccountCredential(state, kekHex, recordKey, aadText) {
   try {
-    const raw = loadRecord(state, recordKey); if (!raw) return false;
+    const raw = loadRecord(state, recordKey); if (!raw) return null;
     const rec = JSON.parse(raw);
-    if (rec.version !== 1 || typeof rec.iv !== 'string' || rec.iv.length !== 24 || typeof rec.ciphertext !== 'string' || rec.ciphertext.length > 12288) return false;
+    if (rec.version !== 1 || typeof rec.iv !== 'string' || rec.iv.length !== 24 || typeof rec.ciphertext !== 'string' || rec.ciphertext.length > 12288) return null;
     const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: unhex(rec.iv), additionalData: enc.encode(aadText), tagLength: 128}, await kek(kekHex), unhex(rec.ciphertext));
-    return dec.decode(plain).length > 0 && plain.byteLength <= 5120;
-  } catch { return false; }
+    if (!plain.byteLength || plain.byteLength > 5120) return null;
+    const text = dec.decode(plain);
+    return text.length > 0 ? text : null;
+  } catch { return null; }
 }

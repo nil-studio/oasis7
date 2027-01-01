@@ -10,14 +10,32 @@ use crate::world::paged_actions::{
 };
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_executor::bounded_worker::enable_bounded_worker_observation_v1;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
+use std::io::Write;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
+// tier_full(slow): 10-action out-of-process debug Cranelift raw worker transfer drain exceeds 60s pr-fast ceiling; in-process Wasm parity and direct-emit worker drain remain in pr-fast
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
-    for (source, expected) in crate::tests::frozen_transfer_fifo() {
-        assert_paid_prefix(source, expected);
-    }
+    let start = Instant::now();
+    let [(source, expected), _] = crate::tests::frozen_transfer_fifo();
+    let hot = start.elapsed();
+    let _ = writeln!(std::io::stderr(), "transfer original paired_hot={hot:?}");
+    assert_paid_prefix(source, expected);
+}
+
+// Same paired Hot oracle, but a distinct queue, sealed worker and owner.
+// Keep the two independent drains observable under the ordinary time limit.
+#[test]
+fn sealed_paged_direct_emit_matches_frozen_hot_fifo_through_last_result() {
+    let start = Instant::now();
+    let [_, (source, expected)] = crate::tests::frozen_transfer_fifo();
+    let hot = start.elapsed();
+    let _ = writeln!(std::io::stderr(), "transfer emit paired_hot={hot:?}");
+    assert_paid_prefix(source, expected);
 }
 
 // tier_full(wasm_fixture): requires the materialized builtin M1 guest.
@@ -33,6 +51,7 @@ fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
     const MAX: usize = 8 << 20;
     // Replay just the ordinary prefix, not the Hot system tail. The M1
     // transfer fixture has no fee entries outside the recorded events.
+    let start = Instant::now();
     let mut replay = source.clone();
     replay.state.time = expected[0].time;
     for event in &expected {
@@ -41,9 +60,13 @@ fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
             .unwrap();
     }
     let root = replay.current_state_root_hash().unwrap();
+    let replay_time = start.elapsed();
+    let install_start = Instant::now();
     let (file, len) = binary();
     let memory = MemoryBudget::new(len.checked_add(700 << 20).unwrap(), 0).unwrap();
     let installed = install(file, len, &memory);
+    let install_time = install_start.elapsed();
+    let setup = Instant::now();
     let baseline = memory.used();
     {
         let (owner, pages) = bootstrap_paged_owner(source, &memory);
@@ -74,23 +97,35 @@ fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
             let route = FactoryDepreciationRoute::WithModules(&mut worker);
             let phase = TickFrame::begin_before_fifo(&owner, &control, route, MAX)
                 .unwrap_or_else(|_| panic!("private transfer prologue"));
-            let mut drained = phase
-                .drain_native_fifo(&mut worker, MAX)
-                .unwrap_or_else(|failure| {
-                    use super::NativeBuildFifoFailure::*;
-                    use crate::world::capability_authorization_command_stage::{
-                        event_route::EventRouteFailure as E, rule_phase::RulePhaseFailure as R,
-                    };
-                    match failure {
-                        Control(err) => panic!("transfer FIFO control: {err:?}"),
-                        Rule(R::Fatal(err)) => panic!("transfer FIFO rule: {err:?}"),
-                        Rule(R::Vm(_)) => panic!("transfer FIFO rule VM"),
-                        Rule(R::Business(_)) => panic!("transfer FIFO rule business"),
-                        Event(E::Fatal(err)) => panic!("transfer FIFO event: {err:?}"),
-                        Event(E::Vm(_)) => panic!("transfer FIFO event VM"),
-                        Event(E::Business(_)) => panic!("transfer FIFO event business"),
-                    }
-                });
+            let setup_time = setup.elapsed();
+            let observer = enable_bounded_worker_observation_v1();
+            let begin = Instant::now();
+            let result = phase.drain_native_fifo(&mut worker, MAX);
+            let drain = begin.elapsed();
+            let counts = observer.delta();
+            drop(observer);
+            // The ordinary harness captures successful test output. Record
+            // stage costs even when the outer duration gate rejects the run.
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "transfer stages replay={replay_time:?} install={install_time:?} setup={setup_time:?} drain={drain:?} worker={counts:?}"
+            );
+            let verify = Instant::now();
+            let mut drained = result.unwrap_or_else(|failure| {
+                use super::NativeBuildFifoFailure::*;
+                use crate::world::capability_authorization_command_stage::{
+                    event_route::EventRouteFailure as E, rule_phase::RulePhaseFailure as R,
+                };
+                match failure {
+                    Control(err) => panic!("transfer FIFO control: {err:?}"),
+                    Rule(R::Fatal(err)) => panic!("transfer FIFO rule: {err:?}"),
+                    Rule(R::Vm(_)) => panic!("transfer FIFO rule VM"),
+                    Rule(R::Business(_)) => panic!("transfer FIFO rule business"),
+                    Event(E::Fatal(err)) => panic!("transfer FIFO event: {err:?}"),
+                    Event(E::Vm(_)) => panic!("transfer FIFO event VM"),
+                    Event(E::Business(_)) => panic!("transfer FIFO event business"),
+                }
+            });
             let frame = &mut drained.frame;
             let stage = frame.commands.stage.as_ref().unwrap();
             assert_eq!(stage.private_event_count(), expected.len());
@@ -101,6 +136,8 @@ fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
                 assert_eq!(actual.value(), event, "private event {index}");
             }
             assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+            let checked = verify.elapsed();
+            let _ = writeln!(std::io::stderr(), "transfer verification={checked:?}");
         }
         assert_eq!(owner.roots(), &before);
         assert_eq!(

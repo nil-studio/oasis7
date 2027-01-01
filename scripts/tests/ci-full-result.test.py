@@ -1526,6 +1526,35 @@ class Collections(unittest.TestCase):
         with mock.patch.object(api, "request", side_effect=pages):
             self.assertEqual([1, 2], [job["id"] for job in api.pages("page1", "jobs")])
 
+    def test_numeric_repository_pagination_binds_exact_repo_id_and_detects_cycles(self):
+        api = module.GitHub("nil-studio/oasis7", "test-only")
+        responses = [
+            Response({"total_count": 2, "workflow_runs": [{"id": 101}]},
+                     '<https://api.github.com/repositories/1148737145/actions/workflows/7/runs?page=2>; rel="next"'),
+            Response({"id": 1148737145, "full_name": "nil-studio/oasis7"}),
+            Response({"total_count": 2, "workflow_runs": [{"id": 102}]}),
+        ]
+        with mock.patch.object(api.opener, "open", side_effect=responses):
+            self.assertEqual([101, 102], [r["id"] for r in api.pages("actions/workflows/7/runs", "workflow_runs")])
+        foreign = [
+            Response({"total_count": 2, "workflow_runs": [{"id": 101}]},
+                     '<https://api.github.com/repositories/999999999/actions/workflows/7/runs?page=2>; rel="next"'),
+        ]
+        with mock.patch.object(api.opener, "open", side_effect=foreign):
+            with self.assertRaisesRegex(ValueError, "invalid API next page"):
+                api.pages("actions/workflows/7/runs", "workflow_runs")
+            with self.assertRaisesRegex(ValueError, "escaped the repository"):
+                api.request("https://api.github.com/repositories/999999999/actions/workflows/7/runs?page=2")
+            with self.assertRaisesRegex(ValueError, "escaped the repository"):
+                api.request("https://api.github.com/repositories/1148737145/../999999999/actions/runs")
+        cycle = [
+            Response({"total_count": 2, "workflow_runs": [{"id": 101}]},
+                     '<https://api.github.com/repositories/1148737145/actions/workflows/7/runs>; rel="next"'),
+        ]
+        with mock.patch.object(api.opener, "open", side_effect=cycle):
+            with self.assertRaisesRegex(ValueError, "API pagination cycle"):
+                api.pages("actions/workflows/7/runs", "workflow_runs")
+
     def test_missing_page_is_unknown_not_complete(self):
         api = module.GitHub("nil-studio/oasis7", "test-only")
         with mock.patch.object(api, "request", return_value=Response({"total_count": 2, "jobs": [{"id": 1}]})):

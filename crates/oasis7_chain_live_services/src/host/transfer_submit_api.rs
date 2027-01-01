@@ -526,8 +526,10 @@ pub fn preflight_validate_transfer_request(
         ));
     }
 
-    let world = match super::execution_bridge::load_execution_world(execution_world_dir) {
-        Ok(world) => world,
+    let view = match super::execution_bridge::load_cached_execution_world_for_preflight(
+        execution_world_dir,
+    ) {
+        Ok(view) => view,
         Err(err) => {
             return Err((
                 TRANSFER_ERROR_INTERNAL.to_string(),
@@ -535,9 +537,13 @@ pub fn preflight_validate_transfer_request(
             ));
         }
     };
+    let state = view.state();
 
-    if let Some(from_account) = world.main_token_account_balance(request.from_account_id.as_str())
-        && into_u128(from_account.liquid_balance) < into_u128(request.amount)
+    let amount = into_u128(request.amount);
+    if let Some(from_account) = state
+        .main_token_balances
+        .get(request.from_account_id.as_str())
+        && into_u128(from_account.liquid_balance) < amount
     {
         return Err((
             "insufficient_balance".to_string(),
@@ -551,8 +557,10 @@ pub fn preflight_validate_transfer_request(
         ));
     }
 
-    let last_nonce = world
-        .main_token_last_transfer_nonce(request.from_account_id.as_str())
+    let last_nonce = state
+        .main_token_transfer_nonces
+        .get(request.from_account_id.as_str())
+        .copied()
         .unwrap_or(0);
     if last_nonce > 0 && request.nonce <= last_nonce {
         return Err((
@@ -563,6 +571,71 @@ pub fn preflight_validate_transfer_request(
             ),
         ));
     }
+
+    let policy_epoch = view.policy_epoch();
+    let effective_config = oasis7_world_state::state::apply_domain_event_main_token::helpers::resolve_main_token_effective_config_for_epoch(
+        state,
+        policy_epoch,
+    );
+    let fee_quote = oasis7_world_state::quote_main_token_tx_fee(
+        effective_config.effective_tx_base_fee(),
+        request.priority_tip.map(into_u128),
+        request.max_fee.map(into_u128),
+        effective_config.burn_policy.gas_base_fee_burn_bps,
+    )
+    .map_err(|err| ("fee_below_required".to_string(), err))?;
+
+    if let Some(from_account) = state
+        .main_token_balances
+        .get(request.from_account_id.as_str())
+    {
+        let total_debit = amount.checked_add(fee_quote.required_fee).ok_or_else(|| {
+            (
+                TRANSFER_ERROR_INVALID_REQUEST.to_string(),
+                format!(
+                    "transfer debit overflow: amount={amount} fee_paid={}",
+                    fee_quote.required_fee
+                ),
+            )
+        })?;
+        if into_u128(from_account.liquid_balance) < total_debit {
+            return Err((
+                "insufficient_balance".to_string(),
+                format!(
+                    "insufficient balance for amount plus fee: account={} transferable_balance={} restricted_starter_claim_balance={} amount={} required_fee={}",
+                    request.from_account_id,
+                    from_account.liquid_balance,
+                    from_account.restricted_starter_claim_balance,
+                    request.amount,
+                    fee_quote.required_fee
+                ),
+            ));
+        }
+    }
+
+    let target_before = state
+        .main_token_balances
+        .get(request.to_account_id.as_str());
+    let target_total_after = target_before
+        .and_then(oasis7_world_state::main_token_account_total_balance)
+        .unwrap_or(0)
+        .checked_add(amount)
+        .ok_or_else(|| {
+            (
+                TRANSFER_ERROR_INVALID_REQUEST.to_string(),
+                format!(
+                    "transfer recipient balance overflow: to_account_id={}",
+                    request.to_account_id
+                ),
+            )
+        })?;
+    oasis7_world_state::validate_main_token_recipient_existential_deposit(
+        request.to_account_id.as_str(),
+        target_before,
+        target_total_after,
+        effective_config.effective_min_account_existential_deposit(),
+    )
+    .map_err(|err| ("below_existential_deposit".to_string(), err))?;
 
     Ok(())
 }
@@ -645,6 +718,7 @@ pub fn parse_transfer_submit_request(body: &[u8]) -> Result<ChainTransferSubmitR
         || request.tx_type.is_some()
         || request.valid_until_unix_ms.is_some()
         || request.max_fee.is_some()
+        || request.priority_tip.is_some()
         || request.fee_asset_id.is_some()
         || request.client_request_id.is_some()
         || request
@@ -668,6 +742,9 @@ pub fn parse_transfer_submit_request(body: &[u8]) -> Result<ChainTransferSubmitR
         }
         if request.max_fee.is_some_and(|value| value == 0) {
             return Err("transfer max_fee must be > 0".to_string());
+        }
+        if request.priority_tip.is_some() && request.max_fee.is_none() {
+            return Err("transfer max_fee is required when priority_tip is present".to_string());
         }
         if request.max_fee.is_some() && request.fee_asset_id.is_none() {
             return Err("transfer fee_asset_id is required when max_fee is present".to_string());

@@ -73,9 +73,15 @@ mod shipping_budget_process {
         }
     }
 
-    fn tcp_port() -> u16 {
-        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
-        socket.local_addr().unwrap().port()
+    fn tcp_endpoints() -> (SocketAddr, u16) {
+        // Keep the status listener bound while the OS selects the second
+        // port. Two sequential probes can return the same loopback address.
+        let status = TcpListener::bind("127.0.0.1:0").unwrap();
+        let replication = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = status.local_addr().unwrap();
+        let port = replication.local_addr().unwrap().port();
+        assert_ne!(address.port(), port);
+        (address, port)
     }
 
     fn udp_port() -> u16 {
@@ -148,8 +154,8 @@ mod shipping_budget_process {
     fn shipping_node_and_provider_reject_invalid_resource_budgets_before_runtime_effects() {
         let root = PrivateRoot::new();
         let path = root.0.join("typed.json");
-        let status: SocketAddr = format!("127.0.0.1:{}", tcp_port()).parse().unwrap();
-        let original = config(&root.0, status, tcp_port(), udp_port());
+        let (status, node_tcp) = tcp_endpoints();
+        let original = config(&root.0, status, node_tcp, udp_port());
 
         // Both shipping command modes must refuse invalid declarations before
         // creating the identity file, world directory or any network listener.
@@ -430,8 +436,7 @@ mod shipping_budget_process {
     #[test]
     fn shipping_dev_node_starts_with_both_transports_and_cold_reopens_new_budget_instance() {
         let root = PrivateRoot::new();
-        let status_addr: SocketAddr = format!("127.0.0.1:{}", tcp_port()).parse().unwrap();
-        let node_tcp = tcp_port();
+        let (status_addr, node_tcp) = tcp_endpoints();
         let node_quic = udp_port();
         let path = root.0.join("node.json");
         write_config(&path, &config(&root.0, status_addr, node_tcp, node_quic));
@@ -515,8 +520,7 @@ mod shipping_budget_process {
         assert!(result.effects.is_empty() && result.emits.is_empty());
 
         let root = PrivateRoot::new();
-        let status_addr: SocketAddr = format!("127.0.0.1:{}", tcp_port()).parse().unwrap();
-        let node_tcp = tcp_port();
+        let (status_addr, node_tcp) = tcp_endpoints();
         let path = root.0.join("provider.json");
         let mut input = config(&root.0, status_addr, node_tcp, udp_port());
         input["runtime"]["execution_world_dir"] = json!("provider-world");

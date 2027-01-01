@@ -27,6 +27,14 @@ use staged_publication::MonetaryPublicationDelta;
 mod cognition_economy_staged;
 mod cognition_economy_world;
 mod main_token_economy_audit;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #11602
+#[allow(dead_code)]
+pub(crate) mod main_token_fee_decision;
 mod market_quote_decision_preview;
 mod restricted_claim_grants;
 pub(crate) mod staged_publication;

@@ -5,7 +5,7 @@ use crate::world::starter_claim_admission::{ECOSYSTEM, STARTER_OC_CLAIM_AMOUNT};
 #[test]
 fn native_claim_fifo_rechecks_starter_ownership_and_spends_once_before_release() {
     use WorldEventBody::Domain;
-    for (liquid, liveops) in [(1000, 0), (0, 1000)] {
+    for (liquid, liveops) in [(1_000_000_000_000, 0), (0, 1_000_000_000_000)] {
         let mut source = fixture(liquid, liveops);
         source.chain_resource_manifest.world_id = "claims-world".into();
         source.chain_resource_manifest.chain_id = "claims-chain".into();

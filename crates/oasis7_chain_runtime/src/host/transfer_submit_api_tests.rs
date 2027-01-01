@@ -107,6 +107,8 @@ fn build_signed_transfer_request_with_accounts(
     request.chain_id = Some("oasis7-main".to_string());
     request.tx_version = Some(2);
     request.tx_type = Some("asset_transfer".to_string());
+    request.max_fee = Some(1_000_000);
+    request.fee_asset_id = Some("main_token".to_string());
     let action = build_transfer_submit_action(&request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
@@ -139,7 +141,7 @@ fn build_signed_transfer_request(
 }
 
 fn resign_transfer_request(request: &mut ChainTransferSubmitRequest, private_key: &str) {
-    let action = build_transfer_submit_action(&request);
+    let action = build_transfer_submit_action(request);
     request.signature = sign_main_token_runtime_action_auth(
         &action,
         request.from_account_id.as_str(),
@@ -184,12 +186,28 @@ fn seed_world_for_explorer_p1(temp_dir: &Path) {
     state
         .main_token_transfer_nonces
         .insert("player:alice".to_string(), 7);
+    let (p1_alice_pk, _) = transfer_test_signer(51);
+    let (p1_bob_pk, _) = transfer_test_signer(52);
+    let p1_alice_acct = main_token_account_id_from_node_public_key(p1_alice_pk.as_str());
+    let p1_bob_acct = main_token_account_id_from_node_public_key(p1_bob_pk.as_str());
+    state.main_token_balances.insert(
+        p1_alice_acct.clone(),
+        MainTokenAccountBalance {
+            account_id: p1_alice_acct.clone(),
+            liquid_balance: 1200,
+            vested_balance: 300,
+            restricted_starter_claim_balance: 125,
+        },
+    );
+    state
+        .main_token_transfer_nonces
+        .insert(p1_alice_acct.clone(), 7);
     state.economic_contracts.insert(
         "contract:alpha".to_string(),
         EconomicContractState {
             contract_id: "contract:alpha".to_string(),
-            creator_agent_id: "player:alice".to_string(),
-            counterparty_agent_id: "player:bob".to_string(),
+            creator_agent_id: p1_alice_acct,
+            counterparty_agent_id: p1_bob_acct,
             fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
             settlement_kind: ResourceKind::Electricity,
             settlement_amount: 88,
@@ -455,3 +473,133 @@ fn transfer_submission_keeps_signed_memo_in_paid_catalog() {
 
 #[path = "transfer_submit_api_metrics_and_auth_tests.rs"]
 mod transfer_submit_api_metrics_and_auth_tests;
+
+#[test]
+fn preflight_cache_serves_1000_concurrent_requests_with_zero_disk_deserializations_and_refreshes_on_commit()
+ {
+    let _guard = lock_transfer_test_state();
+    let temp_dir = make_temp_dir("preflight_zero_disk_io_1000");
+    let (from_pk, from_sk) = transfer_test_signer(61);
+    let (to_pk, _) = transfer_test_signer(62);
+    let from_acct = main_token_account_id_from_node_public_key(from_pk.as_str());
+    let to_acct = main_token_account_id_from_node_public_key(to_pk.as_str());
+
+    let mut cfg = oasis7_runtime::production_hardened_main_token_config();
+    cfg.tx_base_fee = Some(1_000_000);
+    cfg.min_account_existential_deposit = Some(10_000_000);
+
+    let mut world = oasis7_runtime_world_host::world::new_production_hardened();
+    world.set_main_token_config(cfg);
+    world.set_main_token_supply(MainTokenSupplyState {
+        total_supply: 1_000_000_000,
+        circulating_supply: 1_000_000_000,
+        ..MainTokenSupplyState::default()
+    });
+    world
+        .set_main_token_account_balance(from_acct.as_str(), 500_000_000, 0)
+        .expect("seed sender");
+    oasis7_chain_live_services::execution_persistence::persist_execution_world(
+        temp_dir.as_path(),
+        &world,
+    )
+    .expect("commit block 1 execution world");
+
+    let mut valid_req = build_signed_transfer_request_with_accounts(
+        from_acct.clone(),
+        to_acct.clone(),
+        20_000_000,
+        1,
+        from_pk.clone(),
+        from_sk.clone(),
+    );
+    valid_req.max_fee = Some(1_500_000);
+    valid_req.priority_tip = Some(250_000);
+    resign_transfer_request(&mut valid_req, from_sk.as_str());
+    verify_transfer_submit_request_auth(&valid_req).expect("priority_tip signed request verifies");
+
+    // Remove underlying persistence files after commit to prove mathematically AND physically
+    // that 1,000 concurrent preflight calls perform 0 disk reads and 0 snapshot deserializations.
+    let _ = fs::remove_file(temp_dir.join("snapshot.json"));
+    let _ = fs::remove_file(temp_dir.join("journal.json"));
+
+    let disk_loads_before =
+        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count_for_dir(temp_dir.as_path());
+    let shared_dir = Arc::new(temp_dir.clone());
+    let shared_req = Arc::new(valid_req.clone());
+    let mut workers = Vec::with_capacity(8);
+    for worker_idx in 0..8_usize {
+        let dir = Arc::clone(&shared_dir);
+        let req = Arc::clone(&shared_req);
+        workers.push(std::thread::spawn(move || {
+            for i in 0..125_usize {
+                if (worker_idx + i) % 2 == 0 {
+                    preflight_validate_transfer_request(dir.as_path(), &req)
+                        .expect("cached transfer preflight");
+                } else {
+                    let claim_err =
+                        oasis7_chain_live_services::agent_claim_api::preflight_agent_claim_action(
+                            dir.as_path(),
+                            oasis7_runtime::Action::ReleaseAgentClaim {
+                                claimer_agent_id: "missing-claimer".to_string(),
+                                target_agent_id: "missing-target".to_string(),
+                                owner_account_id: None,
+                                chain_id: None,
+                                nonce: None,
+                                public_key: None,
+                                signature: None,
+                            },
+                        )
+                        .expect_err("missing agent claim rejected cleanly from cached snapshot");
+                    assert!(!claim_err.0.is_empty());
+                }
+            }
+        }));
+    }
+    for worker in workers {
+        worker.join().expect("preflight worker thread");
+    }
+    let disk_loads_after =
+        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count_for_dir(temp_dir.as_path());
+    assert_eq!(
+        disk_loads_after - disk_loads_before,
+        0,
+        "1,000 concurrent preflight requests must perform 0 disk world snapshot deserializations"
+    );
+
+    // Dust new-account creation (< 10_000_000) and under-fee requests are rejected in preflight.
+    let mut dust_req = (*shared_req).clone();
+    dust_req.amount = 1;
+    let (dust_code, _) = preflight_validate_transfer_request(temp_dir.as_path(), &dust_req)
+        .expect_err("dust account creation must fail preflight");
+    assert_eq!(dust_code, "below_existential_deposit");
+
+    let mut low_fee_req = (*shared_req).clone();
+    low_fee_req.max_fee = Some(1_000_000);
+    low_fee_req.priority_tip = Some(250_000);
+    let (fee_code, _) = preflight_validate_transfer_request(temp_dir.as_path(), &low_fee_req)
+        .expect_err("max_fee below base_fee + priority_tip must fail preflight");
+    assert_eq!(fee_code, "fee_below_required");
+
+    // Next block commit atomically refreshes the cached snapshot view without disk reloads.
+    world.submit_action(build_transfer_submit_action(&valid_req));
+    world.step().expect("apply block 2 transfer");
+    fs::create_dir_all(temp_dir.as_path()).expect("ensure world dir");
+    oasis7_chain_live_services::execution_persistence::persist_execution_world(
+        temp_dir.as_path(),
+        &world,
+    )
+    .expect("commit block 2 execution world");
+    let (replay_code, _) = preflight_validate_transfer_request(temp_dir.as_path(), &valid_req)
+        .expect_err("committed nonce=1 must now fail preflight as nonce_replay");
+    assert_eq!(replay_code, "nonce_replay");
+    assert_eq!(
+        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count_for_dir(temp_dir.as_path())
+            - disk_loads_before,
+        0
+    );
+
+    oasis7_chain_live_services::execution_persistence::invalidate_preflight_execution_world_cache(
+        temp_dir.as_path(),
+    );
+    let _ = fs::remove_dir_all(temp_dir);
+}

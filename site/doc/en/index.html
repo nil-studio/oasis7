@@ -26,6 +26,7 @@
         <span>oasis7 docs</span>
       </a>
       <nav class="nav" aria-label="Primary navigation" data-menu data-section-nav>
+        <a href="#paths">Start Here</a>
         <a href="#catalog">Catalog</a>
         <a href="#workflow">Workflow</a>
       </nav>
@@ -55,48 +56,40 @@
       <section class="section docs-hero" data-reveal>
         <p class="eyebrow">Game + Engine Docs Hub</p>
         <h1>oasis7 Documentation Hub</h1>
-        <p class="subtitle">This page does not replace the homepage. It is the deeper reading entry for people who already want more. The project is in limited playable technical preview, not closed beta or public launch, so start on the homepage for the product framing and public boundary, then come here for the full docs and validation routes.</p>
+        <p class="subtitle">This hub is the deeper reading and validation entry after the homepage: start on the homepage for gameplay framing and public boundaries, then dive into the full docs and verification routes here.</p>
         <div class="cta-row">
           <a class="button primary" href="../../en/index.html#download">Go Back To The Public Entry</a>
           <a class="button secondary" href="#catalog">Then Open Catalog</a>
         </div>
         <div class="proof-strip">
-          <span class="proof-chip is-highlight">Homepage first, deep reading second: this hub adds detail, it does not replace first contact</span>
-          <span class="proof-chip">Current posture: limited playable technical preview</span>
+          <span class="proof-chip is-highlight">Homepage first, deep reading second: adds depth rather than replacing first contact</span>
+          <span class="proof-chip">Current posture: limited playable technical preview (not closed beta or public launch)</span>
         </div>
-        <p class="doc-entry-note">Public note: formal announcement is still being prepared; this docs hub supports deeper reading, technical-preview collaboration, and validation, not a public release notice.</p>
       </section>
 
       <section id="paths" class="section" data-reveal>
         <h2>Choose by Goal</h2>
-        <p class="section-intro">If you already know you want more detail, pick the path that matches your goal. If you are still figuring out what oasis7 is, go back to the homepage first.</p>
+        <p class="section-intro">If you already want deeper detail, pick the fastest path for your goal. If you are still figuring out what oasis7 is, start on the homepage first.</p>
         <div class="docs-grid">
           <article class="doc-card">
             <p class="doc-kicker">Overview</p>
             <h3>I already want in. Show me the full picture first</h3>
-            <p>Best for first-time readers who would rather start from one long overview before diving into gameplay, architecture, and testing docs separately.</p>
+            <p>Best for readers who want one coherent overview of the world model, two-phase path, and preview boundary before diving into focused manuals.</p>
             <p class="doc-meta">Suggested order: project overview → doc catalog</p>
             <a class="button secondary" href="project-overview.html">Open Project Overview</a>
           </article>
           <article class="doc-card">
             <p class="doc-kicker">Deck</p>
             <h3>I need a fixed-sequence version for a presentation</h3>
-            <p>Best for roadshows, partner conversations, or internal alignment: open the site-hosted HTML deck and walk through the project in one controlled narrative order.</p>
+            <p>Best for roadshows, partner conversations, or internal alignment: open the site-hosted HTML deck and walk through the project in slide order.</p>
             <p class="doc-meta">Suggested order: HTML roadshow deck → project overview / homepage proof chain</p>
             <a class="button secondary" href="../../deck/en/index.html">Open HTML Roadshow Deck</a>
           </article>
           <article class="doc-card">
-            <p class="doc-kicker">Preview</p>
-            <h3>I still need to check what is public right now</h3>
-            <p>Best for visitors who still need the current public boundary, proof path, and download posture. The homepage should explain that first; this hub only adds depth.</p>
-            <p class="doc-meta">Suggested order: homepage public entry → docs hub</p>
-            <a class="button secondary" href="../../en/index.html#download">Back To Public Entry</a>
-          </article>
-          <article class="doc-card">
             <p class="doc-kicker">Validation</p>
             <h3>I need to verify Viewer / Web / API locally</h3>
-            <p>Best for smoke, regression, and release execution. Pick the test tier first, then open the focused manuals.</p>
-            <p class="doc-meta">Suggested order: <code>testing-manual</code> → Viewer/Web manuals</p>
+            <p>Best for smoke, regression, and release verification. Pick the test tier first, then follow the Viewer manual or local Provider skill.</p>
+            <p class="doc-meta">Suggested order: <code>testing-manual</code> → Viewer manual / Skill</p>
             <a
               class="button secondary"
               href="https://github.com/nil-studio/oasis7/blob/main/testing-manual.md"
@@ -104,13 +97,6 @@
               rel="noreferrer"
               >Open Testing Manual</a
             >
-          </article>
-          <article class="doc-card">
-            <p class="doc-kicker">Builder Path / Skill</p>
-            <h3>I need the public <code>oasis7</code> skill for builder or operator-side local validation</h3>
-            <p>This route is for developers, operators, and automation agents, not first-contact visitors: fetch the raw Markdown skill payload, then run the local provider validation flow from it.</p>
-            <p class="doc-meta">Suggested order: raw skill Markdown → local validation run</p>
-            <a class="button secondary" href="../../skills/oasis7.md">Open Raw Skill Markdown</a>
           </article>
           <article class="doc-card">
             <p class="doc-kicker">Development</p>
@@ -130,20 +116,14 @@
 
       <section id="catalog" class="section" data-reveal>
         <h2>Document Catalog</h2>
-        <p class="section-intro">This catalog supports technical-preview transparency and development collaboration, not a general-audience release.</p>
+        <p class="section-intro">Public overview, gameplay, engine, Viewer, testing, and local-validation skill entries for the technical-preview phase.</p>
         <div class="docs-grid">
           <article class="doc-card">
             <p class="doc-kicker">Overview</p>
             <h3>Project Overview Whitepaper</h3>
             <p>One explanation-style entry for the project goal, world model, player boundary, two-phase path, and the current technical-preview boundary.</p>
             <p class="doc-meta">Status: public overview entry, not a new source of truth</p>
-            <a
-              class="button secondary"
-              href="project-overview.html"
-              target="_blank"
-              rel="noreferrer"
-              >Open Doc</a
-            >
+            <a class="button secondary" href="project-overview.html">Open Doc</a>
           </article>
           <article class="doc-card">
             <p class="doc-kicker">Deck</p>
@@ -212,14 +192,18 @@
         <h2>How To Use This Hub</h2>
         <ol class="steps">
           <li>On your first visit, start on the homepage for “what this game is / who you are / what is public today.”</li>
-          <li>Once you know you want more, use this hub to jump into the overview, gameplay docs, viewer manual, testing manual, or the <code>oasis7</code> raw skill.</li>
-          <li>If you need the most complete and authoritative details, keep following the links into the canonical repo docs.</li>
+          <li>Once you want deeper context, pick a goal card or catalog entry to open the overview, gameplay docs, Viewer manual, testing manual, or the <code>oasis7</code> raw skill.</li>
+          <li>When you need authoritative module specs and implementation truth, follow the card links directly into the canonical repository docs.</li>
         </ol>
-        <p class="doc-entry-note">Current posture: limited playable technical preview, not a public launch. This hub is the public deep-reading layer; the homepage remains the primary first-contact surface.</p>
       </section>
     </main>
 
     <footer class="footer">
+      <div class="footer-links">
+        <a href="../../en/index.html">Back to Main Site</a>
+        <a href="project-overview.html">Project Overview</a>
+        <a href="viewer-manual.html">Viewer Manual</a>
+      </div>
       <p>© <span data-year></span> oasis7 docs · Built for static hosting</p>
     </footer>
   </body>

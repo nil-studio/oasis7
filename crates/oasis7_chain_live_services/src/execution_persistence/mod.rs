@@ -31,7 +31,9 @@ pub mod driver_persistence;
 pub mod execution_hash;
 pub mod formal_execution_timing;
 pub mod paid_bootstrap;
+pub mod preflight_snapshot_cache;
 pub mod simulator_mirror;
 
 pub use driver_persistence::*;
+pub use preflight_snapshot_cache::*;
 pub use simulator_mirror::*;

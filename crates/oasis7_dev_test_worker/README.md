@@ -348,3 +348,18 @@ node node_modules/wrangler/bin/wrangler.js deploy --env production --durable-obj
 策略更新每条命令也必须指定对应 `--env`，先 `versions secret bulk`，再部署返回的精确版本，
 并显式指定 immediate 更新；随后核对业务返回的 `policy_generation`。
 生产环境初次验收使用有限的独立合成账号；不代表已接入真实第三方账号登录。
+
+## 非生产测试者自助账号 API（`/accounts/tester/*`）
+
+仅面向非生产测试站点（`ACCOUNT_SERVICE_ENVIRONMENT` 明确非空且不等于 `production`，如 `test`、`technical-preview-b1`）。在站点配置独立随机 64 位小写十六进制 Secret `ACCOUNT_TESTER_API_TOKEN`（不得与消费者 token、KEK、CSRF key 或站点密钥共用）后，测试者或测试 Agent 可携带 `Authorization: Bearer <ACCOUNT_TESTER_API_TOKEN>` 自助管理动态目录并取回完整测试凭据（混带 `Cf-Access-Jwt-Assertion` 或命中 `production` 环境/账号一律拒绝）：
+
+- `GET /accounts/tester/accounts`：列出目录账号（非秘密元数据）、有效授权与 `policy_generation`。
+- `GET /accounts/tester/accounts/:account_ref/credential`：返回指定非生产账号的完整凭据（对 `SealedVault` 使用 KEK + AAD 解封，或读取非生产 `WorkerSecret`）。
+- `POST /accounts/tester/migrate`：将静态目录迁移为动态目录。
+- `POST /accounts/tester/accounts`：登记新账号（必填 `account_ref`、`account_id`、`alias`、`provider`、`material`，可选 `environment`、`operation_id`、`expected_generation`；凭据强制加密落入 `SealedVault`）。
+- `POST /accounts/tester/accounts/:account_ref/alias`：修改别名（`alias`）。
+- `POST /accounts/tester/accounts/:account_ref/credential`：轮换凭据（`material`）。
+- `POST /accounts/tester/accounts/:account_ref/status`：启停账号（`disabled: true|false`）。
+- `POST /accounts/tester/grants`：新增或缩短授权（`grant_ref`、`caller_id`、`account_ref`、`expires_at_unix`）。
+- `POST /accounts/tester/grants/:grant_ref/revoke`：永久撤销授权。
+- `GET /accounts/tester/receipts/:operation_id`：查询审计回执（写操作审计主体统一记为 `tester-api`）。

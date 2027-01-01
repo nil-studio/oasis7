@@ -51,7 +51,7 @@ def budget(deadline, *, now=None, monotonic=None):
     now = time.time() if now is None else now
     monotonic = time.monotonic() if monotonic is None else monotonic
     if (not isinstance(deadline, (int, float)) or isinstance(deadline, bool)
-            or not math.isfinite(deadline) or deadline - now > 4500):
+            or not math.isfinite(deadline) or deadline - now > 6300):
         raise RuntimeError('invalid fixed production analysis deadline')
     return monotonic + deadline - now
 

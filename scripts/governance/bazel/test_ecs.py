@@ -727,7 +727,7 @@ class ProductionGraph(unittest.TestCase):
         for name in ["Cargo.lock", "Cargo.toml", "config/chain-pos-defaults.env",
                      "crates/oasis7_agent_api/protocol_codegen/rust_components/ReadError.schema.json",
                      "crates/oasis7_simulator/scenarios/minimal.json",
-                     "crates/oasis7_chain_runtime/src/host/executable_image/mod.rs"]:
+                     "crates/oasis7_chain_node_lifecycle/src/host/executable_image/mod.rs"]:
             self.assertTrue((self.out / name).is_file())
             self.assertEqual((self.out / name).resolve(), ecs.ROOT / name)
 

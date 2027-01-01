@@ -84,52 +84,7 @@ fn certificate_with_precommit_signers(
     round: u64,
     signer_indexes: &[usize],
 ) -> BftCommitCertificateV1 {
-    let block = block(
-        schedule.height(),
-        schedule.parent_commit_ref().to_string(),
-        schedule.authority_epoch(),
-    );
-    let block_id = block.block_id().expect("block ID");
-    let proposer_id = proposer_for_round(set, schedule.starting_priority(), round);
-    let proposer_index = proposer_id[1..].parse::<usize>().expect("validator index");
-    let proposal = BftProposalV1 {
-        header: BftProposalHeaderV1::sign(
-            set.scope().clone(),
-            schedule.height(),
-            round,
-            set.set_hash().to_string(),
-            proposer_id,
-            block_id.clone(),
-            None,
-            &keys[proposer_index],
-        )
-        .expect("signed proposal"),
-        block,
-        valid_round_evidence: None,
-    };
-    let precommits = signer_indexes
-        .iter()
-        .map(|index| {
-            let key = &keys[*index];
-            BftVoteV1::sign(
-                set.scope().clone(),
-                schedule.height(),
-                round,
-                BftVotePhaseV1::Precommit,
-                set.set_hash().to_string(),
-                BftVoteValueV1::Block {
-                    block_id: block_id.clone(),
-                },
-                format!("v{index}"),
-                key,
-            )
-            .expect("signed precommit")
-        })
-        .collect();
-    BftCommitCertificateV1 {
-        proposal: Box::new(proposal),
-        precommits,
-    }
+    certificate_with_custom_block_and_signers(set, keys, schedule, round, signer_indexes, |_| {})
 }
 
 #[test]
@@ -335,6 +290,17 @@ fn certificate_with_block_changes(
     round: u64,
     change: impl FnOnce(&mut BftBlockV1),
 ) -> BftCommitCertificateV1 {
+    certificate_with_custom_block_and_signers(set, keys, schedule, round, &[0, 1, 2], change)
+}
+
+fn certificate_with_custom_block_and_signers(
+    set: &BftValidatorSetV1,
+    keys: &[SigningKey],
+    schedule: &BftHeightProposerScheduleV1,
+    round: u64,
+    signer_indexes: &[usize],
+    change: impl FnOnce(&mut BftBlockV1),
+) -> BftCommitCertificateV1 {
     let mut candidate = block(
         schedule.height(),
         schedule.parent_commit_ref().to_string(),
@@ -359,11 +325,9 @@ fn certificate_with_block_changes(
         block: candidate,
         valid_round_evidence: None,
     };
-    let precommits = keys
+    let precommits = signer_indexes
         .iter()
-        .enumerate()
-        .take(3)
-        .map(|(index, key)| {
+        .map(|index| {
             BftVoteV1::sign(
                 set.scope().clone(),
                 schedule.height(),
@@ -374,7 +338,7 @@ fn certificate_with_block_changes(
                     block_id: block_id.clone(),
                 },
                 format!("v{index}"),
-                key,
+                &keys[*index],
             )
             .expect("signed precommit")
         })

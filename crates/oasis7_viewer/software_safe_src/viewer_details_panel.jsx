@@ -1,5 +1,5 @@
 import { tr } from "./viewer_i18n.js";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
 import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
@@ -44,6 +44,13 @@ export function DetailsPanel(props) {
   const locale = () => uiLocale();
   const isZh = () => core.isLocaleZh(locale());
   const [canonicalAgentId, setCanonicalAgentId] = createSignal(null);
+  const [dismissedError, setDismissedError] = createSignal("");
+  createEffect(() => {
+    observeViewerStateRevision();
+    if (!core.state.lastError) {
+      setDismissedError("");
+    }
+  });
   const gameplaySummary = () => core.buildGameplaySummary(locale());
   const worldScaleSurface = () => core.buildWorldScaleSurface(locale());
   const visibleAgents = () => {
@@ -251,28 +258,37 @@ export function DetailsPanel(props) {
         const action = String(fb?.action || "").replace(/^gameplay_action:/, "").trim();
         return fb && action && action !== "request_snapshot" && ["rejected", "expired", "error", "pending", "received", "unknown"].includes(stage) ? fb : null;
       })()}>
-        {(fb) => (
-          <div class="event-card" data-testid="details-gameplay-receipt-feedback" data-receipt-stage={fb().stage} data-receipt-code={fb().code || ""}>
-            <div class="event-card__title">
-              <span>{tr(locale(), "最近玩法回执", "Recent Gameplay Receipt")}</span>
-              <Badge class={["rejected", "expired", "error"].includes(String(fb().stage || "").toLowerCase()) ? "badge badge--warn" : "badge badge--accent"}>
-                {fb().codeLabel || fb().stage}
-              </Badge>
+        {(fb) => {
+          const isFailureStage = () => ["rejected", "expired", "error"].includes(String(fb().stage || "").toLowerCase());
+          return (
+            <div
+              class="event-card"
+              role={isFailureStage() ? "alert" : "status"}
+              data-testid="details-gameplay-receipt-feedback"
+              data-receipt-stage={fb().stage}
+              data-receipt-code={fb().code || ""}
+            >
+              <div class="event-card__title">
+                <span>{tr(locale(), "最近玩法回执", "Recent Gameplay Receipt")}</span>
+                <Badge class={isFailureStage() ? "badge badge--warn" : "badge badge--accent"}>
+                  {fb().codeLabel || fb().stage}
+                </Badge>
+              </div>
+              <div class="event-card__meta">
+                {[
+                  fb().action ? tr(locale(), `动作：${fb().action}`, `Action: ${fb().action}`) : null,
+                  fb().targetAgentId ? tr(locale(), `目标：${fb().targetAgentId}`, `Target: ${fb().targetAgentId}`) : null,
+                  fb().requestId ? tr(locale(), `请求：${fb().requestId}`, `Request: ${fb().requestId}`) : null,
+                  fb().code ? tr(locale(), `代码：${fb().code}`, `Code: ${fb().code}`) : null,
+                ].filter(Boolean).join(" · ")}
+              </div>
+              <div class="feedback-summary">{fb().reason || fb().effect}</div>
+              <Show when={fb().hint || gameplaySummary()?.narrativeNextStep}>
+                <div class="feedback-detail">{fb().hint || gameplaySummary()?.narrativeNextStep}</div>
+              </Show>
             </div>
-            <div class="event-card__meta">
-              {[
-                fb().action ? tr(locale(), `动作：${fb().action}`, `Action: ${fb().action}`) : null,
-                fb().targetAgentId ? tr(locale(), `目标：${fb().targetAgentId}`, `Target: ${fb().targetAgentId}`) : null,
-                fb().requestId ? tr(locale(), `请求：${fb().requestId}`, `Request: ${fb().requestId}`) : null,
-                fb().code ? tr(locale(), `代码：${fb().code}`, `Code: ${fb().code}`) : null,
-              ].filter(Boolean).join(" · ")}
-            </div>
-            <div class="feedback-summary">{fb().reason || fb().effect}</div>
-            <Show when={fb().hint || gameplaySummary()?.narrativeNextStep}>
-              <div class="feedback-detail">{fb().hint || gameplaySummary()?.narrativeNextStep}</div>
-            </Show>
-          </div>
-        )}
+          );
+        }}
       </Show>
       <Show
         when={!hiddenSelectedAgent() && !isOverlayInspectKind()}
@@ -330,7 +346,7 @@ export function DetailsPanel(props) {
           onEventFeed={(ev) => spatialInspection()?.eventFeed?.(ev)}
         />
       </Show>
-      <Show when={!hasVisibleSelectedObject()}>
+      <Show when={!hasVisibleSelectedObject() && isOverlayInspectKind() && !isBeaconOrCrisisSelected()}>
         {gameplaySummary()?.blockerKind === "runtime_snapshot_empty_entities"
           ? (
             <EmptyEntityRecoveryCard
@@ -386,9 +402,19 @@ export function DetailsPanel(props) {
           </div>
         </div>
       </details>
-      <Show when={core.state.lastError}>
-        <div>
-          <div class="panel__title panel__title--spaced panel__title--danger">{tr(locale(), "最近错误", "Last Error")}</div>
+      <Show when={core.state.lastError && core.state.lastError !== dismissedError()}>
+        <div role="alert" data-testid="details-last-error-alert">
+          <div class="toolbar">
+            <div class="panel__title panel__title--danger">{tr(locale(), "最近错误", "Last Error")}</div>
+            <button
+              type="button"
+              class="secondary"
+              data-testid="details-dismiss-last-error"
+              onClick={() => setDismissedError(String(core.state.lastError || ""))}
+            >
+              {tr(locale(), "清除错误", "Dismiss error")}
+            </button>
+          </div>
           <pre class="json">{core.state.lastError}</pre>
         </div>
       </Show>
