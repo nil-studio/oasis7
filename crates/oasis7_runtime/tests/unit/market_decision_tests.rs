@@ -375,8 +375,8 @@ fn paired_market_events_match_hot_and_paged_books_without_publishing() {
                 frame
                     .contribute(|ctx| {
                         let (_, native, _) = frame.next_book(&body, "hash", MAX, ctx)?;
-                        assert_eq!(native.value().listing, edit.listing);
-                        assert_eq!(native.value().bids, edit.bids);
+                        assert_eq!(native.listing, edit.listing);
+                        assert_eq!(native.bids, edit.bids);
                         Ok::<_, PagedActionError>(())
                     })
                     .unwrap();
