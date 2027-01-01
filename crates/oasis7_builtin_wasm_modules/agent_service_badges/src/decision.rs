@@ -1,7 +1,11 @@
 //! Apply one settled fact per call. For replay start from empty counters,
 //! bind the same subject, and retain exact domain-event order. For a recipe
 //! scan the original paid output rows with Stack until Found or exhaustion.
+//! For oversized names split at scalar boundaries. Carry the last four
+//! scalars into each next chunk so even a split ASCII match survives.
 //! Pass that bit to Recipe once. Direct settled facts already carry this bit.
+//! For a retained-event projection, fold from zero, Merge with the stored
+//! counters once, and Project the result without writing it back.
 //! The host binds subject, generation and clock, commits one private result,
 //! and filters the audience separately. Never forward private callsigns.
 use serde::{Deserialize, Serialize};
@@ -38,6 +42,10 @@ pub enum Input {
         #[serde(deserialize_with = "Option::deserialize")]
         electricity: Option<i64>,
         threshold: i64,
+    },
+    Merge {
+        stored: State,
+        replay: State,
     },
     Project {
         state: State,
@@ -103,6 +111,18 @@ pub fn decide(input: Input) -> Decision {
             }
             Updated { state }
         }
+        Input::Merge { stored, replay } => Updated {
+            state: State {
+                founder: match (stored.founder, replay.founder) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                },
+                radiation: stored.radiation.max(replay.radiation),
+                clutch: stored.clutch.max(replay.clutch),
+                streak: stored.streak.max(replay.streak),
+                best: stored.best.max(replay.best),
+            },
+        },
         Input::Project { state } => {
             let mut badges = Vec::new();
             if state.founder.is_some() {
@@ -201,6 +221,36 @@ mod tests {
             ..State::default()
         };
         assert_eq!(decide(Input::Project { state }), Badges { badges: vec![] });
+    }
+
+    #[test]
+    fn retained_replay_does_not_double_count_or_erase_stored_history() {
+        let stored = State {
+            founder: Some(9),
+            radiation: 7,
+            clutch: 1,
+            streak: 0,
+            best: 6,
+        };
+        let replay = State {
+            founder: Some(0),
+            radiation: 3,
+            clutch: 4,
+            streak: 2,
+            best: 2,
+        };
+        let state = State {
+            founder: Some(0),
+            radiation: 7,
+            clutch: 4,
+            streak: 2,
+            best: 6,
+        };
+        let merge = |stored, replay| decide(Input::Merge { stored, replay });
+        assert_eq!(merge(stored, replay), Updated { state });
+        assert_eq!(merge(state, replay), Updated { state });
+        assert_eq!(merge(State::default(), state), Updated { state });
+        assert_eq!(merge(state, State::default()), Updated { state });
     }
 
     #[test]

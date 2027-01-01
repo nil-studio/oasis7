@@ -155,6 +155,7 @@ pub enum Decision {
         threshold: u64,
     },
     Skip,
+    InvalidDistance,
     ReadSpatialLoss {
         distance: i64,
         base: i64,
@@ -262,11 +263,14 @@ pub fn decide(input: Input) -> Decision {
                 return Skip;
             }
             let distance = distance.max(1);
+            // Corrupt historical rows can exceed the registered range.
+            // Invalidate the preview instead of publishing a wrapped rate.
+            let Some(rate) = distance.checked_mul(100) else {
+                return InvalidDistance;
+            };
             ReadSpatialLoss {
                 distance,
-                // Only the base rate caps at 5000. Keep the actual length
-                // for spatial surcharges, including on routes over 50 km.
-                base: distance.min(50) * 100,
+                base: rate.clamp(100, 5_000),
             }
         }
         Input::Loss { prior, effective } => Sensitivity {
@@ -457,7 +461,9 @@ mod tests {
                 base: 100,
             }
         );
-        for distance in [50, 10_000, i64::MAX] {
+        assert_eq!(route(true, i64::MAX), InvalidDistance);
+        assert_eq!(route(true, i64::MAX / 100 + 1), InvalidDistance);
+        for distance in [50, 10_000, i64::MAX / 100] {
             assert_eq!(
                 route(true, distance),
                 ReadSpatialLoss {
