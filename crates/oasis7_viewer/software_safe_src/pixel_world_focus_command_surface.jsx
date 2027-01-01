@@ -634,7 +634,11 @@ export function PixelWorldFocusCommandSurface(props) {
               fallback={<div class="empty pixel-world-focus-chat-feedback-empty sr-only">{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</div>}
             >
               {(feedback) => (
-                <div class="feedback-card">
+                <div
+                  class="feedback-card"
+                  data-testid="focus-chat-feedback-card"
+                  role={["rejected", "error", "blocked", "failed", "expired"].includes(String(feedback()?.stage || "").toLowerCase()) ? "alert" : "status"}
+                >
                   <div class="badge-row">
                     <span class={chatFeedbackDisplay().badgeClass}>{chatFeedbackDisplay().label}</span>
                     <Show when={chatFeedbackDisplay().code}>
