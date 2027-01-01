@@ -343,6 +343,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/policy_and_data.rs"]
     mod policy_and_data;
     register(policy_and_data::cases());
+    #[path = "decision_guests/continuity_case_lifecycle.rs"]
+    mod continuity_case_lifecycle;
+    register(continuity_case_lifecycle::cases());
     #[path = "decision_guests/release_delivery_termination.rs"]
     mod release_delivery_termination;
     register(release_delivery_termination::cases());
