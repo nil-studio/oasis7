@@ -363,6 +363,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/peacetime_coordination_and_season.rs",
     ),
     (
+        "agent.cognition_lease_close",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/world/cognition_economy_transitions.rs",
+    ),
+    (
+        "agent.cognition_refund",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/world/cognition_economy_transitions.rs",
+    ),
+    (
+        "agent.chat_intent_transition",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/agent_intent.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
