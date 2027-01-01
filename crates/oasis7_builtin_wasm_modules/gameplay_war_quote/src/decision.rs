@@ -17,6 +17,7 @@
 //! exact initiator debit. Pass only its bound Preview fields, or explicit
 //! null on domain absence. Keep narrative, fingerprint bytes, presentation,
 //! authorization and actual settlement with the original owners.
+//! InconsistentRunway invalidates the quote, including any core fallback.
 use serde::{Deserialize, Serialize};
 
 type Key = u64;
@@ -127,6 +128,7 @@ pub enum Input {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Decision {
+    InconsistentRunway,
     Missing,
     ReadActor,
     ReadRegistry,
@@ -270,6 +272,9 @@ pub fn decide(input: Input) -> Decision {
             };
             let checkpoint = runway.is_some();
             let (attack, defense, minimum, attacker_wins) = match runway {
+                Some(r) if r.attacker_wins != (r.attacker_windows > r.defender_windows) => {
+                    return InconsistentRunway;
+                }
                 Some(r) => (
                     i64::from(r.attacker_windows),
                     i64::from(r.defender_windows),
@@ -570,6 +575,19 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn contradictory_runway_never_falls_back_to_a_core_win() {
+        for (attacker_windows, attacker_wins) in [(3, true), (4, false)] {
+            let runway = Runway {
+                attacker_windows,
+                defender_windows: 3,
+                attacker_wins,
+            };
+            let result = finish(0, None, false, true, Some(runway));
+            assert_eq!(result, InconsistentRunway);
+        }
     }
 
     #[test]
