@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 
 use crate::explorer_p0_api::{ExplorerSearchResponse, ExplorerTxResponse};
 use crate::oasis7_node::{
-    NodeCommittedAction, NodeCommittedActionBatch, NodeConfig, NodeExecutionCommitContext,
+    NodeCommittedActionBatch, NodeConfig, NodeConsensusAction, NodeExecutionCommitContext,
     NodeExecutionCommitResult, NodeExecutionHook, NodeRole, NodeRuntime,
 };
 use crate::oasis7_runtime::{
@@ -335,10 +335,8 @@ fn make_batch(
     for req in requests {
         hashes.push(compute_transfer_submit_tx_hash(req).expect("offline hash"));
         let cbor = build_transfer_submit_action_payload(req).expect("cbor");
-        actions.push(NodeCommittedAction {
-            action_id: derive_deterministic_transfer_action_id(&cbor),
-            payload_cbor: cbor,
-        });
+        let aid = derive_deterministic_transfer_action_id(&cbor);
+        actions.push(NodeConsensusAction::from_payload(aid, "node-a", cbor).expect("action"));
     }
     let batch = NodeCommittedActionBatch {
         height,
@@ -559,12 +557,10 @@ fn execution_rejection_and_historical_fee_epoch_outcomes_are_recorded_faithfully
     let req_ok = actors.sign_v2(18_000_000, 1, 2_000_000, None);
     let req_rej = actors.sign_v2(18_000_000, 2, 2_000_000, None);
     let (b1_hashes, mut batch_1) = make_batch(1, 0, 1_800_000_001_000, &[req_ok, req_rej]);
-    let raw_act = |aid: u64, act: Action| NodeCommittedAction {
-        action_id: aid,
-        payload_cbor: encode_consensus_action_payload(
-            &ConsensusActionPayloadEnvelope::from_runtime_action(act),
-        )
-        .expect("cbor"),
+    let raw_act = |aid: u64, act: Action| {
+        let env = ConsensusActionPayloadEnvelope::from_runtime_action(act);
+        let cbor = encode_consensus_action_payload(&env).expect("cbor");
+        NodeConsensusAction::from_payload(aid, "node-a", cbor).expect("action")
     };
     let obs = Action::QueryObservation {
         agent_id: "ghost".into(),
