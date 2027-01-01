@@ -1,8 +1,10 @@
 use serde::ser::SerializeStruct;
-use std::collections::BTreeMap;
 
-use super::super::super::{MaterialLedgerId, WorldState};
-use super::super::economy_data_publication::SparseMapProjection;
+use super::super::super::WorldState;
+use super::super::economy_data_publication::{
+    DecimalU128MapView, serialize_main_token_treasury, serialize_sparse_map,
+    serialize_sparse_map_with_deletion, serialize_world_materials,
+};
 use super::PreparedMainTokenMonetaryEvent;
 
 impl PreparedMainTokenMonetaryEvent {
@@ -12,30 +14,14 @@ impl PreparedMainTokenMonetaryEvent {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let updates = self.routed_agents(state);
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &updates)
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.world_materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
@@ -49,13 +35,12 @@ impl PreparedMainTokenMonetaryEvent {
         if self.replace_balances {
             out.serialize_field("main_token_balances", &self.balances)
         } else {
-            out.serialize_field(
+            serialize_sparse_map_with_deletion(
+                out,
                 "main_token_balances",
-                &SparseMapProjection {
-                    base: &state.main_token_balances,
-                    updates: &self.balances,
-                    deletion: self.pruned_account.as_ref(),
-                },
+                &state.main_token_balances,
+                &self.balances,
+                self.pruned_account.as_ref(),
             )
         }
     }
@@ -67,13 +52,11 @@ impl PreparedMainTokenMonetaryEvent {
         if self.replace_genesis_buckets {
             out.serialize_field("main_token_genesis_buckets", &self.genesis_buckets)
         } else {
-            out.serialize_field(
+            serialize_sparse_map(
+                out,
                 "main_token_genesis_buckets",
-                &SparseMapProjection {
-                    base: &state.main_token_genesis_buckets,
-                    updates: &self.genesis_buckets,
-                    deletion: None,
-                },
+                &state.main_token_genesis_buckets,
+                &self.genesis_buckets,
             )
         }
     }
@@ -82,13 +65,11 @@ impl PreparedMainTokenMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_epoch_issuance_records",
-            &SparseMapProjection {
-                base: &state.main_token_epoch_issuance_records,
-                updates: &self.issuance_records,
-                deletion: None,
-            },
+            &state.main_token_epoch_issuance_records,
+            &self.issuance_records,
         )
     }
     pub fn serialize_treasury<S: SerializeStruct>(
@@ -99,17 +80,10 @@ impl PreparedMainTokenMonetaryEvent {
         if self.replace_treasury_balances {
             out.serialize_field(
                 "main_token_treasury_balances",
-                &crate::world::economy_data_publication::DecimalU128MapView(
-                    &self.treasury_balances,
-                ),
+                &DecimalU128MapView(&self.treasury_balances),
             )
         } else {
-            crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
-                out,
-                "main_token_treasury_balances",
-                &state.main_token_treasury_balances,
-                &self.treasury_balances,
-            )
+            serialize_main_token_treasury(out, state, &self.treasury_balances)
         }
     }
     pub fn serialize_claim_nonces<S: SerializeStruct>(
@@ -117,13 +91,11 @@ impl PreparedMainTokenMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_claim_nonces",
-            &SparseMapProjection {
-                base: &state.main_token_claim_nonces,
-                updates: &self.claim_nonces,
-                deletion: None,
-            },
+            &state.main_token_claim_nonces,
+            &self.claim_nonces,
         )
     }
     pub fn serialize_transfer_nonces<S: SerializeStruct>(
@@ -131,13 +103,11 @@ impl PreparedMainTokenMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_transfer_nonces",
-            &SparseMapProjection {
-                base: &state.main_token_transfer_nonces,
-                updates: &self.transfer_nonces,
-                deletion: None,
-            },
+            &state.main_token_transfer_nonces,
+            &self.transfer_nonces,
         )
     }
 }

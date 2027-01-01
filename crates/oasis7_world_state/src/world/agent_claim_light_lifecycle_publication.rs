@@ -4,7 +4,9 @@ use serde::ser::SerializeStruct;
 use std::{collections::BTreeMap, fmt};
 
 use super::super::{AgentCell, DomainEvent, MaterialLedgerId, WorldError, WorldState, WorldTime};
-use super::economy_data_publication::serialize_sparse_map;
+use super::economy_data_publication::{
+    invalid_resource_balance as invalid, serialize_sparse_map, serialize_world_materials,
+};
 use crate::gameplay_state::AgentClaimState;
 
 /// Borrowed rejection from the native light claim replay.
@@ -267,9 +269,7 @@ impl PreparedAgentClaimLightLifecycle {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.world_materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.world_materials)
     }
 
     pub fn serialize_claims<S: SerializeStruct>(
@@ -301,11 +301,5 @@ impl PreparedAgentClaimLightLifecycle {
                 &state.main_token_transfer_nonces,
             )
         }
-    }
-}
-
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
     }
 }

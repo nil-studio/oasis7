@@ -10,12 +10,10 @@ use super::super::{
     RestrictedStarterClaimGrantStatus, RestrictedStarterClaimLiveopsPoolTopUpRecord, WorldError,
     WorldState,
 };
-use super::economy_data_publication::serialize_sparse_map;
-
-#[inline]
-fn into_u128<T: Into<u128>>(v: T) -> u128 {
-    v.into()
-}
+use super::economy_data_publication::{
+    into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
+    serialize_sparse_map, serialize_world_materials,
+};
 
 #[derive(Debug)]
 pub struct PreparedMainTokenRestrictedClaimEvent {
@@ -512,9 +510,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.world_materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
@@ -549,12 +545,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
-            out,
-            "main_token_treasury_balances",
-            &state.main_token_treasury_balances,
-            &self.treasury,
-        )
+        serialize_main_token_treasury(out, state, &self.treasury)
     }
     pub fn serialize_topups<S: SerializeStruct>(
         &self,
@@ -599,10 +590,5 @@ mod helpers {
     }
     pub fn can_insert(state: &WorldState, id: &str) -> bool {
         crate::state::apply_domain_event_main_token::helpers::restricted_starter_claim_grant_can_be_inserted(state, id)
-    }
-}
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
     }
 }
