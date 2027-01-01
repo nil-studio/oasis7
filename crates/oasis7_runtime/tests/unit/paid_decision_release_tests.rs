@@ -2,7 +2,10 @@ use super::*;
 use crate::{
     state::ModuleInstanceState,
     util::{hash_json, sha256_hex},
-    world::paged_actions::tests::{quota, work},
+    world::{
+        paged_actions::tests::{quota, work},
+        paid_rule_budget_scope::decision_batch::history::tests::Records,
+    },
 };
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -15,6 +18,7 @@ const INSTANCE: &str = "decision.fixture";
 const SIGNER: &str = "decision-signer";
 
 pub(in crate::world) struct Fixture {
+    pub(in crate::world) records: Records,
     manifest_hash: [u8; 32],
     identity: ModuleArtifactIdentity,
     digest: [u8; 32],
@@ -126,6 +130,7 @@ pub(in crate::world) fn install<D: SystemDecision>(
         },
     );
     Fixture {
+        records: Records::capture(world),
         manifest_hash,
         identity,
         digest,
