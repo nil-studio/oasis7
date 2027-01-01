@@ -38,13 +38,17 @@ pub fn visit_main_token_config_v1<'a, E>(
     value: &'a MainTokenConfig,
     mut emit: impl FnMut(MainTokenConfigColumnV1, MemberPayloadRefV1<'a>) -> Result<(), E>,
 ) -> Result<(), E> {
-    let symbol = &value.symbol;
-    let decimals = &value.decimals;
-    let initial_supply = &value.initial_supply;
-    let max_supply = &value.max_supply;
-    let inflation_policy = &value.inflation_policy;
-    let issuance_split = &value.issuance_split;
-    let burn_policy = &value.burn_policy;
+    let MainTokenConfig {
+        symbol,
+        decimals,
+        initial_supply,
+        max_supply,
+        inflation_policy,
+        issuance_split,
+        burn_policy,
+        tx_base_fee,
+        min_account_existential_deposit,
+    } = value;
     let MainTokenInflationPolicy {
         base_rate_bps,
         min_rate_bps,
@@ -134,6 +138,20 @@ pub fn visit_main_token_config_v1<'a, E>(
     emit(
         MainTokenConfigColumnV1::ModuleFeeBurnBps,
         MemberPayloadRefV1::U64(u64::from(*module_fee_burn_bps)),
+    )?;
+    emit(
+        MainTokenConfigColumnV1::TxBaseFee,
+        match tx_base_fee {
+            None => MemberPayloadRefV1::Unit,
+            Some(v) => MemberPayloadRefV1::U128(into_u128(*v)),
+        },
+    )?;
+    emit(
+        MainTokenConfigColumnV1::MinAccountExistentialDeposit,
+        match min_account_existential_deposit {
+            None => MemberPayloadRefV1::Unit,
+            Some(v) => MemberPayloadRefV1::U128(into_u128(*v)),
+        },
     )?;
     Ok(())
 }

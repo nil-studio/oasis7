@@ -492,7 +492,6 @@ impl<'a> StarterRows<'a> {
         })
     }
 
-    // dark: #11200
     pub(super) fn install_token_prune<C: FnMut() -> bool>(
         &mut self,
         key: &str,

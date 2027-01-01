@@ -95,9 +95,11 @@ pub enum MainTokenConfigColumnV1 {
     GasBaseFeeBurnBps,
     SlashBurnBps,
     ModuleFeeBurnBps,
+    TxBaseFee,
+    MinAccountExistentialDeposit,
 }
 impl MainTokenConfigColumnV1 {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Symbol,
         Self::Decimals,
         Self::InitialSupply,
@@ -115,6 +117,8 @@ impl MainTokenConfigColumnV1 {
         Self::GasBaseFeeBurnBps,
         Self::SlashBurnBps,
         Self::ModuleFeeBurnBps,
+        Self::TxBaseFee,
+        Self::MinAccountExistentialDeposit,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -135,6 +139,8 @@ impl MainTokenConfigColumnV1 {
             Self::GasBaseFeeBurnBps => "gas_base_fee_burn_bps",
             Self::SlashBurnBps => "slash_burn_bps",
             Self::ModuleFeeBurnBps => "module_fee_burn_bps",
+            Self::TxBaseFee => "tx_base_fee",
+            Self::MinAccountExistentialDeposit => "min_account_existential_deposit",
         }
     }
     pub fn group(self) -> Option<&'static str> {
@@ -156,6 +162,8 @@ impl MainTokenConfigColumnV1 {
             Self::GasBaseFeeBurnBps => Some("burn_policy"),
             Self::SlashBurnBps => Some("burn_policy"),
             Self::ModuleFeeBurnBps => Some("burn_policy"),
+            Self::TxBaseFee => None,
+            Self::MinAccountExistentialDeposit => None,
         }
     }
     pub(super) fn accepts(self, value: MemberPayloadRefV1<'_>) -> bool {
@@ -207,6 +215,12 @@ impl MainTokenConfigColumnV1 {
             }
             Self::ModuleFeeBurnBps => {
                 matches!(value,MemberPayloadRefV1::U64(n) if n<=u64::from(u32::MAX))
+            }
+            Self::TxBaseFee | Self::MinAccountExistentialDeposit => {
+                matches!(
+                    value,
+                    MemberPayloadRefV1::Unit | MemberPayloadRefV1::U128(_)
+                )
             }
         }
     }
@@ -410,7 +424,7 @@ impl MainTokenPolicyCellV1 {
 }
 
 impl MainTokenPolicyCellV1 {
-    pub const ALL: [Self; 62] = [
+    pub const ALL: [Self; 66] = [
         Self::Record,
         Self::Column(MainTokenPolicyColumnV1::BucketId),
         Self::Column(MainTokenPolicyColumnV1::RatioBps),
@@ -456,6 +470,8 @@ impl MainTokenPolicyCellV1 {
         Self::Config(MainTokenConfigColumnV1::GasBaseFeeBurnBps),
         Self::Config(MainTokenConfigColumnV1::SlashBurnBps),
         Self::Config(MainTokenConfigColumnV1::ModuleFeeBurnBps),
+        Self::Config(MainTokenConfigColumnV1::TxBaseFee),
+        Self::Config(MainTokenConfigColumnV1::MinAccountExistentialDeposit),
         Self::NextConfig(MainTokenConfigColumnV1::Symbol),
         Self::NextConfig(MainTokenConfigColumnV1::Decimals),
         Self::NextConfig(MainTokenConfigColumnV1::InitialSupply),
@@ -473,6 +489,8 @@ impl MainTokenPolicyCellV1 {
         Self::NextConfig(MainTokenConfigColumnV1::GasBaseFeeBurnBps),
         Self::NextConfig(MainTokenConfigColumnV1::SlashBurnBps),
         Self::NextConfig(MainTokenConfigColumnV1::ModuleFeeBurnBps),
+        Self::NextConfig(MainTokenConfigColumnV1::TxBaseFee),
+        Self::NextConfig(MainTokenConfigColumnV1::MinAccountExistentialDeposit),
     ];
     pub fn belongs(self, kind: MainTokenPolicyKindV1) -> bool {
         match self {
@@ -601,6 +619,10 @@ impl MainTokenPolicyCellV1 {
                 }
                 MainTokenConfigColumnV1::ModuleFeeBurnBps => {
                     (MemberPayloadCodecV1::U64, false, u64::from(u32::MAX))
+                }
+                MainTokenConfigColumnV1::TxBaseFee
+                | MainTokenConfigColumnV1::MinAccountExistentialDeposit => {
+                    (MemberPayloadCodecV1::U128, true, u64::MAX)
                 }
             },
         }

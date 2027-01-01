@@ -63,7 +63,8 @@ pub(crate) fn source() -> WorldState {
                 slash_burn_bps: 11,
                 module_fee_burn_bps: 12,
             },
-            ..MainTokenConfig::default()
+            tx_base_fee: Some(13),
+            min_account_existential_deposit: Some(14),
         },
         ..Default::default()
     };
@@ -122,6 +123,8 @@ pub(crate) fn source() -> WorldState {
         decimals: 0,
         initial_supply: 0,
         max_supply: None,
+        tx_base_fee: None,
+        min_account_existential_deposit: None,
         ..world.main_token_config.clone()
     };
     world.main_token_scheduled_policy_updates.insert(

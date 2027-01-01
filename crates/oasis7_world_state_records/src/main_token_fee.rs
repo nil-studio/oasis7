@@ -1,12 +1,9 @@
 use super::{MAIN_TOKEN_BPS_DENOMINATOR, MainTokenAccountBalance};
 
-// dark: #11200
 pub const DEFAULT_HARDENED_MAIN_TOKEN_TX_BASE_FEE: u128 = 1_000_000;
 
-// dark: #11200
 pub const DEFAULT_HARDENED_MAIN_TOKEN_MIN_ACCOUNT_EXISTENTIAL_DEPOSIT: u128 = 10_000_000;
 
-// dark: #11200
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MainTokenTxFeeQuote {
     pub required_fee: u128,
@@ -16,7 +13,6 @@ pub struct MainTokenTxFeeQuote {
     pub treasury_amount: u128,
 }
 
-// dark: #11200
 pub fn compute_main_token_base_fee_burn_amount(
     base_fee: u128,
     gas_base_fee_burn_bps: u32,
@@ -31,7 +27,6 @@ pub fn compute_main_token_base_fee_burn_amount(
     Ok((base_fee / denom) * bps + ((base_fee % denom) * bps) / denom)
 }
 
-// dark: #11200
 pub fn quote_main_token_tx_fee(
     base_fee: u128,
     priority_tip: Option<u128>,
@@ -67,7 +62,6 @@ pub fn quote_main_token_tx_fee(
     })
 }
 
-// dark: #11200
 pub fn main_token_account_total_balance(account: &MainTokenAccountBalance) -> Option<u128> {
     account
         .liquid_balance
@@ -75,7 +69,6 @@ pub fn main_token_account_total_balance(account: &MainTokenAccountBalance) -> Op
         .checked_add(account.restricted_starter_claim_balance)
 }
 
-// dark: #11200
 pub fn validate_main_token_recipient_existential_deposit(
     to_account_id: &str,
     existing_account: Option<&MainTokenAccountBalance>,
@@ -98,7 +91,6 @@ pub fn validate_main_token_recipient_existential_deposit(
     Ok(())
 }
 
-// dark: #11200
 pub fn is_zero_balance_ordinary_main_token_account(account: &MainTokenAccountBalance) -> bool {
     super::main_token_account::parse_canonical_main_token_user_account_pubkey(&account.account_id)
         .is_ok()

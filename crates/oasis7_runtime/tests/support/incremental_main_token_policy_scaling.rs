@@ -26,7 +26,7 @@ fn seed_sized(
     let mut writer = store.value_session(physical());
     let mut rows = Vec::with_capacity(24);
     let mut work = MainTokenPolicyWorkV1 {
-        cells_remaining: 101,
+        cells_remaining: 105,
         max_pending_node_bytes: 2 << 20,
     };
     prepare_main_token_policy_genesis_v1(

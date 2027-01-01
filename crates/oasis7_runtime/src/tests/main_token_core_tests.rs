@@ -30,6 +30,8 @@ fn production_hardened_main_token_config_freezes_10b_supply() {
     assert_eq!(config.decimals, 9);
     assert_eq!(config.initial_supply, FROZEN_MAIN_TOKEN_INITIAL_SUPPLY);
     assert_eq!(config.max_supply, None);
+    assert_eq!(config.tx_base_fee, Some(1_000_000));
+    assert_eq!(config.min_account_existential_deposit, Some(10_000_000));
 }
 
 pub(super) fn frozen_supply_genesis_sheet_fixture() -> Vec<MainTokenGenesisAllocationPlan> {
