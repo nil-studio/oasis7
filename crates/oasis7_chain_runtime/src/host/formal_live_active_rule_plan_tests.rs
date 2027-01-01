@@ -91,8 +91,23 @@ struct NativeActivationCoreWire<'a> {
     governance_receipt_ref: CoreRefWire,
 }
 
+// Signed publication fixtures hold several Worlds while the strict reader
+// restores another snapshot. Keep this stack local to the archive tests.
+fn run_archive_case(case: fn()) {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(case)
+        .unwrap()
+        .join()
+        .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
+}
+
 #[test]
 fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_drift() {
+    run_archive_case(check_empty_publication_interval);
+}
+
+fn check_empty_publication_interval() {
     let (archive, first) = initial();
     let second = successor(&archive, &first, Change::EmptyOriginal);
     let target = requested(&second);
@@ -154,6 +169,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     }
     assert_eq!(memory.used(), 0);
 
+    let retained = read(&archive, &second).unwrap();
     // 1b. Positive candidate-only cross-check: zero-publication strict archive interval
     // verifies origin/target manifest continuity and returns non-capability `CandidateRuleSeriesReport`.
     {
@@ -168,6 +184,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let report = archive
             .resolver
             .inspect_candidate_rule_series(
+                &retained.steps,
                 ActiveRuleBindingQuery {
                     target: &target,
                     history_limits: LIMITS,
@@ -216,6 +233,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let err = archive
             .resolver
             .inspect_candidate_rule_series(
+                &retained.steps,
                 ActiveRuleBindingQuery {
                     target: &target,
                     history_limits: LIMITS,
@@ -276,6 +294,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let err = archive
             .resolver
             .inspect_candidate_rule_series(
+                &retained.steps,
                 ActiveRuleBindingQuery {
                     target: &target,
                     history_limits: LIMITS,
@@ -302,9 +321,22 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         drop(ctx);
         assert_eq!(memory.used(), 0);
     }
+}
 
-    // 4. Positive + Negative on a signed archive publication step.
+#[test]
+fn signed_archive_rule_binding_rejects_predecessor_and_authority_drift() {
+    run_archive_case(check_signed_publication);
+}
+
+fn check_signed_publication() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let (pub_archive, pub_first) = initial();
+    let def = pub_first.anchor.authority().definition();
+    let expected_scope = GovernedRuleScope {
+        world_id: &def.world.world_id,
+        branch_id: &def.world.chain_id,
+        profile_id: &def.profile,
+    };
     let (approved_point, pre_publication_world, published_point, cert) = {
         use ed25519_dalek::{Signer, SigningKey};
         use oasis7_runtime::{GovernanceFinalitySignerRegistry, ProposalDecision};
@@ -399,6 +431,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         (approved_point, pre_publication_world, published_point, cert)
     };
     let pub_target = requested(&published_point);
+    let published = read(&pub_archive, &published_point).unwrap();
     let pin = receipt(&pub_target, &cert, &memory);
     let orig = action(41, &cert);
     let sub = submission(pin, 0, &orig);
@@ -417,6 +450,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let err = pub_archive
             .resolver
             .inspect_candidate_rule_series(
+                &published.steps,
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -461,6 +495,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let err = pub_archive
             .resolver
             .inspect_candidate_rule_series(
+                &published.steps,
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -560,6 +595,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let err = pub_archive
             .resolver
             .inspect_candidate_rule_series(
+                &published.steps,
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -635,6 +671,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             let err = pub_archive
                 .resolver
                 .inspect_candidate_rule_series(
+                    &published.steps,
                     ActiveRuleBindingQuery {
                         target: &pub_target,
                         history_limits: LIMITS,
@@ -683,6 +720,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let report = pub_archive
             .resolver
             .inspect_candidate_rule_series(
+                &published.steps,
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -742,4 +780,87 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         );
     }
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn candidate_rechecks_the_retained_middle_even_without_publications() {
+    run_archive_case(check_retained_middle);
+}
+
+fn check_retained_middle() {
+    let (archive, first) = initial();
+    let middle = successor(&archive, &first, Change::EmptyOriginal);
+    let last = successor(&archive, &middle, Change::EmptyOriginal);
+    let target = requested(&last);
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let mut retained = read(&archive, &last).unwrap();
+    assert_eq!(retained.steps.len(), 3);
+    let run = |steps: &[rule_history::Step], visits: u64| {
+        let mut io = ValueIoBudget {
+            nodes_remaining: 65_536,
+            read_bytes_remaining: 64 << 20,
+            write_bytes_remaining: 64 << 20,
+        };
+        let mut ctx = control_context(&memory, &mut io);
+        ctx.charge_work((1u64 << 24) - visits, 0).unwrap();
+        let report = archive.resolver.inspect_candidate_rule_series(
+            steps,
+            ActiveRuleBindingQuery {
+                target: &target,
+                history_limits: LIMITS,
+                inventory: Inventory {
+                    receipts: &[],
+                    submissions: &[],
+                },
+                input_query: Query {
+                    expected: None,
+                    actions: 16,
+                    per_payload: 64 << 10,
+                    total_payload: 256 << 10,
+                    certificate_bytes: 64 << 10,
+                    scan_bytes: 1 << 20,
+                    memory: &memory,
+                },
+                publications: &[],
+                target_world: &last.world,
+                activation_limits: activation_limits(),
+                compile: None,
+            },
+            deadline(),
+            || false,
+            &mut ctx,
+        );
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+        report
+    };
+    let budget = 1u64 << 24;
+    let accepted = run(&retained.steps, budget).unwrap();
+    assert_eq!(accepted.publications_verified, 0);
+    assert_eq!(accepted.origin_manifest_hash, accepted.target_manifest_hash);
+    assert_unavailable(run(&retained.steps, 15));
+
+    // Keep both checkpoint identities and their manifests unchanged.
+    let pin = retained.steps.remove(1);
+    let error = run(&retained.steps, budget).unwrap_err().to_string();
+    assert!(error.contains("retained rule interval length mismatch"));
+    retained.steps.insert(1, pin);
+    let original = retained.steps[1].wasm_root.clone();
+    let digit = if original.starts_with('0') { "1" } else { "0" };
+    retained.steps[1].wasm_root.replace_range(..1, digit);
+    let error = run(&retained.steps, budget).unwrap_err().to_string();
+    assert!(error.contains("retained rule step mismatch"));
+    retained.steps[1].wasm_root = original;
+    let changes = retained.steps[1].publications.take().unwrap();
+    assert!(changes.changes.is_empty());
+    let error = run(&retained.steps, budget).unwrap_err().to_string();
+    assert!(error.contains("retained rule publications mismatch"));
+    retained.steps[1].publications = Some(changes);
+
+    // The retained result cannot supply a missing authenticated record.
+    let path = published_path(&archive, &middle);
+    std::fs::rename(path, archive.root.join("unavailable")).unwrap();
+    assert_internal(run(&retained.steps, budget));
+    archive.save(&middle.candidate, &middle.proof);
+    assert_eq!(run(&retained.steps, budget).unwrap(), accepted);
 }
