@@ -3,8 +3,14 @@
 //! independently of the historical selection and of the request being run.
 use super::release::Release;
 use super::*;
-use crate::world::governed_rule_plan_binding::GovernedRuleCut;
-use oasis7_wasm_abi::ModuleLimits;
+use crate::world::{
+    governed_rule_plan_binding::{GovernedRuleBindingError, GovernedRuleCut},
+    rule_plan_activation_history::{Cut, History, HistoryError, Scope},
+};
+use oasis7_wasm_abi::{
+    ModuleLimits,
+    rule_plan::{EXECUTION_VERSION_RULE_PLAN_V2, resolve_execution_version_spec_v1},
+};
 
 const VISITS: u64 = 64;
 const WIDTH: u64 = 256;
@@ -70,9 +76,74 @@ impl Selection<'_> {
     }
 }
 
+// The bounded projection is a cross-check only. It does not authenticate
+// block inclusion, range completeness or the activation core. In particular,
+// the private execution digest is not a version ID and the World commitment
+// is not the module manifest checked later by Release.
+struct Projection<'a> {
+    history: History<'a>,
+    max_records: usize,
+    selected_index: usize,
+    approved_world: [u8; 32],
+}
+
+impl Projection<'_> {
+    fn verify(
+        &self,
+        route: &Selection<'_>,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+        stop: &AtomicBool,
+        base: &crate::World,
+    ) -> Result<(), Failure> {
+        check(stop)?;
+        let scope = route.cut.scope;
+        let target = Cut {
+            scope: Scope {
+                world: scope.world_id,
+                branch: scope.branch_id,
+                profile: scope.profile_id,
+            },
+            height: route.cut.height,
+            block: route.cut.block_hash,
+        };
+        let picked = self
+            .history
+            .select_paid(target, self.max_records, ctx)
+            .map_err(|error| match error {
+                HistoryError::Invalid => Failure::Invalid,
+                HistoryError::Control(error) => Failure::from(error),
+            })?;
+        check(stop)?;
+        ctx.charge_work(16, 4096)?;
+        // Require an explicit effective step, not the anchor or a pending
+        // announcement. The selector already checked uniqueness and ordering.
+        let step = self
+            .history
+            .transitions
+            .get(self.selected_index)
+            .ok_or(Failure::Invalid)?;
+        if step.next != picked
+            || step.effective != route.effective
+            || picked.activation != route.activation
+            || picked.manifest != self.approved_world
+            || picked.metering != route.meter.digest
+            || picked.version != EXECUTION_VERSION_RULE_PLAN_V2
+            || resolve_execution_version_spec_v1(picked.version).is_some()
+        {
+            return Err(Failure::Invalid);
+        }
+        match base.matches_paid_world_manifest(&picked.manifest, ctx) {
+            Ok(true) => check(stop),
+            Err(GovernedRuleBindingError::Control(error)) => Err(error.into()),
+            _ => Err(Failure::Invalid),
+        }
+    }
+}
+
 // Keep the approved signed identity separate. Release::verify compares it to
 // the actual manifest and signer on this frame after the selection matches.
 pub(in crate::world) struct Evidence<'a> {
+    projection: Projection<'a>,
     approved: Selection<'a>,
     selected: Selection<'a>,
     release: Release<'a>,
@@ -99,6 +170,7 @@ impl<'a> Evidence<'a> {
         base: &crate::World,
         ledger: LogicalBudgetArithmetic,
     ) -> Result<Protected<'a>, Failure> {
+        self.projection.verify(&self.approved, ctx, stop, base)?;
         let meter = self.approved.meter;
         let (admission, release, work) = self.resolve::<D>(ctx, stop, base)?;
         let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;

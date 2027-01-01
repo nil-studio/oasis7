@@ -9,6 +9,10 @@ use crate::{
 use oasis7_proto::memory_budget::MemoryBudget;
 use release::tests::{Fixture, install, template};
 
+#[path = "paid_decision_history_projection.rs"]
+mod projection;
+pub(in crate::world) use projection::Records;
+
 type Row = Candidate<'static>;
 
 pub(in crate::world) fn commit_bound() -> LogicalUsage {
@@ -68,6 +72,7 @@ pub(in crate::world) fn fixture(fx: &Fixture, max_bytes: usize) -> Evidence<'_> 
         },
     };
     Evidence {
+        projection: fx.records.projection(),
         approved,
         selected: approved,
         release,
