@@ -345,6 +345,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/order_and_supply_recovery.rs"]
     mod order_and_supply_recovery;
     register(order_and_supply_recovery::cases());
+    #[path = "decision_guests/transfer_war_owner.rs"]
+    mod transfer_war_owner;
+    register(transfer_war_owner::cases());
     #[path = "decision_guests/drone_order_completion.rs"]
     mod drone_order_completion;
     register(drone_order_completion::cases());
