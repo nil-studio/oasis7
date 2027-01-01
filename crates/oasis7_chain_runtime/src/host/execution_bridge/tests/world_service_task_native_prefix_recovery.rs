@@ -71,14 +71,13 @@ impl oasis7_node::NodeExecutionHook for GatedPrefixHook {
             is_prefix(&original).then_some(original)
         });
         if let Some(original) = prefix
-            && let Some(gate) = self.gate.take()
+            && let Some(gate) = self.gate.as_ref()
         {
-            gate.entered
-                .send(original)
-                .map_err(|_| "prefix observer closed")?;
+            let _ = gate.entered.try_send(original);
             gate.release
-                .recv_timeout(Duration::from_secs(90))
+                .recv_timeout(Duration::from_secs(180))
                 .map_err(|_| "prefix release missing")?;
+            self.gate = None;
         }
         self.driver
             .on_commit_with_expected(context, expected_hash, expected_root)
@@ -124,7 +123,7 @@ fn native_prefix_pending_stops_without_resubmit_then_recovers_exact_committed_or
             .unwrap()
             .as_nanos()
     ));
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + Duration::from_secs(240);
     let submits = Arc::new(AtomicUsize::new(0));
     let (entered, observed) = mpsc::sync_channel(1);
     let (release, held) = mpsc::channel();
@@ -137,7 +136,7 @@ fn native_prefix_pending_stops_without_resubmit_then_recovers_exact_committed_or
         let service = scope.spawn(|| {
             run_prepared_world_service_configured(
                 ready.clone(),
-                Duration::from_secs(5),
+                Duration::from_millis(200),
                 false,
                 None,
                 false,

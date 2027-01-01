@@ -427,7 +427,9 @@ fn industrial_decisions_convert_once_and_feed_both_input_bindings() {
 
 #[test]
 fn manufacturing_reservations_refunds_and_delivery_match_native_prefixes() {
-    use crate::world_rules::tests::industrial_fixture::{industrial_fixture, order};
+    use crate::world_rules::tests::industrial_fixture::{
+        INDUSTRIAL_OWNER_ACCT, industrial_fixture, order,
+    };
     use oasis7_agent_api::world_action::WorldRuleCommandV1 as Cmd;
     use oasis7_world_state::world_rules::{AgentIndustrialPhaseV1 as Phase, request_key};
     let mut source = World::new_with_state(industrial_fixture());
@@ -457,7 +459,7 @@ fn manufacturing_reservations_refunds_and_delivery_match_native_prefixes() {
     compare(reserved.clone(), repeated, |w, _| {
         assert_eq!(order(&w.state, &id).phase, Phase::Reserved);
         assert_eq!(
-            w.state.main_token_balances["owner"].liquid_balance,
+            w.state.main_token_balances[INDUSTRIAL_OWNER_ACCT].liquid_balance,
             into_u128(q.liquid_after_reservation)
         );
     });
@@ -482,8 +484,8 @@ fn manufacturing_reservations_refunds_and_delivery_match_native_prefixes() {
     compare(reserved, spent, |w, _| {
         assert_eq!(order(&w.state, &id).phase, Phase::Cancelled);
         assert_eq!(
-            w.state.main_token_balances["owner"],
-            source.state.main_token_balances["owner"]
+            w.state.main_token_balances[INDUSTRIAL_OWNER_ACCT],
+            source.state.main_token_balances[INDUSTRIAL_OWNER_ACCT]
         );
         assert_eq!(w.state.material_ledgers, source.state.material_ledgers);
         assert_eq!(w.state.world_rules.as_ref().unwrap().agent_orders.len(), 1);

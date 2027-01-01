@@ -19,6 +19,17 @@ impl Credentials {
         request: &AdminMutationRequest,
         pending: Option<PendingSeal>,
     ) -> Result<Self, &'static str> {
+        Self::stage_with_kek(raw, config, state, request, pending, kek_hex(env, config)).await
+    }
+
+    pub(in crate::account_service) async fn stage_with_kek(
+        raw: &JsValue,
+        config: &Config,
+        state: &State,
+        request: &AdminMutationRequest,
+        pending: Option<PendingSeal>,
+        kek: Option<String>,
+    ) -> Result<Self, &'static str> {
         let mut staged = Self {
             sealed: None,
             verified: None,
@@ -35,14 +46,14 @@ impl Credentials {
             if version == 0 {
                 return Err("unknown_account");
             }
-            let kek = kek_hex(env, config).ok_or("credential_unavailable")?;
+            let kek = kek.as_deref().ok_or("credential_unavailable")?;
             let aad = CredentialSource::sealed_aad(
                 state.service_id_for(config),
                 request.command.target_ref(),
                 version,
                 &record_id,
             );
-            let wrapped = js_admin::seal_cred(&kek, &aad, &material)
+            let wrapped = js_admin::seal_cred(kek, &aad, &material)
                 .await
                 .map_err(|_| "credential_unavailable")?;
             staged.sealed = Some((record_id, version, wrapped));
@@ -53,7 +64,7 @@ impl Credentials {
         } = &request.command
             && let Some((CredentialSource::SealedVault { record_id }, version)) =
                 state.account_credential(account_ref)
-            && let Some(kek) = kek_hex(env, config)
+            && let Some(kek) = kek.as_deref()
         {
             let key = CredentialSource::sealed_record_key(record_id);
             let aad = CredentialSource::sealed_aad(
@@ -62,7 +73,7 @@ impl Credentials {
                 version,
                 record_id,
             );
-            if js_admin::verify_cred(raw, &kek, &key, &aad).await.as_bool() == Some(true) {
+            if js_admin::verify_cred(raw, kek, &key, &aad).await.as_bool() == Some(true) {
                 staged.verified = Some((record_id.clone(), version));
             }
         }

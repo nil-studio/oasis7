@@ -122,8 +122,8 @@ fn external_issuance_fee_and_chainless_transfers_reject_with_hot_paged_parity() 
     ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(send(ALICE, BOB, 15, 1));
-    compare(source, last, |prefix, events| {
+    source.submit_action(send(ALICE, BOB, 15, 1));
+    super::tails::compare(source, |prefix, events| {
         let issued = prefix.state.main_token_epoch_issuance_records[&1].clone();
         assert!(issued.issued_amount > 0 && issued.node_service_reward_amount > 0);
         assert_eq!(
@@ -204,13 +204,13 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
     ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(send(BOB, CAROL, 6, 1));
-    compare(source, last, |prefix, _| {
+    source.submit_action(send(BOB, CAROL, 6, 1));
+    super::tails::compare(source, |prefix, _| {
         let mut issued = prefix.clone();
         issued.state.time =
             issued.governance_execution_policy.epoch_length_ticks.max(1) * epoch - 1;
-        let tick_last = issued.submit_action(send(ALICE, BOB, 1, 4));
-        compare(issued, tick_last, |after, _| {
+        issued.submit_action(send(ALICE, BOB, 1, 4));
+        super::tails::compare(issued, |after, _| {
             assert_eq!(
                 after.state.main_token_epoch_issuance_records[&epoch].inflation_rate_bps,
                 600
@@ -411,7 +411,7 @@ fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() 
         proposal_id: 17,
         next: cap_cfg.clone(),
     });
-    let last = source.submit_action(Action::DistributeMainTokenTreasury {
+    source.submit_action(Action::DistributeMainTokenTreasury {
         proposal_id: 17,
         distribution_id: "expand".into(),
         bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
@@ -420,17 +420,17 @@ fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() 
             amount: 1_000,
         }],
     });
-    compare(source, last, |prefix, _| {
+    super::tails::compare(source, |prefix, _| {
         let epoch_ticks = prefix.governance_execution_policy.epoch_length_ticks.max(1);
         let mut epoch1 = prefix.clone();
         epoch1.state.time = epoch_ticks - 1;
         // Now circulating_supply == 1_000, so another cap=1_000 at epoch 1 rejects, while epoch 1
         // issues +3 (pushing total_supply to 1_003 > scheduled epoch-2 cap of 1_000).
-        let reject_last = epoch1.submit_action(Action::UpdateMainTokenPolicy {
+        epoch1.submit_action(Action::UpdateMainTokenPolicy {
             proposal_id: 17,
             next: cap_cfg,
         });
-        compare(epoch1, reject_last, |after_e1, events_e1| {
+        super::tails::compare(epoch1, |after_e1, events_e1| {
             assert_eq!(after_e1.state.main_token_supply.total_supply, 1_003);
             assert!(events_e1.iter().any(|e| matches!(
                 e.body,
@@ -438,8 +438,8 @@ fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() 
             )));
             let mut epoch2 = after_e1.clone();
             epoch2.state.time = epoch_ticks * 2 - 1;
-            let tick_e2 = epoch2.submit_action(send(ALICE, BOB, 1, 1));
-            compare(epoch2, tick_e2, |after_e2, _| {
+            epoch2.submit_action(send(ALICE, BOB, 1, 1));
+            super::tails::compare(epoch2, |after_e2, _| {
                 assert_eq!(after_e2.state.main_token_supply.total_supply, 1_003);
                 assert!(
                     !after_e2

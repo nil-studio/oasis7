@@ -48,6 +48,17 @@ N/A: 本专题不新增 Agent 推理、provider observation 或公共 action sch
 - `MaterialStack.kind` 是模块/domain 拥有的字符串材料标签，可以表达 `compound`、`hardware` 等工业材料；它不能扩展、伪装或自动映射为 simulator 内建 `ResourceKind`。内建资源仅有 `Electricity | Data`，模块资产的 manifest、hash、interface、capability、limits、owner 与安装/调用拒绝继续服从 WASM ABI/runtime authority。
 - `TransferMaterial` 的即时或在途结果必须保持守恒、确定性和可审计；其具体字段、事件顺序和 ABI 以 runtime/ABI 真值为准。其中空 route/path binding 且 `auto_reroute=false` 的 zero-distance 请求保留 legacy direct-transfer compatibility；同一空 binding 下 positive-distance remains existing unbound transit。显式 route/path binding 或 `auto_reroute=true` 请求 graph mode，只有 path validation/selection 成功才成为 path-bound transit（即使有效路径距离为零）；invalid explicit binding 或无可用 graph selection 必须 atomic reject；unavailable explicit binding 只有在 `auto_reroute` 选出另一条有效 graph path 时才能替换，且不得 fallback 到 direct。该 runtime compatibility lane 不替代 gameplay authority 对玩家层 co-location/eligibility target 的定义。以上当前边界以 [`world-runtime` status matrix](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix) 为准，不能把 `ActionId/caused_by` trace 写成已经落地的 canonical root identity。
 
+<a id="m4-construction-recycling-and-phase3-gating-boundary"></a>
+#### 建材自产、副产物单输入回炉与规则门控对齐边界（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；承接 [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)、[REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002) 与 [REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)。
+
+在不修改受代码生成与工件哈希保护的四项冻结基线（`factory_catalog.rs`、`recipe_catalog.rs` 11 项内置配方与 22 项 `m4_builtin_modules.*`、`product_stack_admission.rs` 8 项签名上限及 `ordinary_starter_offer_digest` 首厂包摘要）的前提下，经非 WASM 静态推进目录通道（`builtin_or_progression_recipe_plan`）补齐建材自产、副产物回炉与规则门控边界须遵守以下领域不变量（具体数值表与挂载映射见[配对设计 §6.15](industrial-resource-flow-contract.design.md#m4-construction-self-production-scrap-recycling-and-phase3-gate-alignment)）：
+
+- **首厂向首座装配机扩张无循环前置**：首座 `Assembler MK1` 所需的 `structural_frame` 以及扩建第二座 `Smelter MK1` 所需的 `refractory_brick`、`heat_coil` 均须在 `bootstrap` 阶段即可由 `Smelter MK1` 消费同期已开放采矿/基础冶炼产物独立合成，严禁依赖 `Assembler MK1` 产物或 `scale_out` 阶段锁定的中间品（如 `alloy_plate`）造成建厂循环死锁。
+- **副产物单输入零残渣清仓与严格收缩守恒**：针对 `slag`、`waste_resin`、`assembly_scrap`、`calibration_scrap`、`precision_scrap` 与 `structural_waste` 的回炉清仓配方必须采用单种废料独立成批（禁止绑定两种及以上不同副产物共批而引发比例锁死）且自身零副产物输出；折算基础金属/树脂回收率必须严格小于 `100%` 并消耗正向 `Electricity`（及必要燃料），保证与 `FactoryRecycled` 组合后全图谱谱半径严格小于 `1`，消除无限刷料套利。
+- **维护耗材（`maintenance_sink`）存量语义保持与前置配方常驻下放**：保持 `ProductProfileV1.maintenance_sink` 在 Hot（`recipe_consume_with_maintenance`）、Paged（`paged_tick_recipe_native.rs` `recipe_consume_with_product_lookup`）、常驻方针（`standing_policy_submission.rs`）与 Viewer 就绪度投影（`schedule_readiness.rs` `recipe_consume_with_maintenance_sinks`）全路径的现行无条件合并扣减语义 100% 不变（确保既有 `World::new()` 回放与含自定义铁锭维护耗材的 `ordinary_starter_offer_digest` 夹具零漂移）；通过将 `extract_silicate_ore`（`bootstrap`）与无维护耗材前置的 `hardware_part` 组装配方（`scale_out`，消费 `alloy_plate + gear`）常驻下放至 `builtin_or_progression_recipe_plan`，并在新初始化基线世界的开拓地块（`ordinary_starter::parcel_biome`）与默认矿机厂址（`bootstrap::SITE_MINER_MK1`）同步预置有界 `fragment_silicate_vein` 矿脉库存（及 simulator 矿脉扣减映射），在不改任何既有扣费算式或历史快照的前提下自然闭合硅矿采掘、`ScaleOut` 组件排产与 `MaintainFactory` 备件来源。
+
 <a id="industrial-quote-ledger-semantics"></a>
 ### 报价账本、净缺口与转移失败边界
 

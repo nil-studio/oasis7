@@ -4,8 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use oasis7_client_api::MainTokenWireAmount;
 
 use super::{
-    ClaimVestingOptions, Command, DEFAULT_COOLDOWN_SECS, DEFAULT_REQUEST_TIMEOUT_SECS,
-    ServeOptions, SignerKeypair, SubmitGenesisOptions,
+    ClaimVestingOptions, Command, DEFAULT_COOLDOWN_SECS, DEFAULT_FAUCET_MAX_FEE_ATOMIC,
+    DEFAULT_REQUEST_TIMEOUT_SECS, ServeOptions, SignerKeypair, SubmitGenesisOptions,
 };
 
 pub(super) fn parse_args(args: Vec<String>) -> Result<Command, String> {
@@ -248,6 +248,8 @@ fn parse_claim_vesting_args(args: &[String]) -> Result<ClaimVestingOptions, Stri
     let mut bucket_id = None;
     let mut beneficiary = None;
     let mut nonce = None;
+    let mut max_fee = DEFAULT_FAUCET_MAX_FEE_ATOMIC;
+    let mut priority_tip = None;
     let mut public_key = None;
     let mut private_key = None;
     let mut request_timeout_secs = DEFAULT_REQUEST_TIMEOUT_SECS;
@@ -267,6 +269,21 @@ fn parse_claim_vesting_args(args: &[String]) -> Result<ClaimVestingOptions, Stri
                     parse_required_value(args, &mut index, "--nonce")?.as_str(),
                     "--nonce",
                 )?)
+            }
+            "--max-fee" => {
+                max_fee = parse_oc_amount_adapter(
+                    parse_required_value(args, &mut index, "--max-fee")?.as_str(),
+                    "--max-fee",
+                )?;
+                if max_fee == 0 {
+                    return Err("--max-fee must be > 0".to_string());
+                }
+            }
+            "--priority-tip" => {
+                priority_tip = Some(parse_oc_amount_adapter(
+                    parse_required_value(args, &mut index, "--priority-tip")?.as_str(),
+                    "--priority-tip",
+                )?);
             }
             "--public-key" => {
                 public_key = Some(parse_required_value(args, &mut index, "--public-key")?)
@@ -298,6 +315,8 @@ fn parse_claim_vesting_args(args: &[String]) -> Result<ClaimVestingOptions, Stri
         bucket_id: normalize_required(bucket_id, "--bucket-id")?,
         beneficiary: normalize_required(beneficiary, "--beneficiary")?,
         nonce: nonce.ok_or_else(|| "--nonce is required".to_string())?,
+        max_fee,
+        priority_tip,
         public_key: normalize_required(public_key, "--public-key")?,
         private_key: normalize_required(private_key, "--private-key")?,
         request_timeout_secs,
