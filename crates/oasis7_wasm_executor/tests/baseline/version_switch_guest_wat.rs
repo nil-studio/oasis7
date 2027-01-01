@@ -1,7 +1,192 @@
-// Dynamic guest WAT builder for `#8371` non-empty business equivalence tests.
+// Dynamic guest WAT builder, disk-cache persistence checks, and Linux sealed-worker
+// replay precheck helpers for `#8371` non-empty business equivalence tests.
 
 use super::model::{BusinessLedgerStateV1, make_effect_and_emit};
-use oasis7_wasm_abi::ModuleOutput;
+use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleOutput};
+use oasis7_wasm_executor::{
+    WasmExecutionUsageV1, WasmExecutor, WasmExecutorConfig, bounded_worker::WorkerExecutionErrorV1,
+    init_shared_wasm_executor_metrics,
+};
+
+pub(crate) fn execute_with_usage(
+    executor: &WasmExecutor,
+    request: &ModuleCallRequest,
+) -> Result<(ModuleOutput, WasmExecutionUsageV1), WorkerExecutionErrorV1> {
+    executor.call_with_trusted_usage_v1(request, |raw| {
+        let mut decoded: ModuleOutput =
+            serde_cbor::from_slice(raw).map_err(|err| ModuleCallFailure {
+                module_id: request.module_id.clone(),
+                trace_id: request.trace_id.clone(),
+                code: ModuleCallErrorCode::InvalidOutput,
+                detail: err.to_string(),
+            })?;
+        decoded.output_bytes = raw.len() as u64;
+        Ok(decoded)
+    })
+}
+
+pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
+    cache_dir: &std::path::Path,
+    request: &ModuleCallRequest,
+    expected_out: &ModuleOutput,
+    expected_usage: WasmExecutionUsageV1,
+) {
+    let _ = std::fs::remove_dir_all(cache_dir);
+    let replay_cfg = WasmExecutorConfig {
+        max_cache_entries: 0,
+        compiled_cache_dir: Some(cache_dir.to_path_buf()),
+        ..WasmExecutorConfig::default()
+    };
+
+    // 1. Cold executor compiles and writes persistent artifact to disk.
+    let cold = WasmExecutor::new_for_deterministic_replay(replay_cfg.clone()).unwrap();
+    let before_cold = cold.metrics_snapshot();
+    let (out1, u1) = execute_with_usage(&cold, request).unwrap();
+    let after_cold = cold.metrics_snapshot();
+    assert_eq!(&out1, expected_out);
+    assert_eq!(u1, expected_usage);
+    assert!(after_cold.compile_misses > before_cold.compile_misses);
+
+    // 2. Restarted deterministic-replay executor loads persisted artifact via DiskHit.
+    let restarted = WasmExecutor::new_for_deterministic_replay(replay_cfg.clone()).unwrap();
+    let before_hit = restarted.metrics_snapshot();
+    let (out2, u2) = execute_with_usage(&restarted, request).unwrap();
+    let after_hit = restarted.metrics_snapshot();
+    assert_eq!(&out2, expected_out);
+    assert_eq!(u2, expected_usage);
+    assert!(after_hit.disk_cache_hits > before_hit.disk_cache_hits);
+
+    // 3. Live CoW executor sharing the same directory isolates its incompatible
+    // engine fingerprint (never loading replay's non-CoW image).
+    let live_metrics = init_shared_wasm_executor_metrics();
+    let live_same_dir = WasmExecutor::new_with_metrics(replay_cfg.clone(), live_metrics).unwrap();
+    let (out_live, u_live) = execute_with_usage(&live_same_dir, request).unwrap();
+    let snap_live = live_same_dir.metrics_snapshot();
+    assert_eq!(&out_live, expected_out);
+    assert_eq!(u_live, expected_usage);
+    assert_eq!(snap_live.disk_cache_hits, 0);
+    assert_eq!(snap_live.compile_misses, 1);
+
+    // 4. Corrupting persisted cache entries on disk safely falls back to clean recompile.
+    for entry in std::fs::read_dir(cache_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::write(&path, b"corrupt-compiled-artifact").unwrap();
+        }
+    }
+    let recovered = WasmExecutor::new_for_deterministic_replay(replay_cfg).unwrap();
+    let before_corrupt = recovered.metrics_snapshot();
+    let (out3, u3) = execute_with_usage(&recovered, request).unwrap();
+    let after_corrupt = recovered.metrics_snapshot();
+    assert_eq!(&out3, expected_out);
+    assert_eq!(u3, expected_usage);
+    assert_eq!(
+        after_corrupt.disk_cache_hits,
+        before_corrupt.disk_cache_hits
+    );
+    assert!(after_corrupt.compile_misses > before_corrupt.compile_misses);
+    let _ = std::fs::remove_dir_all(cache_dir);
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) fn verify_linux_sealed_worker_and_replay_precheck(
+    req: &ModuleCallRequest,
+    expected_out: &ModuleOutput,
+    expected_usage: WasmExecutionUsageV1,
+) {
+    use oasis7_wasm_executor::bounded_worker::{
+        BoundedWorkerSandboxV1, MeteredWorkerOutcomeV1, NativeReplayRequestErrorV1,
+        WorkerExecutableV1, WorkerLimitsV1,
+    };
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let exe_fee = usize::try_from(
+        std::fs::metadata(super::worker_exe_fixture::executable())
+            .unwrap()
+            .len(),
+    )
+    .unwrap()
+    .checked_add(4096)
+    .unwrap();
+    let pool = super::fixture::Pool::new(exe_fee + (600 << 20));
+    let allocator = super::fixture::Allocator(&pool);
+    let (sealed_fd, charge) = super::worker_exe_fixture::charged_sealed_fixture(&allocator);
+    let stop = AtomicBool::new(false);
+    let mut worker = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::SealedFd(&sealed_fd),
+        allocator: &allocator,
+        limits: WorkerLimitsV1 {
+            address_space_bytes: 512 << 20,
+            max_request_bytes: 1 << 20,
+            max_output_bytes: 4096,
+            wall_time_ms: 10_000,
+        },
+        cancelled: &stop,
+    };
+    let mut sink = super::fixture::Sink::default();
+    let outcome = worker.call_to_audited_usage_v1(req, &mut sink, &mut || false, &mut |_, _| true);
+    let MeteredWorkerOutcomeV1::Delivered(frame) = outcome else {
+        panic!("expected verified worker usage frame");
+    };
+    let mut worker_out: ModuleOutput = serde_cbor::from_slice(&sink.bytes).unwrap();
+    worker_out.output_bytes = sink.bytes.len() as u64;
+    assert_eq!(&worker_out, expected_out);
+    assert_eq!(frame.usage, expected_usage);
+    let expected_req_sha: [u8; 32] = Sha256::digest(serde_cbor::to_vec(req).unwrap()).into();
+    let expected_out_sha: [u8; 32] = Sha256::digest(&sink.bytes).into();
+    assert_eq!(frame.request_sha256, expected_req_sha);
+    assert_eq!(frame.output_sha256, expected_out_sha);
+
+    #[derive(serde::Serialize)]
+    struct BoundPayload<'a> {
+        request: &'a ModuleCallRequest,
+        descriptor: &'a [u8],
+    }
+    let descriptor = b"wasmtime-48.0.12-linux";
+    let expected_bound: [u8; 32] = Sha256::digest(
+        serde_cbor::to_vec(&BoundPayload {
+            request: req,
+            descriptor,
+        })
+        .unwrap(),
+    )
+    .into();
+    let replay_worker = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::NativeBoundSealedFd {
+            file: &sealed_fd,
+            descriptor,
+        },
+        allocator: &allocator,
+        limits: WorkerLimitsV1 {
+            address_space_bytes: 512 << 20,
+            max_request_bytes: 1 << 20,
+            max_output_bytes: 4096,
+            wall_time_ms: 10_000,
+        },
+        cancelled: &stop,
+    };
+    replay_worker
+        .check_native_replay_request_v1(req, expected_bound, &mut || false, &mut |_, _| true)
+        .unwrap();
+    let mut drifted_req = req.clone();
+    drifted_req.trace_id.push_str("-drift");
+    assert_eq!(
+        replay_worker.check_native_replay_request_v1(
+            &drifted_req,
+            expected_bound,
+            &mut || false,
+            &mut |_, _| true,
+        ),
+        Err(NativeReplayRequestErrorV1::DigestMismatch)
+    );
+
+    drop(charge);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+}
 
 pub(crate) fn build_dynamic_business_guest_wasm() -> (Vec<u8>, usize) {
     let placeholder_state = BusinessLedgerStateV1 {

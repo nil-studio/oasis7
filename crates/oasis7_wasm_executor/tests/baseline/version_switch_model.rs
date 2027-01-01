@@ -1,9 +1,9 @@
-// Shared business ledger, deterministic ceil-KiB metering, canonical domain-separated
-// hashing, and persisted-journal replay helpers for `#8371`.
+// Shared business ledger, deterministic ceil-KiB metering, and canonical domain-separated
+// hashing helpers for `#8371`.
 
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleEffectIntent, ModuleEmit,
-    ModuleOutput, ModuleSandbox, encode_canonical_cbor,
+    ModuleOutput, encode_canonical_cbor,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -390,78 +390,4 @@ pub(crate) fn commit_tick_outcome(
             }
         }
     }
-}
-
-pub(crate) struct PanickingRecoverySandbox;
-
-impl ModuleSandbox for PanickingRecoverySandbox {
-    fn call(&mut self, _request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
-        panic!("journal recovery must consume durable terminal records without re-running WASM");
-    }
-}
-
-pub(crate) fn replay_persisted_journal(
-    genesis_hash: &str,
-    genesis_state: BusinessLedgerStateV1,
-    journal_cbor: &[u8],
-    _forbidden_live_sandbox: &mut dyn ModuleSandbox,
-) -> Result<Vec<CommittedTickRecordV1>, String> {
-    let records: Vec<CommittedTickRecordV1> =
-        serde_cbor::from_slice(journal_cbor).map_err(|e| e.to_string())?;
-    let mut expected_prev_hash = genesis_hash.to_owned();
-    let mut current_state = genesis_state;
-    for (idx, record) in records.iter().enumerate() {
-        if record.tick != (idx as u64) + 1 || record.prev_block_hash != expected_prev_hash {
-            return Err("journal chain continuity mismatch".into());
-        }
-        let recomputed_state_root = domain_hash("oasis7.wasm.state_root.v1", &record.post_state);
-        let recomputed_events_hash = domain_hash("oasis7.wasm.tick_events.v1", &record.events);
-        let recomputed_block_hash = domain_hash(
-            "oasis7.wasm.tick_block.v1",
-            &(
-                record.prev_block_hash.as_str(),
-                record.tick,
-                &recomputed_state_root,
-                &recomputed_events_hash,
-                record.receipt_id.as_deref(),
-            ),
-        );
-        if recomputed_state_root != record.state_root
-            || recomputed_events_hash != record.events_hash
-            || recomputed_block_hash != record.block_hash
-        {
-            return Err("persisted journal record hash verification failed".into());
-        }
-        match record.events.as_slice() {
-            [
-                TerminalTickEventV1::ModuleCallCommitted {
-                    execution_id,
-                    receipt_id,
-                    charges,
-                    ..
-                },
-            ] => {
-                if record.execution_id.as_deref() != Some(execution_id.as_str())
-                    || record.receipt_id.as_deref() != Some(receipt_id.as_str())
-                    || &record.charges != charges
-                {
-                    return Err("committed journal receipt/charge mismatch".into());
-                }
-            }
-            [TerminalTickEventV1::ModuleCallFailed { .. }] => {
-                if record.post_state != current_state
-                    || record.receipt_id.is_some()
-                    || record.execution_id.is_some()
-                    || record.charges.compute_units != 0
-                    || record.charges.electricity_units != 0
-                {
-                    return Err("failed journal call mutated state, receipt, or charges".into());
-                }
-            }
-            _ => return Err("unexpected terminal event count".into()),
-        }
-        current_state = record.post_state;
-        expected_prev_hash = record.block_hash.clone();
-    }
-    Ok(records)
 }
