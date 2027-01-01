@@ -468,7 +468,10 @@ mod tests {
             ..facts()
         };
         blocked(short(Route::Suspended), "route_unavailable");
-        blocked(short(Route::CapacityBlocked), "reduce_amount_or_source_materials");
+        blocked(
+            short(Route::CapacityBlocked),
+            "reduce_amount_or_source_materials",
+        );
     }
 
     #[test]
