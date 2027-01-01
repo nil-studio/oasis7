@@ -1,9 +1,11 @@
 //! ImportQualifiedLot. Keep one immutable request across all calls. Keys are
 //! request-local equality classes of typed, verbatim values. The host checks
 //! ledger access before Profile and verifies the certificate before Inventory.
-//! Scan every current lot once in order, carrying the exact returned total
-//! between pages (including when constructing a paid prefix). Record count is
-//! global. Validate lot identity and provenance before Debit, then commit the
+//! Paged must first pay the full prepass (unshadowed base, then staged,
+//! including provenance and ledger reads), even on overflow. Never supply
+//! the native precomputed sum. Feed the same frozen rows, carrying only the
+//! returned total between pages. Record count is global. Hot can stop on
+//! overflow. Validate identity and provenance before Debit, then commit the
 //! debit, lot, authority and receipt atomically. No output grants authority.
 use serde::{Deserialize, Serialize};
 

@@ -1,8 +1,11 @@
 //! ReleaseLot. Keys represent verbatim, typed values in the current request.
 //! Reference equality covers the entire reference, not only the lookup ID.
 //! Preserve the current ledger authorization and the ordered root/slot/parent
-//! cursor. Process the staged prefix first, then every retained root until a
-//! match. Only end-of-scan permits Quantity. The host binds Balance to that
+//! cursor. Hot stops at the first matching parent. Paged pays its full
+//! prepass over unshadowed base then staged rows, including later reads after
+//! a match and the original ledger read. Defer the match until Escrow passes.
+//! Never substitute a host-computed bound flag for the Parent decisions.
+//! Only a complete negative scan permits Quantity. Bind Balance to that
 //! amount, source ledger and material and commits the credit, zero remaining
 //! and receipt together. The import expiry is deliberately not a release gate.
 use serde::{Deserialize, Serialize};
@@ -47,7 +50,6 @@ pub enum Input {
         #[serde(deserialize_with = "Option::deserialize")]
         authority: Option<Authority>,
     },
-    Prefix { bound: bool },
     Root {
         #[serde(deserialize_with = "Option::deserialize")]
         disposition: Option<Disposition>,
@@ -65,7 +67,6 @@ pub enum Decision {
     CheckLedger { ledger: Key },
     MissingAuthority,
     Unavailable,
-    CheckPrefix,
     ReadRoots,
     NextRoot,
     ReadSlots,
@@ -91,10 +92,8 @@ pub fn decide(input: Input) -> Decision {
         Input::Escrow { binding, remaining, authority } => match authority {
             None => MissingAuthority,
             Some(row) if row.binding != binding || remaining == 0 => Unavailable,
-            Some(_) => CheckPrefix,
+            Some(_) => ReadRoots,
         },
-        Input::Prefix { bound: true } => BoundLot,
-        Input::Prefix { bound: false } => ReadRoots,
         Input::Root { disposition: Some(Disposition::Terminate) } => NextRoot,
         Input::Root { .. } => ReadSlots,
         Input::Slot { consumed: true } => NextSlot,
@@ -147,13 +146,11 @@ mod tests {
         assert_eq!(escrow(0, None), MissingAuthority);
         assert_eq!(escrow(0, Some(Authority { binding: 7 })), Unavailable);
         assert_eq!(escrow(1, Some(Authority { binding: 8 })), Unavailable);
-        assert_eq!(escrow(1, Some(Authority { binding: 7 })), CheckPrefix);
+        assert_eq!(escrow(1, Some(Authority { binding: 7 })), ReadRoots);
     }
 
     #[test]
     fn skip_terminated_roots_and_consumed_slots_only() {
-        assert_eq!(decide(Prefix { bound: true }), BoundLot);
-        assert_eq!(decide(Prefix { bound: false }), ReadRoots);
         assert_eq!(decide(Root { disposition: Some(Terminate) }), NextRoot);
         assert_eq!(decide(Root { disposition: Some(Hold) }), ReadSlots);
         assert_eq!(decide(Root { disposition: None }), ReadSlots);
