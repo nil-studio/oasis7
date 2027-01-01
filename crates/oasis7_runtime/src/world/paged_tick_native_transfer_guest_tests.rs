@@ -15,9 +15,16 @@ use std::sync::atomic::AtomicBool;
 
 #[test]
 fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
-    for (source, expected) in crate::tests::frozen_transfer_fifo() {
-        assert_paid_prefix(source, expected);
-    }
+    let [(source, expected), _] = crate::tests::frozen_transfer_fifo();
+    assert_paid_prefix(source, expected);
+}
+
+// Same paired Hot oracle, but a distinct queue, sealed worker and owner.
+// Keep the two independent drains observable under the ordinary time limit.
+#[test]
+fn sealed_paged_direct_emit_matches_frozen_hot_fifo_through_last_result() {
+    let [_, (source, expected)] = crate::tests::frozen_transfer_fifo();
+    assert_paid_prefix(source, expected);
 }
 
 // tier_full(wasm_fixture): requires the materialized builtin M1 guest.
