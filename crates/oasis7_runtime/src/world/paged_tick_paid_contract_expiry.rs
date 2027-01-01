@@ -5,6 +5,7 @@ use super::*;
 use crate::domains::institutions::economic_contract_expiry::Candidate;
 use crate::world::capability_authorization_command_stage::RawCommandWorker;
 use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure, history::Evidence};
+use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::ModuleCallRequest;
 use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
 use oasis7_wasm_orchestrator::LogicalBudgetArithmetic;
@@ -30,14 +31,15 @@ where
 {
     /// A publication failure can follow earlier private writes. Discard the
     /// whole candidate on error. No native fallback and no public install.
-    /// The returned ledger still holds the approved commit reserve.
+    /// Keep the returned ledger and same-pool commit reserve together until
+    /// the private owner discards the candidate. No commit is installed.
     pub(in super::super::super) fn stage_paid_expiries(
         &mut self,
         maximum: usize,
         ledger: LogicalBudgetArithmetic,
         delivery: Delivery<'_>,
         #[cfg(test)] probe: &mut super::tests::PaidProbe<'_>,
-    ) -> std::result::Result<LogicalBudgetArithmetic, Error> {
+    ) -> std::result::Result<ReservedValue<LogicalBudgetArithmetic>, Error> {
         let Delivery {
             evidence,
             request,
@@ -106,6 +108,6 @@ where
         let settled = batch.finish().map_err(Error::Decision)?;
         self.publish_selected_expiries(now, maximum, due)
             .map_err(Error::Publication)?;
-        Ok(settled)
+        Ok(protected.commit_memory.retain(settled))
     }
 }
