@@ -291,7 +291,13 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       delete current.ownerControlRaw;
       current.admission = clone(authorized.admission); current.ownerRead = clone(access); return current;
     });
-    const reply = await transport.gatewayCall("/participant/owner-view", access, { beforeSend: active });
+    let reply;
+    try { reply = await transport.gatewayCall("/participant/owner-view", access, { beforeSend: active }); }
+    catch (error) {
+      if (error?.code === "participant_request_failed" && error.diagnostic?.httpStatus === 403
+        && error.diagnostic?.serverCode === "participant_owner_mismatch") fail("participant_owner_mismatch", error.diagnostic);
+      throw error;
+    }
     let raw;
     try { raw = codec.verifyGatewayResponse(OWNER_VIEW, json(access), reply, config.servicePublicKey); }
     catch { fail("participant_binding_required"); }
@@ -408,7 +414,13 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       return receipt;
     }
     const formalRaw = formal ? await formalRequest(lookupRaw) : undefined;
-    const response = await transport.gatewayCall("/participant/lookup", null, { rawBody: formalRaw ?? lookupRaw, beforeSend: active });
+    let response;
+    try { response = await transport.gatewayCall("/participant/lookup", null, { rawBody: formalRaw ?? lookupRaw, beforeSend: active }); }
+    catch (error) {
+      if (error?.code === "participant_request_failed" && error.diagnostic?.httpStatus === 403
+        && error.diagnostic?.serverCode === "participant_owner_mismatch") fail("participant_owner_mismatch", error.diagnostic);
+      throw error;
+    }
     const candidate = checkedLookup(material, response, formalRaw);
     // Keep the first verified terminal result. A formal query may promote
     // a legacy receipt only for the exact same original and business result.
