@@ -231,6 +231,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
     ),
     (
+        "emergency.supply_publication",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy.rs",
+    ),
+    (
+        "emergency.supply_visibility",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_read.rs",
+    ),
+    (
+        "industrial.order_confirmation",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial.rs",
+    ),
+    (
         "emergency.supply_review",
         "0.1.0",
         "supply_orders",
