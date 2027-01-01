@@ -18,7 +18,7 @@
 - 文件级索引: `doc/site/prd.index.md`
 
 ## 入口分工
-- `README.md` 只承担 landing page 职责：帮助读者先决定去模块 PRD、项目台账、文件级索引，还是少量仍承担当前公开口径判断职责的高频专题。
+- `README.md` 只承担 landing page 职责：帮助读者先决定去模块 PRD、PR/实际 CI 与评审记录（Issue 按需）、文件级索引，还是少量仍承担当前公开口径判断职责的高频专题。
 - `site/doc/{cn,en}/index.html` 是对外 docs hub，承担公开阅读入口；仓库内 `doc/site/**` 负责治理规则、同步策略与追溯。
 - `site/skills/oasis7.md` 是公开 `oasis7` skill 的可直接抓取 Markdown 镜像；中英 docs hub 只负责给它提供入口。
 - `doc/site/manual/` 负责静态手册镜像策略与 canonical/manual 映射；先读其 `README.md` 再按主专题或历史增量下钻，不替代公开页面本身。
