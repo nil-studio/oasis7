@@ -24,7 +24,9 @@ use worker::{Env, Method, Request, Response, Url};
 const TESTER_ACTOR: &str = "tester-api";
 const TESTER_TOKEN_SECRET: &str = "ACCOUNT_TESTER_API_TOKEN";
 const TESTER_ENV_VAR: &str = "ACCOUNT_SERVICE_ENVIRONMENT";
+const DEFAULT_TESTER_KEK_SECRET: &str = "ACCOUNT_SERVICE_CREDENTIAL_KEK";
 const MAX_BODY_BYTES: usize = 16384;
+const MAX_REF_LEN: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum TesterRoute {
@@ -48,7 +50,7 @@ fn valid_segment(seg: &str, max_len: usize) -> bool {
         && seg != ".."
         && seg
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
 }
 
 pub(super) fn parse_route(method: &str, path: &str) -> Result<TesterRoute, &'static str> {
@@ -58,28 +60,34 @@ pub(super) fn parse_route(method: &str, path: &str) -> Result<TesterRoute, &'sta
         ("GET", ["accounts"]) => Ok(TesterRoute::ListAccounts),
         ("POST", ["accounts"]) => Ok(TesterRoute::CreateAccount),
         ("POST", ["migrate"]) => Ok(TesterRoute::Migrate),
-        ("GET", ["accounts", account_ref, "credential"]) if valid_segment(account_ref, 64) => {
+        ("GET", ["accounts", account_ref, "credential"])
+            if valid_segment(account_ref, MAX_REF_LEN) =>
+        {
             Ok(TesterRoute::GetCredential {
                 account_ref: (*account_ref).to_owned(),
             })
         }
-        ("POST", ["accounts", account_ref, "alias"]) if valid_segment(account_ref, 64) => {
+        ("POST", ["accounts", account_ref, "alias"]) if valid_segment(account_ref, MAX_REF_LEN) => {
             Ok(TesterRoute::UpdateAlias {
                 account_ref: (*account_ref).to_owned(),
             })
         }
-        ("POST", ["accounts", account_ref, "credential"]) if valid_segment(account_ref, 64) => {
+        ("POST", ["accounts", account_ref, "credential"])
+            if valid_segment(account_ref, MAX_REF_LEN) =>
+        {
             Ok(TesterRoute::RotateCredential {
                 account_ref: (*account_ref).to_owned(),
             })
         }
-        ("POST", ["accounts", account_ref, "status"]) if valid_segment(account_ref, 64) => {
+        ("POST", ["accounts", account_ref, "status"])
+            if valid_segment(account_ref, MAX_REF_LEN) =>
+        {
             Ok(TesterRoute::SetAccountStatus {
                 account_ref: (*account_ref).to_owned(),
             })
         }
         ("POST", ["grants"]) => Ok(TesterRoute::UpsertGrant),
-        ("POST", ["grants", grant_ref, "revoke"]) if valid_segment(grant_ref, 64) => {
+        ("POST", ["grants", grant_ref, "revoke"]) if valid_segment(grant_ref, MAX_REF_LEN) => {
             Ok(TesterRoute::RevokeGrant {
                 grant_ref: (*grant_ref).to_owned(),
             })
@@ -287,6 +295,9 @@ pub(super) fn build_mutation_request(
                 ],
             )?;
             let account_ref = req_str(obj, "account_ref")?;
+            if !valid_segment(account_ref, MAX_REF_LEN) {
+                return Err("invalid_arguments");
+            }
             let account_id = req_str(obj, "account_id")?;
             let alias = req_str(obj, "alias")?;
             let provider = req_str(obj, "provider")?;
@@ -362,12 +373,16 @@ pub(super) fn build_mutation_request(
                     "expires_at_unix",
                 ],
             )?;
+            let grant_ref = req_str(obj, "grant_ref")?;
+            if !valid_segment(grant_ref, MAX_REF_LEN) {
+                return Err("invalid_arguments");
+            }
             let expires_at_unix = obj
                 .get("expires_at_unix")
                 .and_then(Value::as_u64)
                 .ok_or("invalid_expiry")?;
             AdminCommand::UpsertGrant {
-                grant_ref: req_str(obj, "grant_ref")?.to_owned(),
+                grant_ref: grant_ref.to_owned(),
                 caller_id: req_str(obj, "caller_id")?.to_owned(),
                 account_ref: req_str(obj, "account_ref")?.to_owned(),
                 expires_at_unix,
@@ -429,6 +444,18 @@ fn rejection_status(code: &str) -> u16 {
     }
 }
 
+fn tester_kek_name(config: &Config) -> &str {
+    config
+        .admin
+        .as_ref()
+        .and_then(|a| a.credential_kek_secret.as_deref())
+        .unwrap_or(DEFAULT_TESTER_KEK_SECRET)
+}
+
+fn tester_kek_hex(env: &Env, config: &Config) -> Option<String> {
+    kek_hex(env, config).or_else(|| secret(env, DEFAULT_TESTER_KEK_SECRET).filter(|k| hex_key(k)))
+}
+
 fn collect_other_secrets(env: &Env, config: &Config) -> Vec<String> {
     let mut vals = Vec::new();
     for cred in &config.credentials {
@@ -436,7 +463,7 @@ fn collect_other_secrets(env: &Env, config: &Config) -> Vec<String> {
             vals.push(v);
         }
     }
-    if let Some(kek) = kek_hex(env, config) {
+    if let Some(kek) = tester_kek_hex(env, config) {
         vals.push(kek);
     }
     for name in [
@@ -446,6 +473,7 @@ fn collect_other_secrets(env: &Env, config: &Config) -> Vec<String> {
         "ACCOUNT_ISSUANCE_KEY",
         "ACCOUNT_SITE_AUTHORITY",
         "ACCOUNT_SITE_CONTROL",
+        DEFAULT_TESTER_KEK_SECRET,
     ] {
         if let Some(v) = secret(env, name) {
             vals.push(v);
@@ -564,7 +592,7 @@ pub(super) async fn handle(
             };
             let material = match &target.credential {
                 CredentialSource::SealedVault { record_id } => {
-                    let kek = kek_hex(env, config).ok_or("credential_unavailable")?;
+                    let kek = tester_kek_hex(env, config).ok_or("credential_unavailable")?;
                     let key = CredentialSource::sealed_record_key(record_id);
                     let aad = CredentialSource::sealed_aad(
                         &target.service_id,
@@ -583,10 +611,7 @@ pub(super) async fn handle(
                         .iter()
                         .map(|c| c.token_secret.as_str())
                         .collect();
-                    let kek_name = config
-                        .admin
-                        .as_ref()
-                        .and_then(|a| a.credential_kek_secret.as_deref());
+                    let kek_name = Some(tester_kek_name(config));
                     if !target.credential.valid(&caller_tokens, kek_name) {
                         return Err("credential_unavailable");
                     }
@@ -661,21 +686,29 @@ pub(super) async fn handle(
         }
     };
 
-    let credentials =
-        match Credentials::stage(raw, env, config, &state, &mutation_req, pending_seal).await {
-            Ok(c) => c,
-            Err(code) => {
-                return json_resp(
-                    &json!({
-                        "status": "rejected",
-                        "code": code,
-                        "operation_id": mutation_req.operation_id,
-                        "policy_generation": state.directory_snapshot(config).policy_generation(),
-                    }),
-                    rejection_status(code),
-                );
-            }
-        };
+    let credentials = match Credentials::stage_with_kek(
+        raw,
+        config,
+        &state,
+        &mutation_req,
+        pending_seal,
+        tester_kek_hex(env, config),
+    )
+    .await
+    {
+        Ok(c) => c,
+        Err(code) => {
+            return json_resp(
+                &json!({
+                    "status": "rejected",
+                    "code": code,
+                    "operation_id": mutation_req.operation_id,
+                    "policy_generation": state.directory_snapshot(config).policy_generation(),
+                }),
+                rejection_status(code),
+            );
+        }
+    };
 
     // Revalidate expiry and managed site baseline after async awaits.
     let commit_ts = now();
@@ -845,12 +878,22 @@ mod tests {
             })
         );
         assert_eq!(
+            parse_route("GET", "/accounts/tester/accounts/test:alice/credential"),
+            Ok(TesterRoute::GetCredential {
+                account_ref: "test:alice".into()
+            })
+        );
+        assert_eq!(
             parse_route("GET", "/accounts/tester/accounts/../credential"),
             Err("not_found")
         );
         assert_eq!(
             parse_route("DELETE", "/accounts/tester/accounts"),
             Err("not_found")
+        );
+        assert_eq!(
+            tester_kek_name(&sample_config("test")),
+            DEFAULT_TESTER_KEK_SECRET
         );
     }
 
