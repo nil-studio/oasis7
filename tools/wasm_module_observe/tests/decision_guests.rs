@@ -395,6 +395,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/industrial_substitution.rs"]
+    mod industrial_substitution;
+    register(industrial_substitution::cases());
     #[path = "decision_guests/interface_crisis_build.rs"]
     mod interface_crisis_build;
     register(interface_crisis_build::cases());
