@@ -54,13 +54,15 @@
 ### 1) 主配置与边界
 ```rust
 MainTokenConfig {
-  symbol: String,                // 默认 "OC"
-  decimals: u8,                  // 默认 9（1 OC = 10^9 最小原子单位）
-  initial_supply: u128,          // 默认冻结值 10_000_000_000_000_000_000（10B OC）
+  symbol: String,                             // 默认 "OC"
+  decimals: u8,                               // 默认 9（1 OC = 10^9 最小原子单位）
+  initial_supply: u128,                       // 默认冻结值 10_000_000_000_000_000_000（10B OC）
   max_supply: Option<u128>,
   inflation_policy: MainTokenInflationPolicy,
   issuance_split: MainTokenIssuanceSplitPolicy,
   burn_policy: MainTokenBurnPolicy,
+  tx_base_fee: Option<u128>,                  // 硬化默认 Some(1_000_000)（0.001 OC）
+  min_account_existential_deposit: Option<u128>, // 硬化默认 Some(10_000_000)（0.01 OC）
 }
 ```
 - 边界校验入口：`validate_main_token_config_bounds(&MainTokenConfig) -> Result<(), String>`。
@@ -75,8 +77,8 @@ MainTokenConfig {
 ### 2) 动作与事件
 ```rust
 Action::InitializeMainTokenGenesis { allocations }
-Action::ClaimMainTokenVesting { bucket_id, beneficiary, nonce }
-Action::FundMainTokenTreasury { funding_id, funder_account_id, target_bucket_id, amount, nonce, memo }
+Action::ClaimMainTokenVesting { bucket_id, beneficiary, nonce, priority_tip, max_fee }
+Action::FundMainTokenTreasury { funding_id, funder_account_id, target_bucket_id, amount, nonce, memo, priority_tip, max_fee }
 Action::ApplyMainTokenEpochIssuance { epoch_index, actual_stake_ratio_bps }
 Action::SettleMainTokenFee { fee_kind, amount }
 Action::UpdateMainTokenPolicy { proposal_id, next }
@@ -85,8 +87,8 @@ Action::ApplyNodePointsSettlementSigned { report, signer_node_id, mint_records }
 
 ```rust
 DomainEvent::MainTokenGenesisInitialized { total_supply, allocations }
-DomainEvent::MainTokenVestingClaimed { bucket_id, beneficiary, amount, nonce }
-DomainEvent::MainTokenTreasuryFunded { funding_id, funder_account_id, target_bucket_id, amount, nonce, memo }
+DomainEvent::MainTokenVestingClaimed { bucket_id, beneficiary, amount, nonce, fee_paid, fee_burned, fee_treasury }
+DomainEvent::MainTokenTreasuryFunded { funding_id, funder_account_id, target_bucket_id, amount, nonce, memo, fee_paid, fee_burned, fee_treasury }
 DomainEvent::MainTokenEpochIssued { epoch_index, inflation_rate_bps, issued_amount, ... }
 DomainEvent::MainTokenFeeSettled { fee_kind, amount, burn_amount, treasury_amount }
 DomainEvent::MainTokenPolicyUpdateScheduled { proposal_id, effective_epoch, next }
