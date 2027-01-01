@@ -676,3 +676,78 @@ fn membership_ed25519_signature_parser_and_verifier_reject_weak_public_key() {
             if reason.contains("membership snapshot signature is not valid ed25519:v1")
     ));
 }
+
+#[test]
+fn membership_ed25519_verifiers_enforce_strict_signature_and_canonical_wire_key() {
+    let (private_key_hex, public_key_hex) = ed25519_keypair_hex(31);
+    let signer = MembershipDirectorySigner::ed25519(&private_key_hex, &public_key_hex)
+        .expect("valid ed25519 signer");
+
+    let mut snapshot = sample_snapshot();
+    let valid_snap_sig = signer.sign_snapshot(&snapshot).expect("sign snapshot");
+    snapshot.signature = Some(valid_snap_sig.clone());
+    signer
+        .verify_snapshot(&snapshot)
+        .expect("canonical snapshot signature must pass strict verification");
+
+    let (_, snap_sig_hex) = valid_snap_sig
+        .strip_prefix("ed25519:v1:")
+        .and_then(|s| s.split_once(':'))
+        .expect("snapshot signature components");
+    let mut bad_snap_bytes = hex::decode(snap_sig_hex).expect("decode snapshot sig");
+    bad_snap_bytes[..32].fill(0);
+    bad_snap_bytes[0] = 1;
+    snapshot.signature = Some(format!(
+        "ed25519:v1:{public_key_hex}:{}",
+        hex::encode(&bad_snap_bytes)
+    ));
+    let snap_err = signer
+        .verify_snapshot(&snapshot)
+        .expect_err("small-order R snapshot signature must fail strict verification");
+    assert!(matches!(
+        snap_err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason.contains("membership snapshot signature mismatch")
+    ));
+
+    let mut announce = sample_revocation();
+    let valid_rev_sig = signer.sign_revocation(&announce).expect("sign revocation");
+    announce.signature = Some(valid_rev_sig.clone());
+    signer
+        .verify_revocation(&announce)
+        .expect("canonical revocation signature must pass strict verification");
+
+    let (_, rev_sig_hex) = valid_rev_sig
+        .strip_prefix("ed25519:v1:")
+        .and_then(|s| s.split_once(':'))
+        .expect("revocation signature components");
+    let mut bad_rev_bytes = hex::decode(rev_sig_hex).expect("decode revocation sig");
+    bad_rev_bytes[..32].fill(0);
+    bad_rev_bytes[0] = 1;
+    announce.signature = Some(format!(
+        "ed25519:v1:{public_key_hex}:{}",
+        hex::encode(&bad_rev_bytes)
+    ));
+    let rev_err = signer
+        .verify_revocation(&announce)
+        .expect_err("small-order R revocation signature must fail strict verification");
+    assert!(matches!(
+        rev_err,
+        WorldError::DistributedValidationFailed { ref reason }
+            if reason.contains("membership revocation signature mismatch")
+    ));
+
+    for bad_wire in [
+        format!("ed25519:v1: {public_key_hex} :{snap_sig_hex}"),
+        format!("ed25519:v1:{public_key_hex}\n:{snap_sig_hex}"),
+        format!("ed25519:v1:{public_key_hex}\0:{snap_sig_hex}"),
+    ] {
+        let extract_err = crate::membership_logic::extract_ed25519_signer_public_key(&bad_wire)
+            .expect_err("non-canonical wire signer public key must fail closed");
+        assert!(matches!(
+            extract_err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason.contains("must not contain whitespace or control characters")
+        ));
+    }
+}

@@ -3,7 +3,7 @@ use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ed25519_dalek::{Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -354,7 +354,7 @@ impl SignerStore {
         let (signing_key, public_key) = self.read_signing_key(&authorized)?;
         let signature = signing_key.sign(&authorized.payload);
         public_key
-            .verify(&authorized.payload, &signature)
+            .verify_strict(&authorized.payload, &signature)
             .map_err(|_| SignerError::CryptoOrBindingInvalid)?;
 
         let response_without_audit = make_sign_result(

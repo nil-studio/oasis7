@@ -408,7 +408,7 @@ fn signing_persists_full_context_and_replays_committed_response() {
     let signature = Signature::from_slice(&signature_bytes).expect("64-byte signature");
     VerifyingKey::from_bytes(&expected_public_key)
         .expect("public key")
-        .verify(&assembled_payload, &signature)
+        .verify_strict(&assembled_payload, &signature)
         .expect("legacy strict-audit verifier accepts assembled evidence");
 
     let record_dir = store.root.join(RECORDS_DIR).join(&request_key);
@@ -576,6 +576,45 @@ fn verify_response_signature_rejects_weak_ed25519_public_key() {
     };
     assert!(matches!(
         verify_response_signature(&weak_result, &sha256_hex(&weak_public), b"payload"),
+        Err(SignerError::RecoveryRequired)
+    ));
+}
+
+#[test]
+fn verify_response_signature_enforces_strict_ed25519_verification() {
+    let signing_key = SigningKey::from_bytes(&[23u8; 32]);
+    let public_bytes = signing_key.verifying_key().to_bytes();
+    let payload = b"strict-local-signer-payload";
+    let valid_sig = signing_key.sign(payload);
+    let valid_result = SignResult {
+        schema_version: IPC_SCHEMA.to_owned(),
+        request_id: "req-strict".to_owned(),
+        operation_key: ExplicitNull(Some("op-strict".to_owned())),
+        status: "committed".to_owned(),
+        public_key_base64: ExplicitNull(Some(
+            base64::engine::general_purpose::STANDARD.encode(public_bytes),
+        )),
+        signature_base64: ExplicitNull(Some(
+            base64::engine::general_purpose::STANDARD.encode(valid_sig.to_bytes()),
+        )),
+        provider_attestation: ExplicitNull(None),
+        audit_digest: ExplicitNull(Some("22".repeat(32))),
+        error_code: ExplicitNull(None),
+    };
+    verify_response_signature(&valid_result, &sha256_hex(&public_bytes), payload)
+        .expect("canonical Ed25519 signature must pass strict response verification");
+
+    let mut small_order_r_sig = valid_sig.to_bytes();
+    small_order_r_sig[..32].fill(0);
+    small_order_r_sig[0] = 1;
+    let non_strict_result = SignResult {
+        signature_base64: ExplicitNull(Some(
+            base64::engine::general_purpose::STANDARD.encode(small_order_r_sig),
+        )),
+        ..valid_result
+    };
+    assert!(matches!(
+        verify_response_signature(&non_strict_result, &sha256_hex(&public_bytes), payload),
         Err(SignerError::RecoveryRequired)
     ));
 }
