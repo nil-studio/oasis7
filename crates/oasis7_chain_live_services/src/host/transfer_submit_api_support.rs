@@ -93,6 +93,10 @@ pub fn normalize_account_id(raw: &str, field: &str) -> Result<String, String> {
     if account_id.is_empty() {
         return Err(format!("transfer {field} cannot be empty"));
     }
+    if oasis7_client_api::looks_like_oc_bech32_address(account_id) {
+        return oasis7_client_api::decode_bech32_to_canonical_account_id(account_id)
+            .map_err(|err| format!("invalid transfer {field} bech32 address: {err}"));
+    }
     if account_id.len() > ACCOUNT_ID_MAX_LEN {
         return Err(format!(
             "transfer {field} exceeds max length {ACCOUNT_ID_MAX_LEN}"
@@ -104,6 +108,18 @@ pub fn normalize_account_id(raw: &str, field: &str) -> Result<String, String> {
         ));
     }
     Ok(account_id.to_string())
+}
+
+pub fn normalize_optional_account_filter(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if oasis7_client_api::looks_like_oc_bech32_address(trimmed) {
+        return oasis7_client_api::decode_bech32_to_canonical_account_id(trimmed)
+            .map(Some)
+            .map_err(|err| format!("invalid account_id bech32 address: {err}"));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 pub fn is_allowed_account_id_byte(byte: u8) -> bool {
@@ -203,4 +219,60 @@ pub fn lock_transfer_tracker() -> std::sync::MutexGuard<'static, TransferTracker
 pub fn with_transfer_tracker<T>(f: impl FnOnce(&mut TransferTracker) -> T) -> T {
     let mut tracker = lock_transfer_tracker();
     f(&mut tracker)
+}
+
+pub(super) fn handle_transfer_receipt(
+    stream: &mut TcpStream,
+    request_bytes: &[u8],
+    runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
+    head_only: bool,
+) -> Result<bool, String> {
+    let target = parse_http_target(request_bytes)?;
+    let params = parse_query_params(target.as_str());
+    let raw_tx_hash = params
+        .get("tx_hash")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let action_id = params
+        .get("action_id")
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|v| *v > 0);
+    if raw_tx_hash.is_none() && action_id.is_none() {
+        let response = ChainTxReceiptResponse::error(
+            super::super::now_unix_ms(),
+            None,
+            TRANSFER_ERROR_INVALID_REQUEST,
+            "query parameter tx_hash or action_id is required",
+        );
+        super::write_transfer_json_response(stream, 400, &response, head_only)?;
+        return Ok(true);
+    }
+
+    let now_ms = super::super::now_unix_ms();
+    {
+        let mut tracker = lock_transfer_tracker();
+        super::tracker::sync_tracker_from_runtime_with_dir(
+            runtime,
+            &mut tracker,
+            Some(execution_world_dir),
+        )?;
+        tracker.refresh_lifecycle_by_time(now_ms);
+    }
+    let mut receipt_store = crate::tx_receipt_store::lock_receipt_store();
+    receipt_store.refresh_lifecycle_by_time(now_ms);
+    match receipt_store.query_receipt(raw_tx_hash, action_id, now_ms) {
+        Ok(response) => super::write_transfer_json_response(stream, 200, &response, head_only)?,
+        Err(err) => {
+            let response = ChainTxReceiptResponse::error(
+                now_ms,
+                raw_tx_hash.map(ToOwned::to_owned),
+                TRANSFER_ERROR_INVALID_REQUEST,
+                err,
+            );
+            super::write_transfer_json_response(stream, 400, &response, head_only)?;
+        }
+    }
+    Ok(true)
 }

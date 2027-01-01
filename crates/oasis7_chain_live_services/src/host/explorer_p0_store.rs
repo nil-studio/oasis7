@@ -42,14 +42,14 @@ pub struct ExplorerStore {
 
 impl ExplorerStore {
     pub fn configure_persistence_path(&mut self, execution_world_dir: &Path) {
-        let path = execution_world_dir.join(EXPLORER_INDEX_FILE);
-        if let Some(existing) = self.persistence_path.as_ref() {
-            if existing == &path {
-                return;
-            }
+        if crate::tx_receipt_store::is_ephemeral_placeholder_world_dir(execution_world_dir) {
             return;
         }
-        self.persistence_path = Some(path.clone());
+        let path = execution_world_dir.join(EXPLORER_INDEX_FILE);
+        if self.persistence_path.as_ref() == Some(&path) {
+            return;
+        }
+        self.persistence_path = Some(path);
         self.loaded = false;
         self.blocks_by_height.clear();
         self.txs_by_hash.clear();
@@ -193,11 +193,8 @@ impl ExplorerStore {
         now_ms: i64,
     ) {
         self.ensure_loaded();
-        let tx_hash = self
-            .tx_hash_by_action_id
-            .get(&action_id)
-            .cloned()
-            .unwrap_or_else(|| {
+        let tx_hash =
+            oasis7_client_api::compute_transfer_submit_tx_hash(request).unwrap_or_else(|_| {
                 build_tx_hash(
                     action_id,
                     request.from_account_id.as_str(),
@@ -324,19 +321,9 @@ impl ExplorerStore {
                     continue;
                 };
 
-                let tx_hash = self
-                    .tx_hash_by_action_id
-                    .get(&action.action_id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        build_tx_hash(
-                            action.action_id,
-                            from_account_id.as_str(),
-                            to_account_id.as_str(),
-                            amount,
-                            nonce,
-                        )
-                    });
+                let tx_hash = oasis7_client_api::compute_consensus_envelope_tx_hash(
+                    action.payload_cbor.as_slice(),
+                );
                 self.tx_hash_by_action_id
                     .insert(action.action_id, tx_hash.clone());
                 if known_hashes.insert(tx_hash.clone()) {
