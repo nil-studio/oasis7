@@ -1226,6 +1226,7 @@
     "oasis7_chain_runtime",
     "oasis7_chain_entry",
     "oasis7_chain_execution_bridge",
+    "oasis7_chain_node_lifecycle",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
     "oasis7_chain_live_services",
@@ -1358,6 +1359,7 @@
     {
       "match": [
         "crates/oasis7_chain_runtime/src/host/node_lifecycle*",
+        "crates/oasis7_chain_node_lifecycle/src/host/node_lifecycle*",
         "crates/oasis7_chain_node_ops/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
         "scripts/tests/local-node-lifecycle.test.sh"
@@ -2950,6 +2952,9 @@
         "logical_alias": "execution-bridge-tests"
       }
     },
+    "oasis7_chain_node_lifecycle": {
+      "ordinary_package": true
+    },
     "oasis7_chain_node_ops": {
       "ordinary_package": true
     },
@@ -3708,6 +3713,10 @@
       "formal_process"
     ],
     "oasis7_chain_execution_bridge": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_chain_node_lifecycle": [
       "oasis7_required",
       "formal_process"
     ],

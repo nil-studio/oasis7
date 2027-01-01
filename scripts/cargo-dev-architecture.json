@@ -4018,7 +4018,7 @@
           "crates/oasis7_chain_node_lifecycle/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4031,7 +4031,7 @@
           "crates/oasis7_chain_node_lifecycle/Cargo.toml",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4044,7 +4044,7 @@
           "crates/oasis7_chain_node_lifecycle/Cargo.toml",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4057,7 +4057,7 @@
           "crates/oasis7_chain_node_lifecycle/Cargo.toml",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4070,7 +4070,7 @@
           "crates/oasis7_chain_node_lifecycle/Cargo.toml",
           "test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4084,7 +4084,7 @@
           "default",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4098,7 +4098,7 @@
           "default",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4112,7 +4112,7 @@
           "node-libp2p",
           "dep:oasis7_executable_image"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4126,7 +4126,7 @@
           "node-libp2p",
           "dep:oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4140,7 +4140,7 @@
           "node-libp2p",
           "oasis7_node/libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4154,7 +4154,7 @@
           "wasmtime",
           "oasis7_world_service/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4168,7 +4168,7 @@
           "test_tier_required",
           "oasis7_simulator/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4182,7 +4182,7 @@
           "test_tier_full",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4196,7 +4196,7 @@
           "test_tier_full",
           "oasis7_simulator/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4210,7 +4210,7 @@
           "test_tier_full",
           "oasis7_world_service/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4227,7 +4227,7 @@
           "<unconditional>",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4244,7 +4244,7 @@
           "<unconditional>",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4261,7 +4261,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_node"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4278,7 +4278,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4295,7 +4295,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4312,7 +4312,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_executable_image"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4329,7 +4329,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_wasm_executor"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4346,7 +4346,7 @@
           "<unconditional>",
           "oasis7_node"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4364,7 +4364,7 @@
           "oasis7_node",
           "test-hooks"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4381,7 +4381,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4399,7 +4399,7 @@
           "oasis7_runtime",
           "test-support"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4417,7 +4417,7 @@
           "oasis7_simulator",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4434,7 +4434,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_node_lifecycle node lifecycle and operations boundary split from oasis7_chain_runtime (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4967,7 +4967,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_chain_execution_bridge"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4981,7 +4981,7 @@
           "node-libp2p",
           "oasis7_chain_execution_bridge/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -4995,7 +4995,7 @@
           "wasmtime",
           "oasis7_chain_execution_bridge/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5009,7 +5009,7 @@
           "test_tier_required",
           "oasis7_chain_execution_bridge/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5023,7 +5023,7 @@
           "test_tier_full",
           "oasis7_chain_execution_bridge/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 node lifecycle capability and test-tier features to oasis7_chain_execution_bridge (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5040,7 +5040,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_chain_node_lifecycle"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5054,7 +5054,7 @@
           "node-libp2p",
           "oasis7_chain_node_lifecycle/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5068,7 +5068,7 @@
           "wasmtime",
           "oasis7_chain_node_lifecycle/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5082,7 +5082,7 @@
           "test_tier_required",
           "oasis7_chain_node_lifecycle/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -5096,7 +5096,7 @@
           "test_tier_full",
           "oasis7_chain_node_lifecycle/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_node_lifecycle (#11581).",
         "owner_role": "repository_health_engineer",
         "issue": 11581,
@@ -6000,6 +6000,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -6202,6 +6205,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -6377,6 +6383,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -7103,6 +7112,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -7427,6 +7439,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -7757,6 +7772,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -8099,6 +8117,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -8572,6 +8593,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -8862,6 +8886,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -8955,6 +8982,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -9217,6 +9247,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -9550,6 +9583,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -9887,6 +9923,11 @@
         },
         {
           "name": "oasis7_chain_execution_bridge",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle",
           "source": null,
           "version": "0.1.0"
         }
@@ -10297,6 +10338,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -10375,6 +10419,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -10548,6 +10595,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -10655,6 +10705,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -11059,6 +11112,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -11252,6 +11308,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -11442,6 +11501,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -11635,6 +11697,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -11843,6 +11908,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -12039,6 +12107,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -12161,6 +12232,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -12382,6 +12456,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -12569,6 +12646,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -12749,6 +12829,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "allows": [
@@ -12920,6 +13003,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -13036,6 +13122,9 @@
         },
         {
           "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -13251,6 +13340,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -13591,6 +13683,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -13813,6 +13908,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -14027,6 +14125,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -14370,6 +14471,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -14514,6 +14618,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -14759,6 +14866,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -14989,6 +15099,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -15213,6 +15326,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -15305,6 +15421,9 @@
         },
         {
           "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         },
         {
           "name": "oasis7_chain_host_services"
@@ -15742,6 +15861,9 @@
         },
         {
           "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
         }
       ],
       "kinds": [
@@ -15789,6 +15911,155 @@
       ],
       "allows": [
         "L3 oasis7_chain_execution_bridge isolates deterministic consensus-to-world execution drivers, formal BFT fixed-cut/prefix/header read engines, durable checkpoints, and Stage S1 frozen worker handoffs below oasis7_chain_runtime, completely free of oasis7_chain_runtime HTTP status/world-service servers, oasis7_client_gateway, oasis7_runtime_host, Viewer/WebSocket stacks, and Agent/LLM harnesses (#11580)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "test_tier_required",
+        "test_tier_full"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "chain-node-lifecycle-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_chain_node_lifecycle",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_entry"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_provider_local_bridge"
+        },
+        {
+          "name": "async-openai"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_sdk"
+        },
+        {
+          "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "tungstenite"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "test_tier_required",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_required"
+          ],
+          "mode": "test"
+        },
+        {
+          "id": "test_tier_full",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_full"
+          ],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L3 oasis7_chain_node_lifecycle isolates Unix local node lifecycle supervision, formal observer/compatibility probes, executable-image identity, and operating-domain lifecycle orchestration above oasis7_chain_execution_bridge and below oasis7_chain_runtime, completely free of oasis7_chain_runtime HTTP status/world-service servers, oasis7_client_gateway, oasis7_runtime_host, Viewer/WebSocket stacks, and Agent/LLM harnesses (#11581)"
       ],
       "exceptions": [],
       "required_profiles": [

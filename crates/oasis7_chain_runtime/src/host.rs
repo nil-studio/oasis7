@@ -21,7 +21,6 @@ pub(crate) use crate::signer_derivation::{
     derive_node_consensus_signer_keypair, derive_node_libp2p_identity_keypair_config,
 };
 pub(crate) use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManifest;
-pub(crate) use oasis7_executable_image as executable_image;
 pub(crate) use oasis7_node::{
     Libp2pReplicationNetwork, NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy,
     NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime,

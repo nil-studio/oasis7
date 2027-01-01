@@ -198,10 +198,10 @@ mod network_tier_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use oasis7_chain_node_ops::node_keypair_config;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/node_lifecycle.rs"]
+#[path = "host/node_lifecycle_shim.rs"]
 mod node_lifecycle;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/node_operations.rs"]
+#[path = "host/node_operations_hooks.rs"]
 mod node_operations;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 #[path = "host/oasis7_chain_runtime_observability_readiness_tests.rs"]

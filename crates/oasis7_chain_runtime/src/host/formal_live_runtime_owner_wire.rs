@@ -118,13 +118,7 @@ impl Write for DeadlineStream<'_> {
     }
 }
 
-pub(crate) fn bounded_reason(error: &str) -> String {
-    error
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(1024)
-        .collect()
-}
+pub(crate) use oasis7_chain_node_lifecycle::formal_runtime_types::bounded_reason;
 
 #[cfg(test)]
 mod tests {

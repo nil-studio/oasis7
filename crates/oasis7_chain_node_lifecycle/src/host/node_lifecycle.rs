@@ -7,35 +7,51 @@ use std::path::Path;
 #[path = "node_lifecycle/bootstrap.rs"]
 mod bootstrap;
 #[path = "node_lifecycle/formal_full_sync.rs"]
-pub(crate) mod formal_full_sync;
+pub mod formal_full_sync;
 #[path = "node_lifecycle/formal_observer.rs"]
-pub(crate) mod formal_observer;
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::local_io;
+pub mod formal_observer;
+pub use oasis7_chain_node_ops::node_lifecycle::local_io;
 #[cfg(unix)]
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::migration;
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::model;
+pub use oasis7_chain_node_ops::node_lifecycle::migration;
+pub use oasis7_chain_node_ops::node_lifecycle::model;
 #[cfg(unix)]
 #[path = "node_lifecycle/package.rs"]
-pub(crate) mod package;
+pub mod package;
 #[cfg(unix)]
 #[path = "node_lifecycle/runtime_compatibility.rs"]
-pub(crate) mod runtime_compatibility;
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::types;
-pub(crate) use types::{LocalActionRecord, LocalInstance, LocalRuntimeArtifactV1};
+pub mod runtime_compatibility;
+pub use oasis7_chain_node_ops::node_lifecycle::types;
+pub use types::{LocalActionRecord, LocalInstance, LocalRuntimeArtifactV1};
 #[cfg(unix)]
 #[path = "node_lifecycle/actions.rs"]
-pub(crate) mod actions;
+pub mod actions;
 #[cfg(unix)]
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::management;
+pub use oasis7_chain_node_ops::node_lifecycle::management;
 #[cfg(unix)]
-pub(crate) use oasis7_chain_node_ops::node_lifecycle::operation_read;
+pub use oasis7_chain_node_ops::node_lifecycle::operation_read;
 #[cfg(unix)]
 #[path = "node_lifecycle/process.rs"]
-pub(crate) mod process;
+pub mod process;
 
 const HELP: &str = "Usage: oasis7_chain_runtime node init --chain <trusted-chain.json> --data-dir <absolute-directory> [--node-id <local-label>] [--rpc-bind <loopback-ip:port>]\n       oasis7_chain_runtime node full-sync-grant --data-dir <directory> --grant <issuer-signed-grant.json>\n       oasis7_chain_runtime node start --config <node.json>\n       oasis7_chain_runtime node config-check --config <node.json> (read-only identity and chain validation)\n       oasis7_chain_runtime node runtime-compatibility --config <node.json> [--data-dir <same-bound-directory>] [--minimum-full-sync-cut <cut.json> --minimum-full-sync-cut-sha256 <sha256>] (read-only software format descriptor and stored-format probe)\n       oasis7_chain_runtime node status --data-dir <directory>\n       oasis7_chain_runtime node stop --data-dir <directory> [--timeout-ms <1..60000>]\nSupports compatibility_observer_v1, formal_public_observer_v1 and formal_full_state_sync_read_only_v1 on Unix. Full-state sync requires the activation issuer's signed, node-key-bound grant; readiness follows verified Snapshot/Journal/retained-CAS restoration and never grants proposal rights. Public observer readiness remains projection-only. Guarded/archive/validator profiles remain unsupported. Stop preserves all state and keys.";
 
-pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
+#[cfg(unix)]
+pub fn run_with_validator<'a>(
+    args: impl Iterator<Item = &'a str>,
+    validator: fn(&[String]) -> Result<(), String>,
+) -> Result<(), String> {
+    crate::formal_runtime_types::with_runtime_arg_validator(validator, || run(args))
+}
+
+#[cfg(not(unix))]
+pub fn run_with_validator<'a>(
+    args: impl Iterator<Item = &'a str>,
+    _validator: fn(&[String]) -> Result<(), String>,
+) -> Result<(), String> {
+    run(args)
+}
+
+pub fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         let _ = args;
@@ -217,16 +233,7 @@ impl Arguments {
 #[path = "node_lifecycle/tests.rs"]
 pub(crate) mod tests;
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[doc(hidden)]
 #[path = "node_lifecycle/profile_report_tests.rs"]
-mod profile_report_tests;
-
-// The candidate-reader helper is consumed only by full-tier scenarios.
-#[allow(unused_imports)]
-#[cfg(all(test, feature = "node-libp2p"))]
-pub(crate) use formal_full_sync::tests::read_gate_tests::network_fixture::{
-    NetworkGates, network_gates, network_gates_for_count, network_gates_with_candidate_readers,
-};
-
-#[cfg(test)]
-pub(crate) use formal_full_sync::tests::read_gate_tests::startup_fixture::StartupV3Fixture;
+pub mod profile_report_tests;
