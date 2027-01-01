@@ -606,6 +606,7 @@ fn exercise_sealed(
         let stop = AtomicBool::new(false);
         let ledger = LogicalBudgetArithmetic::new(LogicalUsage {
             calls: 4 + commit_bound().calls,
+            original_events: 2,
             fuel: fuel * 4,
             input_bytes: 4 << 20,
             request_bytes: 8 << 20,
@@ -657,7 +658,12 @@ fn exercise_sealed(
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert!(settled.uses_budget(memory));
             assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
-            assert_eq!(settled.used(), total);
+            assert_eq!(total.original_events, 0);
+            let expected = LogicalUsage {
+                original_events: events.len() as u64,
+                ..total
+            };
+            assert_eq!(settled.used(), expected);
             assert_eq!(settled.outstanding(), commit_bound());
         }
     }
