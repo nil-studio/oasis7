@@ -141,6 +141,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             assert!(cases.insert(id, case).is_none(), "duplicate guest case");
         }
     };
+    #[path = "decision_guests/token_fees_transfers_funding.rs"]
+    mod token_fees_transfers_funding;
+    register(token_fees_transfers_funding::cases());
     #[path = "decision_guests/attestation_authorization_freeze.rs"]
     mod attestation_authorization_freeze;
     register(attestation_authorization_freeze::cases());
@@ -395,6 +398,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/industrial_substitution.rs"]
+    mod industrial_substitution;
+    register(industrial_substitution::cases());
     #[path = "decision_guests/interface_crisis_build.rs"]
     mod interface_crisis_build;
     register(interface_crisis_build::cases());

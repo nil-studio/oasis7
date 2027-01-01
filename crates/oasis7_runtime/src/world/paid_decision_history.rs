@@ -23,6 +23,7 @@ struct Meter<'a> {
     keys: usize,
     key_bytes: usize,
     commit: LogicalUsage,
+    commit_memory: usize,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -82,11 +83,13 @@ pub(in crate::world) struct Protected<'a> {
     pub release: Release<'a>,
     pub work: CanonicalCborWorkV1,
     pub ledger: LogicalBudgetArithmetic,
+    pub commit_memory: MemoryReservation,
 }
 
 impl<'a> Evidence<'a> {
     /// Reserve an additional logical allowance for commit preparation.
-    /// No live allocation, execution grant or verified actuals are implied.
+    /// Independently hold the approved ordinary bytes in the same pool.
+    /// This is capacity only, without IO rights or verified actuals.
     /// Earlier obligations stay outstanding. Only the owner may later settle
     /// this bound against independently verified commit preparation usage.
     pub(in crate::world) fn protect<D: SystemDecision>(
@@ -96,18 +99,25 @@ impl<'a> Evidence<'a> {
         base: &crate::World,
         ledger: LogicalBudgetArithmetic,
     ) -> Result<Protected<'a>, Failure> {
-        let commit = self.approved.meter.commit;
+        let meter = self.approved.meter;
         let (admission, release, work) = self.resolve::<D>(ctx, stop, base)?;
         let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;
-        if !scope.try_reserve_parallel_logical(stop, commit, false)? {
+        if !scope.try_reserve_parallel_logical(stop, meter.commit, false)? {
             return Err(Failure::Budget(PortError::Limit.into()));
         }
+        let ledger = scope.into_ledger();
+        check(stop)?;
+        let commit_memory = ctx.contribute(|ctx| {
+            ctx.charge_work(1, meter.commit_memory as u64)?;
+            PaidControlBacking::reserve_ordinary(ctx, meter.commit_memory)
+        })?;
         check(stop)?;
         Ok(Protected {
             admission,
             release,
             work,
-            ledger: scope.into_ledger(),
+            ledger,
+            commit_memory,
         })
     }
 
@@ -132,6 +142,7 @@ impl<'a> Evidence<'a> {
             || route.effective > route.cut.height
             || route.rolled_back
             || route.meter.commit == LogicalUsage::default()
+            || route.meter.commit_memory == 0
             || !route.post_fifo
             || route.stage != "decision_v1"
             || route.module != D::MODULE

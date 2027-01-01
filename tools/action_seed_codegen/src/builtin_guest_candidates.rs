@@ -363,6 +363,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "industrial.order_recovery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs",
+    ),
+    (
+        "industrial.order_visibility",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules.rs",
+    ),
+    (
+        "logistics.legacy_supply_recovery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
@@ -385,6 +403,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "data_access",
         "crates/oasis7_runtime_paged_domain_steps/src/world/data_permission_admission.rs",
+    ),
+    (
+        "starter.oc_claim",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime_kernel/src/world/starter_claim_admission.rs",
+    ),
+    (
+        "agent.body_attributes",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime_kernel/src/world/body/body_validation.rs",
+    ),
+    (
+        "starter.grant_admission",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs",
     ),
     (
         "agent.interface_expansion",
@@ -495,10 +531,46 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_settlement.rs",
     ),
     (
+        "organization.case_open",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "organization.case_transition",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "organization.case_visibility",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs",
+    ),
+    (
         "organization.notice",
         "0.1.0",
         "organizations",
         "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
+    ),
+    (
+        "currency.tx_fee",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state_records/src/main_token_fee.rs",
+    ),
+    (
+        "currency.transfer",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
+    ),
+    (
+        "currency.treasury_funding",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
     ),
     (
         "currency.vesting",
@@ -595,6 +667,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "logistics",
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/logistics_helpers.rs",
+    ),
+    (
+        "industrial.substitution_candidate",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution/evaluation.rs",
+    ),
+    (
+        "industrial.substitution_confirmation",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution.rs",
+    ),
+    (
+        "industrial.substitution_execution",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution/execution.rs",
     ),
     (
         "industrial.recipe_compatibility",
