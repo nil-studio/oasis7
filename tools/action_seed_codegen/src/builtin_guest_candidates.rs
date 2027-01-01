@@ -483,6 +483,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_case_commands.rs",
     ),
     (
+        "currency.tx_fee",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state_records/src/main_token_fee.rs",
+    ),
+    (
+        "currency.transfer",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
+    ),
+    (
+        "currency.treasury_funding",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
+    ),
+    (
         "currency.vesting",
         "0.1.0",
         "currency",
