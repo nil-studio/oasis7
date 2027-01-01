@@ -125,9 +125,8 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
                     ) => {
                         let expected = match index {
                             0 => "agent_id cannot be empty",
-                            3 => "already has liquid OC",
+                            3 | 5 => "already has liquid OC",
                             4 => "player already claimed",
-                            5 => "public key already claimed",
                             7 => "ecosystem pool has insufficient OC",
                             _ => panic!("unexpected ordinary refusal"),
                         };

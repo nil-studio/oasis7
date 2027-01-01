@@ -24,12 +24,8 @@ fn test_signer(seed: u8) -> (String, String) {
 #[test]
 fn claim_main_token_submit_handler_accepts_signed_request() {
     let runtime = Arc::new(Mutex::new(NodeRuntime::new(
-        NodeConfig::new(
-            "node-main-token-claim",
-            "world-main-token-claim",
-            NodeRole::Sequencer,
-        )
-        .expect("node config"),
+        NodeConfig::new("node-main-token-claim", "oasis7-main", NodeRole::Sequencer)
+            .expect("node config"),
     )));
     let (public_key, private_key) = test_signer(31);
     let beneficiary = main_token_account_id_from_node_public_key(public_key.as_str());
@@ -41,7 +37,7 @@ fn claim_main_token_submit_handler_accepts_signed_request() {
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
         beneficiary.as_str(),
-        "world-main-token-claim",
+        "oasis7-main",
         None,
         public_key.as_str(),
         private_key.as_str(),

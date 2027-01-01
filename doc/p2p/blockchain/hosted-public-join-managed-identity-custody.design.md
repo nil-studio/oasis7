@@ -211,8 +211,20 @@
 | 类别 | 适用场景 | 入口与凭证模式 | 明确边界（不做什么） |
 | --- | --- | --- | --- |
 | `dev-test-accounts-v1`（含 `account-service-v1` / Workers 适配） | 面向**不可信外部模型**的受控评测沙箱（凭据隔离、有限调用账本、多账号防串号） | 宿主机预置受限服务/连接器与私有策略，模型仅通过闭合工具 `dev_test_accounts_call` / `account_service_call` 调用 | 仅开放 9 个受限方法（`accounts / open / close / describe / task / capabilities / context / move / lookup`）或只读账号选择；**不支持**自助注册、领 Starter、建厂、排产、交易或浏览器 UI；**不作为日常开发/预览回归试玩的默认前置** |
-| 日常开发／预览回归测试账号 | 内部高频部署（如预览环境）后的**完整玩法与 Viewer/CLI 闭环回归** | 直接复用正式玩家入口（`oasis7_game_client self-entry` 与 Viewer 账号面板），测试侧维护少量固定 Ed25519 测试账号复用 | 仅在明确验证「首次注册／冷入场」时新开账号，避免单点回归反复开临时号耗尽测试世界 `max_participants`；容量由测试环境配额调整或环境重置控制；**不得**用日常回归结果代签 `AC-DEV-01～06` |
-| 人工运维管理面（如 Cloudflare Access 保护的 `oasis7-admin`） | 可信运维者对测试环境账号/配置进行人工查看与运维管理 | 面向人类运维的交互式网页认证（SSO / OTP / 2FA） | 交互式登录墙不等于远程自动化 Agent 可用的机器入口；若后续确需自动化测试接入，须单独授予受限 Service Token（如 Cloudflare Access Service Auth）并限定范围，**不以管理面替代正式玩家入口** |
+| 日常开发／预览回归测试账号 | 内部高频部署（如预览环境）后的**完整玩法与 Viewer/CLI 闭环回归** | 直接复用正式玩家入口（`oasis7_game_client self-entry` 与 Viewer 账号面板），测试侧维护少量固定 Ed25519 测试账号复用；非生产环境可启用下方 `/accounts/tester/*` 由测试者持独立 Token 自助管理并取回完整凭据 | 仅在明确验证「首次注册／冷入场」时新开账号，避免单点回归反复开临时号耗尽测试世界 `max_participants`；容量由测试环境配额调整或环境重置控制；**不得**用日常回归结果代签 `AC-DEV-01～06` |
+| 人工运维管理面（如 Cloudflare Access 保护的 `oasis7-admin`） | 可信运维者对测试环境账号/配置进行人工查看与运维管理 | 面向人类运维的交互式网页认证（SSO / OTP / 2FA） | 交互式登录墙不等于远程自动化 Agent 可用的机器入口；人类管理表单（`account_gateway.mjs`）继续保持独立，**不以管理面替代正式玩家入口** |
+
+<a id="tester-token-account-api"></a>
+#### 非生产测试者自助账号 API（`/accounts/tester/*`，#11834）
+
+面向**可信内部测试者／测试 Agent** 在非生产环境（如 `test` / `technical-preview-b1`）下持单个受限 Token 自助管理测试账号并查询完整凭据，直接复用既有 `AccountDirectory` DO 动态目录（`dynamic.rs`）与审计回执，不改变 `account_gateway.mjs` 人类运维后台及 `/accounts/mcp` 不可信模型只读隔离面：
+
+- **非生产强门禁（fail-closed）**：仅当部署配置独立 64 位小写 hex Secret `ACCOUNT_TESTER_API_TOKEN`（不得与消费者 token、KEK、CSRF key 或站点密钥复用）**且** `ACCOUNT_SERVICE_ENVIRONMENT` 明确非空且 `!= "production"` 时开放；`production` 环境或目标账号 `environment == "production"` 一律硬拒绝。
+- **独立认证与响应头**：仅接受 `Authorization: Bearer <ACCOUNT_TESTER_API_TOKEN>`（恒定时间比对），拒绝混带 `Cf-Access-Jwt-Assertion`；校验 `config.origin` 与请求 `Origin`；全部响应带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`。
+- **接口集合**（同时支持未绑定 `State` 与已绑定 `Managed` 站点，写操作经既有原子 CAS 提交并写入 `actor = "tester-api"` 审计回执）：
+  - `GET /accounts/tester/accounts`：列出目录账号的非秘密元数据、有效授权与 `policy_generation`（列表接口不回显原始凭据）。
+  - `GET /accounts/tester/accounts/:account_ref/credential`：按 `account_ref` 返回完整凭据（对 `SealedVault` 用 `ACCOUNT_SERVICE_CREDENTIAL_KEK` + AAD 解封，或读取非生产 `WorkerSecret`），供可信测试者直接登录预览世界（Viewer / CLI）跑完整玩法闭环。
+  - `POST /accounts/tester/accounts`（登记账号并加密落库）、`POST /accounts/tester/accounts/:account_ref/alias`（改别名）、`POST /accounts/tester/accounts/:account_ref/credential`（轮换凭据）、`POST /accounts/tester/accounts/:account_ref/status`（启停账号）、`POST /accounts/tester/grants`（新增/缩短授权）、`POST /accounts/tester/grants/:grant_ref/revoke`（永久撤销授权）、`GET /accounts/tester/receipts/:operation_id`（查审计回执）。
 
 本定位拆分不削弱本节 `dev-test-accounts-v1` 既有的秘密隔离、不可变会话与累计账本合同；自测编排侧的配套执行分工见[自主试玩系统设计 §4.1](../../testing/governance/agent-runtime-self-playtest.design.md#selftest-account-positioning)与[自测手册](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)。
 

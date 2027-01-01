@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | `governance/` | 动态 | release communication 操作模板、玩家支持与服务生命周期、Moltbook/Xiaohongshu runbook、贡献奖励治理、material/execution 入口；产品承诺从 `doc/product/` 进入 |
 | `gap/` | 动态 | README 与实现/流程之间还有哪些正式缺口、哪些差距仍待收口；先从 `gap/README.md` 区分主收口、增量与历史追溯 |
-| `production/` | 16 | 生产收口、阶段边界、readiness 与受台账约束的素材；先由 `production/README.md` 分流 |
+| `production/` | 动态 | 生产收口、阶段边界、readiness 与受模块记录约束的素材；先由 `production/README.md` 分流 |
 
 ## 活跃补充文档
 
@@ -41,7 +41,7 @@
 - `doc/readme/governance/readme-limited-preview-contributor-reward-ledger-round-2026-04-13.md` 与 `readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md`：两笔已批准的 100 OC + 50 OC 仍为 `pending_distribution`，Execution Owner / Distribution Ref / Distribution Date 未填写。它们不是当前奖励活动或公开发布承诺，但在授权执行者完成发放或明确的治理 supersession、写入不可变引用并关闭源 ledger 前，不得归档、删除或报告为已结清。
 - `doc/readme/governance/README.md`：`governance/` 热点子域 landing page，按治理控制、release communication 模板、Moltbook、limited preview 贡献奖励、小红书与公开定位分流读者。
 - `doc/readme/gap/README.md`：`gap/` 子域 landing page，先定位跨 Gap 1–5 的主收口，再按具体增量或历史追溯下钻；不复制 leaf 规格或项目证据。
-- `doc/readme/production/README.md`：production 子域 landing page，按当前可检索专题、历史压缩三件套及仍受项目台账约束的素材分流；不会把历史收口证据误作当前执行入口。
+- `doc/readme/production/README.md`：production 子域 landing page，按当前可检索专题、历史压缩三件套及仍受模块记录约束的素材分流；不会把历史收口证据误作当前执行入口。
 - `doc/readme/governance/readme-project-overview-whitepaper-2026-04-25.md`：面向第一次接触仓库读者的白皮书式项目总览，适合先理解“项目是什么、为什么存在、当前做到哪一步”，再下钻正式真值源。
 - `doc/readme/governance/readme-moltbook-liveops-runbook.md`：Moltbook 持续运营 canonical runbook；产品 claim 由发行沟通产品分册拥有。
 - `doc/readme/governance/readme-moltbook-post-pack.md`：可复用帖文与回复素材库；每次发布前必须重新绑定当前 claim 与 publication evidence。

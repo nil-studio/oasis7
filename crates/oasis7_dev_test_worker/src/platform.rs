@@ -33,6 +33,11 @@ async fn main(request: Request, env: Env, _ctx: Context) -> Result<Response> {
         ("/accounts/admin", Method::Get, q) if q.is_none_or(|s| s.len() <= 256) => {
             "account-service-v1"
         }
+        (path, Method::Get | Method::Post, None)
+            if path.starts_with("/accounts/tester/") && path.len() <= 256 =>
+        {
+            "account-service-v1"
+        }
         _ => return Response::error("not found", 404),
     };
     let namespace = env.durable_object("DEV_TEST_ACCOUNTS")?;
@@ -89,10 +94,14 @@ impl DurableObject for DevTestAccounts {
             Ok(r) => Ok(r),
             Err(code) => {
                 let status = match code {
-                    "unauthorized" | "admin_unauthorized" => 401,
-                    "origin_denied" | "csrf_denied" | "admin_forbidden" | "admin_unconfigured" => {
-                        403
-                    }
+                    "unauthorized" | "admin_unauthorized" | "tester_unauthorized" => 401,
+                    "origin_denied"
+                    | "csrf_denied"
+                    | "admin_forbidden"
+                    | "admin_unconfigured"
+                    | "tester_forbidden"
+                    | "tester_unconfigured" => 403,
+                    "not_found" => 404,
                     "request_denied" | "request_bound_or_deadline" | "invalid_arguments" => 400,
                     _ => 503,
                 };

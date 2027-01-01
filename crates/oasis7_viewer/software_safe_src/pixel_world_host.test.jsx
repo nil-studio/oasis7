@@ -328,7 +328,7 @@ describe("pixel world host", () => {
     await renderPixelWorldHost(sampleSnapshot());
     await waitFor(() => expect(document.querySelector('[data-primary-action="true"]')).toBeInTheDocument());
     const primaryAction = document.querySelector('[data-primary-action="true"]');
-    expect(primaryAction).toHaveAttribute("aria-live", "polite");
+    expect(primaryAction).not.toHaveAttribute("aria-live"); expect(primaryAction).toHaveAttribute("aria-busy", "false");
     expect(primaryAction.closest('[data-viewer-decision-area="true"]')).toBeInTheDocument();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
@@ -396,7 +396,7 @@ describe("pixel world host", () => {
     const worldHud = document.querySelector('[data-viewer-overlay="world-hud"]');
     expect(worldHud).toBeTruthy();
     const readout = worldHud.querySelector(".pixel-world-readout");
-    expect(readout).toHaveTextContent("agents=7");
+    expect(readout).toHaveTextContent("Agents 7");
     expect(readout).not.toHaveTextContent(/routes=|fragments=|hotspots=|renderer=|runtime=/i);
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
@@ -802,8 +802,8 @@ describe("pixel world host", () => {
     });
     expect(screen.getByText("Rust next move")).toBeInTheDocument();
     expect(screen.getByText("Rust leverage summary")).toBeInTheDocument();
-    expect(document.querySelector(".pixel-world-readout")).toHaveTextContent("tick=12");
-    expect(document.querySelector(".pixel-world-readout [data-world-tick='12']")).toHaveTextContent("tick=12");
+    expect(document.querySelector(".pixel-world-readout")).toHaveTextContent("Tick 12");
+    expect(document.querySelector(".pixel-world-readout [data-world-tick='12']")).toHaveTextContent("Tick 12");
     expect(document.querySelector(".pixel-world-readout [data-world-connection-status]")).toHaveTextContent(/World connection:/i);
     expect(document.querySelector(".pixel-world-readout [data-world-feed-readout-status]")).toHaveTextContent(/Feed freshness:/i);
     await waitFor(() => {

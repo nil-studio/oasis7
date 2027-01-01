@@ -262,6 +262,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/wear_acceptance_mount.rs"]
+    mod wear_acceptance_mount;
+    register(wear_acceptance_mount::cases());
     #[path = "decision_guests/submission_request_maintenance.rs"]
     mod submission_request_maintenance;
     register(submission_request_maintenance::cases());
@@ -343,6 +346,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/policy_and_data.rs"]
     mod policy_and_data;
     register(policy_and_data::cases());
+    #[path = "decision_guests/continuity_case_lifecycle.rs"]
+    mod continuity_case_lifecycle;
+    register(continuity_case_lifecycle::cases());
     #[path = "decision_guests/release_delivery_termination.rs"]
     mod release_delivery_termination;
     register(release_delivery_termination::cases());
@@ -590,6 +596,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/release_collection_top_up.rs"]
+    mod release_collection_top_up;
+    register(release_collection_top_up::cases());
     #[path = "decision_guests/bond_remedy_progression.rs"]
     mod bond_remedy_progression;
     register(bond_remedy_progression::cases());
@@ -599,9 +608,15 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/remedy_package_rings.rs"]
     mod remedy_package_rings;
     register(remedy_package_rings::cases());
+    #[path = "decision_guests/handoff_weight_wake.rs"]
+    mod handoff_weight_wake;
+    register(handoff_weight_wake::cases());
     #[path = "decision_guests/offer_assembler_loss.rs"]
     mod offer_assembler_loss;
     register(offer_assembler_loss::cases());
+    #[path = "decision_guests/starter_and_body_guards.rs"]
+    mod starter_and_body_guards;
+    register(starter_and_body_guards::cases());
     #[path = "decision_guests/root_start_delivery.rs"]
     mod root_start_delivery;
     register(root_start_delivery::cases());

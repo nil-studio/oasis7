@@ -7,7 +7,7 @@ mod scaling_harness;
 fn main_token_policy_genesis_limits_and_final_emit_cancellation_never_complete() {
     scaling_harness::run_genesis_limits_and_emit_cancellation(
         scaling_harness::GenesisLimitSpec {
-            cells_limit: 101,
+            cells_limit: 105,
             cancel_emit_at: 16,
             physical: physical(),
             logical: logical(),

@@ -15,7 +15,6 @@ export function HarvestUnpackHeader(props) {
           data-harvest-unpack-header
           data-harvest-priority={h().displayPriority}
           data-harvest-yielded={h().yieldedToSafetyReconciliation ? "1" : "0"}
-          aria-live="polite"
         >
           <div class="badge-row">
             <span class={h().yieldedToSafetyReconciliation ? "badge badge--warn" : "badge badge--good"}>
@@ -39,7 +38,7 @@ export function HarvestUnpackHeader(props) {
               </span>
             </Show>
           </div>
-          <p data-harvest-headline>{h().headline}</p>
+          <p data-harvest-headline role="status" aria-live="polite">{h().headline}</p>
           <Show when={h().stacksSummary}>
             <div class="feedback-detail" data-harvest-stacks>{humanizeStackSummaryForUi(h().stacksSummary, zh())}</div>
           </Show>
@@ -60,7 +59,6 @@ export function OutcomeDispatchCard(props) {
           class="card outcome-dispatch-card"
           data-outcome-dispatch-card
           data-outcome-pivot={d().primaryCausalPivot}
-          aria-live="polite"
         >
           <div class="badge-row">
             <span class="badge">{zh() ? "行动结果简报" : "Outcome Dispatch"}</span>
@@ -68,7 +66,7 @@ export function OutcomeDispatchCard(props) {
               <span class="badge badge--good" data-outcome-policy-credit>{d().policyCreditLine}</span>
             </Show>
           </div>
-          <p data-outcome-headline>{d().headline}</p>
+          <p data-outcome-headline role="status" aria-live="polite">{d().headline}</p>
           <p data-outcome-causal-pivot>{d().causalPivotLine}</p>
           <Show when={d().stacksSummary}>
             <div class="feedback-detail" data-outcome-stacks>{humanizeStackSummaryForUi(d().stacksSummary, zh())}</div>

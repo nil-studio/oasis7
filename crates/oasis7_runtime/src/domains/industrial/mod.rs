@@ -8,6 +8,14 @@ use crate::{ActionEnvelope, World, WorldError};
 
 mod agent_service_record;
 pub(crate) mod bootstrap_economy;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #11602
+#[allow(dead_code)]
+pub(crate) mod collection_decision;
 pub(crate) mod economy;
 pub(crate) mod economy_product_validation;
 mod economy_scheduling;

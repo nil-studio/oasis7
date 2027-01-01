@@ -7,6 +7,20 @@ import { keepFocusInDialog } from "./viewer_modal_focus.js";
 import { DeviceControlPanel } from "./viewer_device_control_panel.jsx";
 import { MiningBelt } from "./viewer_entry_mining_belt.jsx";
 
+const LOCAL_GATE_ERROR_PHASES = new Set([
+  "world_full",
+  "not_eligible",
+  "control_elsewhere",
+  "render_failed",
+  "authentication_failed",
+  "local_identity_changed",
+  "account_changed",
+  "session_expired",
+  "rate_limited",
+  "entry_unavailable",
+  "world_unavailable",
+]);
+
 // Adapter #10343. The host must resolve the original participant and any in-flight
 // registration, verify the account again and observe signal before admitting.
 // Authentication here never creates an Owner, selects a world or grants control.
@@ -22,6 +36,8 @@ export function LocalGameGate(props) {
   const [busy, setBusy] = createSignal(false);
   let entry, namespace, dialog, previous, releaseFocus;
   const phase = () => result().phase;
+  const isErrorPhase = () => LOCAL_GATE_ERROR_PHASES.has(phase())
+    || /^(indexeddb_|local_identity_(corrupt|storage|commit)|webcrypto_)/.test(phase());
 
   function validate(reply, action) {
     if (signal.aborted) throw new Error("stale");
@@ -210,7 +226,7 @@ export function LocalGameGate(props) {
           <h1 id="local-entry-title">OASIS<span>7</span></h1>
         </div>
         <div class="local-gate__body" aria-busy={busy()}>
-          <p role="status"><Show when={result().account?.display_name}>{name => <b>{name()} · </b>}</Show>{presentation()[0]}</p>
+          <p role={!busy() && isErrorPhase() ? "alert" : "status"}><Show when={result().account?.display_name}>{name => <b>{name()} · </b>}</Show>{presentation()[0]}</p>
           <Show when={presentation()[1]}><button type="button" class="local-gate__play"
             disabled={busy()} onClick={() => act(presentation()[2], result().account?.account_id)}>
             {presentation()[1]}

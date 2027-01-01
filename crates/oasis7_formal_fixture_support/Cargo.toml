@@ -12,6 +12,8 @@ oasis7_proto = { path = "../oasis7_proto" }
 blake3 = "1"
 hex = "0.4"
 ed25519-dalek = "3"
+
+[dev-dependencies]
 serde_json = "1"
 
 [package.metadata.ci]

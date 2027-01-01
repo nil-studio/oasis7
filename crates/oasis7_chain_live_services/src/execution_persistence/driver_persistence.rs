@@ -62,6 +62,7 @@ pub fn remove_partial_execution_world_persistence_files(world_dir: &Path) -> Res
             }
         }
     }
+    super::preflight_snapshot_cache::invalidate_preflight_execution_world_cache(world_dir);
     Ok(())
 }
 
@@ -88,7 +89,7 @@ fn execution_world_has_pristine_main_token_state(world: &RuntimeWorld) -> bool {
             .is_empty()
 }
 
-fn normalize_execution_world_main_token_config_for_policy(
+pub(super) fn normalize_execution_world_main_token_config_for_policy(
     world: &mut RuntimeWorld,
     release_security_policy: ReleaseSecurityPolicy,
 ) {
@@ -175,7 +176,12 @@ pub fn persist_execution_world(
             world_dir.display(),
             err
         )
-    })
+    })?;
+    super::preflight_snapshot_cache::refresh_preflight_execution_world_cache(
+        world_dir,
+        execution_world,
+    );
+    Ok(())
 }
 
 pub fn persist_execution_world_with_chain_resource_context(
@@ -198,5 +204,10 @@ pub fn persist_execution_world_with_chain_resource_context(
                 world_dir.display(),
                 err
             )
-        })
+        })?;
+    super::preflight_snapshot_cache::refresh_preflight_execution_world_cache(
+        world_dir,
+        execution_world,
+    );
+    Ok(())
 }

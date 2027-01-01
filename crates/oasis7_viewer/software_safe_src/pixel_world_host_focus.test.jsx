@@ -321,8 +321,8 @@ describe("pixel world host focus and cinematic mode", () => {
     const diagnosticsDrawer = document.querySelector(".pixel-world-focus-drawer--diagnostics");
     expect(commandDrawer.open).toBe(false);
     expect(diagnosticsDrawer.open).toBe(true);
-    expect(diagnosticsDrawer).toHaveTextContent("renderer=ready");
-    expect(diagnosticsDrawer).toHaveTextContent("runtime=test_rust_runtime");
+    expect(diagnosticsDrawer).toHaveTextContent("Renderer: Ready");
+    expect(diagnosticsDrawer).toHaveTextContent("Runtime: test_rust_runtime");
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(host).toHaveAttribute("data-world-focus", "true");

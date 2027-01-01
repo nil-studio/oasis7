@@ -125,11 +125,12 @@ pub fn build_transfer_submit_action_payload(
 }
 
 pub fn build_transfer_submit_action(request: &ChainTransferSubmitRequest) -> Action {
-    oasis7_client_api::build_transfer_main_token_action(
+    oasis7_client_api::build_transfer_main_token_action_with_priority_tip(
         request.from_account_id.clone(),
         request.to_account_id.clone(),
         request.amount,
         request.nonce,
+        request.priority_tip,
         oasis7_client_api::MainTokenTransferActionMeta {
             asset_id: request.asset_id.clone(),
             memo: request.memo.clone(),

@@ -3,6 +3,24 @@
 // Promotion removes the candidate row in the same change as registration.
 pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "agent.move_admission",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime_kernel/src/world/movement_plan.rs",
+    ),
+    (
+        "market.book_transition",
+        "0.1.0",
+        "module_market",
+        "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
+    ),
+    (
+        "industrial.recipe_quote_outcome",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/domains/industrial/recipe_quote.rs",
+    ),
+    (
         "power.generation_settlement",
         "0.1.0",
         "power",
@@ -111,6 +129,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "industrial.site_wear",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_kernel/src/world/factory_depreciation.rs",
+    ),
+    (
+        "industrial.product_acceptance",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/event_processing/product_validation_result.rs",
+    ),
+    (
+        "agent.capability_mount",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
         "market.matching",
         "0.1.0",
         "module_market",
@@ -169,6 +205,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "industrial_work",
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
+    ),
+    (
+        "logistics.material_handoff",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/material_transfer_admission.rs",
+    ),
+    (
+        "gameplay.electorate_weight",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/state.rs",
+    ),
+    (
+        "agent.wake_selection",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/cognition_scheduler.rs",
     ),
     (
         "agent.standing_policy",

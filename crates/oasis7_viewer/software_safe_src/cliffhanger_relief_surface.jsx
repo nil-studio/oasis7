@@ -12,7 +12,6 @@ export function NextDispatchCliffhangerBar(props) {
           class="card cliffhanger-bar"
           data-next-dispatch-cliffhanger
           data-cliffhanger-progress-bps={String(c().progressBps)}
-          aria-live="polite"
         >
           <div class="badge-row">
             <span class="badge badge--accent">
@@ -24,7 +23,7 @@ export function NextDispatchCliffhangerBar(props) {
             </span>
           </div>
           <BoundedProgress max={10000} value={c().progressBps} ariaLabel={zh() ? "下一步触发进度" : "Next move progress"} />
-          <p data-cliffhanger-headline>
+          <p data-cliffhanger-headline role="status" aria-live="polite">
             {c().headline || (zh()
               ? `${c().milestoneSummary} · 距触发还差 ${c().remainingTicksOrUnits}`
               : `${c().milestoneSummary} · ${c().remainingTicksOrUnits} remaining`)}
@@ -40,7 +39,12 @@ export function AsyncReliefEchoList(props) {
   const zh = () => String(props.locale || "en").startsWith("zh");
   return (
     <Show when={Array.isArray(props.echoes) && props.echoes.length > 0}>
-      <section class="world-feed__relief-echoes" data-async-relief-echo-list aria-live="polite">
+      <section class="world-feed__relief-echoes" data-async-relief-echo-list role="region" aria-label={zh() ? "异步救援回响" : "Async relief echoes"}>
+        <span class="sr-only" role="status" aria-live="polite">
+          {zh()
+            ? `异步救援回响 ${props.echoes.length} 条`
+            : `${props.echoes.length} async relief ${props.echoes.length === 1 ? "echo" : "echoes"}`}
+        </span>
         <For each={props.echoes}>
           {(echo) => {
             const siteLabel = () => props.resolveSiteLabel?.(echo.siteOrLocationId) || "";

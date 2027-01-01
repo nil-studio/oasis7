@@ -50,7 +50,7 @@ export function TargetListWindow(props) {
     return idx >= 0 ? Math.floor(idx / PAGE_SIZE) : -1;
   });
   return <>
-    <div class={items().length > PAGE_SIZE ? "toolbar" : "toolbar sr-only"} aria-label={zh() ? `${noun()}分页` : `${noun()} pagination`}>
+    <div class={items().length > PAGE_SIZE ? "toolbar" : "toolbar sr-only"} role="navigation" aria-label={zh() ? `${noun()}分页` : `${noun()} pagination`}>
       <span role="status" aria-live="polite">{zh() ? "获准匹配目标" : "Authorized matches"}: {items().length ? page() * PAGE_SIZE + 1 : 0}–{Math.min((page() + 1) * PAGE_SIZE, items().length)} / {items().length}</span>
       <Show when={items().length > PAGE_SIZE}>
         <button type="button" disabled={page() === 0} aria-label={zh() ? `上一页${noun()}` : `Previous ${noun()} page`} onClick={() => changePage(page() - 1)}>{zh() ? "上一页" : "Previous"}</button>

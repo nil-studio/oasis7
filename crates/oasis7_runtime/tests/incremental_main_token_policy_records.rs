@@ -28,7 +28,7 @@ fn seed(store: &IncrementalPageStore, memory: &MemoryBudget, source: &WorldState
     let mut writer = store.value_session(physical());
     let mut rows = Vec::with_capacity(24);
     let mut work = MainTokenPolicyWorkV1 {
-        cells_remaining: 101,
+        cells_remaining: 105,
         max_pending_node_bytes: 2 << 20,
     };
     prepare_main_token_policy_genesis_v1(
@@ -131,6 +131,16 @@ fn config_expected(
     ] {
         cells.push((c, V::Unsigned(n), ""))
     }
+    cells.push((
+        C::TxBaseFee,
+        if next { V::Unit } else { V::Unsigned128(13) },
+        "",
+    ));
+    cells.push((
+        C::MinAccountExistentialDeposit,
+        if next { V::Unit } else { V::Unsigned128(14) },
+        "",
+    ));
     cells
 }
 #[test]
