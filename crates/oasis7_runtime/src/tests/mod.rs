@@ -281,6 +281,12 @@ mod reward_asset;
 #[cfg(feature = "test_tier_full")]
 mod reward_asset_settlement_action;
 mod rules;
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) use rules::frozen_transfer_fifo;
 #[cfg(feature = "test_tier_full")]
 mod storage_footprint_fixture;
 mod world_state_projection;

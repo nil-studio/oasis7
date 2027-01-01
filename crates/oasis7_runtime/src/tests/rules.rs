@@ -12,6 +12,12 @@ use oasis7_wasm_executor::WasmExecutor;
 
 #[path = "rules_enforcement.rs"]
 mod enforcement;
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) use enforcement::transfer_wasm_decision_tests::frozen_transfer_fifo;
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 pub(in crate::tests) use enforcement::install_m1_move_rule;
