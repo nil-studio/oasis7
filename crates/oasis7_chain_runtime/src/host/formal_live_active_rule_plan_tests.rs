@@ -91,8 +91,23 @@ struct NativeActivationCoreWire<'a> {
     governance_receipt_ref: CoreRefWire,
 }
 
+// Signed publication fixtures hold several Worlds while the strict reader
+// restores another snapshot. Keep this stack local to the archive tests.
+fn run_archive_case(case: fn()) {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(case)
+        .unwrap()
+        .join()
+        .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
+}
+
 #[test]
 fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_drift() {
+    run_archive_case(check_empty_publication_interval);
+}
+
+fn check_empty_publication_interval() {
     let (archive, first) = initial();
     let second = successor(&archive, &first, Change::EmptyOriginal);
     let target = requested(&second);
@@ -306,9 +321,22 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         drop(ctx);
         assert_eq!(memory.used(), 0);
     }
+}
 
-    // 4. Positive + Negative on a signed archive publication step.
+#[test]
+fn signed_archive_rule_binding_rejects_predecessor_and_authority_drift() {
+    run_archive_case(check_signed_publication);
+}
+
+fn check_signed_publication() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let (pub_archive, pub_first) = initial();
+    let def = pub_first.anchor.authority().definition();
+    let expected_scope = GovernedRuleScope {
+        world_id: &def.world.world_id,
+        branch_id: &def.world.chain_id,
+        profile_id: &def.profile,
+    };
     let (approved_point, pre_publication_world, published_point, cert) = {
         use ed25519_dalek::{Signer, SigningKey};
         use oasis7_runtime::{GovernanceFinalitySignerRegistry, ProposalDecision};
@@ -756,6 +784,10 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
 
 #[test]
 fn candidate_rechecks_the_retained_middle_even_without_publications() {
+    run_archive_case(check_retained_middle);
+}
+
+fn check_retained_middle() {
     let (archive, first) = initial();
     let middle = successor(&archive, &first, Change::EmptyOriginal);
     let last = successor(&archive, &middle, Change::EmptyOriginal);
