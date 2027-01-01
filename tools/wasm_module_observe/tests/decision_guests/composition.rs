@@ -15,8 +15,19 @@ const ISSUE: &str = "starter.grant_admission";
 const SUPPLY: &str = "gameplay.checkpoint_supply";
 const WAR: &str = "gameplay.war_quote";
 
-pub(super) const IDS: [&str; 11] = [
-    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR,
+const CONTAINER: &str = "industrial.output_container";
+const REVEAL: &str = "industrial.subsurface_reveal";
+const DECLARE: &str = "gameplay.war_admission";
+
+const CONDITIONS: &str = "agent.wake_conditions";
+const SELECT: &str = "agent.wake_selection";
+
+const CHARTER: &str = "industrial.regional_charter";
+const RECOGNITION: &str = "supply.regional_recognition";
+
+pub(super) const IDS: [&str; 18] = [
+    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR, CONTAINER,
+    REVEAL, DECLARE, CONDITIONS, SELECT, CHARTER, RECOGNITION,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -49,7 +60,11 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     risk(&mut invoke);
     grants(&mut invoke);
     checkpoint_quotes(&mut invoke);
-    assert_eq!(calls, 33);
+    discovery_capacity(&mut invoke);
+    mobilization(&mut invoke);
+    eligible_wakes(&mut invoke);
+    regional_limits(&mut invoke);
+    assert_eq!(calls, 67);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -200,4 +215,221 @@ fn checkpoint_quotes(call: &mut impl FnMut(&str, Value) -> Value) {
         action["runway"]["attacker_wins"] = json!(!wins);
         assert_eq!(call(WAR, action)["kind"], "inconsistent_runway");
     }
+}
+
+fn discovery_capacity(call: &mut impl FnMut(&str, Value) -> Value) {
+    let stack = call(
+        CONTAINER,
+        json!({"kind":"stack","planned":false,"amount":1,"blank":false}),
+    );
+    assert_eq!(stack["kind"], "read_aggregate");
+    let reserved = call(
+        CONTAINER,
+        json!({"kind":"add","prior":0,"units":stack["units"]}),
+    );
+    assert_eq!(reserved["kind"], "store");
+    let settled = call(
+        CONTAINER,
+        json!({
+            "kind":"settled","amount":2,"explicit":true,"input":1,
+            "output":1,"material":"iron_ore"
+        }),
+    );
+    assert_eq!(settled["kind"], "track");
+    let blocked = call(
+        REVEAL,
+        json!({"kind":"room","occupied":false,"distinct":1,"slots":1}),
+    );
+    assert_eq!(blocked["kind"], "hold_all");
+    let mut extra = json!(0);
+    for (delivered, held) in [(2, 4), (0, 6)] {
+        let occupied = settled["kind"] == "track";
+        let room = call(
+            REVEAL,
+            json!({"kind":"room","occupied":occupied,"distinct":1,"slots":1}),
+        );
+        assert_eq!(room["kind"], "read_capacity");
+        let split = call(
+            REVEAL,
+            json!({
+                "kind":"split","amount":6,"balance":2,"reserved":reserved["total"],
+                "extra":extra,"occupied":occupied,
+                "distinct":1,"slots":1,"capacity":5
+            }),
+        );
+        assert_eq!(split["kind"], "partition");
+        assert_eq!(split["delivered"], delivered);
+        assert_eq!(split["held"], held);
+        assert_eq!(split["occupy"], false);
+        extra = split["extra"].clone();
+        assert_eq!(extra, 2);
+    }
+}
+
+fn mobilization(call: &mut impl FnMut(&str, Value) -> Value) {
+    for (i, electricity, data, ok) in [
+        (1, 16, 11, true),
+        (1, 15, 11, false),
+        (10, 52, 38, true),
+        (10, 52, 37, false),
+    ] {
+        let quote = call(
+            WAR,
+            json!({
+                "kind":"resources","intensity":i,"electricity":electricity,"data":data
+            }),
+        );
+        assert_eq!(quote["kind"], "scan_wars");
+        assert_eq!(quote["affordable"], ok);
+        // Admission uses independent balances. Never grant permission
+        // based on a preview or read data after an electricity shortfall.
+        let mut input = json!({
+            "kind":"balance","intensity":i,"electricity":electricity,"data":null
+        });
+        let first = call(DECLARE, input.clone());
+        let verdict = if first["kind"] == "read_data" {
+            assert_eq!(first["required"], quote["data_required"]);
+            input["data"] = json!(data);
+            call(DECLARE, input)
+        } else {
+            assert_eq!(first["resource"], "electricity");
+            first
+        };
+        if ok {
+            assert_eq!(verdict["kind"], "declare");
+            assert_eq!(verdict["electricity"], quote["electricity_required"]);
+            assert_eq!(verdict["data"], quote["data_required"]);
+        } else {
+            assert_eq!(verdict["kind"], "insufficient");
+            let resource = if i == 1 { "electricity" } else { "data" };
+            assert_eq!(verdict["resource"], resource);
+        }
+    }
+}
+
+fn eligible_wakes(call: &mut impl FnMut(&str, Value) -> Value) {
+    let schedule = call(
+        CONDITIONS,
+        json!({
+            "kind":"schedule","row":{"index":0,"total":1},"now":8,
+            "derived":null,"at":6
+        }),
+    );
+    assert_eq!(schedule["kind"], "scheduled");
+    assert_eq!(schedule["next_wake_tick"], 8);
+    let mut wakes = Vec::new();
+    for (agent, total, at) in [(0, 2, 12), (1, 1, 6)] {
+        let first = call(
+            CONDITIONS,
+            json!({
+                "kind":"evaluate","row":{"index":0,"total":total},"prior":"ready",
+                "check":{"kind":"clock","tick":10,"at":at}
+            }),
+        );
+        let result = if total == 2 {
+            assert_eq!(first["kind"], "next");
+            assert_eq!(first["prior"], "pending");
+            let mut reference = json!({
+                "kind":"evaluate","row":{"index":first["index"],"total":total},
+                "prior":first["prior"],"check":{"kind":"reference","present":true}
+            });
+            let gc = call(CONDITIONS, reference.clone());
+            assert_eq!(gc["kind"], "read_gc");
+            reference["check"] = json!({
+                "kind":"gc","present":gc["present"],"collected":true
+            });
+            call(CONDITIONS, reference)
+        } else {
+            first
+        };
+        assert_eq!(result["kind"], "verdict");
+        if result["status"] == "ready" {
+            wakes.push(json!({
+                "agent":agent,"continuation":3,"next_wake_tick":schedule["next_wake_tick"],
+                "starvation_deadline_tick":14,"eligible_since_tick":8,
+                "initial_priority":0,"wake_seq":6
+            }));
+        } else {
+            assert_eq!(result["status"], "expired");
+            assert_eq!(result["reason"], "wake_condition_expired");
+        }
+    }
+    let ranked = call(
+        SELECT,
+        json!({
+            "kind":"rank","tick":10,"logical_tick":9,"aging_after_ticks":2,
+            "agents":2,"cursor":null,"start":0,"wakes":wakes
+        }),
+    );
+    assert_eq!(ranked["kind"], "ranked");
+    assert_eq!(ranked["keys"], json!([[1, 8, 6, 14, 1, 1, 3, 6, 0]]));
+    let selected = call(
+        SELECT,
+        json!({
+            "kind":"serve","key":ranked["keys"][0],"max_total":1,"max_per_agent":1,
+            "selected":0,"served":0,"cursor_seq":1
+        }),
+    );
+    assert_eq!(selected["kind"], "take");
+    assert_eq!(selected["last_agent"], 1);
+    assert_eq!(selected["full"], true);
+}
+
+fn regional_limits(call: &mut impl FnMut(&str, Value) -> Value) {
+    // Bind the historical index width explicitly, regardless of wasm32.
+    for (width, expected) in [("bits32", "alloy_plate"), ("bits64", "gear")] {
+        let slot = call(
+            CHARTER,
+            json!({
+                "kind":"derive","width":width,"material_word":4_294_967_296_u64,
+                "quantity_word":8,"start":5,"duration":10
+            }),
+        );
+        assert_eq!(slot["kind"], "demand");
+        assert_eq!(slot["material"], expected);
+        let debit = call(
+            CHARTER,
+            json!({
+                "kind":"inventory","available":20,"requested":15,
+                "remaining":slot["target"],"matched":0
+            }),
+        );
+        assert_eq!(debit["kind"], "read_reward");
+        assert_eq!(debit["accepted"], 12);
+        assert_eq!(debit["balance"], 8);
+        assert_eq!(debit["surplus"], 3);
+        let award = call(
+            CHARTER,
+            json!({
+                "kind":"reward","accepted":debit["accepted"],
+                "per_unit":slot["per_unit"],"rewarded":false
+            }),
+        );
+        assert_eq!(award["kind"], "settle");
+        assert_eq!(award["credit"], 24);
+        assert_eq!(award["domain"], "agent_acquisition");
+    }
+
+    // A separate verified manufacturing use, unrelated to charter inventory.
+    let pair = call(
+        RECOGNITION,
+        json!({"kind":"epoch_pair","rewarded":false,"consumed_qty":20}),
+    );
+    assert_eq!(pair["kind"], "read_assisted");
+    let record = call(
+        RECOGNITION,
+        json!({
+            "kind":"assisted","seen":false,"distinct":1,"credit":pair["credit"],
+            "facts":{"settlement_id":7,"region_id":8,"site_id":9,"supplied_material":10,
+                "consumed_qty":20,"downstream_product_kind":11,"settled_at_tick":140}
+        }),
+    );
+    assert_eq!(record["kind"], "record");
+    assert_eq!(record["recognition_domain"], "regional_supply_utility");
+    assert_eq!(record["recognition_credit_awarded"], 24);
+    let echo = &record["redacted_echo"];
+    assert_eq!(echo["consumed_qty"], 20);
+    assert_eq!(echo["cumulative_unique_assisted_count"], 2);
+    assert_eq!(echo["issues_ledger_reward"], false);
+    assert!(echo.get("consumer_owner_id").is_none());
 }
