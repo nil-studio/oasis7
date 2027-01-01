@@ -893,7 +893,6 @@ const _: () = {
     let _ = (
         super::status_payload::publication_lifecycle_rejection_reason,
         super::explorer_p0_api::reset_store_for_tests,
-        super::node_lifecycle::tests::operation_stubborn_fixture,
         _keep_publication_lifecycle_test_hooks,
     );
 };

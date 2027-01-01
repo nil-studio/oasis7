@@ -214,6 +214,8 @@ mod tests {
         let mut next = body();
         next.mass_kg = 1001;
         next.radius_cm = 1;
+        // Keep the earlier geometry check at its inclusive upper bound.
+        next.cross_section_cm2 = 4;
         walk(body(), next, 16, rate("mass_kg", 100, 1001));
         next.mass_kg = 1000;
         walk(body(), next, 23, rate("radius_cm", 100, 1));

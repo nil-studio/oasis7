@@ -69,13 +69,12 @@ pub(super) fn verify_successor_published_cut(
     // seed its old root. The typed ordinary-reader anchor below still selects
     // the exact recovery/Execution cut; local material cannot mint or advance
     // it.
-    let business_reader = super::super::super::formal_live_runtime::business_reader_for(validated)?;
-    if let Some(initial) = validated.approved_initial.as_ref() {
-        business_reader.seed_verified_writes(
+    let seeded_writes = if let Some(initial) = validated.approved_initial.as_ref() {
+        Some(
             super::super::super::execution_bridge::formal_writer::initial_business_nodes(
                 &initial.candidate,
             )?,
-        )?;
+        )
     } else if validated.anchor.head().record().kind == FormalRecordKindV1::InitialActivation {
         let initial_position = validated.anchor.head().record().position;
         if let Some((candidate, proof)) =
@@ -84,21 +83,21 @@ pub(super) fn verify_successor_published_cut(
                 initial_position,
             )?
         {
-            let writes =
-                initial_business_nodes_from_verified_anchor(&validated.anchor, &candidate, &proof)?;
-            business_reader.seed_verified_writes(writes)?;
+            Some(initial_business_nodes_from_verified_anchor(
+                &validated.anchor,
+                &candidate,
+                &proof,
+            )?)
+        } else {
+            None
         }
-    }
-    let history = super::super::super::formal_live_history::from_validated(
-        validated,
-        business_reader.clone(),
+    } else {
+        None
+    };
+    let business_reader = (crate::formal_runtime_types::operation_hooks()
+        .prepare_handoff_business_reader)(
+        validated, seeded_writes, &read_anchor
     )?;
-    history
-        .prewarm_qualified_business_history(&read_anchor, business_reader.as_ref())
-        .map_err(|error| format!("successor verified business-history prewarm: {error}"))?;
-    history
-        .verify_governance_history(&read_anchor)
-        .map_err(|error| format!("successor governance-history verification: {error}"))?;
 
     let minimum = validated.anchor.head().head().clone();
     let endpoint = |address, role| {
