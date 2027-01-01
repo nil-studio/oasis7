@@ -149,6 +149,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/token_fees_transfers_funding.rs"]
     mod token_fees_transfers_funding;
     register(token_fees_transfers_funding::cases());
+    #[path = "decision_guests/frontier_doctrine_corridor.rs"]
+    mod frontier_doctrine_corridor;
+    register(frontier_doctrine_corridor::cases());
     #[path = "decision_guests/attestation_authorization_freeze.rs"]
     mod attestation_authorization_freeze;
     register(attestation_authorization_freeze::cases());
