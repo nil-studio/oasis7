@@ -265,9 +265,15 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/estate_depot_settlement.rs"]
     mod estate_depot_settlement;
     register(estate_depot_settlement::cases());
+    #[path = "decision_guests/organization_continuity_checks.rs"]
+    mod organization_continuity_checks;
+    register(organization_continuity_checks::cases());
     #[path = "decision_guests/slot_genesis_review.rs"]
     mod slot_genesis_review;
     register(slot_genesis_review::cases());
+    #[path = "decision_guests/supply_visibility_confirmation.rs"]
+    mod supply_visibility_confirmation;
+    register(supply_visibility_confirmation::cases());
     #[path = "decision_guests/power_rewards_transit.rs"]
     mod power_rewards_transit;
     register(power_rewards_transit::cases());

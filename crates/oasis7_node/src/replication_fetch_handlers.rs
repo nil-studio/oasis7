@@ -39,7 +39,7 @@ pub(super) fn register_replication_fetch_handlers_with_checkpoint_export(
         let commit_network_policy = network_policy.clone();
         let commit_admission_world_id = commit_world_id.clone();
         let commit_admission_config = commit_replication_config.clone();
-        let provider_publications = ProviderPublicationQueue::new();
+        let provider_publications = std::sync::OnceLock::<ProviderPublicationQueue>::new();
         network
             .register_context_handler_with_admission(
                 REPLICATION_FETCH_COMMIT_PROTOCOL,
@@ -92,25 +92,26 @@ pub(super) fn register_replication_fetch_handlers_with_checkpoint_export(
                                 "{}:{}:{}",
                                 publish_world_id, payload_content_hash, request.height
                             );
-                            let enqueue_result =
-                                provider_publications.enqueue(publication_key, move || {
-                                    publish_handle
-                                        .publish_commit_and_checkpoint_descriptor_providers_from_root(
-                                            &publish_network_policy,
-                                            publish_root_dir.as_path(),
-                                            publish_world_id.as_str(),
-                                            payload_content_hash.as_str(),
-                                            descriptor.as_ref(),
-                                        )
-                                        .map_err(|err| err.to_string())?;
-                                    Ok(())
-                                });
+                            let queue =
+                                provider_publications.get_or_init(ProviderPublicationQueue::new);
+                            let enqueue_result = queue.enqueue(publication_key, move || {
+                                publish_handle
+                                    .publish_commit_and_checkpoint_descriptor_providers_from_root(
+                                        &publish_network_policy,
+                                        publish_root_dir.as_path(),
+                                        publish_world_id.as_str(),
+                                        payload_content_hash.as_str(),
+                                        descriptor.as_ref(),
+                                    )
+                                    .map_err(|err| err.to_string())?;
+                                Ok(())
+                            });
                             if matches!(
                                 enqueue_result,
                                 ProviderPublicationEnqueueResult::Saturated
                                     | ProviderPublicationEnqueueResult::Disconnected
                             ) {
-                                let snapshot = provider_publications.snapshot();
+                                let snapshot = queue.snapshot();
                                 eprintln!(
                                     concat!(
                                         "provider publication enqueue loss ",
