@@ -426,6 +426,25 @@ class TargetedArtifactPartitions(unittest.TestCase):
         binary['ignored_tests'] = [tail]
         self.assertEqual(expand([dict(batch, count=1)], {'lib': binary}), [other])
 
+    def test_transit_sink_and_stage_recovery_remain_exact_ordinary_cases(self):
+        tick = 'world::paged_actions::commands::authorization::tick::'
+        transit = (tick + 'rule_plan::transit_loss_port::tests::paid_tail::'
+                   'paged_paid_tail_refuses_forged_sink_after_event_charge')
+        recovery = (tick + 'factory_wear_cutover::tests::'
+                    'governed_cutover_executes_stage_s1_batch_and_recovers_from_wal_deterministically')
+        self.assertTrue({transit, recovery}.isdisjoint(artifacts.SLOW_RUNTIME_CASES))
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=[transit, recovery, transit + '_neighbor'], ignored_tests=[])
+        for skip in ([], [transit], [recovery], [transit, recovery]):
+            with self.subTest(skip=skip):
+                batch = dict(binary='lib', batch=True, count=3 - len(skip), skip_exact=skip)
+                entries = artifacts.expand_ordinary_batches([batch], {'lib': binary})
+                expected = [dict(binary='lib', name=name, ignored=False, exclusive=True)
+                            for name in (transit, recovery) if name not in skip]
+                self.assertCountEqual([e for e in entries if not e.get('batch')], expected)
+                self.assertCountEqual(self.coverage({'binaries': {'lib': binary}}, entries),
+                                      [('lib', name) for name in binary['tests'] if name not in skip])
+
     def test_paid_tail_and_upgrade_replay_run_once_in_isolation(self):
         tick = 'world::paged_actions::commands::authorization::tick::'
         prefix = (tick + 'factory_wear_cutover::tests::paid_tail::'

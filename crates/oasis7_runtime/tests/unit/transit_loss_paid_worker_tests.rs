@@ -240,9 +240,9 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking, T>(
         assert_eq!(
             (error.kind, point, verified),
             (kind, expected_point, prefix),
-            "budget {budget:?}, delivery audit {}, worker failure audit {}",
+            "budget {budget:?}, delivery audit {}, worker failure cause {:?}",
             error.delivery_audit.is_some(),
-            error.failure_audit.is_some(),
+            error.failure_audit.as_ref().map(|audit| &audit.cause),
         );
         drop(error);
         assert!(runner.is_poisoned());
