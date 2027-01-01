@@ -244,7 +244,7 @@ describe("Viewer UI/UE & Accessibility Convergence Slice UX-5 (I7–I12, Issue #
     });
     fireEvent.click(copyBtn);
     expect(copyBtn.textContent).toBe("Copy code");
-    expect(view.getByRole("status").textContent).toContain("select and copy the handover code manually");
+    expect(view.getByRole("alert").textContent).toContain("select and copy the handover code manually");
 
     Object.defineProperty(globalThis.navigator, "clipboard", {
       value: { writeText },
