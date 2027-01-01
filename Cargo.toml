@@ -192,4 +192,4 @@ opt-level = 3
 # Ordinary sealed WASM checks compile each guest in a fresh worker process.
 # Limit extra dev build cost to the pinned generator, retaining debug checks.
 [profile.dev.package."cranelift-codegen@0.135.12"]
-opt-level = 1
+opt-level = 2
