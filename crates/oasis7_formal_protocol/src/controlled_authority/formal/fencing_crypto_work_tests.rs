@@ -40,15 +40,15 @@ fn fencing_crypto_paid_sign_and_verify_match_legacy() {
     )
     .unwrap();
     verify(SEAL_DOMAIN, &value, &actual, &public).unwrap();
-    assert!(
+    assert!(matches!(
         verify_with_preimage(
             &actual,
             &public,
             || Ok::<_, Error>(bytes(PROVIDER_DOMAIN, &value).unwrap()),
             |_| Ok(())
-        )
-        .is_err()
-    );
+        ),
+        Err(Error::Protocol(FencingError::Invalid(_)))
+    ));
     // Existing fencing signatures accept either hex case; do not silently tighten the legacy wire.
     verify_with_preimage(
         &actual.to_uppercase(),

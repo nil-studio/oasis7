@@ -240,7 +240,13 @@ mod tests {
         for path in ["/", "/usr//bin/worker", "/usr/bin/worker/"] {
             let mut config = test_installation();
             config.worker_executable = path.to_owned();
-            assert!(config.validate().is_err());
+            let err = config
+                .validate()
+                .expect_err("unnormalized worker path rejected");
+            assert!(
+                !err.is_empty(),
+                "expected descriptive validation error for {path}"
+            );
         }
     }
 

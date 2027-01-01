@@ -112,7 +112,10 @@ fn raw_recovery_fact_and_legacy_event_cannot_implicitly_become_ordinary() {
         f.s.memory
             .reserve((28 << 20) - f.s.memory.used(), MemoryClass::Ordinary)
             .unwrap();
-    assert!(f.s.memory.reserve(1, MemoryClass::Ordinary).is_err());
+    assert!(matches!(
+        f.s.memory.reserve(1, MemoryClass::Ordinary),
+        Err(oasis7_proto::memory_budget::MemoryLimitExceeded { .. })
+    ));
     f.objects.class = MemoryClass::Recovery;
     f.pages.class = MemoryClass::Recovery;
     let stopped = Cell::new(false);

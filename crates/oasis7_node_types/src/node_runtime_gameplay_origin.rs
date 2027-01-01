@@ -101,7 +101,20 @@ mod tests {
                 6 => raw["body"]["data"]["action"]["type"] = serde_json::json!("RegisterAgent"),
                 _ => raw["body"] = JsonValue::Null,
             }
-            assert!(decode(&raw).is_err(), "malformed v2 case {change}");
+            let err = decode(&raw).expect_err("malformed v2 envelope rejected");
+            let expected_fragment = match change {
+                0 | 1 => "unsupported consensus payload envelope version/origin combination",
+                2 => "gameplay submission origin must not be null",
+                3 => "unknown field",
+                4 => "invalid type",
+                5 => "gameplay origin recipe identity mismatch",
+                6 => "gameplay origin requires ScheduleRecipe",
+                _ => "invalid type",
+            };
+            assert!(
+                err.contains(expected_fragment),
+                "malformed v2 case {change}: unexpected error {err:?}"
+            );
         }
         let mut legacy = valid;
         legacy["version"] = serde_json::json!(1);
@@ -120,9 +133,11 @@ mod tests {
         let mut hybrid = plain.clone();
         hybrid["version"] = serde_json::json!(2);
         hybrid["body"] = JsonValue::Null;
+        let hybrid_err =
+            decode(&hybrid).expect_err("recognized malformed v2 must not fall back to raw action");
         assert!(
-            decode(&hybrid).is_err(),
-            "recognized malformed v2 must not fall back to raw action"
+            hybrid_err.contains("invalid type") || hybrid_err.contains("unknown field"),
+            "unexpected hybrid decode error: {hybrid_err:?}"
         );
     }
 }

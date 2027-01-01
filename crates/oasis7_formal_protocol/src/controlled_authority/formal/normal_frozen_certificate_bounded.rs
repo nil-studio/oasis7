@@ -158,25 +158,25 @@ mod tests {
         let memory = MemoryBudget::new(0, 0).unwrap();
         let work = FormalBoundedWorkV1::new(10_000_000, 128 << 20).unwrap();
         let mut stop = || false;
-        assert!(
+        assert!(matches!(
             verify_normal_frozen_certificate_bounded(
                 &certificate,
                 setup.authority.definition(),
                 setup.authority.activation_ref(),
                 &mut FormalBoundedContextV1::new(&memory, &work, &mut stop)
-            )
-            .is_err()
-        );
+            ),
+            Err(FormalError::Invalid(_))
+        ));
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let mut stop = || true;
-        assert!(
+        assert!(matches!(
             verify_normal_frozen_certificate_bounded(
                 &certificate,
                 setup.authority.definition(),
                 setup.authority.activation_ref(),
                 &mut FormalBoundedContextV1::new(&memory, &work, &mut stop)
-            )
-            .is_err()
-        );
+            ),
+            Err(FormalError::Invalid(_))
+        ));
     }
 }

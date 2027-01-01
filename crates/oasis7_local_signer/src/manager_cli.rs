@@ -341,28 +341,25 @@ mod tests {
             ]))
             .is_ok()
         );
-        assert!(
-            parse(&args(&[
-                "key-state",
-                "--signer-id",
-                "key-01",
-                "--state",
-                "deleted"
-            ]))
-            .is_err()
-        );
-        assert!(
-            parse(&args(&[
+        for bad in [
+            &["key-state", "--signer-id", "key-01", "--state", "deleted"][..],
+            &[
                 "key-export",
                 "--signer-id",
                 "key-01",
                 "--output",
-                "/root/out"
-            ]))
-            .is_err()
-        );
-        assert!(parse(&args(&["key-list", "--password", "secret"])).is_err());
-        assert!(parse(&args(&["key-list", "--exportable"])).is_err());
+                "/root/out",
+            ][..],
+            &["key-list", "--password", "secret"][..],
+            &["key-list", "--exportable"][..],
+            &["key-state", "--signer-id", "key-01", "--state", "disabled"][..],
+            &["key-show", "--signer-id", "key-01", "--signer-id", "key-02"][..],
+        ] {
+            assert!(
+                matches!(parse(&args(bad)), Err(SignerError::InvalidInput(_))),
+                "expected InvalidInput for {bad:?}"
+            );
+        }
         assert!(
             parse(&args(&[
                 "key-state",
@@ -372,26 +369,6 @@ mod tests {
                 "inactive"
             ]))
             .is_ok()
-        );
-        assert!(
-            parse(&args(&[
-                "key-state",
-                "--signer-id",
-                "key-01",
-                "--state",
-                "disabled"
-            ]))
-            .is_err()
-        );
-        assert!(
-            parse(&args(&[
-                "key-show",
-                "--signer-id",
-                "key-01",
-                "--signer-id",
-                "key-02"
-            ]))
-            .is_err()
         );
     }
     #[test]

@@ -179,11 +179,20 @@ mod tests {
                 & 0o7777,
             0o600
         );
-        assert!(prepare(&args).is_err());
+        assert!(matches!(
+            prepare(&args),
+            Err(SignerError::IdConflict | SignerError::PersistenceFailed(_))
+        ));
         assert_eq!(std::fs::read(root.join("payload.bin")).unwrap(), payload);
+        let mut wrong_digest = args.clone();
+        wrong_digest[8] = "bb".repeat(32);
+        assert!(matches!(
+            prepare(&wrong_digest),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
         let mut wrong = args;
         wrong[9] = "bb".repeat(32);
-        assert!(prepare(&wrong).is_err());
+        assert!(matches!(prepare(&wrong), Err(SignerError::InvalidInput(_))));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

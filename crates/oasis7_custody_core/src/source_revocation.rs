@@ -422,10 +422,17 @@ mod tests {
         assert_eq!(restored.signing_bytes(), event.signing_bytes());
         let mut wrong = raw.clone();
         wrong["unknown"] = true.into();
-        assert!(serde_json::from_value::<SourceRevocationEventV1>(wrong).is_err());
+        let unknown_err = serde_json::from_value::<SourceRevocationEventV1>(wrong)
+            .expect_err("unknown field rejected");
+        assert!(
+            unknown_err.is_data(),
+            "expected data error, got {unknown_err}"
+        );
         let mut wrong = raw;
         wrong["manager_security_version"] = serde_json::json!(2);
-        assert!(serde_json::from_value::<SourceRevocationEventV1>(wrong).is_err());
+        let ver_err = serde_json::from_value::<SourceRevocationEventV1>(wrong)
+            .expect_err("unquoted integer DecimalU64 rejected");
+        assert!(ver_err.is_data(), "expected data error, got {ver_err}");
         let signed = SignedSourceRevocationEventV1 {
             event,
             signature: "fixture".into(),
@@ -500,13 +507,13 @@ mod tests {
         let registry =
             participant_registry_digest("identity:test", DecimalU64(3), &["a".into(), "b".into()])
                 .unwrap();
-        assert!(
-            participant_registry_digest("identity:test", DecimalU64(3), &["b".into(), "a".into()])
-                .is_err()
+        assert_eq!(
+            participant_registry_digest("identity:test", DecimalU64(3), &["b".into(), "a".into()]),
+            Err(InvalidSourceRevocation)
         );
-        assert!(
-            participant_registry_digest("identity:test", DecimalU64(3), &["a".into(), "a".into()])
-                .is_err()
+        assert_eq!(
+            participant_registry_digest("identity:test", DecimalU64(3), &["a".into(), "a".into()]),
+            Err(InvalidSourceRevocation)
         );
         let checkpoint = SourceRevocationCheckpointV1 {
             version: 1,
@@ -565,7 +572,12 @@ mod tests {
         ] {
             let mut other = json.clone();
             other[field] = value;
-            assert!(serde_json::from_value::<SourceRevocationCheckpointV1>(other).is_err());
+            let err = serde_json::from_value::<SourceRevocationCheckpointV1>(other)
+                .expect_err("malformed checkpoint field rejected");
+            assert!(
+                err.is_data(),
+                "expected serde data error for {field}, got {err}"
+            );
         }
     }
 
