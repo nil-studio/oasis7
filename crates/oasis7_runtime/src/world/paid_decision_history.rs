@@ -8,6 +8,8 @@ use oasis7_wasm_abi::ModuleLimits;
 
 const VISITS: u64 = 64;
 const WIDTH: u64 = 256;
+const FIXED: usize = size_of::<Evidence<'static>>() + size_of::<ModuleLimits>();
+const BYTES: u64 = 2 * FIXED as u64 + 96 * WIDTH;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Meter<'a> {
@@ -84,8 +86,7 @@ impl<'a> Evidence<'a> {
         check(stop)?;
         // Prepay both sets of bounded text scans and comparisons, including
         // the additional fixed frame, route and release checks below.
-        let bytes = 2 * size_of::<Self>() + 2 * size_of::<ModuleLimits>();
-        ctx.charge_work(VISITS, bytes as u64 + 96 * WIDTH)?;
+        ctx.charge_work(VISITS, BYTES)?;
         let route = self.approved;
         let current = &base.chain_resource_manifest;
         if !route.bounded()

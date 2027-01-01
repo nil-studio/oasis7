@@ -75,11 +75,12 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     let mut req = template::<Row>();
     let fx = install::<Row>(&mut world, &mut req);
     let make = || fixture(&fx, 512);
-    let resolve = |evidence: Evidence<'_>, visits, cancelled| {
+    let resolve = |evidence: Evidence<'_>, visits, bytes, cancelled| {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let mut io = quota();
         let mut cap = work();
         cap.visits_remaining = visits;
+        cap.bytes_remaining = bytes;
         let stop = AtomicBool::new(cancelled);
         let mut ctx = ControlPageContext::new(&memory, &mut io, cap, 1024, || false).unwrap();
         let baseline = memory.used();
@@ -92,19 +93,23 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
             assert_eq!(work.bytes_remaining, 64 << 20);
         })
     };
-    resolve(make(), VISITS, false).unwrap();
+    resolve(make(), VISITS, BYTES, false).unwrap();
     assert!(matches!(
-        resolve(make(), VISITS - 1, false),
+        resolve(make(), VISITS - 1, BYTES, false),
         Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
     ));
     assert!(matches!(
-        resolve(make(), VISITS, true),
+        resolve(make(), VISITS, BYTES - 1, false),
+        Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
+    ));
+    assert!(matches!(
+        resolve(make(), VISITS, BYTES, true),
         Err(Failure::Budget(PaidRuleBudgetError::Logical(
             PortError::Cancelled
         )))
     ));
     let reject = |input| {
-        let result = resolve(input, VISITS, false);
+        let result = resolve(input, VISITS, BYTES, false);
         assert!(matches!(result, Err(Failure::Invalid)));
     };
     reject(fork(make()));
@@ -150,6 +155,8 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
         }};
     }
     both!(cut.scope.world_id = "other");
+    let too_long = "x".repeat(257);
+    both!(cut.scope.branch_id = &too_long);
     both!(chain = "other");
     both!(genesis = "other");
     both!(post_fifo = false);
