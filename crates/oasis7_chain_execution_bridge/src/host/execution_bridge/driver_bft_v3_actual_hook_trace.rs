@@ -51,6 +51,7 @@ pub(crate) enum Stage {
     OriginMerge,
     LiveHandoff,
     HistoryReplay,
+    ParentCacheHit,
 }
 struct Record {
     sequence: u64,

@@ -11,60 +11,33 @@ use oasis7_node::{
 };
 use oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3;
 
-fn encode_private_actions(
-    actions: &[oasis7_node::NodeConsensusAction],
-    rejected: &str,
-) -> Result<Vec<u8>, String> {
-    let size = private_action_size(actions, rejected)?;
-    super::super::super::super::encode_measured_actions(actions, size)
-}
-
-fn private_action_size(
-    actions: &[oasis7_node::NodeConsensusAction],
-    rejected: &str,
-) -> Result<usize, String> {
-    if actions.len() > oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3 {
-        return Err(rejected.to_owned());
-    }
-    super::super::super::super::measure_action_batch(
-        actions,
-        oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1,
-        rejected,
-    )
-}
-
-// Keep the scratch fee outside the byte buffer so every return (including
-// a rejected candidate) releases the allocation before returning its charge.
-fn with_validation_bytes<T>(
-    actions: &[oasis7_node::NodeConsensusAction],
-    pool: Option<&oasis7_proto::memory_budget::MemoryBudget>,
-    validate: impl FnOnce(&[u8]) -> Result<T, String>,
-) -> Result<T, String> {
-    use oasis7_proto::memory_budget::MemoryClass;
-    let size = private_action_size(actions, "Node immutable parent-policy admission rejected")?;
-    let _fee = pool
-        .map(|memory| memory.reserve(size, MemoryClass::Ordinary))
-        .transpose()
-        .map_err(|_| "Node proposal validation scratch budget exhausted")?;
-    let bytes = super::super::super::super::encode_measured_actions(actions, size)?;
-    if pool.is_some() && bytes.capacity() != size {
-        return Err("Node proposal validation scratch capacity mismatch".into());
-    }
-    validate(&bytes)
-}
-
 #[path = "driver_bft_v3_covered_source.rs"]
 mod covered_source;
+#[path = "driver_bft_v3_formal_node_helpers.rs"]
+mod node_helpers;
 #[path = "driver_bft_v3_node_private_store.rs"]
 mod private_store;
 pub(super) use covered_source::{
     hold_completed_local_publication, verify_archived_original_source,
+};
+pub(super) use node_helpers::{capture_h_index, node_material_identity};
+use node_helpers::{
+    encode_private_actions, hash_origin_nodes, private_action_size, with_validation_bytes,
 };
 use private_store::NodePrivateStore;
 
 #[cfg(test)]
 #[path = "driver_bft_v3_actual_hook_trace.rs"]
 pub(crate) mod hook_trace;
+
+struct VerifiedLiveParent {
+    cursor_height: u64,
+    ledger_fingerprint: String,
+    origin_nodes_fingerprint: String,
+    prefix_proof_bytes: usize,
+    clean_live: FormalBftHeaderExecutionV3,
+    clean_recorder: Arc<formal_dependencies::RecordingBusinessIndexReaderV1>,
+}
 
 pub(crate) struct FormalBftHeaderNodeDriverV3 {
     execution: FormalBftHeaderLedgerExecutionV3,
@@ -76,6 +49,11 @@ pub(crate) struct FormalBftHeaderNodeDriverV3 {
     installed_world: RuntimeWorld,
     peer_network: bool,
     membership_enabled: bool,
+    verified_parent: Option<VerifiedLiveParent>,
+    #[cfg(test)]
+    parent_cache_hits: u64,
+    #[cfg(test)]
+    parent_cold_rebuilds: u64,
 }
 impl FormalBftHeaderNodeDriverV3 {
     fn build_from_actions(
@@ -266,7 +244,16 @@ impl FormalBftHeaderNodeDriverV3 {
             material_identity,
             configured_binding: None,
             cursor_height,
+            verified_parent: None,
+            #[cfg(test)]
+            parent_cache_hits: 0,
+            #[cfg(test)]
+            parent_cold_rebuilds: 0,
         })
+    }
+    #[cfg(test)]
+    pub(crate) fn parent_rebuild_counts(&self) -> (u64, u64) {
+        (self.parent_cold_rebuilds, self.parent_cache_hits)
     }
     #[cfg(test)]
     pub(crate) fn inject_publication_failure(
@@ -327,8 +314,8 @@ impl FormalBftHeaderNodeDriverV3 {
         }
         Ok(())
     }
-    /// Rebuild the exact parent before every preview. Failed or alternative
-    /// previews cannot contaminate retained dependency observations.
+    /// Prepare an isolated, verified parent before every preview. Failed or
+    /// alternative previews cannot contaminate retained dependency observations.
     fn reset_parent(&mut self) -> Result<(), String> {
         #[cfg(test)]
         let stage = hook_trace::Span::enter(hook_trace::Stage::LedgerReload, self.cursor_height);
@@ -343,21 +330,55 @@ impl FormalBftHeaderNodeDriverV3 {
         #[cfg(test)]
         hook_trace::Span::complete(stage, None);
         let h = self.handoff().handoff_position();
-        if self.cursor_height == h {
+        let origin_nodes = self.private.origin_nodes()?;
+        let origin_fp = hash_origin_nodes(&origin_nodes);
+        let ledger_fp = self
+            .execution
+            .ledger
+            .clean_committed_cut_fingerprint(self.cursor_height, h)?;
+        if let (Some(ledger_fp), Some(cached)) = (&ledger_fp, self.verified_parent.as_ref())
+            && cached.cursor_height == self.cursor_height
+            && &cached.ledger_fingerprint == ledger_fp
+            && cached.origin_nodes_fingerprint == origin_fp
+        {
+            #[cfg(test)]
+            let stage =
+                hook_trace::Span::enter(hook_trace::Stage::ParentCacheHit, self.cursor_height);
+            let prefix_proof_bytes = cached.prefix_proof_bytes;
+            let recorder = cached.clean_recorder.fork_snapshot()?;
+            let rebound = cached.clean_live.with_candidate_reader(recorder)?;
+            if self.cursor_height > h
+                && let Err(error) = self
+                    .execution
+                    .verify_cached_cut_storage(self.cursor_height, prefix_proof_bytes)
+            {
+                self.verified_parent = None;
+                return Err(error);
+            }
+            self.execution.origin = rebound;
+            #[cfg(test)]
+            {
+                self.parent_cache_hits += 1;
+                hook_trace::Span::complete(stage, None);
+            }
+            return Ok(());
+        }
+        self.verified_parent = None;
+        let prefix_proof_bytes = if self.cursor_height == h {
             #[cfg(test)]
             let stage =
                 hook_trace::Span::enter(hook_trace::Stage::InitialHandoff, self.cursor_height);
-            let seed = self.private.origin_nodes()?;
             self.execution.origin = FormalBftHeaderExecutionV3::from_handoff(
                 self.execution.inputs.anchor.clone(),
                 self.execution.inputs.target.clone(),
                 &self.execution.inputs.material,
                 self.execution.inputs.source.clone(),
-                seed,
+                origin_nodes.clone(),
                 true,
             )?;
             #[cfg(test)]
             hook_trace::Span::complete(stage, None);
+            0
         } else {
             #[cfg(test)]
             let stage = hook_trace::Span::enter(hook_trace::Stage::VerifiedCut, self.cursor_height);
@@ -367,18 +388,19 @@ impl FormalBftHeaderNodeDriverV3 {
                 .record_at(self.cursor_height)
                 .ok_or("Node replay cursor lost its original canonical record")?;
             let id = record.certificate().header.block_id()?;
-            self.execution.verified_cut(self.cursor_height, &id)?;
+            let cut = self.execution.verified_cut(self.cursor_height, &id)?;
+            let proof_bytes = cut.certified_prefix().canonical_bytes()?.len();
             #[cfg(test)]
             hook_trace::Span::complete(stage, None);
-        }
+            proof_bytes
+        };
         // Historical replay is read-only: it must reject an unrecorded node.
         // Live execution may derive new nodes, but all parent reads must still
         // resolve solely through this verified strict overlay.
         #[cfg(test)]
         let stage = hook_trace::Span::enter(hook_trace::Stage::OriginMerge, self.cursor_height);
         let verified_parent = self.execution.origin.retained_nodes.clone();
-        let mut parent_nodes: std::collections::BTreeMap<_, _> =
-            self.private.origin_nodes()?.into_iter().collect();
+        let mut parent_nodes: std::collections::BTreeMap<_, _> = origin_nodes.into_iter().collect();
         for (digest, bytes) in verified_parent.recorded_nodes()? {
             if parent_nodes
                 .get(&digest)
@@ -425,6 +447,26 @@ impl FormalBftHeaderNodeDriverV3 {
         }
         #[cfg(test)]
         hook_trace::Span::complete(stage, Some(replayed));
+        if let Some(clean_fp) = self
+            .execution
+            .ledger
+            .clean_committed_cut_fingerprint(self.cursor_height, h)?
+        {
+            let clean_recorder = live.retained_nodes.fork_snapshot()?;
+            let clean_live = live.with_candidate_reader(clean_recorder.clone())?;
+            self.verified_parent = Some(VerifiedLiveParent {
+                cursor_height: self.cursor_height,
+                ledger_fingerprint: clean_fp,
+                origin_nodes_fingerprint: origin_fp,
+                prefix_proof_bytes,
+                clean_live,
+                clean_recorder,
+            });
+        }
+        #[cfg(test)]
+        {
+            self.parent_cold_rebuilds += 1;
+        }
         self.execution.origin = live;
         Ok(())
     }
@@ -539,6 +581,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         let digest = self.check_binding(binding)?;
         self.configured_binding = Some(digest);
         self.cursor_height = self.handoff().handoff_position();
+        self.verified_parent = None;
         self.reset_parent()?;
         // Structural disk history cannot itself authorize a Node head.
         Ok(None)
@@ -710,6 +753,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         token: VerifiedBftHeaderCertificateV3,
     ) -> Result<NodeBftExecutionCommitResultV3, String> {
         self.require_configured()?;
+        self.verified_parent = None;
         self.reset_parent()?;
         if token.schedule() != &self.execution.origin.schedule {
             return Err("Node commit differs from actual parent schedule".into());
@@ -791,6 +835,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         );
         self.installed_world = cut.world().clone();
         self.cursor_height = height;
+        self.verified_parent = None;
         let installed_semantic_root = self
             .world()
             .execution_state_identity()
@@ -809,109 +854,4 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
             driver_install_digest: install,
         })
     }
-}
-
-pub(super) fn node_material_identity(
-    ledger_origin: &str,
-    instance_id: &str,
-    material_pin: &str,
-) -> Result<String, String> {
-    Ok(blake3_hex(
-        &serde_cbor::to_vec(&(
-            "oasis7.formal.bft.node_material.v3",
-            ledger_origin,
-            instance_id,
-            material_pin,
-        ))
-        .map_err(|_| "encode original Node material identity")?,
-    ))
-}
-
-/// Retain the bounded complete H index before the first signing lease: future
-/// actions can touch branches no earlier proposal happened to observe.
-pub(super) fn capture_h_index(origin: &FormalBftHeaderExecutionV3) -> Result<(), String> {
-    use oasis7_distfs::controlled_authority::formal::business_index::{
-        BUSINESS_INDEX_DEPTH, BusinessIndexNodeKindV1, BusinessIndexNodeV1, empty_subtree_hashes,
-    };
-    let empty = empty_subtree_hashes()?;
-    let mut stack = vec![(
-        origin.parent_result_tree.index_root().node_root.clone(),
-        0usize,
-    )];
-    let mut visited = std::collections::BTreeSet::new();
-    while let Some((digest, depth)) = stack.pop() {
-        if depth > BUSINESS_INDEX_DEPTH {
-            return Err("Node H index depth exceeded".into());
-        }
-        if digest == empty[depth] || !visited.insert((digest.clone(), depth)) {
-            continue;
-        }
-        if visited.len() > formal_dependencies::MAX_RETAINED_INDEX_NODES {
-            return Err("Node H index count capacity".into());
-        }
-        let bytes = origin
-            .retained_nodes
-            .read_node(&digest)?
-            .ok_or("original Node H index node missing")?;
-        match BusinessIndexNodeV1::decode(&bytes)?.kind {
-            BusinessIndexNodeKindV1::Branch {
-                depth: stored,
-                left_hash,
-                right_hash,
-            } if usize::from(stored) == depth && depth < BUSINESS_INDEX_DEPTH => {
-                stack.push((right_hash, depth + 1));
-                stack.push((left_hash, depth + 1));
-            }
-            BusinessIndexNodeKindV1::Leaf(_) if depth == BUSINESS_INDEX_DEPTH => {}
-            _ => return Err("Node H index node depth differs".into()),
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn private_action_output_checks_count_and_encoded_size_independently() {
-    use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3 as MAX;
-    use oasis7_node::NodeConsensusAction;
-
-    let mut batch: Vec<_> = (1..=MAX)
-        .map(|id| NodeConsensusAction::from_payload(id as u64, "v0", vec![24, 255]).unwrap())
-        .collect();
-    let original = serde_cbor::to_vec(&batch).unwrap();
-    assert_eq!(encode_private_actions(&batch, "limit").unwrap(), original);
-    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-    let pool = MemoryBudget::new(original.len() + 8, 7).unwrap();
-    let held = pool.reserve(1, MemoryClass::Ordinary).unwrap();
-    let rejected = with_validation_bytes(&batch, Some(&pool), |bytes| {
-        assert_eq!(bytes, original.as_slice());
-        assert_eq!(pool.used(), original.len() + 1);
-        Err::<(), _>("driver rejection".to_owned())
-    });
-    assert_eq!(rejected.unwrap_err(), "driver rejection");
-    assert_eq!(pool.used(), 1);
-    drop(held);
-    let blocker = pool.reserve(2, MemoryClass::Ordinary).unwrap();
-    assert_eq!(
-        with_validation_bytes::<()>(&batch, Some(&pool), |_| panic!("unpaid validation"))
-            .unwrap_err(),
-        "Node proposal validation scratch budget exhausted"
-    );
-    assert_eq!(pool.used(), 2);
-    drop(blocker);
-    let length = with_validation_bytes(&batch, Some(&pool), |bytes| Ok(bytes.len())).unwrap();
-    assert_eq!(length, original.len());
-    assert_eq!(pool.used(), 0);
-    batch.push(NodeConsensusAction::from_payload(MAX as u64 + 1, "v0", vec![1]).unwrap());
-    assert_eq!(
-        encode_private_actions(&batch, "count").unwrap_err(),
-        "count"
-    );
-
-    // Every 255 costs two CBOR bytes in the historical integer sequence.
-    let payload = vec![255; oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 / 2];
-    let large = NodeConsensusAction::from_payload(1, "v0", payload).unwrap();
-    assert_eq!(
-        encode_private_actions(&[large], "bytes").unwrap_err(),
-        "bytes"
-    );
 }
