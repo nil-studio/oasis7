@@ -38,6 +38,7 @@
 | [REQ-WR-MW-005][r17] Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 规则版本门控下激活 `SensorPack` 有限勘探次数与初级辐射电厂基础折旧，补齐 `extract_silicate_ore`、`water_ice_fuel` 低温冷却剂、`resin_precursor` 树脂合成及 `hardware_part` 组装维护守恒配方。 | [材料三角、装备磨损与风暴红利](#m4-midgame-material-triangle-wear-and-storm-upside) | M4 配方目录与挂载槽位状态机；Runtime 折旧与排产守恒校验。 | 代码与宿主切流已合入（`#10916`、`#10946`），待 `#11048` L4B/L5 体验验收；`LegacyDisabled` 保持 `u32::MAX` 零回放漂移，不引入凭空产出或非守恒销毁。 |
 | [REQ-WR-FI-002][r18] Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2; O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | 在启用动态风暴规则的 Tick 尾端按 `(world_seed, chunk_coord, epoch)` 纯函数周期注册 `CrisisInstanceV2`，由 `SensorPack` 控制预警可见性而屏蔽未来种子，并在 `Resolved` 边界单次刷新有期限浅层富矿露头机会。 | [材料三角、装备磨损与风暴红利](#m4-midgame-material-triangle-wear-and-storm-upside) | Runtime 空间危机导演与防剧透地质状态机；Viewer/API 预警投影。 | 代码与宿主切流已合入（`#10918`、`#10948`），待 `#11048` L4B/L5 体验验收；未启用规则下零危机自动注入，不泄漏未进入预警窗的未来风暴序列。 |
 | [REQ-WR-ES-001][r19] Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1; O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7; O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 区分常态信标交割与风暴活跃窗口内的紧急保供信标履约：基于冻结快照确定性结算风暴期紧急补给证据并在风暴 `Resolved` 后自动退出例外窗口、不迁移待决挂单。 | [材料三角、装备磨损与风暴红利](#m4-midgame-material-triangle-wear-and-storm-upside) | Runtime 托管信标与危机窗口联检；投影与声望证据记录。 | 代码与宿主切流已合入（`#10918`、`#10948`），待 `#11048` L4B/L5 体验验收；风暴退出不没收或自动改价未成交托管资产。 |
+| [REQ-WR-MW-005][r17] Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5 | 零字节改动四条指纹红线，经 `builtin_or_progression_recipe_plan` 补齐 3 项冶炼炉建材自产、6 项副产物单输入清仓回炉、Phase 3 维护门控对齐、`motor_mk1` 瓶颈标签修正及 13 项 `MaterialProfileV1`。 | [建材自产、废料回炉与门控对齐](#m4-construction-self-production-scrap-recycling-and-phase3-gate-alignment) | `oasis7_agent_api` 静态推进目录；`oasis7_world_state` 维护耗材门控；`oasis7_runtime` 默认 Profile 目录。 | 目标设计（当前实现状态：未实现）；`LegacyDisabled` 回放哈希与 `ordinary_starter_offer_digest` 保持 100% 零漂移。 |
 
 ## 3. 关键接口 / 入口
 
@@ -266,6 +267,40 @@ Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-43
 1. **旧版 `RefineCompound` 玩家表面隔离**：§6.1 所涉 simulator `RefineCompound`（`compound_mass_g / hardware_output` 同映射至 `ResourceKind::Data` 且净 `Data` 不增长、恒为 `poor_power_tradeoff`）明确定位为 simulator 内核历史兼容与回归路径；在启用 M4 类型化材料栈（`MaterialLedgerId`：`iron_ore -> iron_ingot -> gear -> hardware_part`）的正式玩家首局与中期推荐流中，不得将 `RefineCompound` 作为建厂补料主推荐卡片暴露给普通玩家，避免误导新手空耗 `Electricity`。
 2. **健康区计划进站保养（Grace-Window Pit-Stop）与 `hardware_part` 消耗闭环**：对齐 [`Runtime 恢复比较 §6.5`](../../world-runtime/runtime/production-recovery-comparison.design.md#planned-pitstop-grace-and-formal-maintain-grant) 的原生维修公式（每单位 `hardware_part` 恢复 `+25,000 ppm` 耐久，上限 `1,000,000 ppm`），在新维护规则 profile 下将主动 `MaintainFactory` 与过载停摆分层结算——当工厂处于健康阈值（`durability_ppm >= 300,000`）主动进站保养并在约定停机窗内恢复时，当前稳定产线窗口 `W` **冻结保留 `100%` 已累计进度**（暂停期间不增长，恢复后无缝续计）；处于黄灯预警区（`150,000 <= durability_ppm < 300,000`）抢修保留 `50% W`；跌破 `< 150,000 ppm` 或发生非计划故障停机则按传统规则重置 `W = 0`。
 
+<a id="m4-construction-self-production-scrap-recycling-and-phase3-gate-alignment"></a>
+### 6.15 零指纹破坏的建材自产、废料单输入回炉与 Phase 3 门控对齐合同（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；承接 [建材自产与门控对齐边界][r23]、[REQ-FIRST-INDUSTRIAL-002][r6]、[REQ-WR-MW-002][r11] 与 [REQ-WR-MW-005][r17]，接收 gameplay [`§7.13`](../../game/gameplay/gameplay-top-level-design.design.md#industrial-supply-chain-closure-and-gate-alignment)。
+
+1. **四条冻结指纹红线与非 WASM 推进目录挂载边界**：
+   - **零字节改动约束**：实施时严禁修改 [`factory_catalog.rs`](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)（保护 `action_seed_codegen` 工业序列化闭包指纹）、[`recipe_catalog.rs`](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs) 11 项内置配方与 `m4_builtin_modules.*` 22 项 WASM 工件清单、[`product_stack_admission.rs`](../../../crates/oasis7_runtime_kernel/src/world/product_stack_admission.rs) 8 项签名上限表，以及 `recipe.smelter.iron_ingot` / `iron_ingot` Profile（保护 [`ordinary_starter.rs`](../../../crates/oasis7_world_state/src/world_rules/ordinary_starter.rs) 的 `ordinary_starter_offer_digest` 首厂包摘要零漂移）。
+   - **统一挂载通道**：新增建材与废料回炉配方同 [`mining_power_progression.rs`](../../../crates/oasis7_agent_api/src/world_quote/mining_power_progression.rs) 既有采矿推进配方一致，作为纯 Rust 静态规格并入 `builtin_or_progression_recipe_plan` 与 `builtin_or_progression_paced_recipe_plan`（无需新增独立 WASM crate 或变更 CBOR wire 协议）。
+
+2. **冶炼炉建材自产与副产物单输入回炉规范数值表（共 9 条，基础工期均为 `1 tick`，吞吐量子 $K = 2$，批次预设 `[1, 2, 4]`，零次级副产物）**：
+
+   | `recipe_id`（适用设施标签均为 `smelter`） | 单批输入（扣 `site` 输入账本） | 单批主产出 | 单批耗电 | `stage_gate` 与定量守恒验算 |
+   | --- | --- | --- | --- | --- |
+   | `recipe.smelter.structural_frame` | `iron_ingot` ×3, `copper_wire` ×1 | `structural_frame` ×2 | 7 | `bootstrap`；4 批整除产出 8 框架，配合直投料（共 `22 iron_ingot + 12 copper_wire + 36 E`）闭环自建首座 `Assembler MK1` 且激活早期铜矿价值 |
+   | `recipe.smelter.refractory_brick` | `slag` ×2, `silicate_ore` ×2 | `refractory_brick` ×2 | 6 | `bootstrap`；6 批炼铁产 `18 iron_ingot`（供 12 框架）恰好伴生 `6 slag`，经 3 批本配方就地烧出 `6 refractory_brick`，实现第二座冶炼炉“铁渣 1:1 咬合” |
+   | `recipe.smelter.heat_coil` | `copper_wire` ×4, `iron_ingot` ×1 | `heat_coil` ×2 | 6 | `bootstrap`；2 批整除产出 4 加热线圈，补齐自建第二座 `Smelter MK1` 最后一项建材（整厂累计 `20 iron_ingot + 14 copper_wire + 6 silicate_ore`） |
+   | `recipe.smelter.reclaim_slag` | `slag` ×4, `carbon_fuel` ×1 | `iron_ingot` ×1 | 6 | `scale_out`；停止扩建冶炼炉后的稳态矿渣终极清仓口（折算铁回收率 `8.3%`，防输出容器饱和） |
+   | `recipe.smelter.reclaim_waste_resin` | `waste_resin` ×3, `carbon_fuel` ×1 | `polymer_resin` ×2 | 5 | `bootstrap`；独立出清树脂与控制芯片产线废树脂（有效回收率 `< 33%`，谱半径 `< 1`） |
+   | `recipe.smelter.reclaim_assembly_scrap` | `assembly_scrap` ×2 | `iron_ingot` ×2 | 4 | `bootstrap`；单种废料独立出清无人机装配废料（折算铁回收率 `10.0%`） |
+   | `recipe.smelter.reclaim_calibration_scrap` | `calibration_scrap` ×2 | `copper_wire` ×2 | 4 | `scale_out`；单种废料独立出清传感器校准废料（折算铜回收率 `16.7%`） |
+   | `recipe.smelter.reclaim_precision_scrap` | `precision_scrap` ×2 | `copper_wire` ×3 | 5 | `governance`；单种废料独立出清模块机架精密废料（折算铜回收率 `9.4%`） |
+   | `recipe.smelter.reclaim_structural_waste` | `structural_waste` ×2 | `alloy_plate` ×1 | 5 | `governance`；单种废料独立出清工厂核心结构废料（折算合金回收率 `12.5%–16.7%`） |
+
+3. **Phase 3 规则门控对齐与瓶颈元数据纠偏（4 项最小变更）**：
+   - **`extract_silicate_ore` 常驻下放**：将 [`phase3_midgame_economy.rs`](../../../crates/oasis7_agent_api/src/phase3_midgame_economy.rs) 中的 `recipe.miner.extract_silicate_ore`（`fragment_silicate_vein` ×1 → `silicate_ore` ×2，耗电 `4`，`1 tick`，$K = 2$）并入常驻 `PROGRESSION_MINING_RECIPE_IDS`，闭合默认世界下 `polymer_resin -> control_chip` 电子链原生矿源。
+   - **`hardware_part` 常驻下放**：将 `recipe.assembler.hardware_part`（`alloy_plate` ×1 + `gear` ×1 → `hardware_part` ×2，耗电 `4`，`1 tick`，$K = 2$）并入 `builtin_or_progression_recipe_plan`，闭合常规世界 `MaintainFactory`（`+25,000 ppm/part`）自修备件来源，且因 `gear` 与 `alloy_plate` 均无 `maintenance_sink` 而保持严格有向无环（DAG）。`cryo_coolant_stabilizer` 与 `polymer_from_precursor` 两条碎块比较优势配方继续保留在 `Phase3MidgameRuleModeV1::ActiveV1` 门控内。
+   - **`maintenance_sink` 排产扣减门控对齐**：在 [`apply_domain_event_industry_helpers.rs`](../../../crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs) 的 `recipe_consume_with_maintenance` 中，仅当 `WorldState` 处于 `Phase3MidgameRuleModeV1::ActiveV1` 时叠乘扣除 `ProductProfileV1.maintenance_sink`；`LegacyDisabled` 默认模式下跳过附加 `hardware_part` 扣减，确保存量历史回放零漂移且不阻塞基础组件排产。
+   - **`motor_mk1` 瓶颈标签修正**：将 [`bootstrap_economy.rs`](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs) `m4_default_recipe_profiles()` 中 `recipe.assembler.motor_mk1` 的 `bottleneck_tags` 由误标的 `["control_chip"]` 修正为与实际配方输入一致的 `["gear", "copper_wire"]`。
+
+4. **`MaterialProfileV1` 缺口补齐表（共 13 项，`decay_bps_per_tick = 0`，`default_priority = Standard`）**：
+   - **基础建材（3 项）**：`structural_frame`、`heat_coil`、`refractory_brick`（`tier = 2`，`category = "construction"`，`stack_limit = 500`，`transport_loss_class = Medium`，支持主基地向新开拓站点调运建材）。
+   - **生产副产物（6 项）**：`slag`、`waste_resin`、`assembly_scrap`、`calibration_scrap`、`precision_scrap`、`structural_waste`（`tier = 1`，`category = "byproduct"`，`stack_limit = 1000`，`transport_loss_class = High`，以高跨区路损在经济上引导就地回炉/烧砖而非长途搬运废料）。
+   - **矿脉与 Phase 3 专属物料（4 项）**：`fragment_silicate_vein` 并入 `default_progression_vein_material_profiles()`（与铁/铜/碳矿脉同规格）；补齐 `water_ice_fuel`、`resin_precursor`（`tier = 1`，`"ore"`，`stack_limit = 1000`，`High`）与 `cryo_coolant_charge`（`tier = 2`，`"component"`，`stack_limit = 500`，`Low`，鼓励冰区出口低路损成品冷却剂）。
+
 ## 11. 验证设计与可追溯性
 
 ### 11.1 验证映射表
@@ -289,6 +324,7 @@ Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-43
 | [REQ-WR-MW-005][r17] Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [材料三角、装备磨损与风暴红利](#m4-midgame-material-triangle-wear-and-storm-upside) | 新规则版本下四碎块互补配方与 `hardware_part` 制造账本严格守恒，`SensorPack` 按深勘次数递减退役，旧规则版本回放零漂移。 | 配方守恒与探针磨损回归已随 `#10916`、`#10946` 合入；后续结合 [工业模块校验回归][r15]、[宿主能力背压回归](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/capability_backpressure.rs) 与 `#11048` 核对端到端回放。 | `#10916` / `#10946` 的配方输入输出流水、槽位退役事件与回放一致性断言。 | 代码已合入，待 `#11048` L4B/L5 体验验收；局部配方守恒不代签全周期宏观经济平衡或真人留存。 |
 | [REQ-WR-FI-002][r18] Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2; O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | [材料三角、装备磨损与风暴红利](#m4-midgame-material-triangle-wear-and-storm-upside) | 种子空间风暴导演在 `PendingForecast` 零剧透、`Forecast` 按探针门控可见、`Resolved` 单次生成有期限浅层露头且逾期自动失效。 | 空间风暴导演与浅层露头重放单测已随 `#10918`、`#10948` 合入；后续结合 [Simulator 内核回归][r12] 与 `#11048` 核对跨快照恢复与露头到期清理。 | `#10918` / `#10948` 的风暴相位迁移轨迹、可见性裁剪对照与露头单次结算 receipt。 | 代码已合入，待 `#11048` L4B/L5 体验验收；不代签跨星区自由航行探索或真人风险偏好体验。 |
 | [REQ-WR-ES-001][r19] Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1; O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7; O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [材料三角、装备磨损与风暴红利](#m4-midgame-material-triangle-wear-and-storm-upside) | 风暴活跃期与常态期信标履约严格按冻结快照时间戳分界，风暴结束后自动退出紧急标记且未决托管挂单零隐式迁移。 | 风暴窗口冻结快照分界回归已随 `#10918`、`#10948` 合入；后续结合 [材料报价 fixtures][r14] 与 `#11048` 核对双会话紧急信标实机体验。 | `#10918` / `#10948` 的边界 Tick 交割回执与托管余额不变性断言。 | 代码已合入，待 `#11048` L4B/L5 体验验收；单站点紧急信标标记不代签全区域配给制度。 |
+| [REQ-WR-MW-005][r17] Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5 | [建材自产、废料回炉与门控对齐](#m4-construction-self-production-scrap-recycling-and-phase3-gate-alignment) | 四条指纹红线零字节漂移、9 条建材/回炉配方整除守恒且谱半径 `< 1`、`LegacyDisabled` 与 `ActiveV1` 维护耗材门控精确分界。 | 待实现后扩展 [工业模块校验回归][r15]、[`mining_power_progression_tests.rs`](../../../crates/oasis7_world_state/src/state/mining_power_progression_tests.rs) 配方守恒与回炉反套利单测及 [`ordinary_starter/tests.rs`](../../../crates/oasis7_world_state/src/world_rules/ordinary_starter/tests.rs) 首厂摘要与 `LegacyDisabled / ActiveV1` 维护耗材门控回归。 | 实施切片 PR 的零指纹差异校验、首厂→装配机→二号冶炼炉端到端物料流水与双模式回放哈希断言。 | 目标设计未实现；静态守恒回归不代签 `#11048` L4B/L5 真人长周期经济体验。 |
 
 [r1]: industrial-resource-flow-contract.prd.md#industrial-quote-ledger-semantics
 [r2]: industrial-resource-flow-contract.design.md#industrial-quote-calculation-design
@@ -312,3 +348,4 @@ Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-43
 [r20]: ../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003
 [r21]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002
 [r22]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004
+[r23]: industrial-resource-flow-contract.prd.md#m4-construction-recycling-and-phase3-gating-boundary
