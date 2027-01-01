@@ -119,7 +119,7 @@ pub enum Decision {
 }
 
 fn preview(path: Path, event: Event) -> Decision {
-    use Decision::*;
+    use self::Decision::*;
     let (power_required, electricity_after) = match event {
         Event::Other {} => return PreviewUnavailable,
         Event::Rejected {} => {
@@ -152,7 +152,7 @@ fn preview(path: Path, event: Event) -> Decision {
 }
 
 pub fn decide(input: Input) -> Decision {
-    use Decision::*;
+    use self::Decision::*;
     match input {
         Input::LegacySetup { durability_ppm } if durability_ppm < 500_000 => {
             SetGrantCloneIfPresent {

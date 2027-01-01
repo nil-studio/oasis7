@@ -24,11 +24,11 @@ dd { margin: 0; font: 1.4rem/1.4 ui-monospace, monospace; color: #8de0c3; }
 .actions { grid-column: 1 / -1; }
 .controls { display: flex; gap: .75rem; flex-wrap: wrap; }
 button {
-  cursor: pointer; padding: .65rem 1.15rem; font: inherit; font-weight: 600;
+  cursor: pointer; min-height: 44px; padding: .65rem 1.15rem; font: inherit; font-weight: 600;
   border-radius: .5rem; border: 1px solid #527580; background: transparent; color: inherit;
 }
 #delegate, #intent { border-color: transparent; background: #f8b775; color: #172026; }
-#locale-toggle { padding: .35rem .75rem; font-size: .85rem; flex: 0 0 auto; }
+#locale-toggle { min-width: 44px; min-height: 44px; padding: .45rem .85rem; font-size: .85rem; flex: 0 0 auto; }
 button:enabled:hover { border-color: #e9f2ef; filter: brightness(1.15); }
 button:focus-visible { outline: 3px solid #8de0c3; outline-offset: 2px; }
 button:disabled { cursor: default; opacity: .45; }

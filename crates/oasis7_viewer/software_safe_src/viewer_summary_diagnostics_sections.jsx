@@ -16,6 +16,15 @@ const ATTRACTION_VERDICT_ZH = {
   agency_weakened: "玩家能动性受阻",
 };
 
+const ATTRACTION_VERDICT_EN = {
+  unverified: "Unverified",
+  verified: "Verified",
+  progression_pass_but_attraction_weak: "Progression pass · early loop weak",
+  attraction_evidence_present: "Attraction evidence present",
+  attraction_watch: "Attraction watch",
+  agency_weakened: "Player agency constrained",
+};
+
 const PROOF_TOKEN_ZH = {
   available: "可用",
   unavailable: "不可用",
@@ -228,7 +237,9 @@ export function AttractionAndProgressionProofSections(props) {
           <Badge>
             {(() => {
               const v = gameplay()?.attractionProof?.verdict || "unverified";
-              return String(locale() || "").startsWith("zh") ? ATTRACTION_VERDICT_ZH[v] || v : v;
+              return String(locale() || "").startsWith("zh")
+                ? ATTRACTION_VERDICT_ZH[v] || v
+                : ATTRACTION_VERDICT_EN[v] || String(v).replace(/_/g, " ");
             })()}
           </Badge>
         </div>
@@ -367,11 +378,11 @@ export function RuntimeTransportAndExecutionLanes(props) {
   return (
     <>
       <div class="badge-row">
-        <Show when={wsUrl()} fallback={<Badge class="badge badge--diagnostic">{tr(locale(), "连接：离线快照", "ws=offline")}</Badge>}>
-          {(url) => <Badge>{isZh() ? `连接：${url()}` : `ws=${url()}`}</Badge>}
+        <Show when={wsUrl()} fallback={<Badge class="badge badge--diagnostic">{tr(locale(), "连接：离线快照", "Connection: offline snapshot")}</Badge>}>
+          {(url) => <Badge>{isZh() ? `连接：${url()}` : `Connection: ${url()}`}</Badge>}
         </Show>
-        <Badge>{isZh() ? `渲染：${summarizeRendererLabel(state.renderer, locale())}` : `renderer=${summarizeRendererLabel(state.renderer, locale())}`}</Badge>
-        <Badge>{isZh() ? `控制模式：${summarizeControlProfile(state.controlProfile, locale())}` : `profile=${summarizeControlProfile(state.controlProfile, locale())}`}</Badge>
+        <Badge>{isZh() ? `渲染：${summarizeRendererLabel(state.renderer, locale())}` : `Renderer: ${summarizeRendererLabel(state.renderer, locale())}`}</Badge>
+        <Badge>{isZh() ? `控制模式：${summarizeControlProfile(state.controlProfile, locale())}` : `Profile: ${summarizeControlProfile(state.controlProfile, locale())}`}</Badge>
       </div>
       <Show when={state.renderer || state.viewerReason}>
         <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-transport-raw">
@@ -423,28 +434,28 @@ export function RuntimeTransportAndExecutionLanes(props) {
               <>
                 <div class="badge-row">
                   <Badge class="badge badge--accent">{tr(locale(), "当前行动体通道", "selected agent lane")}</Badge>
-                  <Badge>{isZh() ? `提供方：${debug().provider_mode || "未上报"}` : `provider=${debug().provider_mode || "-"}`}</Badge>
-                  <Badge>{isZh() ? `模式：${debug().execution_mode || "未上报"}` : `mode=${debug().execution_mode || "-"}`}</Badge>
+                  <Badge>{isZh() ? `提供方：${debug().provider_mode || "未上报"}` : `Provider: ${debug().provider_mode || "unreported"}`}</Badge>
+                  <Badge>{isZh() ? `模式：${debug().execution_mode || "未上报"}` : `Mode: ${debug().execution_mode || "unreported"}`}</Badge>
                   <Show when={debug().environment_class}>
-                    <Badge>{isZh() ? `环境：${debug().environment_class}` : `env=${debug().environment_class}`}</Badge>
+                    <Badge>{isZh() ? `环境：${debug().environment_class}` : `Environment: ${debug().environment_class}`}</Badge>
                   </Show>
                   <Show when={debug().agent_profile}>
-                    <Badge>{isZh() ? `配置：${debug().agent_profile}` : `profile=${debug().agent_profile}`}</Badge>
+                    <Badge>{isZh() ? `配置：${debug().agent_profile}` : `Profile: ${debug().agent_profile}`}</Badge>
                   </Show>
                 </div>
                 <div class="badge-row">
                   <Badge class="badge badge--accent">{tr(locale(), "提供方探测", "provider check")}</Badge>
                   <Badge class={debug().provider_check_status === "healthy" ? "badge badge--good" : "badge"}>
-                    {isZh() ? `状态：${debug().provider_check_status || "待探测"}` : `status=${debug().provider_check_status || "-"}`}
+                    {isZh() ? `状态：${debug().provider_check_status || "待探测"}` : `Status: ${debug().provider_check_status || "pending"}`}
                   </Badge>
                   <Show when={debug().provider_check_source}>
-                    <Badge>{isZh() ? `来源：${debug().provider_check_source}` : `source=${debug().provider_check_source}`}</Badge>
+                    <Badge>{isZh() ? `来源：${debug().provider_check_source}` : `Source: ${debug().provider_check_source}`}</Badge>
                   </Show>
                   <Badge class={hasFallback() ? "badge badge--warn" : "badge badge--good"}>
                     {hasFallback()
                       ? (isZh()
                           ? `回退：${debug().fallback_reason || debug().provider_check_fallback_reason}`
-                          : `fallback=${debug().fallback_reason || debug().provider_check_fallback_reason}`)
+                          : `Fallback: ${debug().fallback_reason || debug().provider_check_fallback_reason}`)
                       : tr(locale(), "无降级回退", "no fallback")}
                   </Badge>
                 </div>
@@ -457,13 +468,13 @@ export function RuntimeTransportAndExecutionLanes(props) {
                 >
                   <div class="badge-row">
                     <Show when={debug().provider_reported_capabilities?.length}>
-                      <Badge>{isZh() ? `实际能力：${debug().provider_reported_capabilities.join(", ")}` : `actualCaps=${debug().provider_reported_capabilities.join(",")}`}</Badge>
+                      <Badge>{isZh() ? `实际能力：${debug().provider_reported_capabilities.join(", ")}` : `Capabilities: ${debug().provider_reported_capabilities.join(", ")}`}</Badge>
                     </Show>
                     <Show when={debug().provider_reported_supported_action_sets?.length}>
-                      <Badge>{isZh() ? `支持动作集：${debug().provider_reported_supported_action_sets.join(", ")}` : `actualActions=${debug().provider_reported_supported_action_sets.join(",")}`}</Badge>
+                      <Badge>{isZh() ? `支持动作集：${debug().provider_reported_supported_action_sets.join(", ")}` : `Action sets: ${debug().provider_reported_supported_action_sets.join(", ")}`}</Badge>
                     </Show>
                     <Show when={debug().provider_check_error}>
-                      <Badge class="badge badge--warn">{isZh() ? `探测异常：${debug().provider_check_error}` : `checkError=${debug().provider_check_error}`}</Badge>
+                      <Badge class="badge badge--warn">{isZh() ? `探测异常：${debug().provider_check_error}` : `Probe error: ${debug().provider_check_error}`}</Badge>
                     </Show>
                   </div>
                 </Show>

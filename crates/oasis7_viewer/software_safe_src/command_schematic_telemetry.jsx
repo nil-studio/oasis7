@@ -6,7 +6,6 @@ import {
   formatAgentChassisRoleLabel,
 } from "./pixel_world_tactical_units.js";
 
-
 function truncateSvgLabel(text, maxZh = 7, maxEn = 15, isZh = true) {
   const s = String(text || "").trim();
   const limit = isZh ? maxZh : maxEn;
@@ -116,6 +115,7 @@ export function RoverCockpitTelemetryStrip(props) {
 
 export function StationSchematicMiniDiagram(props) {
   const zh = () => core.isLocaleZh(props.locale?.());
+  const interactive = () => typeof props.onSelectTarget === "function";
   const hubLabel = () => truncateSvgLabel(props.hubName?.() || "Hub", 6, 14, zh());
   const depot = () => props.depot?.() || null;
   const facilities = () => (props.facilities?.() || []).slice(0, 2);
@@ -130,7 +130,7 @@ export function StationSchematicMiniDiagram(props) {
 
   return (
     <div class="tactical-schematic-wrap" data-testid="station-schematic-mini-diagram">
-      <svg class="tactical-schematic-svg" viewBox="0 0 304 88" role="img" aria-label={tr(props.locale?.(), "站点拓扑连接示意图", "Station topology schematic")}>
+      <svg class="tactical-schematic-svg" viewBox="0 0 304 88" role="group" aria-label={tr(props.locale?.(), "站点拓扑连接示意图", "Station topology schematic")}>
         <rect x="1" y="1" width="302" height="86" rx="8" fill="rgba(5, 13, 20, 0.9)" stroke="rgba(94, 234, 212, 0.24)" stroke-width="1" />
         <line x1="152" y1="8" x2="152" y2="80" stroke="rgba(125, 211, 252, 0.08)" stroke-dasharray="2 3" />
 
@@ -139,11 +139,21 @@ export function StationSchematicMiniDiagram(props) {
           {(fac, idx) => {
             const ny = () => (facilities().length === 1 ? 44 : (idx() === 0 ? 25 : 63));
             const color = () => (fac.isSmelter ? "#fbbf24" : "#38bdf8");
+            const selectFacility = () => props.onSelectTarget?.({ kind: "module_visual", id: fac.id });
             return (
               <g
                 class="tactical-schematic-node"
                 data-testid={`schematic-node-facility-${fac.id}`}
-                onClick={() => props.onSelectTarget?.({ kind: "module_visual", id: fac.id })}
+                role={interactive() ? "button" : undefined}
+                tabindex={interactive() ? "0" : undefined}
+                aria-label={interactive() ? tr(props.locale?.(), `查看设施 ${fac.label || fac.id}`, `Inspect facility ${fac.label || fac.id}`) : undefined}
+                onClick={selectFacility}
+                onKeyDown={(event) => {
+                  if (interactive() && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    selectFacility();
+                  }
+                }}
               >
                 <path d={`M 96 ${ny()} C 116 ${ny()}, 120 44, 134 44`} fill="none" stroke={color()} stroke-width="1.3" stroke-dasharray="3 2.5" opacity="0.78" />
                 <rect x="8" y={ny() - 12} width="88" height="24" rx="5" fill="rgba(12, 24, 36, 0.94)" stroke={color()} stroke-width="1" />
@@ -163,11 +173,21 @@ export function StationSchematicMiniDiagram(props) {
           {(nb, idx) => {
             const ny = () => (neighbors().length === 1 ? 44 : (idx() === 0 ? 25 : 63));
             const color = () => (nb.degraded ? "#fb923c" : "#34d399");
+            const selectNeighbor = () => props.onSelectTarget?.({ kind: "location", id: nb.id });
             return (
               <g
                 class="tactical-schematic-node"
                 data-testid={`schematic-node-hub-${nb.id}`}
-                onClick={() => props.onSelectTarget?.({ kind: "location", id: nb.id })}
+                role={interactive() ? "button" : undefined}
+                tabindex={interactive() ? "0" : undefined}
+                aria-label={interactive() ? tr(props.locale?.(), `查看邻近站点 ${nb.label || nb.id}`, `Inspect neighbor hub ${nb.label || nb.id}`) : undefined}
+                onClick={selectNeighbor}
+                onKeyDown={(event) => {
+                  if (interactive() && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    selectNeighbor();
+                  }
+                }}
               >
                 <path d={`M 170 44 C 184 44, 188 ${ny()}, 208 ${ny()}`} fill="none" stroke={color()} stroke-width="1.4" stroke-dasharray={nb.degraded ? "3 2.5" : undefined} opacity="0.82" />
                 <rect x="208" y={ny() - 12} width="88" height="24" rx="5" fill="rgba(10, 24, 28, 0.94)" stroke={color()} stroke-width="1" />
@@ -210,11 +230,12 @@ export function FacilityConduitMiniDiagram(props) {
   const info = () => (typeof props.info === "function" ? props.info() : props.info);
   const accent = () => (info()?.isSmelter ? "#fbbf24" : "#38bdf8");
   const hubStroke = () => (info()?.depot?.degraded ? "#fb923c" : "#34d399");
+  const canSelectHub = () => Boolean(info()?.hubId && typeof props.onSelectTarget === "function");
 
   return (
     <Show when={info()}>
       <div class="tactical-schematic-wrap" data-testid="facility-conduit-mini-diagram">
-        <svg class="tactical-schematic-svg" viewBox="0 0 304 62" role="img" aria-label={tr(props.locale?.(), "设施供能与站点管线图", "Facility conduit schematic")}>
+        <svg class="tactical-schematic-svg" viewBox="0 0 304 62" role="group" aria-label={tr(props.locale?.(), "设施供能与站点管线图", "Facility conduit schematic")}>
           <rect x="1" y="1" width="302" height="60" rx="8" fill="rgba(5, 13, 20, 0.9)" stroke="rgba(125, 211, 252, 0.24)" stroke-width="1" />
 
           {/* Left Source Node */}
@@ -243,7 +264,16 @@ export function FacilityConduitMiniDiagram(props) {
           <g
             class={info().hubId ? "tactical-schematic-node" : undefined}
             data-testid={info().hubId ? `schematic-facility-hub-${info().hubId}` : undefined}
+            role={canSelectHub() ? "button" : undefined}
+            tabindex={canSelectHub() ? "0" : undefined}
+            aria-label={canSelectHub() ? tr(props.locale?.(), `查看关联站点 ${info().hubLabel || info().hubId}`, `Inspect associated hub ${info().hubLabel || info().hubId}`) : undefined}
             onClick={() => info().hubId && props.onSelectTarget?.({ kind: "location", id: info().hubId })}
+            onKeyDown={(event) => {
+              if (canSelectHub() && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                props.onSelectTarget?.({ kind: "location", id: info().hubId });
+              }
+            }}
           >
             <rect x="214" y="13" width="82" height="36" rx="5" fill="rgba(10, 24, 28, 0.94)" stroke={hubStroke()} stroke-width="1.1" />
             <text x="255" y="28" text-anchor="middle" fill="#f1f5f9" font-size="8.2" font-weight="700">

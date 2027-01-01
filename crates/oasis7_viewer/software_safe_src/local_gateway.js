@@ -110,6 +110,7 @@ function renderStatus() {
   if (!statusNode) return;
   statusNode.textContent = formatter(lastStatus.count);
   statusNode.toggleAttribute("data-error", Boolean(lastStatus.error));
+  statusNode.setAttribute("role", lastStatus.error ? "alert" : "status");
 }
 
 function setStatus(key, { count = 0, error = false } = {}) {

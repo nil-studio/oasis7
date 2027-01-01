@@ -5,12 +5,18 @@ import { createSignal, onCleanup, Show } from "solid-js";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
-
 const RENDERER_STATUS_ZH = {
   ready: "运行就绪",
   loading: "加载中",
   booting: "初始化中",
   unavailable: "不可用",
+};
+
+const RENDERER_STATUS_EN = {
+  ready: "Ready",
+  loading: "Loading",
+  booting: "Booting",
+  unavailable: "Unavailable",
 };
 
 const RUNTIME_SOURCE_ZH = {
@@ -21,9 +27,22 @@ const RUNTIME_SOURCE_ZH = {
   stub_runtime: "占位运行时",
 };
 
+const RUNTIME_SOURCE_EN = {
+  wasm_bindgen_runtime: "WASM live bridge",
+  surface_unavailable: "Surface unavailable",
+  detached: "Detached",
+  deferred: "Deferred by route",
+  stub_runtime: "Stub runtime",
+};
+
 const RENDERER_BACKEND_ZH = {
   webgl2: "WebGL2",
   canvas2d: "Canvas2D（2D 回退）",
+};
+
+const RENDERER_BACKEND_EN = {
+  webgl2: "WebGL2",
+  canvas2d: "Canvas2D (2D fallback)",
 };
 
 export function describePixelWorldStageFallback({
@@ -157,7 +176,9 @@ export function PixelWorldHostDiagnostics(props) {
   const maximized = () => props.maximized();
   const derivedCount = (agents) => (agents || []).filter((agent) => agent.position_source === "location_derived").length;
   const [confirmFatal, setConfirmFatal] = createSignal(false);
-  const [dtoCopied, setDtoCopied] = createSignal(false);
+  const [dtoCopyState, setDtoCopyState] = createSignal("idle");
+  let armFatalBtnRef = null;
+  let cancelFatalBtnRef = null;
   let copyResetTimer = null;
   onCleanup(() => {
     if (copyResetTimer) clearTimeout(copyResetTimer);
@@ -189,10 +210,13 @@ export function PixelWorldHostDiagnostics(props) {
         copied = false;
       }
     }
+    if (copyResetTimer) clearTimeout(copyResetTimer);
     if (copied) {
-      setDtoCopied(true);
-      if (copyResetTimer) clearTimeout(copyResetTimer);
-      copyResetTimer = setTimeout(() => setDtoCopied(false), 2000);
+      setDtoCopyState("copied");
+      copyResetTimer = setTimeout(() => setDtoCopyState("idle"), 2000);
+    } else {
+      setDtoCopyState("failed");
+      copyResetTimer = setTimeout(() => setDtoCopyState("idle"), 4000);
     }
   };
 
@@ -202,30 +226,30 @@ export function PixelWorldHostDiagnostics(props) {
         <details class="diagnostic pixel-world-render-diagnostics" data-renderer-state={rendererStatus()} data-renderer-backend={rendererBackend() || undefined}>
           <summary>{tr(locale(), "画面渲染诊断", "Renderer Diagnostics")}</summary>
           <div class="pixel-world-host__toolbar badge-row">
-            <span class="badge badge--accent">{isZh() ? `地点 ${visualState().locations.length}` : `locations=${visualState().locations.length}`}</span>
-            <span class="badge badge--accent">{isZh() ? `矿脉 ${visualState().fragmentTerrain.length}` : `fragments=${visualState().fragmentTerrain.length}`}</span>
-            <span class="badge badge--accent">{isZh() ? `行动体 ${visualState().agents.length}` : `agents=${visualState().agents.length}`}</span>
+            <span class="badge badge--accent">{isZh() ? `地点 ${visualState().locations.length}` : `Locations ${visualState().locations.length}`}</span>
+            <span class="badge badge--accent">{isZh() ? `矿脉 ${visualState().fragmentTerrain.length}` : `Veins ${visualState().fragmentTerrain.length}`}</span>
+            <span class="badge badge--accent">{isZh() ? `行动体 ${visualState().agents.length}` : `Agents ${visualState().agents.length}`}</span>
             <Show when={renderState()?.world_tick !== null && renderState()?.world_tick !== undefined}>
               <span class="badge badge--accent" data-world-tick={String(renderState()?.world_tick)}>
-                {isZh() ? `世界 Tick ${renderState()?.world_tick}` : `tick=${renderState()?.world_tick}`}
+                {isZh() ? `世界 Tick ${renderState()?.world_tick}` : `Tick ${renderState()?.world_tick}`}
               </span>
             </Show>
-            <span class="badge">{isZh() ? `路线 ${visualState().links.length}` : `links=${visualState().links.length}`}</span>
-            <span class="badge">{isZh() ? `热点 ${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}` : `hotspots=${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}`}</span>
-            <span class="badge">{isZh() ? `派生定位 ${derivedCount(visualState().agents)}` : `derived_positions=${derivedCount(visualState().agents)}`}</span>
-            <span class="badge">{visualState().worldBounds ? tr(locale(), "世界边界：已就绪", "world_bounds=ready") : tr(locale(), "世界边界：缺失", "world_bounds=missing")}</span>
-            <span class="badge">{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
-            <span class="badge">{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+            <span class="badge">{isZh() ? `路线 ${visualState().links.length}` : `Routes ${visualState().links.length}`}</span>
+            <span class="badge">{isZh() ? `热点 ${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}` : `Hotspots ${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}`}</span>
+            <span class="badge">{isZh() ? `派生定位 ${derivedCount(visualState().agents)}` : `Derived positions: ${derivedCount(visualState().agents)}`}</span>
+            <span class="badge">{visualState().worldBounds ? tr(locale(), "世界边界：已就绪", "World bounds: Ready") : tr(locale(), "世界边界：缺失", "World bounds: Missing")}</span>
+            <span class="badge">{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `Renderer: ${RENDERER_STATUS_EN[rendererStatus()] || rendererStatus()}`}</span>
+            <span class="badge">{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `Runtime: ${RUNTIME_SOURCE_EN[runtimeSource()] || runtimeSource()}`}</span>
             <Show when={rendererBackend()}>
-              {(backend) => <span class="badge" data-testid="pixel-world-diagnostics-backend">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `backend=${backend()}`}</span>}
+              {(backend) => <span class="badge" data-testid="pixel-world-diagnostics-backend">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `Backend: ${RENDERER_BACKEND_EN[backend()] || backend()}`}</span>}
             </Show>
             <Show when={normalizeFiniteCameraTelemetry(cameraState()).zoom !== null}>
-              <span class="badge">{isZh() ? `缩放 ${Math.round(normalizeFiniteCameraTelemetry(cameraState()).zoom * 100)}%` : `zoom=${normalizeFiniteCameraTelemetry(cameraState()).zoom.toFixed(2)}`}</span>
+              <span class="badge">{isZh() ? `缩放 ${Math.round(normalizeFiniteCameraTelemetry(cameraState()).zoom * 100)}%` : `Zoom ${Math.round(normalizeFiniteCameraTelemetry(cameraState()).zoom * 100)}%`}</span>
             </Show>
             <Show when={normalizeFiniteCameraTelemetry(cameraState()).panXPx !== null}>
-              <span class="badge">{isZh() ? `平移 ${normalizeFiniteCameraTelemetry(cameraState()).panXPx}, ${normalizeFiniteCameraTelemetry(cameraState()).panYPx}` : `pan=${normalizeFiniteCameraTelemetry(cameraState()).panXPx},${normalizeFiniteCameraTelemetry(cameraState()).panYPx}`}</span>
+              <span class="badge">{isZh() ? `平移 ${normalizeFiniteCameraTelemetry(cameraState()).panXPx}, ${normalizeFiniteCameraTelemetry(cameraState()).panYPx}` : `Pan ${normalizeFiniteCameraTelemetry(cameraState()).panXPx}, ${normalizeFiniteCameraTelemetry(cameraState()).panYPx}`}</span>
             </Show>
-            <Show when={hoverSelection()}><span class="badge">{isZh() ? `悬停 ${hoverSelection().kind}/${hoverSelection().id}` : `hover=${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
+            <Show when={hoverSelection()}><span class="badge">{isZh() ? `悬停 ${hoverSelection().kind}/${hoverSelection().id}` : `Hover ${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
             <button type="button" onClick={props.requestReadyMode}>
               {rendererNeedsReload() ? props.rendererReloadLabel() : tr(locale(), "重新挂载嵌入式 Renderer", "Reattach Embedded Renderer")}
             </button>
@@ -233,9 +257,13 @@ export function PixelWorldHostDiagnostics(props) {
               when={confirmFatal()}
               fallback={(
                 <button
+                  ref={(el) => { armFatalBtnRef = el; }}
                   type="button"
                   data-testid="pixel-world-arm-simulate-fatal"
-                  onClick={() => setConfirmFatal(true)}
+                  onClick={() => {
+                    setConfirmFatal(true);
+                    queueMicrotask(() => cancelFatalBtnRef?.focus?.());
+                  }}
                 >
                   {tr(locale(), "模拟 Renderer Fatal", "Simulate Renderer Fatal")}
                 </button>
@@ -252,9 +280,13 @@ export function PixelWorldHostDiagnostics(props) {
                 {tr(locale(), "确认触发渲染故障", "Confirm Simulate Fatal")}
               </button>
               <button
+                ref={(el) => { cancelFatalBtnRef = el; }}
                 type="button"
                 data-testid="pixel-world-cancel-simulate-fatal"
-                onClick={() => setConfirmFatal(false)}
+                onClick={() => {
+                  setConfirmFatal(false);
+                  queueMicrotask(() => armFatalBtnRef?.focus?.());
+                }}
               >
                 {tr(locale(), "取消", "Cancel")}
               </button>
@@ -298,17 +330,17 @@ export function PixelWorldHostDiagnostics(props) {
             <div class="badge-row">
               <Show when={renderState().world_tick !== null && renderState().world_tick !== undefined}>
                 <span class="badge badge--accent" data-world-tick={String(renderState().world_tick)}>
-                  {isZh() ? `世界 Tick ${renderState().world_tick}` : `tick=${renderState().world_tick}`}
+                  {isZh() ? `世界 Tick ${renderState().world_tick}` : `Tick ${renderState().world_tick}`}
                 </span>
               </Show>
-              <span class="badge badge--accent">{isZh() ? `站点 ${visualState().locations.length} · 行动体 ${visualState().agents.length} · 干线 ${visualState().links.length}` : `locs=${visualState().locations.length} · agents=${visualState().agents.length} · links=${visualState().links.length}`}</span>
-              <span class={rendererStatus() === "ready" ? "badge badge--good" : "badge badge--warn"}>{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
-              <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+              <span class="badge badge--accent">{isZh() ? `站点 ${visualState().locations.length} · 行动体 ${visualState().agents.length} · 干线 ${visualState().links.length}` : `Locations ${visualState().locations.length} · Agents ${visualState().agents.length} · Routes ${visualState().links.length}`}</span>
+              <span class={rendererStatus() === "ready" ? "badge badge--good" : "badge badge--warn"}>{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `Renderer: ${RENDERER_STATUS_EN[rendererStatus()] || rendererStatus()}`}</span>
+              <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `Runtime: ${RUNTIME_SOURCE_EN[runtimeSource()] || runtimeSource()}`}</span>
               <Show when={rendererBackend()}>
-                {(backend) => <span class="badge">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `backend=${backend()}`}</span>}
+                {(backend) => <span class="badge">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `Backend: ${RENDERER_BACKEND_EN[backend()] || backend()}`}</span>}
               </Show>
-              <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `派生定位：${derivedCount(renderState().agents)}` : `derived_positions=${derivedCount(renderState().agents)}`}</span>
-              <Show when={rendererFatal()}><span class="badge badge--warn">{rendererFatal().code}</span></Show>
+              <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `派生定位：${derivedCount(renderState().agents)}` : `Derived positions: ${derivedCount(renderState().agents)}`}</span>
+              <Show when={rendererFatal()}><span class="badge badge--warn" data-testid="focus-diagnostics-fatal-badge">{localizeRendererFatalMessage(rendererFatal(), locale())}</span></Show>
             </div>
             <div class="toolbar toolbar--spaced">
               <button type="button" onClick={props.requestReadyMode}>
@@ -328,13 +360,21 @@ export function PixelWorldHostDiagnostics(props) {
                 data-testid="pixel-world-copy-render-dto"
                 onClick={() => void copyRenderDto()}
               >
-                {dtoCopied()
+                {dtoCopyState() === "copied"
                   ? tr(locale(), "已复制 JSON", "Copied JSON")
-                  : tr(locale(), "复制 JSON", "Copy JSON")}
+                  : dtoCopyState() === "failed"
+                    ? tr(locale(), "复制失败", "Copy failed")
+                    : tr(locale(), "复制 JSON", "Copy JSON")}
               </button>
-              <Show when={dtoCopied()}>
-                <span role="status" aria-live="polite" data-testid="pixel-world-copy-render-dto-status">
-                  {tr(locale(), "已复制到剪贴板", "Copied to clipboard")}
+              <Show when={dtoCopyState() !== "idle"}>
+                <span
+                  role={dtoCopyState() === "failed" ? "alert" : "status"}
+                  aria-live={dtoCopyState() === "failed" ? "assertive" : "polite"}
+                  data-testid="pixel-world-copy-render-dto-status"
+                >
+                  {dtoCopyState() === "failed"
+                    ? tr(locale(), "复制失败，请手动选择复制下方 JSON", "Copy failed; select JSON manually")
+                    : tr(locale(), "已复制到剪贴板", "Copied to clipboard")}
                 </span>
               </Show>
             </div>
