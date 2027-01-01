@@ -476,6 +476,35 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 assert_eq!(memory.used(), baseline);
                 assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
             }
+
+            // An empty candidate still crosses the publication boundary.
+            // Unlike the pre-finish stop above, this invalidates both owners.
+            let delivery = paid::Delivery {
+                evidence: evidence(&fixture, MAX),
+                request: &req,
+                worker: raw_worker(file.unwrap(), &stop),
+            };
+            let ledger = LogicalBudgetArithmetic::new(commit_bound());
+            let mut probe = PaidProbe::new(memory, None, &req);
+            probe.cancel_after_publication = true;
+            let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
+            let expected = oasis7_wasm_orchestrator::PortError::Cancelled;
+            assert!(matches!(
+                result,
+                Err(paid::Error::AfterPublication(Failure::Budget(
+                    PaidRuleBudgetError::Logical(code)
+                ))) if code == expected
+            ));
+            drop(result);
+            assert_eq!(probe.attempts, 0);
+            assert_eq!(memory.used(), baseline);
+            stop.store(false, std::sync::atomic::Ordering::Release);
+            control.with_io(|tx, _, _, ctx| {
+                use oasis7_world_state::control_page_cbor::ControlPageError;
+                assert!(ctx.is_poisoned());
+                let retry = tx.contribute(|_| Ok::<_, ControlPageError>(()));
+                assert!(retry.is_err());
+            });
         },
     );
 }
@@ -489,6 +518,7 @@ type HotResult<T> = std::result::Result<T, WorldError>;
 pub(in super::super::super) struct PaidProbe<'a> {
     memory: &'a MemoryBudget,
     pub(super) cancel_before_finish: bool,
+    pub(super) cancel_after_publication: bool,
     cut: Option<usize>,
     attempts: usize,
     selected: usize,
@@ -508,6 +538,7 @@ impl<'a> PaidProbe<'a> {
         Self {
             memory,
             cancel_before_finish: false,
+            cancel_after_publication: false,
             cut,
             attempts: 0,
             selected: 0,

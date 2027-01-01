@@ -9,6 +9,7 @@ use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::ModuleCallRequest;
 use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
 use oasis7_wasm_orchestrator::LogicalBudgetArithmetic;
+use oasis7_world_state::control_page_cbor::ControlPageError;
 
 pub(in super::super::super) struct Delivery<'a> {
     pub evidence: Evidence<'a>,
@@ -21,6 +22,7 @@ pub(in super::super::super) enum Error {
     Decision(Failure),
     Scan(PagedActionError),
     Publication(PagedActionError),
+    AfterPublication(Failure),
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -110,11 +112,31 @@ where
         self.control
             .with_io(|_, _, _, ctx| floor.verify(ctx, worker.cancelled))
             .map_err(Error::Decision)?;
-        self.publish_selected_expiries(now, maximum, due)
-            .map_err(Error::Publication)?;
-        self.control
-            .with_io(|_, _, _, ctx| floor.verify(ctx, worker.cancelled))
-            .map_err(Error::Decision)?;
+        let control = self.control;
+        let abort = || {
+            control.with_io(|tx, _, _, ctx| {
+                let err = || ControlPageError::Invalid("private expiry publication failed");
+                let _ = tx.contribute::<(), _>(|_| Err(err()));
+                let _ = ctx.contribute::<(), _>(|_| Err(err()));
+            });
+        };
+        if let Err(error) = self.publish_selected_expiries(now, maximum, due) {
+            abort();
+            return Err(Error::Publication(error));
+        }
+        #[cfg(test)]
+        if probe.cancel_after_publication {
+            worker
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        let result = control.with_io(|_, _, _, ctx| floor.verify(ctx, worker.cancelled));
+        if let Err(error) = result {
+            // Even a worker-side cancellation outside the control callback
+            // must make the partially or fully written frame unusable.
+            abort();
+            return Err(Error::AfterPublication(error));
+        }
         Ok(protected.commit_memory.retain(settled))
     }
 }
