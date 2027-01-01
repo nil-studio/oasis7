@@ -821,7 +821,7 @@ mod command_response_tests {
         drop(sender);
 
         let err =
-            block_on_command_response_with_timeout(receiver, "request", Duration::from_millis(100))
+            block_on_command_response_with_timeout(receiver, "request", Duration::from_secs(2))
                 .expect_err("closed runtime response should fail");
 
         match err.diagnostic_source() {

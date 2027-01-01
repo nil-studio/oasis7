@@ -421,8 +421,27 @@ mod tests {
 
     #[test]
     fn status_endpoint_rejects_non_loopback_and_ambiguous_requests() {
-        assert!(Listener::bind("0.0.0.0:8901".parse().unwrap(), pins()).is_err());
-        assert!(Listener::bind("127.0.0.1:0".parse().unwrap(), pins()).is_err());
+        let occupied = TcpListener::bind("127.0.0.1:0").unwrap();
+        let occupied_addr = occupied.local_addr().unwrap();
+        assert_eq!(
+            Listener::bind(
+                SocketAddr::from(([0, 0, 0, 0], occupied_addr.port())),
+                pins()
+            )
+            .err()
+            .as_deref(),
+            Some("header Node status requires an explicit loopback port")
+        );
+        assert_eq!(
+            Listener::bind("127.0.0.1:0".parse().unwrap(), pins())
+                .err()
+                .as_deref(),
+            Some("header Node status requires an explicit loopback port")
+        );
+        assert_eq!(
+            Listener::bind(occupied_addr, pins()).err().as_deref(),
+            Some("header Node status bind failed")
+        );
         assert!(request_bytes_valid(
             b"GET /v1/bft/status HTTP/1.1\r\nHost: 127.0.0.1:8901\r\n\r\n",
             "127.0.0.1:8901"

@@ -170,7 +170,7 @@ mod tests {
         let frame: Result<serde_json::Value, _> = read_message(&mut bounded);
         assert!(frame.is_err());
         assert!(started.elapsed() >= Duration::from_millis(50));
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

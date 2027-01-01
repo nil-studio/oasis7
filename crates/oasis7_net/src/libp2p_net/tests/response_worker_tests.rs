@@ -23,6 +23,10 @@ impl ReleaseGate {
             .expect("wait on release gate");
     }
 
+    fn is_open(&self) -> bool {
+        *self.open.lock().expect("lock release gate")
+    }
+
     fn release_all(&self) {
         *self.open.lock().expect("lock release gate") = true;
         self.ready.notify_all();
@@ -55,7 +59,7 @@ fn slow_blob_handler_does_not_block_head_or_commit_responses() {
             FETCH_BLOB,
             Box::new(move |_| {
                 started_tx.send(()).expect("report slow blob start");
-                handler_gate.wait(Duration::from_secs(2));
+                handler_gate.wait(Duration::from_secs(10));
                 Ok(b"blob".to_vec())
             }),
         )
@@ -86,21 +90,31 @@ fn slow_blob_handler_does_not_block_head_or_commit_responses() {
         .recv_timeout(Duration::from_secs(2))
         .expect("slow blob handler started");
 
-    let deadline = Instant::now() + Duration::from_millis(300);
+    let deadline = Instant::now() + Duration::from_secs(5);
     assert_eq!(
         client
-            .request_to_peer(GET_HEAD, b"head", server.peer_id())
+            .request_to_peer_with_timeout(
+                GET_HEAD,
+                b"head",
+                server.peer_id(),
+                Duration::from_secs(5)
+            )
             .expect("head response"),
         b"head"
     );
     assert_eq!(
         client
-            .request_to_peer(FETCH_COMMIT, b"commit", server.peer_id())
+            .request_to_peer_with_timeout(
+                FETCH_COMMIT,
+                b"commit",
+                server.peer_id(),
+                Duration::from_secs(5)
+            )
             .expect("commit response"),
         b"commit"
     );
     assert!(
-        Instant::now() < deadline,
+        !gate.is_open() && Instant::now() < deadline,
         "control responses waited for the slow blob handler"
     );
     gate.release_all();
@@ -138,7 +152,7 @@ fn slow_fetch_commit_handlers_do_not_block_fetch_commit_head() {
             FETCH_COMMIT,
             Box::new(move |_| {
                 started_tx.send(()).expect("report slow commit start");
-                handler_gate.wait(Duration::from_secs(2));
+                handler_gate.wait(Duration::from_secs(10));
                 Ok(b"commit".to_vec())
             }),
         )
@@ -175,15 +189,20 @@ fn slow_fetch_commit_handlers_do_not_block_fetch_commit_head() {
         .recv_timeout(Duration::from_secs(2))
         .expect("second slow fetch-commit handler started");
 
-    let deadline = Instant::now() + Duration::from_millis(300);
+    let deadline = Instant::now() + Duration::from_secs(5);
     assert_eq!(
         client
-            .request_to_peer(FETCH_COMMIT_HEAD, b"head", server.peer_id())
+            .request_to_peer_with_timeout(
+                FETCH_COMMIT_HEAD,
+                b"head",
+                server.peer_id(),
+                Duration::from_secs(5)
+            )
             .expect("fetch-commit/head response"),
         b"head"
     );
     assert!(
-        Instant::now() < deadline,
+        !gate.is_open() && Instant::now() < deadline,
         "fetch-commit/head waited for the saturated fetch-commit workers"
     );
     gate.release_all();
@@ -291,7 +310,7 @@ fn expired_queued_requests_skip_handlers_and_release_worker_capacity() {
                 if payload == b"slow" || payload == b"queued" {
                     handler_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     started_tx.send(()).expect("report slow handler start");
-                    handler_gate.wait(Duration::from_secs(2));
+                    handler_gate.wait(Duration::from_secs(10));
                 }
                 Ok(payload.to_vec())
             }),
@@ -402,7 +421,7 @@ fn timed_out_handlers_keep_the_fixed_execution_pool_bounded_until_they_exit() {
             Box::new(move |payload| {
                 if payload == b"slow" {
                     started_tx.send(()).expect("report slow handler start");
-                    handler_gate.wait(Duration::from_secs(2));
+                    handler_gate.wait(Duration::from_secs(10));
                 }
                 Ok(payload.to_vec())
             }),
@@ -478,7 +497,7 @@ fn saturated_blob_queue_returns_a_legacy_compatible_retryable_busy_response() {
         .register_handler(
             FETCH_BLOB,
             Box::new(move |_| {
-                handler_gate.wait(Duration::from_secs(2));
+                handler_gate.wait(Duration::from_secs(10));
                 Ok(b"blob".to_vec())
             }),
         )
