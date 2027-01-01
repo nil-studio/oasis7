@@ -319,6 +319,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/organization_registration_deposits.rs"]
+    mod organization_registration_deposits;
+    register(organization_registration_deposits::cases());
     #[path = "decision_guests/beacon_continuation_recipe.rs"]
     mod beacon_continuation_recipe;
     register(beacon_continuation_recipe::cases());
