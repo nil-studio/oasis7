@@ -1,0 +1,24 @@
+#![allow(improper_ctypes_definitions)]
+
+const MODULE_ID: &str = "industrial.construction_obligation";
+const VERSION: &str = "0.1.0";
+mod decision;
+include!("../../_templates/business_decision_v1.rs");
+
+#[test]
+fn bound_cbor_call_returns_one_private_decision() {
+    use serde_json::json;
+    assert_private_decision(
+        json!({
+            "kind": "electricity",
+            "requested": 11,
+            "available": 17,
+            "validate_materials": true
+        }),
+        json!({
+            "kind": "reserve",
+            "after": 6,
+            "scan_costs": true
+        }),
+    );
+}
