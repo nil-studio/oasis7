@@ -21,10 +21,12 @@ impl Pair {
     fn new() -> Option<Self> {
         static ORDER: OnceLock<ModuleCallRequest> = OnceLock::new();
         static BOOK: OnceLock<ModuleCallRequest> = OnceLock::new();
+        let modules = [(Row::MODULE, &ORDER), (Edit::MODULE, &BOOK)];
+        let [order, book] = decision_guest::guests(modules)?;
         Some(Self {
             now: 9,
-            order: decision_guest::guest(Row::MODULE, &ORDER)?,
-            book: decision_guest::guest(Edit::MODULE, &BOOK)?,
+            order,
+            book,
             calls: 0,
             stop: 0,
             replace: None,
