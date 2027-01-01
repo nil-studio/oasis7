@@ -3,6 +3,24 @@
 // Promotion removes the candidate row in the same change as registration.
 pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "gameplay.frontier_window",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/frontier_survey_ledger.rs",
+    ),
+    (
+        "agent.veteran_doctrine",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/veteran_doctrine_and_corridor.rs",
+    ),
+    (
+        "logistics.corridor_settlement",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/veteran_doctrine_and_corridor.rs",
+    ),
+    (
         "agent.move_admission",
         "0.1.0",
         "agent_body",
