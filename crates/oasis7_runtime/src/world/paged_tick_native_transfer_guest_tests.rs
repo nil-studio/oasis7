@@ -1,5 +1,5 @@
-//! #11605. No injected RuleDecision or synthetic Emit. The frozen M1 guest
-//! sees the queued originals after real movement events in both engines.
+//! #11605. Separate queues of original transfers and direct Emit actions.
+//! Compare each against its own Hot prefix. No injected decisions.
 use super::super::super::rule_plan::tests::{bootstrap_paged_owner, raw_worker};
 use super::super::FactoryDepreciationRoute;
 use super::TickFrame;
@@ -15,8 +15,22 @@ use std::sync::atomic::AtomicBool;
 
 #[test]
 fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
+    for (source, expected) in crate::tests::frozen_transfer_fifo() {
+        assert_paid_prefix(source, expected);
+    }
+}
+
+// tier_full(wasm_fixture): requires the materialized builtin M1 guest.
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn sealed_paged_transfer_matches_builtin_and_direct_hot_prefixes() {
+    for (source, expected) in crate::tests::builtin_transfer_fifo() {
+        assert_paid_prefix(source, expected);
+    }
+}
+
+fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
     const MAX: usize = 8 << 20;
-    let (source, expected) = crate::tests::frozen_transfer_fifo();
     // Replay just the ordinary prefix, not the Hot system tail. The M1
     // transfer fixture has no fee entries outside the recorded events.
     let mut replay = source.clone();

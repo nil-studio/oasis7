@@ -32,7 +32,9 @@ fn frozen_transfer_wasm_matches_native_fifo() {
     frozen_transfer_fifo();
 }
 
-pub(crate) fn frozen_transfer_fifo() -> (World, Vec<crate::WorldEvent>) {
+type Prefix = (World, Vec<crate::WorldEvent>);
+
+pub(crate) fn frozen_transfer_fifo() -> [Prefix; 2] {
     let (world, hash, bytes) = frozen_transfer_guest();
     compare_fifo(world, Some((&hash, bytes)))
 }
@@ -41,7 +43,12 @@ pub(crate) fn frozen_transfer_fifo() -> (World, Vec<crate::WorldEvent>) {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn builtin_transfer_wasm_matches_native_fifo() {
-    compare_fifo(bootstrapped_m1_transfer_rule_world(), None);
+    builtin_transfer_fifo();
+}
+
+#[cfg(feature = "test_tier_full")]
+pub(crate) fn builtin_transfer_fifo() -> [Prefix; 2] {
+    compare_fifo(bootstrapped_m1_transfer_rule_world(), None)
 }
 
 struct Pair {
@@ -154,10 +161,7 @@ fn assert_pair<'a>(
     expected
 }
 
-fn compare_fifo(
-    mut guest: World,
-    prepared: Option<(&str, &[u8])>,
-) -> (World, Vec<crate::WorldEvent>) {
+fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) -> [Prefix; 2] {
     use ResourceKind::{Data, Electricity};
     use RuleVerdict::{Deny, Modify};
 
@@ -209,7 +213,7 @@ fn compare_fifo(
     let zero = submit_pair(&mut guest, &mut native, "buyer", Electricity, 0);
     let missing = submit_pair(&mut guest, &mut native, "missing", Electricity, 1);
     let source = guest.clone();
-    let start = guest.journal().events.len();
+    let direct = native.clone();
     let last_id = missing.id;
     guest.step_with_modules(&mut sandbox).unwrap();
     native.step().unwrap();
@@ -264,7 +268,20 @@ fn compare_fifo(
             assert_eq!(world.agent_resource_balance("buyer", kind).unwrap(), to);
         }
     }
-    let events = &guest.journal().events[start..];
+    let ordinary = prefix(source, &guest, last_id);
+    let independent = prefix(direct, &native, last_id);
+    // Direct Emit is an input. No guest decision or rewrite authorizes it.
+    for event in &independent.1 {
+        assert!(!matches!(
+            &event.body,
+            WorldEventBody::RuleDecisionRecorded(_) | WorldEventBody::ActionOverridden(_)
+        ));
+    }
+    [ordinary, independent]
+}
+
+fn prefix(source: World, result: &World, last_id: ActionId) -> Prefix {
+    let events = &result.journal().events[source.journal().events.len()..];
     let end = events
         .iter()
         .rposition(|e| e.caused_by == Some(CausedBy::Action(last_id)))

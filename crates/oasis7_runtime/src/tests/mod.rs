@@ -287,6 +287,13 @@ mod rules;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub(crate) use rules::frozen_transfer_fifo;
+#[cfg(all(
+    feature = "wasmtime",
+    feature = "test_tier_full",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) use rules::builtin_transfer_fifo;
 #[cfg(feature = "test_tier_full")]
 mod storage_footprint_fixture;
 mod world_state_projection;
