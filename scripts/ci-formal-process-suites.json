@@ -301,6 +301,8 @@
     },
     "slow_runtime_scheduling_floor_ms": 85000,
     "ordinary_exclusive_runtime_cases": [
+      "world::paged_actions::commands::authorization::tick::factory_wear_cutover::tests::governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_failing_closed",
+      "world::paged_actions::commands::authorization::tick::factory_depreciation::native_build_fifo::transfer_guest_tests::sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result",
       "world::paged_actions::commands::authorization::tick::factory_wear_cutover::tests::paid_tail::private_paid_tail_inherits_stage_remainder_across_pause",
       "world::paged_actions::commands::authorization::tick::factory_wear_cutover::tests::paid_tail::private_paid_tail_rejects_one_missing_call_after_pause",
       "world::paged_actions::commands::authorization::tick::factory_wear_cutover::tests::paid_tail::private_paid_tail_rejects_one_missing_original_event_after_pause",

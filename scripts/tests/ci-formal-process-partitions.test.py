@@ -453,6 +453,28 @@ class TargetedArtifactPartitions(unittest.TestCase):
         self.assertCountEqual(expand([dict(batch, count=2)], {'lib': binary}),
                               [singles[1], singles[3]])
 
+    def test_transfer_and_wear_cutover_keep_ordinary_limits_and_exact_coverage(self):
+        tick = 'world::paged_actions::commands::authorization::tick::'
+        isolated = [
+            tick + 'factory_wear_cutover::tests::governed_cutover_executes_world_and_'
+                   'paged_tick_and_rolls_back_to_v0_while_failing_closed',
+            tick + 'factory_depreciation::native_build_fifo::transfer_guest_tests::'
+                   'sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result',
+        ]
+        self.assertTrue(set(isolated).isdisjoint(artifacts.SLOW_RUNTIME_CASES))
+        for present in [[], isolated[:1], isolated[1:], isolated]:
+            with self.subTest(present=present):
+                names = ['neighbor', *present]
+                binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                              tests=names, ignored_tests=[])
+                batch = dict(binary='lib', batch=True, count=len(names))
+                entries = artifacts.expand_ordinary_batches([batch], {'lib': binary})
+                exact = [dict(binary='lib', name=name, ignored=False, exclusive=True)
+                         for name in present]
+                self.assertCountEqual([e for e in entries if not e.get('batch')], exact)
+                self.assertCountEqual(self.coverage({'binaries': {'lib': binary}}, entries),
+                                      [('lib', name) for name in names])
+
     def test_sealed_expiry_runs_once_in_isolation_with_ordinary_limits(self):
         name = ('world::paged_actions::commands::authorization::tick::economic_contracts::'
                 'expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan')
