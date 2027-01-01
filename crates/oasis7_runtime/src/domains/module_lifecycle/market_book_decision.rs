@@ -2,9 +2,10 @@
 //! The caller supplies a paid, staged book for this event's artifact and
 //! pre-reserved index space. Keep the original untouched until all checks,
 //! transfers and the surrounding transaction succeed. Never rematch here.
+use crate::DomainEvent;
 use crate::domains::SystemDecision;
 use oasis7_wasm_abi::ModuleOutput;
-use oasis7_world_state::state::ModuleArtifactBidState as Bid;
+use oasis7_world_state::state::{ModuleArtifactBidState as Bid, TickMarketBook as Book};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -358,6 +359,50 @@ pub(crate) fn stage<P: Port>(
     }
     Err(Failure::Invalid)
 }
+
+/// The caller has authenticated this event and owns the paid snapshot
+/// and index scratch. It must check the seller, ownership, funds and both
+/// payment legs in the path's original order. Never install this book alone.
+/// In particular a direct purchase with no bid is not a matched sale.
+pub(crate) fn stage_event<P: Port>(
+    port: &mut P,
+    now: u64,
+    body: &DomainEvent,
+    key: &str,
+    mut book: Book,
+    scratch: Vec<usize>,
+) -> Result<Book, Failure<P::Error>> {
+    let event = match body {
+        DomainEvent::ModuleArtifactBidCancelled {
+            wasm_hash,
+            bidder_agent_id,
+            order_id,
+            ..
+        } if wasm_hash == key => Event::Cancel {
+            bidder: bidder_agent_id,
+            order: *order_id,
+        },
+        DomainEvent::ModuleArtifactSaleCompleted {
+            wasm_hash,
+            buyer_agent_id,
+            bid_order_id: Some(order),
+            ..
+        } if wasm_hash == key => Event::MatchedSale {
+            buyer: buyer_agent_id,
+            bid_order: *order,
+        },
+        _ => return Err(Failure::Invalid),
+    };
+    let staged = stage(port, now, event, book.bids, scratch)?;
+    book.bids = staged.bids;
+    if staged.clear_listing {
+        book.listing = None;
+    }
+    Ok(book)
+}
+
+#[cfg(test)]
+pub(crate) use tests::test_port;
 
 #[cfg(test)]
 #[path = "../../../tests/unit/market_book_decision_tests.rs"]
