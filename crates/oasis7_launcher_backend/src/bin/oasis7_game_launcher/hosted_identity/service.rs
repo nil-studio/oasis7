@@ -114,7 +114,8 @@ impl IdentityReply {
                     | "origin_rejected"
                     | "passkey_management_session_required"
                     | "reauth_required"
-                    | "upstream_forbidden" => 403,
+                    | "upstream_forbidden"
+                    | "participant_owner_mismatch" => 403,
                     "custody_disabled" => 404,
                     "rate_limited" => 429,
                     "ceremony_expired" | "approval_expired" | "intent_expired" => 410,
