@@ -35,6 +35,7 @@ function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
 }
 const PIXEL_WORLD_RENDERER_UNAVAILABLE_MESSAGE_ID = "pixel-world-renderer-unavailable-message";
+const PIXEL_WORLD_PRIMARY_ACTION_DISABLED_REASON_ID = "pixel-world-primary-action-disabled-reason";
 const pixelWorldFocusUiSessionState = { focusMode: false, commandDrawerOpen: false, diagnosticsDrawerOpen: false, maximized: false };
 function PixelWorldActionReceipt(props) {
   const receipt = () => props.surface().action_receipt;
@@ -217,8 +218,8 @@ function PixelWorldCommercialHud(props) {
             href={nextMoveHref()}
             aria-label={`${tr(props.locale(), "下一步", "Next Move")}: ${surface().next_action.label}`}
             aria-disabled={nextMoveDisabledReason() ? "true" : undefined}
+            aria-describedby={nextMoveDisabledReason() ? PIXEL_WORLD_PRIMARY_ACTION_DISABLED_REASON_ID : undefined}
             aria-busy={nextMovePending() ? "true" : "false"}
-            aria-live="polite"
             tabIndex={nextMoveDisabledReason() ? -1 : undefined}
             onClick={activateNextMove}
           >
@@ -228,6 +229,11 @@ function PixelWorldCommercialHud(props) {
                 ? tr(props.locale(), "打开玩法明细", "Open Gameplay Details")
               : tr(props.locale(), "去指挥面板", "Go to Command")}
           </a>
+          <Show when={nextMoveDisabledReason()}>
+            <div id={PIXEL_WORLD_PRIMARY_ACTION_DISABLED_REASON_ID} class="pixel-world-command-cell__detail" data-testid="pixel-world-primary-action-disabled-reason">
+              {nextMoveDisabledReason()}
+            </div>
+          </Show>
           <Show when={nextMovePending() || (props.focusMode?.() && surface().action_receipt?.present)}>
             <div class="pixel-world-command-cell__feedback" data-primary-action-feedback="true" aria-live="polite">
               {nextMovePending()
@@ -253,9 +259,9 @@ function PixelWorldCommercialHud(props) {
           <span class={worldConnection().className} data-world-connection-status={worldConnection().state}>{worldConnection().label}</span>
           <span class={feedFreshness().className} data-world-feed-readout-status={readoutFeedStatus()}>{feedFreshness().label}</span>
           <Show when={surface().world_read.tick !== null && surface().world_read.tick !== undefined}>
-            <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{core.isLocaleZh(props.locale()) ? `世界 Tick ${surface().world_read.tick}` : `tick=${surface().world_read.tick}`}</span>
+            <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{core.isLocaleZh(props.locale()) ? `世界 Tick ${surface().world_read.tick}` : `Tick ${surface().world_read.tick}`}</span>
           </Show>
-          <span class={surface().world_read.agents !== (props.renderState().agents?.length ?? -1) ? "badge badge--accent" : "sr-only"}>{core.isLocaleZh(props.locale()) ? `总行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
+          <span class={surface().world_read.agents !== (props.renderState().agents?.length ?? -1) ? "badge badge--accent" : "sr-only"}>{core.isLocaleZh(props.locale()) ? `总行动体 ${surface().world_read.agents}` : `Agents ${surface().world_read.agents}`}</span>
           <button type="button" class="pixel-world-decision-collapse-btn" data-testid="pixel-world-decision-collapse-toggle" aria-expanded={decisionCollapsed() ? "false" : "true"} onClick={() => setDecisionCollapsed((prev) => { const next = !prev; writeSafeStorageItem(globalThis, DECISION_COLLAPSED_STORAGE_KEY, next ? "1" : "0"); return next; })}>
             {decisionCollapsed() ? tr(props.locale(), "展开简报 ▴", "Expand ▴") : tr(props.locale(), "收起简报 ▾", "Compact ▾")}
           </button>

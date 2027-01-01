@@ -18,8 +18,6 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-
-
 export function HostedLoginForm(props) {
   return <PasskeyAccountSurface
     gateLocale={props.gateLocale}
@@ -66,7 +64,6 @@ function trapDialogFocus(event) {
   if (dialogFocusables.length === 0) {
     event.preventDefault();
     (globals[0] || dialogRef).focus();
-    return;
   }
   const firstDialog = dialogFocusables[0];
   const lastDialog = dialogFocusables[dialogFocusables.length - 1];
@@ -117,6 +114,7 @@ function AccountDialog() {
     if (core.state.auth.rebindNotice) return core.state.auth.rebindNotice;
     return isLegacyBootstrapAuthError(core.state.auth.error) ? "" : (core.state.auth.error || "");
   };
+  const gateAuthNoticeIsError = () => Boolean(!core.state.auth.rebindNotice && core.state.auth.error && !isLegacyBootstrapAuthError(core.state.auth.error));
   let dialogRef;
   let previousFocus = null;
   let releaseFocusGuard = () => {};
@@ -168,7 +166,9 @@ function AccountDialog() {
           />
           <HostedTestLoginOptIn core={core} locale={locale} tr={tr} />
           <Show when={gateAuthNotice()}>
-            <EmptyState>{localizeAuthNoticeText(gateAuthNotice(), locale())}</EmptyState>
+            <div role={gateAuthNoticeIsError() ? "alert" : "status"} data-testid="hosted-login-gate-notice">
+              <EmptyState>{localizeAuthNoticeText(gateAuthNotice(), locale())}</EmptyState>
+            </div>
           </Show>
         </div>
       </div>
