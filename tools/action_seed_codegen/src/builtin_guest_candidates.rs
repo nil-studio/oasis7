@@ -3,6 +3,24 @@
 // Promotion removes the candidate row in the same change as registration.
 pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "gameplay.frontier_window",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/frontier_survey_ledger.rs",
+    ),
+    (
+        "agent.veteran_doctrine",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/veteran_doctrine_and_corridor.rs",
+    ),
+    (
+        "logistics.corridor_settlement",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/veteran_doctrine_and_corridor.rs",
+    ),
+    (
         "agent.move_admission",
         "0.1.0",
         "agent_body",
@@ -877,6 +895,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "industrial_work",
         "crates/oasis7_runtime/src/world/agent_delegation_decision.rs",
+    ),
+    (
+        "agent.wake_conditions",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_agent_api/src/legacy_scheduler.rs",
+    ),
+    (
+        "industrial.regional_charter",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/regional_charter_sink.rs",
+    ),
+    (
+        "supply.regional_recognition",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/pitstop_and_regional_recognition.rs",
     ),
     (
         "industrial.recipe_inputs",

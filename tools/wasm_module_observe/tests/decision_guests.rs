@@ -348,6 +348,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/order_and_supply_recovery.rs"]
     mod order_and_supply_recovery;
     register(order_and_supply_recovery::cases());
+    #[path = "decision_guests/container_reveal_war.rs"]
+    mod container_reveal_war;
+    register(container_reveal_war::cases());
     #[path = "decision_guests/transfer_war_owner.rs"]
     mod transfer_war_owner;
     register(transfer_war_owner::cases());
@@ -628,6 +631,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/remedy_package_rings.rs"]
     mod remedy_package_rings;
     register(remedy_package_rings::cases());
+    #[path = "decision_guests/wake_charter_recognition.rs"]
+    mod wake_charter_recognition;
+    register(wake_charter_recognition::cases());
     #[path = "decision_guests/handoff_weight_wake.rs"]
     mod handoff_weight_wake;
     register(handoff_weight_wake::cases());
