@@ -70,7 +70,7 @@
 
 ## 目录结构说明
 - `doc/<module>/prd.md`：模块设计主文档（唯一 PRD 入口）。
-- `doc/<module>/design.md`：模块总体设计入口（结构、分层、主链路，ROUND-006 逐步补齐）。
+- `doc/<module>/design.md`：模块总体设计入口（结构、分层、主链路）。
 - Git、PR、实际 CI 与评审记录：代码交付与验证事实；Issue/Project 按跟踪需要使用，不是建档、修改或验证的前置。
 - `doc/<module>/prd.index.md`：模块文件级 PRD 索引（活跃专题文档可达入口）。
 - `doc/<module>/**/*.md`：专题设计、实现方案、复盘与历史说明。

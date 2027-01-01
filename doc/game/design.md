@@ -56,11 +56,11 @@
 
 ## 关键接口 / 入口
 - 需求入口：`doc/game/prd.md`
-- 执行状态：对应 GitHub Project task 与 issue evidence comments
+- 执行入口：PR、实际 CI 与评审记录（Issue/Project 按需）
 - 索引入口：`doc/game/prd.index.md`
 
 ## 设计演进计划
-- 历史建档（2026-03-09，ROUND-006）：模块级 `design.md` 入口来源；原 Task 未唯一定位，记录保留，不作为当前排期。
+- 历史建档（2026-03-09）：模块级 `design.md` 入口来源；原 Task 未唯一定位，记录保留，不作为当前排期。
 - 持续结构要求：高复杂度专题在对应 `*.design.md` 维护细化合同；不恢复旧 M2 任务。
 
 ## 设计风险

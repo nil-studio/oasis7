@@ -45,7 +45,7 @@ rg --files crates/oasis7_viewer crates/pixel_world_bridge crates/oasis7_launcher
   | rg '\.(wav|ogg|mp3|flac|aac|opus|m4a|webm)$'
 ```
 
-注：上述静态扫描仅覆盖实际列出的 Viewer、像素桥、官网及现行 `oasis7_launcher_backend` 路径（旧 `crates/oasis7_client_launcher` 已随 #7419 移除），不替代音频运行验收，也不改变配套设计中的冻结基线。
+注：上述静态扫描仅覆盖实际列出的 Viewer、像素桥、官网及现行 `oasis7_launcher_backend` 路径（旧 crates/oasis7_client_launcher 已随 #7419 移除），不替代音频运行验收，也不改变配套设计中的冻结基线。
 
 独立审阅至少追两条完整路径：当前原操作的可信结果到声音/文字，以及身份已变后旧结果到无声音/无错误归因。手算配方和静态推演的事实写在实际 PR，不建立第二份长期执行记录。
 
