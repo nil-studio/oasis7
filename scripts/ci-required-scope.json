@@ -1227,6 +1227,7 @@
     "oasis7_chain_entry",
     "oasis7_chain_execution_bridge",
     "oasis7_chain_node_lifecycle",
+    "oasis7_chain_http_host",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
     "oasis7_chain_live_services",
@@ -1362,6 +1363,7 @@
         "crates/oasis7_chain_node_lifecycle/src/host/node_lifecycle*",
         "crates/oasis7_chain_node_ops/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
+        "crates/oasis7_chain_http_host/src/host/world_initialization*",
         "scripts/tests/local-node-lifecycle.test.sh"
       ],
       "suites": [
@@ -3471,6 +3473,9 @@
     },
     "oasis7_provider_decision": {
       "ordinary_package": true
+    },
+    "oasis7_chain_http_host": {
+      "ordinary_package": true
     }
   },
   "package_groups": {
@@ -3817,6 +3822,10 @@
     ],
     "oasis7_provider_decision": [
       "oasis7_required"
+    ],
+    "oasis7_chain_http_host": [
+      "oasis7_required",
+      "formal_process"
     ]
   },
   "workspace_support_profile_paths": {
@@ -3909,6 +3918,9 @@
       "crates/oasis7_builtin_wasm_modules/gameplay_policy_admission/**",
       "crates/oasis7_builtin_wasm_modules/gameplay_proposal_admission/**",
       "crates/oasis7_builtin_wasm_modules/gameplay_vote_admission/**",
+      "crates/oasis7_builtin_wasm_modules/logistics_resource_transfer_admission/**",
+      "crates/oasis7_builtin_wasm_modules/gameplay_war_quote/**",
+      "crates/oasis7_builtin_wasm_modules/agent_owner_budget_quote/**",
       "crates/oasis7_builtin_wasm_modules/logistics_route_selection/**",
       "crates/oasis7_builtin_wasm_modules/gameplay_meta_progress/**",
       "crates/oasis7_builtin_wasm_modules/module_lifecycle_fees/**",
@@ -3991,6 +4003,9 @@
       "crates/oasis7_builtin_wasm_modules/gameplay_checkpoint_window/**",
       "crates/oasis7_builtin_wasm_modules/agent_delegation_beacon_quote/**",
       "crates/oasis7_builtin_wasm_modules/industrial_construction_obligation/**",
+      "crates/oasis7_builtin_wasm_modules/agent_service_badges/**",
+      "crates/oasis7_builtin_wasm_modules/gameplay_checkpoint_supply/**",
+      "crates/oasis7_builtin_wasm_modules/industrial_delegation_recipe_quote/**",
       "crates/oasis7_builtin_wasm_modules/industrial_recipe_inputs/**",
       "crates/oasis7_builtin_wasm_modules/logistics_beacon_trade/**",
       "crates/oasis7_builtin_wasm_modules/agent_task_admission/**",
@@ -5246,6 +5261,9 @@
         "crates/oasis7_builtin_wasm_modules/gameplay_policy_admission/**",
         "crates/oasis7_builtin_wasm_modules/gameplay_proposal_admission/**",
         "crates/oasis7_builtin_wasm_modules/gameplay_vote_admission/**",
+        "crates/oasis7_builtin_wasm_modules/logistics_resource_transfer_admission/**",
+        "crates/oasis7_builtin_wasm_modules/gameplay_war_quote/**",
+        "crates/oasis7_builtin_wasm_modules/agent_owner_budget_quote/**",
         "crates/oasis7_builtin_wasm_modules/logistics_route_selection/**",
         "crates/oasis7_builtin_wasm_modules/gameplay_meta_progress/**",
         "crates/oasis7_builtin_wasm_modules/module_lifecycle_fees/**",
@@ -5328,6 +5346,9 @@
         "crates/oasis7_builtin_wasm_modules/gameplay_checkpoint_window/**",
         "crates/oasis7_builtin_wasm_modules/agent_delegation_beacon_quote/**",
         "crates/oasis7_builtin_wasm_modules/industrial_construction_obligation/**",
+        "crates/oasis7_builtin_wasm_modules/agent_service_badges/**",
+        "crates/oasis7_builtin_wasm_modules/gameplay_checkpoint_supply/**",
+        "crates/oasis7_builtin_wasm_modules/industrial_delegation_recipe_quote/**",
         "crates/oasis7_builtin_wasm_modules/industrial_recipe_inputs/**",
         "crates/oasis7_builtin_wasm_modules/logistics_beacon_trade/**",
         "crates/oasis7_builtin_wasm_modules/agent_task_admission/**",

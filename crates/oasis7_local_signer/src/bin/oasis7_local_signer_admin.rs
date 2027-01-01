@@ -410,7 +410,12 @@ mod tests {
             "AUTHORIZATION_DENIED"
         );
         let missing_job = Path::new("/caller-jobs/caller-501/policy.json");
-        assert!(super::candidate_owner_uid(missing_job, &configured).is_err());
+        assert_eq!(
+            super::candidate_owner_uid(missing_job, &configured)
+                .expect_err("missing job subdirectory must be rejected")
+                .code,
+            "AUTHORIZATION_DENIED"
+        );
 
         let ambiguous = installation(vec![
             CallerBinding {
@@ -487,8 +492,8 @@ mod tests {
 
     #[test]
     fn cli_rejects_caller_selected_output_and_arbitrary_paths() {
-        assert!(
-            parse_command(&arguments(&[
+        for bad_args in [
+            &[
                 "key-public",
                 "--signer-id",
                 "rollback-key",
@@ -496,29 +501,28 @@ mod tests {
                 "hex",
                 "--out",
                 "/tmp/key.hex",
-            ]))
-            .is_err()
-        );
-        assert!(
-            parse_command(&arguments(&[
+            ][..],
+            &[
                 "policy-install",
                 "--candidate",
                 "relative.json",
                 "--expected-sha256",
                 &"a".repeat(64),
-            ]))
-            .is_err()
-        );
-        assert!(
-            parse_command(&arguments(&[
+            ][..],
+            &[
                 "policy-install",
                 "--candidate",
                 "/tmp/../etc/passwd",
                 "--expected-sha256",
                 &"a".repeat(64),
-            ]))
-            .is_err()
-        );
+            ][..],
+        ] {
+            let err = parse_command(&arguments(bad_args))
+                .err()
+                .expect("invalid CLI args");
+            assert_eq!(err.code, "INVALID_INPUT");
+            assert_eq!(err.exit_code, 2);
+        }
     }
 
     #[test]

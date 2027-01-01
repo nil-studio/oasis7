@@ -159,34 +159,30 @@ fn target() -> LinuxSshSystemdTargetV1 {
     }
 }
 
-fn request(step: RemoteStepV1) -> AgentRequestV1 {
+fn build_agent_request(
+    operation_id: &str,
+    step: RemoteStepV1,
+    target: &LinuxSshSystemdTargetV1,
+    world_id: &str,
+    chain_id: &str,
+    expected_generation: u64,
+    expected_config_digest: String,
+    expected_instance: Option<LocalInstance>,
+) -> AgentRequestV1 {
     use super::super::model::{Kind, ManagedTargetV1, Request};
-    let target = target();
-    let expected_instance = (step == RemoteStepV1::Stop).then(|| LocalInstance {
-        api_version: "oasis7.local-node-instance/v1".into(),
-        action_id: "native-start-3".into(),
-        generation: 3,
-        incarnation: "0123456789abcdef0123456789abcdef".into(),
-        config_digest: "b".repeat(64),
-        supervisor_pid: 44,
-        runtime_pid: Some(45),
-        started_unix_ms: 7,
-        state: "running".into(),
-        exit_code: None,
-    });
+    let (kind, step_name) = match step {
+        RemoteStepV1::Start => (Kind::Start, "start"),
+        RemoteStepV1::Stop => (Kind::Stop, "stop"),
+    };
     let original = Request {
         api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "op-loss".into(),
-        world_id: "world-a".into(),
-        chain_id: "chain-a".into(),
-        kind: if step == RemoteStepV1::Start {
-            Kind::Start
-        } else {
-            Kind::Stop
-        },
+        operation_id: operation_id.into(),
+        world_id: world_id.into(),
+        chain_id: chain_id.into(),
+        kind,
         config: target.remote_config.clone(),
-        expected_generation: 3,
-        expected_config_digest: "b".repeat(64),
+        expected_generation,
+        expected_config_digest: expected_config_digest.clone(),
         expected_instance: expected_instance.clone(),
         managed_target: Some(ManagedTargetV1::LinuxSshSystemd(target.clone())),
         migration: None,
@@ -198,20 +194,13 @@ fn request(step: RemoteStepV1) -> AgentRequestV1 {
     let mut request = AgentRequestV1 {
         api_version: "oasis7.remote-operation-agent/v1".into(),
         mode: AgentModeV1::Query,
-        operation_id: "op-loss".into(),
-        action_id: format!(
-            "op:op-loss:{}",
-            if step == RemoteStepV1::Start {
-                "start"
-            } else {
-                "stop"
-            }
-        ),
+        operation_id: operation_id.into(),
+        action_id: format!("op:{operation_id}:{step_name}"),
         request_digest: String::new(),
         operation_request_digest,
         operation_request_json,
-        world_id: "world-a".into(),
-        chain_id: "chain-a".into(),
+        world_id: world_id.into(),
+        chain_id: chain_id.into(),
         target: AgentTargetV1 {
             node_id: target.node_id.clone(),
             service_user: target.username.clone(),
@@ -220,8 +209,8 @@ fn request(step: RemoteStepV1) -> AgentRequestV1 {
             data_dir: target.remote_data_dir.clone(),
         },
         step,
-        expected_generation: 3,
-        expected_config_digest: "b".repeat(64),
+        expected_generation,
+        expected_config_digest,
         expected_instance,
     };
     request.request_digest = action_digest(ActionDigestV1 {
@@ -240,14 +229,12 @@ fn request(step: RemoteStepV1) -> AgentRequestV1 {
     request
 }
 
-fn local_stop_request(
+fn local_ssh_target(
     config: &std::path::Path,
-    instance: &LocalInstance,
-) -> (LinuxSshSystemdTargetV1, AgentRequestV1) {
-    let binding = actions::binding(config).unwrap();
+    binding: &actions::LocalBinding,
+) -> LinuxSshSystemdTargetV1 {
     let node: serde_json::Value = io::read(config).unwrap();
-    use super::super::model::{Kind, ManagedTargetV1, Request};
-    let target = LinuxSshSystemdTargetV1 {
+    LinuxSshSystemdTargetV1 {
         host: "node-a.example.net".into(),
         username: "oasis7".into(),
         port: 22,
@@ -258,59 +245,51 @@ fn local_stop_request(
         remote_config: config.to_path_buf(),
         remote_data_dir: binding.data_dir.clone(),
         timeout_ms: 10_000,
-    };
-    let original = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "op-agent-lost-reply".into(),
-        world_id: binding.world_id.clone(),
-        chain_id: binding.chain_id.clone(),
-        kind: Kind::Stop,
-        config: config.to_path_buf(),
-        expected_generation: instance.generation,
-        expected_config_digest: binding.config_digest.clone(),
-        expected_instance: Some(instance.clone()),
-        managed_target: Some(ManagedTargetV1::LinuxSshSystemd(target.clone())),
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
-    let operation_request_json = serde_json::to_string(&original).unwrap();
-    let operation_request_digest = io::digest(&original).unwrap();
-    let mut request = AgentRequestV1 {
-        api_version: "oasis7.remote-operation-agent/v1".into(),
-        mode: AgentModeV1::Query,
-        operation_id: "op-agent-lost-reply".into(),
-        action_id: "op:op-agent-lost-reply:stop".into(),
-        request_digest: String::new(),
-        operation_request_digest,
-        operation_request_json,
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        target: AgentTargetV1 {
-            node_id: node["identity"]["node_id"].as_str().unwrap().into(),
-            service_user: target.username.clone(),
-            unit: target.unit.clone(),
-            config: config.to_path_buf(),
-            data_dir: binding.data_dir.clone(),
-        },
-        step: RemoteStepV1::Stop,
-        expected_generation: instance.generation,
-        expected_config_digest: binding.config_digest.clone(),
-        expected_instance: Some(instance.clone()),
-    };
-    request.request_digest = action_digest(ActionDigestV1 {
-        operation_request_digest: &request.operation_request_digest,
-        operation_id: &request.operation_id,
-        action_id: &request.action_id,
-        world_id: &request.world_id,
-        chain_id: &request.chain_id,
-        target: &request.target,
-        step: request.step,
-        expected_generation: request.expected_generation,
-        expected_config_digest: &request.expected_config_digest,
-        expected_instance: request.expected_instance.as_ref(),
-    })
-    .unwrap();
+    }
+}
+
+fn request(step: RemoteStepV1) -> AgentRequestV1 {
+    let target = target();
+    let expected_instance = (step == RemoteStepV1::Stop).then(|| LocalInstance {
+        api_version: "oasis7.local-node-instance/v1".into(),
+        action_id: "native-start-3".into(),
+        generation: 3,
+        incarnation: "0123456789abcdef0123456789abcdef".into(),
+        config_digest: "b".repeat(64),
+        supervisor_pid: 44,
+        runtime_pid: Some(45),
+        started_unix_ms: 7,
+        state: "running".into(),
+        exit_code: None,
+    });
+    build_agent_request(
+        "op-loss",
+        step,
+        &target,
+        "world-a",
+        "chain-a",
+        3,
+        "b".repeat(64),
+        expected_instance,
+    )
+}
+
+fn local_stop_request(
+    config: &std::path::Path,
+    instance: &LocalInstance,
+) -> (LinuxSshSystemdTargetV1, AgentRequestV1) {
+    let binding = actions::binding(config).unwrap();
+    let target = local_ssh_target(config, &binding);
+    let request = build_agent_request(
+        "op-agent-lost-reply",
+        RemoteStepV1::Stop,
+        &target,
+        &binding.world_id,
+        &binding.chain_id,
+        instance.generation,
+        binding.config_digest,
+        Some(instance.clone()),
+    );
     (target, request)
 }
 
@@ -318,73 +297,18 @@ fn local_start_request(
     config: &std::path::Path,
     expected_generation: u64,
 ) -> (LinuxSshSystemdTargetV1, AgentRequestV1) {
-    use super::super::model::{Kind, ManagedTargetV1, Request};
     let binding = actions::binding(config).unwrap();
-    let node: serde_json::Value = io::read(config).unwrap();
-    let target = LinuxSshSystemdTargetV1 {
-        host: "node-a.example.net".into(),
-        username: "oasis7".into(),
-        port: 22,
-        identity_file: PathBuf::from("/unused/test-key"),
-        known_hosts_file: PathBuf::from("/unused/test-known-hosts"),
-        unit: "oasis7-node-test.service".into(),
-        node_id: node["identity"]["node_id"].as_str().unwrap().into(),
-        remote_config: config.to_path_buf(),
-        remote_data_dir: binding.data_dir.clone(),
-        timeout_ms: 10_000,
-    };
-    let original = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "op-agent-stale-start".into(),
-        world_id: binding.world_id.clone(),
-        chain_id: binding.chain_id.clone(),
-        kind: Kind::Start,
-        config: config.to_path_buf(),
+    let target = local_ssh_target(config, &binding);
+    let request = build_agent_request(
+        "op-agent-stale-start",
+        RemoteStepV1::Start,
+        &target,
+        &binding.world_id,
+        &binding.chain_id,
         expected_generation,
-        expected_config_digest: binding.config_digest.clone(),
-        expected_instance: None,
-        managed_target: Some(ManagedTargetV1::LinuxSshSystemd(target.clone())),
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
-    let operation_request_json = serde_json::to_string(&original).unwrap();
-    let operation_request_digest = io::digest(&original).unwrap();
-    let mut request = AgentRequestV1 {
-        api_version: "oasis7.remote-operation-agent/v1".into(),
-        mode: AgentModeV1::Query,
-        operation_id: original.operation_id.clone(),
-        action_id: format!("op:{}:start", original.operation_id),
-        request_digest: String::new(),
-        operation_request_digest,
-        operation_request_json,
-        world_id: original.world_id.clone(),
-        chain_id: original.chain_id.clone(),
-        target: AgentTargetV1 {
-            node_id: target.node_id.clone(),
-            service_user: target.username.clone(),
-            unit: target.unit.clone(),
-            config: target.remote_config.clone(),
-            data_dir: target.remote_data_dir.clone(),
-        },
-        step: RemoteStepV1::Start,
-        expected_generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: None,
-    };
-    request.request_digest = action_digest(ActionDigestV1 {
-        operation_request_digest: &request.operation_request_digest,
-        operation_id: &request.operation_id,
-        action_id: &request.action_id,
-        world_id: &request.world_id,
-        chain_id: &request.chain_id,
-        target: &request.target,
-        step: request.step,
-        expected_generation: request.expected_generation,
-        expected_config_digest: &request.expected_config_digest,
-        expected_instance: request.expected_instance.as_ref(),
-    })
-    .unwrap();
+        binding.config_digest,
+        None,
+    );
     (target, request)
 }
 

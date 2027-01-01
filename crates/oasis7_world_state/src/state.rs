@@ -76,6 +76,7 @@ pub(crate) use projection::RuleOverlay;
 mod starter_industrial;
 #[path = "state_defaults.rs"]
 mod state_defaults;
+mod supply_chain_progression;
 pub mod support;
 mod tick_projection;
 mod world_state_deserialize;
@@ -102,6 +103,10 @@ pub use self::starter_industrial::{
     STARTER_INDUSTRIAL_PROFILE_REVISION, STARTER_SMELTER_FACTORY_ID, STARTER_SMELTER_RECIPE_ID,
     StarterIndustrialFeasibilityResult, StarterIndustrialFeasibilityStatus,
     StarterIndustrialMilestoneV1, StarterIndustrialSettlementSummaryV1,
+};
+pub use self::supply_chain_progression::{
+    default_progression_supply_chain_material_profiles,
+    default_progression_supply_chain_recipe_profiles,
 };
 use self::support::*;
 pub use command_projection::{

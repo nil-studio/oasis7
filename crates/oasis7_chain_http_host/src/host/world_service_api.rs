@@ -24,7 +24,7 @@ mod participant_api;
 #[path = "world_service_participant_binding.rs"]
 mod participant_binding;
 #[path = "world_service_private_goal.rs"]
-pub(super) mod private_goal;
+pub mod private_goal;
 
 #[cfg(test)]
 std::thread_local! {
@@ -234,8 +234,8 @@ const PUBLIC_SERVICE_UNAVAILABLE: &str = "service request cannot be served";
     clippy::too_many_arguments,
     reason = "Existing status dispatcher carries explicit authority and storage roots."
 )]
-#[cfg(test)]
-pub(super) fn maybe_handle(
+#[cfg(any(test, feature = "test_tier_required"))]
+pub fn maybe_handle(
     stream: &mut TcpStream,
     bytes: &[u8],
     runtime: &Arc<Mutex<NodeRuntime>>,
@@ -433,6 +433,17 @@ fn maybe_handle_configured(
             400,
             json!({"error": "unsupported_request_field", "reason": reason}),
         ),
+        Err(reason)
+            if matches!(
+                reason.as_str(),
+                "participant current owner mismatch" | "participant owner read scope mismatch"
+            ) =>
+        {
+            (
+                403,
+                json!({"error": "participant_owner_mismatch", "reason": PUBLIC_SERVICE_UNAVAILABLE}),
+            )
+        }
         Err(_) => (
             503,
             json!({"error": "world_service_unavailable", "reason": PUBLIC_SERVICE_UNAVAILABLE}),
@@ -470,7 +481,7 @@ mod strict_parser_tests {
     #[cfg(unix)]
     #[test]
     fn strict_parsers_keep_error_policy_and_ignored_fields_local_to_each_request() {
-        use crate::formal_live_service::parse_strict;
+        use oasis7_task_read_api::wire::parse_strict;
 
         let unknown = br#"[{"extension":null,"unrecognized":true}]"#;
         assert_eq!(

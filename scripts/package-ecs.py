@@ -43,6 +43,7 @@ ECS_ORCHESTRATION_OPT2_PACKAGES = (
     "oasis7_chain_entry",
     "oasis7_chain_execution_bridge",
     "oasis7_chain_node_lifecycle",
+        "oasis7_chain_http_host",
     "oasis7_chain_node_ops",
     "oasis7_chain_runtime",
     "oasis7_client_api",

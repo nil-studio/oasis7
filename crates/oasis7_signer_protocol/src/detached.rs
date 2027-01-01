@@ -131,14 +131,15 @@ mod tests {
         assert!(
             verify_file_signature(&c, b"file", &signing.verifying_key().to_bytes(), &sig).is_ok()
         );
-        assert!(
-            verify_file_signature(&c, b"changed", &signing.verifying_key().to_bytes(), &sig)
-                .is_err()
-        );
+        assert!(matches!(
+            verify_file_signature(&c, b"changed", &signing.verifying_key().to_bytes(), &sig),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
         let wrong = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
-        assert!(
-            verify_file_signature(&c, b"file", &wrong.verifying_key().to_bytes(), &sig).is_err()
-        );
+        assert!(matches!(
+            verify_file_signature(&c, b"file", &wrong.verifying_key().to_bytes(), &sig),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
     }
     #[test]
     fn canonical_file_payload_binds_digest_size_and_complete_context() {
@@ -153,7 +154,10 @@ mod tests {
         );
         let mut changed = context.clone();
         changed.task_uid = "other-task".into();
-        assert!(validate_signing_payload(&payload, &changed).is_err());
+        assert!(matches!(
+            validate_signing_payload(&payload, &changed),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
         assert_ne!(payload, signing_payload(&context, b"world").unwrap());
         assert_ne!(
             payload,
@@ -164,20 +168,32 @@ mod tests {
     fn reject_noncanonical_unknown_purpose_and_cross_protocol_payloads() {
         let context = context();
         let payload = signing_payload(&context, b"").unwrap();
-        assert!(
-            crate::rollback::validate_canonical_payload(&payload, &context.protocol_context)
-                .is_err()
-        );
-        assert!(validate_signing_payload(b"raw data", &context).is_err());
+        assert!(matches!(
+            crate::rollback::validate_canonical_payload(&payload, &context.protocol_context),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
+        assert!(matches!(
+            validate_signing_payload(b"raw data", &context),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
         let mut envelope = validate_signing_payload(&payload, &context).unwrap();
         envelope.purpose = "rollback_strict_audit_v1".into();
         let mut wrong = DOMAIN.to_vec();
         wrong.extend(serde_json::to_vec(&envelope).unwrap());
-        assert!(validate_signing_payload(&wrong, &context).is_err());
+        assert!(matches!(
+            validate_signing_payload(&wrong, &context),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
         let mut spaced = payload;
         spaced.push(b' ');
-        assert!(validate_signing_payload(&spaced, &context).is_err());
-        assert!(signing_payload_from_digest(&context, &"AA".repeat(32), 1).is_err());
+        assert!(matches!(
+            validate_signing_payload(&spaced, &context),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
+        assert!(matches!(
+            signing_payload_from_digest(&context, &"AA".repeat(32), 1),
+            Err(SignerError::InvalidInput(_))
+        ));
     }
 
     #[test]

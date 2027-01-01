@@ -432,10 +432,7 @@ pub(super) fn resume(
     id: &str,
     expected_revision: u64,
 ) -> Result<Record, String> {
-    let mut record = store.get(id)?;
-    if record.revision != expected_revision {
-        return Err("operation CAS revision changed".into());
-    }
+    let mut record = store.get_at_revision(id, expected_revision)?;
     if record.terminal() {
         return Ok(record);
     }
@@ -635,10 +632,7 @@ pub(super) fn cancel(
     id: &str,
     expected_revision: u64,
 ) -> Result<Record, String> {
-    let mut record = store.get(id)?;
-    if record.revision != expected_revision {
-        return Err("operation CAS revision changed".into());
-    }
+    let mut record = store.get_at_revision(id, expected_revision)?;
     if record.terminal() {
         return Ok(record);
     }

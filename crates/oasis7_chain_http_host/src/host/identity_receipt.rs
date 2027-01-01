@@ -38,8 +38,8 @@ pub(super) fn dispatch_with_reads<'a>(
         CommandKind::IdentityReceipt => Some(run(args)),
         CommandKind::ValidatorMembership => Some(super::membership_cli::run(args)),
         CommandKind::NodeLifecycle => Some(super::node_lifecycle::run(args)),
-        CommandKind::Operation => Some(super::node_operations::run_with_reads(args, reads)),
-        CommandKind::DurableSetControl => Some(super::formal_durable_set_cli::run(args)),
+        CommandKind::Operation => Some(crate::formal_host_hooks::run_node_operations(args, reads)),
+        CommandKind::DurableSetControl => Some(crate::formal_host_hooks::run_durable_set_cli(args)),
         CommandKind::BftHeader => {
             #[cfg(unix)]
             {

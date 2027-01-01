@@ -195,6 +195,7 @@ const serverCodes = new Set([
   "service_auth_failed",
   "state_changed",
   "operation_pending",
+  "participant_owner_mismatch",
   "identity_store_unavailable",
   "not_found",
   "method_not_allowed",

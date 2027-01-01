@@ -278,6 +278,7 @@ pub mod builtin_factory_catalog {
 pub mod builtin_recipe_catalog {
     pub use oasis7_agent_api::world_quote::{
         builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+        supply_chain_progression_recipe_plan,
     };
 }
 #[cfg(not(target_arch = "wasm32"))]

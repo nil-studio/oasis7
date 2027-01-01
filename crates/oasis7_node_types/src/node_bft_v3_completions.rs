@@ -90,7 +90,11 @@ mod tests {
         let bytes = AtomicUsize::new(3);
         let pointer = cache.lock().unwrap()[0].actions[0].payload_cbor.as_ptr();
         let output = (Mutex::new(Vec::new()), Condvar::new());
-        assert!(publish(&cache, &pending, &bytes, &output, 4, 2).is_err());
+        assert!(matches!(
+            publish(&cache, &pending, &bytes, &output, 4, 2),
+            Err(NodeError::Consensus { ref reason })
+                if reason.contains("exceeds notification retention capacity")
+        ));
         assert_eq!(*cache.lock().unwrap(), vec![original.clone()]);
         assert_eq!(
             cache.lock().unwrap()[0].actions[0].payload_cbor.as_ptr(),
@@ -157,7 +161,11 @@ mod tests {
         })
         .join();
         let output = (Mutex::new(Vec::new()), Condvar::new());
-        assert!(publish(&cache, &pending, &AtomicUsize::new(3), &output, 4, 100).is_err());
+        assert!(matches!(
+            publish(&cache, &pending, &AtomicUsize::new(3), &output, 4, 100),
+            Err(NodeError::Consensus { ref reason })
+                if reason.contains("pending queue poisoned")
+        ));
         assert_eq!(*cache.lock().unwrap(), vec![original]);
         assert!(output.0.lock().unwrap().is_empty());
     }

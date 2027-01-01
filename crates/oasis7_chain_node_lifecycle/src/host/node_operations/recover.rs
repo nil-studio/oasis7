@@ -123,31 +123,15 @@ pub(super) fn reconstruct(request: Request) -> Result<Record, String> {
             return Err("ORIGINAL_OUTCOME_UNKNOWN: no immutable migration intent proves an admitted copy; recover will not start one".into());
         };
         let migration_action_id = format!("op:{}:migration", request.operation_id);
-        let mut record = Record {
+        let mut record = recovered_record_skeleton(
             request,
-            request_digest: digest,
-            revision: 1,
-            state: "succeeded".into(),
-            stage: "data_directory_migrated_source_preserved".into(),
-            dispatched: true,
-            cancel_requested: false,
-            recovered: true,
-            blocker: None,
-            results: vec![],
-            remote_results: vec![],
-            action_attempts: vec![migration_action_id],
-            migration_receipt: Some(receipt),
-            // Recovery has no durable admission record from which to recover
-            // the original capacity preview. The receipt proves completion;
-            // a new preview would misrepresent the already-published target.
-            migration_capacity_plan: None,
-            protected_handoff_plan: None,
-            formal_handoff: None,
-            healthy_durable_set_plan: None,
-            healthy_durable_set_progress: None,
-            operation_result: None,
-            package_upgrade_progress: None,
-        };
+            digest,
+            "succeeded",
+            "data_directory_migrated_source_preserved",
+            None,
+        );
+        record.action_attempts = vec![migration_action_id];
+        record.migration_receipt = Some(receipt);
         record.operation_result = Some(super::result::OperationResultV1::collect(&record)?);
         return Ok(record);
     }
@@ -217,30 +201,14 @@ pub(super) fn reconstruct(request: Request) -> Result<Record, String> {
                 .into(),
         );
     }
-    let mut record = Record {
+    let mut record = recovered_record_skeleton(
         request,
-        request_digest: digest,
-        revision: 1,
-        state: "reconciling".into(),
-        stage: "query_only_recovery".into(),
-        dispatched: true,
-        cancel_requested: false,
-        recovered: true,
-        blocker: Some(
-            "ORIGINAL_OUTCOME_UNKNOWN: original native outcome remains unresolved".into(),
-        ),
-        results,
-        remote_results: vec![],
-        action_attempts: vec![],
-        migration_receipt: None,
-        migration_capacity_plan: None,
-        protected_handoff_plan: None,
-        formal_handoff: None,
-        healthy_durable_set_plan: None,
-        healthy_durable_set_progress: None,
-        operation_result: None,
-        package_upgrade_progress: None,
-    };
+        digest,
+        "reconciling",
+        "query_only_recovery",
+        Some("ORIGINAL_OUTCOME_UNKNOWN: original native outcome remains unresolved"),
+    );
+    record.results = results;
     if admission_without_receipt {
         record.blocker=Some("ORIGINAL_OUTCOME_UNKNOWN: original admission/request binding has no native receipt; recovery does not resend".into());
         return Ok(record);
@@ -295,15 +263,14 @@ fn reconstruct_package_upgrade(request: Request, digest: String) -> Result<Recor
         &digest,
     )?
     .ok_or("ORIGINAL_OUTCOME_UNKNOWN: no durable package stage transaction binds this OperationRecord; recovery will not create one")?;
-    let progress = super::super::node_lifecycle::package::PackageUpgradeProgressV1 {
-        api_version: "oasis7.local-package-upgrade-progress/v1".into(),
-        profile: package.profile.clone(),
-        operation_id: request.operation_id.clone(),
-        operation_request_digest: digest.clone(),
-        stage_receipt: Some(stage),
-        promotion_receipt: promotion,
-        rollback_receipt: rollback,
-    };
+    let progress = super::super::node_lifecycle::package::build_progress(
+        &package,
+        &request.operation_id,
+        &digest,
+        stage,
+        promotion,
+        rollback,
+    );
     super::super::node_lifecycle::package::validate_progress(
         &progress,
         &package,
@@ -330,31 +297,15 @@ fn reconstruct_package_upgrade(request: Request, digest: String) -> Result<Recor
             "ORIGINAL_OUTCOME_UNKNOWN: package recovery node/config identity is outside the exact staged, promoted, or rolled-back transaction states".into(),
         );
     }
-    let mut record = Record {
+    let mut record = recovered_record_skeleton(
         request,
-        request_digest: digest,
-        revision: 1,
-        state: "reconciling".into(),
-        stage: "package_transaction_recovered".into(),
-        dispatched: true,
-        cancel_requested: false,
-        recovered: true,
-        blocker: Some(
-            "ORIGINAL_OUTCOME_UNKNOWN: recovered package transaction is query-only until resumed"
-                .into(),
-        ),
-        results: vec![],
-        remote_results: vec![],
-        action_attempts: vec![format!("op:{}:stage", progress.operation_id)],
-        migration_receipt: None,
-        migration_capacity_plan: None,
-        protected_handoff_plan: None,
-        formal_handoff: None,
-        healthy_durable_set_plan: None,
-        healthy_durable_set_progress: None,
-        operation_result: None,
-        package_upgrade_progress: Some(progress.clone()),
-    };
+        digest,
+        "reconciling",
+        "package_transaction_recovered",
+        Some("ORIGINAL_OUTCOME_UNKNOWN: recovered package transaction is query-only until resumed"),
+    );
+    record.action_attempts = vec![format!("op:{}:stage", progress.operation_id)];
+    record.package_upgrade_progress = Some(progress.clone());
     if let Some(stop) = actions::query(&binding.data_dir, &record.action_id("stop"))? {
         verify_result(&record.request, "stop", &stop)?;
         record.action_attempts.push(record.action_id("stop"));
@@ -508,28 +459,15 @@ fn reconstruct_remote(request: Request, digest: String) -> Result<Record, String
         ],
         _ => return Err("unsupported remote operation cannot be reconstructed".into()),
     };
-    let mut record = Record {
+    let mut record = recovered_record_skeleton(
         request,
-        request_digest: digest,
-        revision: 1,
-        state: "reconciling".into(),
-        stage: "query_only_remote_recovery".into(),
-        dispatched: true,
-        cancel_requested: false,
-        recovered: true,
-        blocker: Some("ORIGINAL_OUTCOME_UNKNOWN: remote native outcomes are being queried; no action will be reissued".into()),
-        results: vec![],
-        remote_results: vec![],
-        action_attempts: vec![],
-        migration_receipt: None,
-        migration_capacity_plan: None,
-        protected_handoff_plan: None,
-        formal_handoff: None,
-            healthy_durable_set_plan: None,
-            healthy_durable_set_progress: None,
-        operation_result: None,
-        package_upgrade_progress: None,
-    };
+        digest,
+        "reconciling",
+        "query_only_remote_recovery",
+        Some(
+            "ORIGINAL_OUTCOME_UNKNOWN: remote native outcomes are being queried; no action will be reissued",
+        ),
+    );
     for step in steps {
         if let Some(receipt) = super::provider::query_record(&record, step)? {
             record.action_attempts.push(receipt.action_id.clone());
@@ -540,4 +478,35 @@ fn reconstruct_remote(request: Request, digest: String) -> Result<Record, String
         return Err("ORIGINAL_OUTCOME_UNKNOWN: no remote action receipt proves this immutable request was admitted; recover will not create an operation".into());
     }
     Ok(record)
+}
+
+fn recovered_record_skeleton(
+    request: Request,
+    request_digest: String,
+    state: &str,
+    stage: &str,
+    blocker: Option<&str>,
+) -> Record {
+    Record {
+        request,
+        request_digest,
+        revision: 1,
+        state: state.into(),
+        stage: stage.into(),
+        dispatched: true,
+        cancel_requested: false,
+        recovered: true,
+        blocker: blocker.map(Into::into),
+        results: vec![],
+        remote_results: vec![],
+        action_attempts: vec![],
+        migration_receipt: None,
+        migration_capacity_plan: None,
+        protected_handoff_plan: None,
+        formal_handoff: None,
+        healthy_durable_set_plan: None,
+        healthy_durable_set_progress: None,
+        operation_result: None,
+        package_upgrade_progress: None,
+    }
 }

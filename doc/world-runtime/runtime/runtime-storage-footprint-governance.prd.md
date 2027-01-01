@@ -220,7 +220,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 - Integration Points:
   - `crates/oasis7_runtime_host/src/session_worker/application.rs`
   - `crates/oasis7_chain_execution_bridge/src/host/execution_bridge/mod.rs`
-  - `crates/oasis7_chain_runtime/src/host.rs`
+  - `crates/oasis7_chain_http_host/src/host.rs`
   - `crates/oasis7_runtime/src/world/persistence.rs`
   - `crates/oasis7_world_state/src/snapshot.rs`
   - `crates/oasis7_node_replication/src/replication.rs`

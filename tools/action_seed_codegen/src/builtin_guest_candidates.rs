@@ -273,6 +273,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/gameplay_vote_admission.rs",
     ),
     (
+        "logistics.resource_transfer_admission",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime/src/domains/industrial/resource_transfer_admission.rs",
+    ),
+    (
+        "gameplay.war_quote",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_runtime/src/domains/institutions/war_declaration_quote.rs",
+    ),
+    (
+        "agent.owner_budget_quote",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_agent_api/src/owner_budget_quote.rs",
+    ),
+    (
         "logistics.route_selection",
         "0.1.0",
         "logistics",
@@ -823,6 +841,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "industrial_work",
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/factory_build_admission.rs",
+    ),
+    (
+        "agent.service_badges",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_world_state/src/agent_service_record.rs",
+    ),
+    (
+        "gameplay.checkpoint_supply",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict/checkpoint_pool.rs",
+    ),
+    (
+        "industrial.delegation_recipe_quote",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/agent_delegation_decision.rs",
     ),
     (
         "industrial.recipe_inputs",

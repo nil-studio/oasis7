@@ -1,11 +1,11 @@
 //! Bounded HTTP safety admission re-exports and host test server assembly.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 use std::collections::BTreeMap;
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 use std::net::TcpListener;
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 use std::sync::{Arc, Mutex};
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 use std::time::Duration;
 
 pub(super) use oasis7_chain_live_services::http_json::{
@@ -21,13 +21,38 @@ pub(crate) fn start_test_server(
     runtime: Arc<Mutex<oasis7_node::NodeRuntime>>,
     signer: super::feedback_submit_api::FeedbackSubmitSigner,
 ) -> Result<super::status_server_support::ChainStatusServer, String> {
+    start_test_server_with_decoder(
+        root,
+        endpoint,
+        runtime,
+        signer,
+        crate::task_read_adapter::DECODERS.ordinary,
+    )
+}
+
+#[cfg(any(test, feature = "test_tier_required"))]
+pub fn start_test_server_with_decoder(
+    root: &std::path::Path,
+    endpoint: &str,
+    runtime: Arc<Mutex<oasis7_node::NodeRuntime>>,
+    signer: super::feedback_submit_api::FeedbackSubmitSigner,
+    ordinary_decoder: crate::task_read::OrdinaryDecoder,
+) -> Result<super::status_server_support::ChainStatusServer, String> {
     let address: std::net::SocketAddr = endpoint
         .strip_prefix("http://")
         .unwrap_or(endpoint)
         .parse()
         .map_err(|error| format!("test status endpoint: {error}"))?;
     let host = address.ip().to_string();
-    start_test_server_with_binding(root, host.as_str(), address.port(), None, runtime, signer)
+    start_test_server_with_binding(
+        root,
+        host.as_str(),
+        address.port(),
+        None,
+        runtime,
+        signer,
+        ordinary_decoder,
+    )
 }
 
 #[cfg(test)]
@@ -48,10 +73,11 @@ pub(crate) fn start_test_server_with_listener(
         Some(listener),
         runtime,
         signer,
+        crate::task_read_adapter::DECODERS.ordinary,
     )
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tier_required"))]
 fn start_test_server_with_binding(
     root: &std::path::Path,
     host: &str,
@@ -59,6 +85,7 @@ fn start_test_server_with_binding(
     prebound_listener: Option<TcpListener>,
     runtime: Arc<Mutex<oasis7_node::NodeRuntime>>,
     signer: super::feedback_submit_api::FeedbackSubmitSigner,
+    ordinary_decoder: crate::task_read::OrdinaryDecoder,
 ) -> Result<super::status_server_support::ChainStatusServer, String> {
     let options = super::CliOptions::default();
     let reward_config = super::reward_runtime_worker::RewardRuntimeWorkerConfig {
@@ -104,6 +131,6 @@ fn start_test_server_with_binding(
         storage_metrics,
         signer,
         None,
-        crate::task_read_adapter::DECODERS.ordinary,
+        ordinary_decoder,
     )
 }

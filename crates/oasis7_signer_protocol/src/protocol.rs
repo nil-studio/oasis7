@@ -448,13 +448,22 @@ mod tests {
             let mut ctx = sample_context();
             ctx.deployment_id = bad.to_owned();
             assert!(
-                validate_context(&ctx).is_err(),
+                matches!(
+                    validate_context(&ctx),
+                    Err(ProtocolError::Invalid(_) | ProtocolError::InvalidOwned(_))
+                ),
                 "accepted deployment_id {bad:?}"
             );
 
             let mut ctx2 = sample_context();
             ctx2.protocol_context.nonce = bad.to_owned();
-            assert!(validate_context(&ctx2).is_err(), "accepted nonce {bad:?}");
+            assert!(
+                matches!(
+                    validate_context(&ctx2),
+                    Err(ProtocolError::Invalid(_) | ProtocolError::InvalidOwned(_))
+                ),
+                "accepted nonce {bad:?}"
+            );
         }
     }
 }

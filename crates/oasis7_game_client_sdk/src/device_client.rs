@@ -927,6 +927,7 @@ fn capability_response(
         "factory_catalog":catalog["factory_catalog"],
         "builtin_recipes":catalog["builtin_recipes"],
         "progression_mining_recipes":catalog["progression_mining_recipes"],
+        "progression_supply_chain_recipes":catalog["progression_supply_chain_recipes"],
         "quotable_recipes":catalog["quotable_recipes"],
         "wait_bounds":catalog["wait_bounds"],
         "module_capability_catalog":agent_context.as_ref().map(|context| &context.capability_catalog),
@@ -963,20 +964,14 @@ mod tests;
 
 #[path = "device_client_outcome.rs"]
 mod outcomes;
-
 #[path = "device_client_poll.rs"]
 mod polling;
-
 use polling::failure_tag;
-
-#[path = "device_client_quote_retry.rs"]
-mod quote_retry;
-
-#[path = "device_client_prepare_retry.rs"]
-mod prepare_retry;
-
 #[path = "device_client_context_read_retry.rs"]
 mod context_read_retry;
-
+#[path = "device_client_prepare_retry.rs"]
+mod prepare_retry;
+#[path = "device_client_quote_retry.rs"]
+mod quote_retry;
 #[path = "device_client_stale_rejection.rs"]
 mod stale_rejection;

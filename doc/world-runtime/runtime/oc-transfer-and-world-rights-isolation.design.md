@@ -34,7 +34,7 @@
 
 | 现有来源 | 可直接接受的事实 | 仍需目标接线的部分 |
 | --- | --- | --- |
-| [transfer submit](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api.rs) 的 preflight 与 tracker | 已检查原 expiry、asset、余额与 nonce；tracker 的 `confirmed` 来自 committed batch | 单独 `confirmed` 不说明执行是否产生原 World 转账效果，更不说明其他资格 |
+| [transfer submit](../../../crates/oasis7_chain_http_host/src/host/transfer_submit_api.rs) 的 preflight 与 tracker | 已检查原 expiry、asset、余额与 nonce；tracker 的 `confirmed` 来自 committed batch | 单独 `confirmed` 不说明执行是否产生原 World 转账效果，更不说明其他资格 |
 | [转账 action](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs) 与 [货币准备/安装](../../../crates/oasis7_world_state/src/world/main_token_monetary_publication.rs) | `TransferMainToken` 准备实际 liquid 余额和原 sender nonce；余额不足、溢出、nonce replay 拒绝 | 当前独立转账机制不代签 §5 所有消费者和跨入口恢复 |
 | [理想交易 Phase 1](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata) | 签名绑定链/网络、资产、expiry 和 metadata；`client_request_id` 不是 consensus 去重键 | 原 Phase 2 payer/sponsor/真实收费仍需其独立合法模型与实现 |
 | §5 的各专业合同、[GR-011 读面][r3] | 资格、工业、合同、保供等已有各自规则和方法 | 各真实入口须接收本文的双向隔离、实际原结果与组合方法；静态设计不是接线或 full 验收 |

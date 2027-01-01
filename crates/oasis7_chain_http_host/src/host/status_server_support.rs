@@ -5,7 +5,7 @@ use tracing::Level;
 const MAX_STATUS_HTTP_REQUEST_BYTES: usize = 65_536;
 
 #[derive(Debug)]
-pub(super) struct ChainStatusServer {
+pub struct ChainStatusServer {
     stop_tx: Sender<()>,
     error_rx: Receiver<String>,
     join_handle: Option<thread::JoinHandle<()>>,
@@ -948,14 +948,14 @@ pub(super) fn poll_chain_status_server_error(
     }
 }
 
-pub(super) fn stop_chain_status_server(server: &mut ChainStatusServer) {
+pub fn stop_chain_status_server(server: &mut ChainStatusServer) {
     let _ = server.stop_tx.send(());
     if let Some(handle) = server.join_handle.take() {
         let _ = handle.join();
     }
 }
 
-pub(super) use oasis7_chain_live_services::http_json::write_json_response;
+pub use oasis7_chain_live_services::http_json::write_json_response;
 
 /// The explicit engineering branch admits only existing signed WorldService
 /// routes on loopback; checkpoint, CAS, observer and legacy submit routes have

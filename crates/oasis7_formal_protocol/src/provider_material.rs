@@ -178,9 +178,15 @@ mod tests {
         };
         assert!(owner.validate().is_ok());
         owner.world_id = " ".to_owned();
-        assert!(owner.validate().is_err());
+        assert_eq!(
+            owner.validate(),
+            Err("provider pending owner world id is empty or too long")
+        );
         owner.world_id = "x".repeat(257);
-        assert!(owner.validate().is_err());
+        assert_eq!(
+            owner.validate(),
+            Err("provider pending owner world id is empty or too long")
+        );
     }
 
     #[test]

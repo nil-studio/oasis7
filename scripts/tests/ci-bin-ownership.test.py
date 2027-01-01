@@ -215,7 +215,7 @@ class Ownership(unittest.TestCase):
             for rust in (ROOT / 'crates' / package / 'src').rglob('*.rs'):
                 self.assertNotIn('oasis7::observability::', rust.read_text(), str(rust))
         for package, relative, function in (
-            ('oasis7_chain_runtime', 'host.rs', 'resolve_trace_session_id'),
+            ('oasis7_chain_http_host', 'host.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_execution_bridge', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
             ('oasis7_runtime_host', 'session_worker/application.rs', 'resolve_trace_session_id'),
             ('oasis7_runtime_host', 'web_session.rs', 'emit_stderr_or_event'),
@@ -625,6 +625,7 @@ class Ownership(unittest.TestCase):
         self.assertIn('pub mod kernel_host;', (owner / 'mod.rs').read_text())
         self.assertIn('pub mod persist;', (owner / 'mod.rs').read_text())
         cr_root = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        hh_root = ROOT / 'crates/oasis7_chain_http_host/src/host'
         eb_root = ROOT / 'crates/oasis7_chain_execution_bridge/src/host'
         paths = (
             (eb_root, 'execution_bridge/driver.rs'),
@@ -633,7 +634,7 @@ class Ownership(unittest.TestCase):
             (eb_root, 'execution_bridge/driver_startup_recovery.rs'),
             (eb_root, 'execution_bridge/tests/simulator_driver.rs'),
             (eb_root, 'execution_bridge/tests/driver.rs'),
-            (cr_root, 'status_payload_world_resource.rs'),
+            (hh_root, 'status_payload_world_resource.rs'),
             (cr_root, 'execution_bridge/tests/qa_conformance/viewer_process.rs'),
         )
         for base_dir, path in paths:
@@ -699,7 +700,7 @@ class Ownership(unittest.TestCase):
         three-argument Service interface. Both real Chain consumers must use
         *one identical* adapter owner with matching executable evidence.
         """
-        cr_root = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        cr_root = ROOT / 'crates/oasis7_chain_http_host/src/host'
         eb_root = ROOT / 'crates/oasis7_chain_execution_bridge/src/host'
         legacy_import = 'use oasis7::world_service::gameplay;'
         native_import = 'use oasis7_runtime_world_host::gameplay_service as gameplay;'
@@ -779,7 +780,7 @@ class Ownership(unittest.TestCase):
 
     def test_chain_client_native_service_runtime_owner_contracts(self):
         """Keep the real Gameplay/Starter/Chat consumer paths on their canonical owners."""
-        chain = ROOT / 'crates/oasis7_chain_runtime/src/host'
+        chain = ROOT / 'crates/oasis7_chain_http_host/src/host'
         client = ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client'
         for full_p in (ROOT / 'crates/oasis7_chain_live_services/src/host/gameplay_submit_api.rs', chain / 'execution_bridge/tests/world_service.rs'):
             relative = str(full_p.relative_to(ROOT))

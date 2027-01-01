@@ -173,7 +173,10 @@ mod tests {
     fn rollback_validator_rejects_context_mismatch_and_unsigned_audit_flags() {
         let (payload, mut context) = fixture();
         context.nonce = "nonce-other".to_owned();
-        assert!(validate_canonical_payload(&payload, &context).is_err());
+        assert!(matches!(
+            validate_canonical_payload(&payload, &context),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
 
         let (payload, context) = fixture();
         let unsigned_bytes = payload
@@ -184,7 +187,10 @@ mod tests {
         unsigned.strict_registry_audit_passed = false;
         let mut changed = SIGNING_DOMAIN.to_vec();
         changed.extend(serde_json::to_vec(&unsigned).expect("serialize changed payload"));
-        assert!(validate_canonical_payload(&changed, &context).is_err());
+        assert!(matches!(
+            validate_canonical_payload(&changed, &context),
+            Err(SignerError::CryptoOrBindingInvalid)
+        ));
     }
 
     #[test]
