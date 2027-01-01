@@ -58,7 +58,7 @@ game 拥有首产物与持续能力边界；runtime 拥有效果、授权与幂�
 - `doc/engineering/doc-governance/doc-structure-standard.prd.md`
 - 各模块入口：`doc/<module>/README.md`、`doc/<module>/prd.md`、`doc/<module>/design.md`
 
-## 5. ROUND-006 入口职责
+## 5. 入口职责
 本节保留历史入口分工；现行文档治理仍由对应专业规范承接，不恢复 ROUND 台账或强制 Issue。
 - ROUND 审计历史由 Git history 和 PR、实际 CI 与评审记录（Issue 按需） 追溯；`core` 不维护可变任务台账。
 - 文档结构治理的裁定依据来自 `doc/engineering/doc-governance/doc-structure-standard.prd.md`。
@@ -77,8 +77,8 @@ game 拥有首产物与持续能力边界；runtime 拥有效果、授权与幂�
 - 索引入口：`doc/core/prd.index.md`
 
 ## 设计演进计划
-以下保留 ROUND-006 的历史规划来源，不表示当前排期或已完成验收；当前任务与结果以实际 PR、CI 和评审记录为准，Issue/Project 按需使用。
-- 历史 M1 (2026-03-09): 在 ROUND-006 中补齐模块级 `design.md` 标准入口。
+以下保留 2026-03-09 历史建档来源，不表示当前排期或已完成验收；当前任务与结果以实际 PR、CI 和评审记录为准，Issue/Project 按需使用。
+- 历史 M1 (2026-03-09): 补齐模块级 `design.md` 标准入口。
 - 历史 M2（原规划，完成情况未在此核实）: 按专题继续补齐高复杂度主题的 `*.design.md`。
 
 ## 设计风险

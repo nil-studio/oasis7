@@ -4,7 +4,7 @@
 ## 说明
 - 模块目录已从旧名称 `nonviewer` 重命名为 `headless-runtime`。
 - 已完成的历史 `nonviewer-*` hardening 三件套不再保留为活跃文档；稳定鉴权、长稳与归档边界已收敛到本模块 `prd.md` / `design.md`（任务与执行证据见 PR、实际 CI 与评审记录；Issue 按需），历史实施可从 Git history 与这些执行记录追溯。
-- 不再保留 `doc/headless-runtime/archive/` 归档目录。
+- 不再保留旧 archive/ 归档目录。
 - 长稳内存、CAS 冷归档与 replay/GC 的 runtime 实现合同另见 `doc/world-runtime/runtime/runtime-storage-footprint-governance.prd.md`；旧专题仅通过固定提交 `25fbcd7cf590c5e1b1248119d407cc7c34e8e634`、PR 与实际验证记录追溯，不恢复旧 split-crate authority。
 
 ## 入口
