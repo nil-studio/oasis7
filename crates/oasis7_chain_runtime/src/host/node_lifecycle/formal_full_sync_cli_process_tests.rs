@@ -273,13 +273,15 @@ fn run_cli_join_with_sources(
         cut(&anchor)
     };
     let first = cli.wait_ready(&expected)?;
-    super::super::super::profile_report_tests::assert_report(&root.0, &first, "ready")?;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    super::super::super::profile_report_tests::assert_report(&repo, &root.0, &first, "ready")?;
     if let Some(proxy) = sampling_proxy.as_ref() {
         let pause = proxy.pause_next_request()?;
         pause.wait_entered()?;
         let during = cli.status()?;
         require_original_inflight(&during, &first)?;
         let collected = super::super::super::profile_report_tests::assert_local_collection(
+            &repo,
             &root.0,
             &cli.binary,
             &cli.data,
@@ -298,6 +300,7 @@ fn run_cli_join_with_sources(
         }
         let recovered = cli.wait_ready(&expected)?;
         let live_ready = super::super::super::profile_report_tests::assert_local_collection(
+            &repo,
             &root.0,
             &cli.binary,
             &cli.data,
@@ -311,6 +314,7 @@ fn run_cli_join_with_sources(
         }
     } else {
         super::super::super::profile_report_tests::assert_local_collection(
+            &repo,
             &root.0,
             &cli.binary,
             &cli.data,
@@ -394,9 +398,10 @@ fn run_cli_join_with_sources(
                 && exact_old_epoch_grant_denied(&status)
             {
                 super::super::super::profile_report_tests::assert_report(
-                    &root.0, &status, "blocked",
+                    &repo, &root.0, &status, "blocked",
                 )?;
                 super::super::super::profile_report_tests::assert_local_collection(
+                    &repo,
                     &root.0,
                     &cli.binary,
                     &cli.data,
@@ -451,8 +456,9 @@ fn run_cli_join_with_sources(
     }
     cli.start()?;
     let reopened = cli.wait_ready(&expected)?;
-    super::super::super::profile_report_tests::assert_report(&root.0, &reopened, "ready")?;
+    super::super::super::profile_report_tests::assert_report(&repo, &root.0, &reopened, "ready")?;
     super::super::super::profile_report_tests::assert_local_collection(
+        &repo,
         &root.0,
         &cli.binary,
         &cli.data,
@@ -469,8 +475,9 @@ fn run_cli_join_with_sources(
         return Err("CLI restart replaced external C0".into());
     }
     let stopped = cli.status()?;
-    super::super::super::profile_report_tests::assert_report(&root.0, &stopped, "blocked")?;
+    super::super::super::profile_report_tests::assert_report(&repo, &root.0, &stopped, "blocked")?;
     super::super::super::profile_report_tests::assert_local_collection(
+        &repo,
         &root.0,
         &cli.binary,
         &cli.data,

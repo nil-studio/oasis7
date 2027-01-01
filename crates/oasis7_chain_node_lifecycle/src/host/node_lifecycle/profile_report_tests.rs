@@ -2,7 +2,14 @@
 use serde_json::Value;
 use std::{path::Path, process::Command};
 
-pub fn assert_report(root: &Path, status: &Value, expected: &str) -> Result<(), String> {
+// The caller supplies its test checkout root so this library never embeds a
+// build machine path in the shipping rlib.
+pub fn assert_report(
+    repo: &Path,
+    root: &Path,
+    status: &Value,
+    expected: &str,
+) -> Result<(), String> {
     let input = root.join("profile-report-input.json");
     let output = root.join("profile-report.json");
     let markdown = root.join("profile-report.md");
@@ -11,7 +18,6 @@ pub fn assert_report(root: &Path, status: &Value, expected: &str) -> Result<(), 
         serde_json::to_vec(status).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let result = Command::new("bash")
         .arg(repo.join("scripts/oasis7-node-observability-report.sh"))
         .args(["--status-json-path"])
@@ -66,13 +72,13 @@ pub fn assert_report(root: &Path, status: &Value, expected: &str) -> Result<(), 
 /// expected producer value stays in memory; the collector receives only its
 /// executable and existing data directory, and never starts or stops the node.
 pub fn assert_local_collection(
+    repo: &Path,
     root: &Path,
     binary: &Path,
     data: &Path,
     status: &Value,
     expected: &str,
 ) -> Result<Value, String> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = root.join("local-profile-collection");
     let read = |format: &str| {
         Command::new("python3")
