@@ -452,12 +452,10 @@ impl RuntimeLlmSidecar {
                 self.persist_provider_lineage()
             };
             if restored {
-                #[allow(unused_assignments, unused_mut)]
-                let mut digests = None;
                 #[cfg(any(test, feature = "test_tier_required"))]
-                {
-                    digests = Some(native.rejected_wait_test_ledger_digests());
-                }
+                let digests = Some(native.rejected_wait_test_ledger_digests());
+                #[cfg(not(any(test, feature = "test_tier_required")))]
+                let digests = None;
                 persist(digests)
             } else {
                 #[cfg(any(test, feature = "test_tier_required"))]

@@ -27,7 +27,7 @@ pub(in crate::viewer::runtime_live) fn hosted_local_mock_test_lane_enabled(
         let execution_lane = std::env::var(VIEWER_AGENT_EXECUTION_LANE_ENV).ok();
         let provider_url = std::env::var(VIEWER_AGENT_PROVIDER_URL_ENV).ok();
 
-        return env_requests_provider_backend()
+        env_requests_provider_backend()
             && backend
                 .as_deref()
                 .and_then(canonical_agent_provider_backend)
@@ -44,11 +44,12 @@ pub(in crate::viewer::runtime_live) fn hosted_local_mock_test_lane_enabled(
             && execution_lane.as_deref() == Some("player_parity")
             && provider_url
                 .as_deref()
-                .is_some_and(is_loopback_http_provider_url);
+                .is_some_and(is_loopback_http_provider_url)
     }
-
-    #[allow(unreachable_code)]
-    false
+    #[cfg(not(any(test, feature = "test_tier_required")))]
+    {
+        false
+    }
 }
 
 pub(in crate::viewer::runtime_live) fn install_hosted_local_mock_test_capability_fixtures(
@@ -77,10 +78,9 @@ pub(in crate::viewer::runtime_live) fn install_hosted_local_mock_test_capability
                     )
                 })?;
         }
-        return Ok(true);
+        Ok(true)
     }
-
-    #[allow(unreachable_code)]
+    #[cfg(not(any(test, feature = "test_tier_required")))]
     {
         let _ = world;
         Ok(false)
