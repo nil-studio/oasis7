@@ -195,17 +195,31 @@ mod wasmtime_equivalence {
     const PREPARED_DOMAIN: [u8; 32] = [0x48; 32];
     const PREPARED_OUTPUT_MAX: u64 = 65_536;
 
+    struct TempCacheDirGuard(std::path::PathBuf);
+
+    impl Drop for TempCacheDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn wasmtime_48_0_12_non_empty_business_equivalence_across_abis_and_execution_modes() {
         let (wasm, expected_raw_len) = build_dynamic_business_guest_wasm();
         let wasm_hash = sha256_hex(&wasm);
         let wasm_bytes: Arc<[u8]> = Arc::from(wasm);
 
-        let cache_dir = std::env::temp_dir().join(format!(
-            "oasis7-wasm-equiv-8371-{}-{}",
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock drift")
+            .as_nanos();
+        // keep(raw_temp_dir): L0 oasis7_wasm_executor does not depend on oasis7_test_support; TempCacheDirGuard owns and removes its unique directory on drop.
+        let cache_dir_guard = TempCacheDirGuard(std::env::temp_dir().join(format!(
+            "oasis7-wasm-equiv-8371-{}-{nanos}-{}",
             std::process::id(),
             wasm_hash.get(..12).unwrap()
-        ));
+        )));
+        let cache_dir = cache_dir_guard.0.clone();
 
         let mut live_exec = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
         let mut replay_exec =
