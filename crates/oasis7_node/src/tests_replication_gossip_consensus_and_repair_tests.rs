@@ -509,14 +509,23 @@ fn runtime_network_replication_fetch_handlers_serve_commit_and_blob() {
                 .with_replication_network(NodeReplicationNetworkHandle::new(Arc::clone(&network)));
 
             runtime_a.start().expect("start a");
+            assert!(
+                runtime_a.snapshot().running,
+                "runtime worker must report running immediately after start"
+            );
             let committed = wait_until(Instant::now() + Duration::from_secs(2), || {
                 runtime_a.snapshot().consensus.committed_height >= 1
             });
             let snapshot = runtime_a.snapshot();
             assert!(
                 committed,
-                "runtime did not commit height 1 before fetch-handler check: committed={} last_error={:?}",
-                snapshot.consensus.committed_height, snapshot.last_error
+                "runtime did not commit height 1 before fetch-handler check: committed={} persisted={} tick_count={} running={} last_tick_unix_ms={:?} last_error={:?}",
+                snapshot.consensus.committed_height,
+                snapshot.consensus.replication_persisted_height,
+                snapshot.tick_count,
+                snapshot.running,
+                snapshot.last_tick_unix_ms,
+                snapshot.last_error
             );
             let target_height = snapshot.consensus.committed_height;
 
@@ -564,4 +573,115 @@ fn runtime_network_replication_fetch_handlers_serve_commit_and_blob() {
             let _ = fs::remove_dir_all(&dir_a);
         },
     );
+}
+
+#[test]
+fn single_validator_in_memory_replication_fetch_commits_height_one_on_first_tick() {
+    let dir_a = temp_dir("network-fetch-first-tick-a");
+    let validators = vec![PosValidator {
+        validator_id: "node-a".to_string(),
+        stake: 100,
+    }];
+    let pos_config = signed_pos_config_with_signer_seeds(validators, &[("node-a", 77)]);
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(TestInMemoryNetwork::default());
+
+    let config_a = NodeConfig::new("node-a", "world-network-fetch", NodeRole::Sequencer)
+        .expect("config a")
+        .with_tick_interval(Duration::from_millis(10))
+        .expect("tick a")
+        .with_pos_config(pos_config)
+        .expect("pos config a")
+        .with_auto_attest_all_validators(true)
+        .with_replication(signed_replication_config(dir_a.clone(), 77));
+
+    let validator_signer_public_keys = config_a
+        .pos_config
+        .validator_signer_public_keys
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+    let effective_replication = config_a
+        .replication
+        .as_ref()
+        .expect("replication config a")
+        .clone()
+        .with_default_remote_writer_allowlist(validator_signer_public_keys.iter().cloned())
+        .expect("writer allowlist")
+        .with_default_fetch_requester_allowlist(validator_signer_public_keys)
+        .expect("fetch allowlist");
+
+    let handle_a = NodeReplicationNetworkHandle::new(Arc::clone(&network));
+    register_replication_fetch_handlers(
+        &handle_a,
+        &effective_replication,
+        "world-network-fetch",
+        &config_a.network_policy,
+    )
+    .expect("register fetch handlers");
+
+    let mut engine = PosNodeEngine::new(&config_a).expect("engine a");
+    let mut replication =
+        ReplicationRuntime::new(&effective_replication, "node-a").expect("replication runtime a");
+    let mut endpoint = ReplicationNetworkEndpoint::new(
+        &handle_a,
+        "world-network-fetch",
+        true,
+        &config_a.network_policy,
+    )
+    .expect("replication endpoint a");
+    let calls: Arc<Mutex<Vec<NodeExecutionCommitContext>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut hook = RecordingExecutionHook::new(calls);
+
+    let tick = engine
+        .tick(
+            "node-a",
+            "world-network-fetch",
+            1_000,
+            None,
+            Some(&mut replication),
+            Some(&mut endpoint),
+            None,
+            Vec::new(),
+            Some(&mut hook),
+        )
+        .expect("first tick commits height 1");
+    assert_eq!(tick.consensus_snapshot.committed_height, 1);
+    assert_eq!(tick.consensus_snapshot.replication_persisted_height, 1);
+
+    let fetch_commit_request = signed_fetch_commit_request_for_test("world-network-fetch", 1, 77);
+    let fetch_commit_payload =
+        serde_json::to_vec(&fetch_commit_request).expect("encode fetch commit request");
+    let fetch_commit_response_payload = network
+        .request(
+            super::super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
+            fetch_commit_payload.as_slice(),
+        )
+        .expect("fetch commit response");
+    let fetch_commit_response: super::super::replication::FetchCommitResponse =
+        serde_json::from_slice(&fetch_commit_response_payload).expect("decode fetch commit");
+    assert!(fetch_commit_response.found);
+    let commit_message = fetch_commit_response.message.expect("commit message");
+    assert_eq!(commit_message.world_id, "world-network-fetch");
+
+    let fetch_blob_request =
+        signed_fetch_blob_request_for_test(commit_message.record.content_hash.as_str(), 77);
+    let fetch_blob_payload =
+        serde_json::to_vec(&fetch_blob_request).expect("encode fetch blob request");
+    let fetch_blob_response_payload = network
+        .request(
+            super::super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
+            fetch_blob_payload.as_slice(),
+        )
+        .expect("fetch blob response");
+    let fetch_blob_response: super::super::replication::FetchBlobResponse =
+        serde_json::from_slice(&fetch_blob_response_payload).expect("decode fetch blob");
+    assert!(fetch_blob_response.found);
+    assert_eq!(
+        fetch_blob_response.blob.expect("blob payload"),
+        commit_message.payload
+    );
+
+    let _ = fs::remove_dir_all(&dir_a);
 }
