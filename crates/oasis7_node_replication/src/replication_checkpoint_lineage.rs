@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use oasis7_proto::distributed_checkpoint_lineage::{
     CheckpointLineageEnvelopeV1, CheckpointLineageHeadV1, CheckpointLineageValidatorV1,
     CheckpointLineageVoteV1, checkpoint_lineage_descriptor_digest,
@@ -133,7 +133,7 @@ pub fn verify_checkpoint_lineage_vote(
         ));
     }
     verifying_key
-        .verify(payload.as_slice(), &signature)
+        .verify_strict(payload.as_slice(), &signature)
         .map_err(|err| {
             format!(
                 "verify checkpoint lineage vote {}: {err}",
@@ -316,5 +316,72 @@ mod tests {
         }];
         let err = verify_checkpoint_lineage_vote(&envelope, &vote, &authority).unwrap_err();
         assert_eq!(err, "checkpoint lineage signer val-weak key is weak");
+    }
+
+    #[test]
+    fn verify_checkpoint_lineage_vote_enforces_strict_ed25519_against_small_order_r() {
+        use ed25519_dalek::{Signer as _, SigningKey};
+
+        let h = "22".repeat(32);
+        let mut envelope = CheckpointLineageEnvelopeV1 {
+            schema_version: CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1,
+            claim_boundary: CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1.to_string(),
+            world_id: "world-1".to_string(),
+            checkpoint: CheckpointLineageCheckpointV1 {
+                height: 10,
+                block_hash: h.clone(),
+                state_root: h.clone(),
+                execution_block_hash: h.clone(),
+                execution_state_root: h.clone(),
+                descriptor_digest: h.clone(),
+                manifest_size: 128,
+            },
+            head: CheckpointLineageHeadV1 {
+                height: 10,
+                block_hash: h.clone(),
+                state_root: h.clone(),
+                execution_block_hash: h.clone(),
+                execution_state_root: h.clone(),
+            },
+            validator_set_hash: h,
+            total_stake: 10,
+            required_stake: 7,
+            round_id: "r-10".to_string(),
+            votes: Vec::new(),
+        };
+        let signing_key = SigningKey::from_bytes(&[41_u8; 32]);
+        let public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let payload = checkpoint_lineage_vote_signing_payload(&envelope).unwrap();
+        let valid_sig = signing_key.sign(payload.as_slice());
+        let authority = vec![CheckpointLineageValidatorV1 {
+            validator_id: "val-strict".to_string(),
+            stake_weight: 10,
+            public_key_hex,
+        }];
+        let valid_vote = CheckpointLineageVoteV1 {
+            validator_id: "val-strict".to_string(),
+            signature_scheme: "ed25519".to_string(),
+            signature_evidence_hash: oasis7_cas::blake3_hex(payload.as_slice()),
+            signature_hex: hex::encode(valid_sig.to_bytes()),
+        };
+        envelope.votes = vec![valid_vote.clone()];
+        assert_eq!(
+            verify_checkpoint_lineage_vote(&envelope, &valid_vote, &authority).unwrap(),
+            10,
+        );
+
+        let mut bad_sig = valid_sig.to_bytes();
+        bad_sig[..32].fill(0);
+        bad_sig[0] = 1;
+        let bad_vote = CheckpointLineageVoteV1 {
+            signature_hex: hex::encode(bad_sig),
+            ..valid_vote
+        };
+        envelope.votes = vec![bad_vote.clone()];
+        let err = verify_checkpoint_lineage_vote(&envelope, &bad_vote, &authority).unwrap_err();
+        assert!(
+            err.starts_with("verify checkpoint lineage vote val-strict: "),
+            "{err}",
+        );
     }
 }

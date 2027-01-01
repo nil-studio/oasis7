@@ -711,4 +711,62 @@ mod tests {
         )
         .unwrap();
     }
+
+    #[test]
+    fn verify_local_main_token_action_signature_rejects_weak_key_and_small_order_r() {
+        use ed25519_dalek::Signer as _;
+
+        let action = serde_json::json!({ "type": "TransferMainToken" });
+        let payload = b"main-token-auth-payload";
+        let signing_key = SigningKey::from_bytes(&[37_u8; 32]);
+        let public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let valid_sig = signing_key.sign(payload);
+        let valid_sig_prefixed = format!(
+            "{}{}",
+            super::super::MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX,
+            hex::encode(valid_sig.to_bytes()),
+        );
+        super::super::verify_local_main_token_action_signature(
+            &action,
+            &public_key_hex,
+            &valid_sig_prefixed,
+            payload,
+        )
+        .unwrap();
+
+        let weak_pk_hex = "01".to_string() + &"00".repeat(31);
+        let zero_sig_prefixed = format!(
+            "{}{}",
+            super::super::MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX,
+            "00".repeat(64),
+        );
+        let weak_err = super::super::verify_local_main_token_action_signature(
+            &action,
+            &weak_pk_hex,
+            &zero_sig_prefixed,
+            payload,
+        )
+        .unwrap_err();
+        assert_eq!(weak_err, "main token auth public key is weak");
+
+        let mut small_order_r_sig = valid_sig.to_bytes();
+        small_order_r_sig[..32].fill(0);
+        small_order_r_sig[0] = 1;
+        let small_order_r_prefixed = format!(
+            "{}{}",
+            super::super::MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX,
+            hex::encode(small_order_r_sig),
+        );
+        let strict_err = super::super::verify_local_main_token_action_signature(
+            &action,
+            &public_key_hex,
+            &small_order_r_prefixed,
+            payload,
+        )
+        .unwrap_err();
+        assert!(
+            strict_err.starts_with("verify main token auth signature failed: "),
+            "{strict_err}",
+        );
+    }
 }
