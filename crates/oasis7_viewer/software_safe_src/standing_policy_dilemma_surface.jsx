@@ -146,7 +146,7 @@ export function StandingPolicyDilemmaSurface(props) {
   };
 
   return <Show when={inbox()?.cards?.length || pausedPolicies().length || folding()}>
-    <section class="standing-policy-dilemma-surface stack" data-dilemma-inbox-surface aria-live="polite">
+    <section class="standing-policy-dilemma-surface stack" data-dilemma-inbox-surface>
       <div class="dilemma-console__header">
         <span class="dilemma-console__eyebrow">{zh() ? "委托策略与产线态势" : "Standing Policy & Pipeline"}</span>
         {(() => { const h = getPhase4MidgameHelpUnit("H09", props.locale); return <InlineHelpTip id={h.id} locale={props.locale} label={h.label} title={h.title} lines={h.lines} />; })()}
@@ -165,7 +165,7 @@ export function StandingPolicyDilemmaSurface(props) {
             <div class="badge-row">
               <span class="badge badge--warn">{priorityText(card.escalation_cause?.priority_class)}</span>
               <Show when={card.escalation_cause?.policy_id}>
-                <span class="badge">{zh() ? `策略 ${card.escalation_cause.policy_id}` : `policy=${card.escalation_cause.policy_id}`}</span>
+                <span class="badge">{zh() ? `策略 ${card.escalation_cause.policy_id}` : `Policy ${card.escalation_cause.policy_id}`}</span>
               </Show>
             </div>
             <p class="dilemma-card__summary">{card.escalation_cause?.summary}</p>
@@ -212,7 +212,7 @@ export function StandingPolicyDilemmaSurface(props) {
         )}
       </For>
       <Show when={(inbox()?.total_suppressed_count || 0) > 0 || (inbox()?.suppressed_fleet_dilemma_digest || []).length > 0}>
-        <footer class="dilemma-fleet-digest" data-fleet-dilemma-digest aria-label={zh() ? "其余车队待裁决摘要" : "Suppressed fleet dilemma digest"}>
+        <footer class="dilemma-fleet-digest" data-fleet-dilemma-digest role="group" aria-label={zh() ? "其余车队待裁决摘要" : "Suppressed fleet dilemma digest"}>
           <span class="badge" data-fleet-suppressed-count={inbox()?.total_suppressed_count ?? (inbox()?.suppressed_fleet_dilemma_digest || []).reduce((acc, item) => acc + Number(item?.count || 0), 0)}>
             {zh()
               ? `其余 ${inbox()?.total_suppressed_count ?? (inbox()?.suppressed_fleet_dilemma_digest || []).reduce((acc, item) => acc + Number(item?.count || 0), 0)} 项已折叠`

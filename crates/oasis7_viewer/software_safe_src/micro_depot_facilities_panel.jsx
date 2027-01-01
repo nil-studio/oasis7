@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { createKeyedActionStore } from "./domain_models/keyed_action_store.js";
 
 const RESOURCE_LABELS_ZH = {
   data: "数据单元",
@@ -114,6 +115,15 @@ export function MicroDepotFacilitiesPanel(props) {
   const locale = () => props.locale();
   const zh = () => isZhLocale(locale());
   const tr = props.tr;
+  const actionStore = createKeyedActionStore();
+  const actionKeyFor = (facilityId, action) => `${facilityId || "unknown"}:${action}`;
+  const facilityErrorFor = (facilityId, actions) => {
+    for (const action of actions) {
+      const err = actionStore.getError(actionKeyFor(facilityId, action));
+      if (err) return err;
+    }
+    return "";
+  };
   return (
     <Show when={facilities().length > 0}>
       <section class="panel panel--nested" data-testid="micro-depot-facilities-panel" data-locale={zh() ? "zh" : "en"}>
@@ -130,6 +140,8 @@ export function MicroDepotFacilitiesPanel(props) {
           <For each={facilities()}>
             {(facility) => {
               const pct = () => throughputPercent(facility);
+              const actions = () => displayableStrings(facility.availableActions);
+              const facilityError = () => facilityErrorFor(facility.facilityId, actions());
               return (
                 <div class="event-card" data-testid={`micro-depot-facility-${facility.facilityId || "unknown"}`}>
                   <div class="event-card__title">
@@ -186,10 +198,13 @@ export function MicroDepotFacilitiesPanel(props) {
                       {`${tr(locale(), "支持资源", "Supported resources")}: ${displayableStrings(facility.supportedResourceKinds).map((kind) => localizeResourceKind(kind, zh())).join(zh() ? "、" : ", ")}`}
                     </div>
                   </Show>
-                  <Show when={displayableStrings(facility.availableActions).length > 0} fallback={<div class="feedback-detail">{tr(locale(), "当前快照没有发布可用微仓动作。", "The current snapshot publishes no available depot actions.")}</div>}>
-                    <div class="badge-row badge-row--spaced" aria-label={tr(locale(), "可用微仓动作", "Available depot actions")}>
-                      <For each={displayableStrings(facility.availableActions)}>
-                        {(action) => (
+                  <Show when={actions().length > 0} fallback={<div class="feedback-detail">{tr(locale(), "当前快照没有发布可用微仓动作。", "The current snapshot publishes no available depot actions.")}</div>}>
+                    <div class="badge-row badge-row--spaced" role="group" aria-label={tr(locale(), "可用微仓动作", "Available depot actions")}>
+                      <For each={actions()}>
+                        {(action) => {
+                          const key = () => actionKeyFor(facility.facilityId, action);
+                          const busy = () => actionStore.isBusy(key());
+                          return (
                           <Show
                             when={typeof props.onSubmitGameplayAction === "function"}
                             fallback={(
@@ -208,18 +223,42 @@ export function MicroDepotFacilitiesPanel(props) {
                               data-action-availability="interactive"
                               data-availability-prefix={tr(locale(), "已发布 · ", "published · ")}
                               data-micro-depot-action={action}
-                              onClick={() => props.onSubmitGameplayAction({
-                                action_id: `m4_micro_depot_service:${JSON.stringify({ kind: action, facility_id: facility.facilityId })}`,
-                                facility_id: facility.facilityId,
-                                action,
-                              })}
+                              disabled={busy()}
+                              aria-busy={busy() ? "true" : undefined}
+                              onClick={() => {
+                                void actionStore.run(
+                                  key(),
+                                  () => props.onSubmitGameplayAction({
+                                    action_id: `m4_micro_depot_service:${JSON.stringify({ kind: action, facility_id: facility.facilityId })}`,
+                                    facility_id: facility.facilityId,
+                                    action,
+                                  }),
+                                  {
+                                    classifyResult: (res) => {
+                                      if (isRecord(res) && (res.ok === false || res.accepted === false)) {
+                                        return {
+                                          ok: false,
+                                          message: String(res.reason || res.effect || tr(locale(), "微仓服务请求未获受理。", "Depot service request was rejected.")),
+                                        };
+                                      }
+                                      return { ok: true };
+                                    },
+                                  },
+                                );
+                              }}
                             >
                               {zh() ? ACTION_LABELS_ZH[action] || action : action}
                             </button>
                           </Show>
-                        )}
+                          );
+                        }}
                       </For>
                     </div>
+                    <Show when={facilityError()}>
+                      <div role="alert" class="feedback-detail" data-testid={`micro-depot-action-error-${facility.facilityId || "unknown"}`}>
+                        {facilityError()}
+                      </div>
+                    </Show>
                   </Show>
                   <details class="micro-depot-facilities__technical-evidence" data-testid="micro-depot-technical-evidence">
                     <summary>{tr(locale(), "技术证据", "Technical evidence")}</summary>
