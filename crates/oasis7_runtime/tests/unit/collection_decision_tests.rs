@@ -124,10 +124,11 @@ fn paid_read_errors_and_denials_stop_the_guest_walk() {
 #[test]
 fn bound_collection_guests_match_shared_stock_oracle() {
     static SETTLEMENT: OnceLock<ModuleCallRequest> = OnceLock::new();
-    let Some(mut admission) = decision_guest::guest(Admission::MODULE, &ADMISSION) else {
-        return;
-    };
-    let Some(mut settlement) = decision_guest::guest(Settlement::MODULE, &SETTLEMENT) else {
+    let modules = [
+        (Admission::MODULE, &ADMISSION),
+        (Settlement::MODULE, &SETTLEMENT),
+    ];
+    let Some([mut admission, mut settlement]) = decision_guest::guests(modules) else {
         return;
     };
     let mut count = 0;
