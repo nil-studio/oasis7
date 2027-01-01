@@ -433,6 +433,17 @@ fn maybe_handle_configured(
             400,
             json!({"error": "unsupported_request_field", "reason": reason}),
         ),
+        Err(reason)
+            if matches!(
+                reason.as_str(),
+                "participant current owner mismatch" | "participant owner read scope mismatch"
+            ) =>
+        {
+            (
+                403,
+                json!({"error": "participant_owner_mismatch", "reason": PUBLIC_SERVICE_UNAVAILABLE}),
+            )
+        }
         Err(_) => (
             503,
             json!({"error": "world_service_unavailable", "reason": PUBLIC_SERVICE_UNAVAILABLE}),
