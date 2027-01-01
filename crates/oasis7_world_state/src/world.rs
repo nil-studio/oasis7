@@ -21,6 +21,7 @@ pub mod node_points_settlement_publication;
 pub mod power_redemption_publication;
 pub mod runtime_values;
 pub mod starter_oc_claim_publication;
+pub mod starter_sybil_and_drip_cap;
 pub use runtime_values::*;
 pub mod cognition_economy;
 pub use cognition_economy::*;

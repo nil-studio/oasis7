@@ -38,6 +38,7 @@ pub fn visit_main_token_config_v1<'a, E>(
     value: &'a MainTokenConfig,
     mut emit: impl FnMut(MainTokenConfigColumnV1, MemberPayloadRefV1<'a>) -> Result<(), E>,
 ) -> Result<(), E> {
+    // dark: #11202 — Non-exhaustive MainTokenConfig projection during adapter staging before Cutover closes columns 20 & 21.
     let MainTokenConfig {
         symbol,
         decimals,
@@ -48,6 +49,7 @@ pub fn visit_main_token_config_v1<'a, E>(
         burn_policy,
         tx_base_fee,
         min_account_existential_deposit,
+        ..
     } = value;
     let MainTokenInflationPolicy {
         base_rate_bps,

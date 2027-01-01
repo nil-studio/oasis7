@@ -376,6 +376,7 @@ fn pipeline_summary_projects_stages_and_excludes_consumed_outputs_and_resumed_fa
 }
 
 #[test]
+#[allow(clippy::needless_update)]
 fn starter_folding_reads_canonical_owner_account_without_agent_id_balance_fallback() {
     let mut state = WorldState::default();
     let pk_hex = "11".repeat(32);
@@ -402,6 +403,7 @@ fn starter_folding_reads_canonical_owner_account_without_agent_id_balance_fallba
             liquid_balance: 999_000_000_000,
             vested_balance: 0,
             restricted_starter_claim_balance: 888_000_000_000,
+            ..Default::default()
         },
     );
     let owned_delinquent: oasis7_world_state::AgentClaimState =
@@ -431,6 +433,7 @@ fn starter_folding_reads_canonical_owner_account_without_agent_id_balance_fallba
             liquid_balance: 25_000_000_000,
             vested_balance: 0,
             restricted_starter_claim_balance: 125_000_000_000,
+            ..Default::default()
         },
     );
     let with_canonical_balance =
