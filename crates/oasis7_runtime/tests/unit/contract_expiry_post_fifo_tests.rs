@@ -382,7 +382,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
     use crate::world::paid_rule_budget_scope::PaidRuleBudgetError;
     use crate::world::paid_rule_budget_scope::decision_batch::{
         Batch, Failure,
-        history::tests::{fixture as evidence, fork},
+        history::tests::{commit_bound, fixture as evidence, fork},
         release::tests::{install, template},
     };
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
@@ -452,7 +452,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                     request: &req,
                     worker: raw_worker(file.unwrap(), &stop),
                 };
-                let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
+                let ledger = LogicalBudgetArithmetic::new(commit_bound());
                 let mut probe = PaidProbe::new(memory, None, &req);
                 probe.cancel_before_finish = cancel;
                 let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
@@ -468,7 +468,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 } else {
                     let settled = result.unwrap();
                     assert_eq!(settled.used(), LogicalUsage::default());
-                    assert_eq!(settled.outstanding(), LogicalUsage::default());
+                    assert_eq!(settled.outstanding(), commit_bound());
                 }
                 assert_eq!(memory.used(), baseline);
                 assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
@@ -573,7 +573,9 @@ fn exercise_sealed(
     events: Vec<DomainEvent>,
 ) {
     use super::super::super::rule_plan::tests::raw_worker;
-    use crate::world::paid_rule_budget_scope::decision_batch::history::tests::fixture as evidence;
+    use crate::world::paid_rule_budget_scope::decision_batch::history::tests::{
+        commit_bound, fixture as evidence,
+    };
     use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -588,12 +590,12 @@ fn exercise_sealed(
     for cut in [Some(2), None] {
         let stop = AtomicBool::new(false);
         let ledger = LogicalBudgetArithmetic::new(LogicalUsage {
-            calls: 4,
+            calls: 4 + commit_bound().calls,
             fuel: fuel * 4,
             input_bytes: 4 << 20,
             request_bytes: 8 << 20,
             output_bytes: req.limits.max_output_bytes * 4,
-            ..Default::default()
+            ..commit_bound()
         });
         let release = fixture.release();
         let current = &*frame;
@@ -639,7 +641,7 @@ fn exercise_sealed(
             let settled = result.unwrap();
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert_eq!(settled.used(), total);
-            assert_eq!(settled.outstanding(), Default::default());
+            assert_eq!(settled.outstanding(), commit_bound());
         }
     }
 

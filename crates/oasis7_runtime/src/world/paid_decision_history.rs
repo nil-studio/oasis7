@@ -22,6 +22,7 @@ struct Meter<'a> {
     depth: usize,
     keys: usize,
     key_bytes: usize,
+    commit: LogicalUsage,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,8 +77,41 @@ pub(in crate::world) struct Evidence<'a> {
     release: Release<'a>,
 }
 
+pub(in crate::world) struct Protected<'a> {
+    pub admission: Admission<'a>,
+    pub release: Release<'a>,
+    pub work: CanonicalCborWorkV1,
+    pub ledger: LogicalBudgetArithmetic,
+}
+
 impl<'a> Evidence<'a> {
-    pub(in crate::world) fn resolve<D: SystemDecision>(
+    /// Reserve an additional logical allowance for commit preparation.
+    /// No live allocation, execution grant or verified actuals are implied.
+    /// Earlier obligations stay outstanding. Only the owner may later settle
+    /// this bound against independently verified commit preparation usage.
+    pub(in crate::world) fn protect<D: SystemDecision>(
+        self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+        stop: &AtomicBool,
+        base: &crate::World,
+        ledger: LogicalBudgetArithmetic,
+    ) -> Result<Protected<'a>, Failure> {
+        let commit = self.approved.meter.commit;
+        let (admission, release, work) = self.resolve::<D>(ctx, stop, base)?;
+        let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;
+        if !scope.try_reserve_parallel_logical(stop, commit, false)? {
+            return Err(Failure::Budget(PortError::Limit.into()));
+        }
+        check(stop)?;
+        Ok(Protected {
+            admission,
+            release,
+            work,
+            ledger: scope.into_ledger(),
+        })
+    }
+
+    fn resolve<D: SystemDecision>(
         self,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
         stop: &AtomicBool,
@@ -97,6 +131,7 @@ impl<'a> Evidence<'a> {
             || Some(route.genesis) != current.genesis_ref.as_deref()
             || route.effective > route.cut.height
             || route.rolled_back
+            || route.meter.commit == LogicalUsage::default()
             || !route.post_fifo
             || route.stage != "decision_v1"
             || route.module != D::MODULE
