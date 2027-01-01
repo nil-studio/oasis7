@@ -141,8 +141,7 @@ pub(super) fn verify_tester_gate(
         .filter(|t| hex_key(t) && !t.bytes().all(|b| b == b'0'))
         .ok_or("tester_unconfigured")?;
     if other_secrets.iter().any(|s| {
-        s.as_bytes().len() == expected_token.len()
-            && bool::from(s.as_bytes().ct_eq(expected_token.as_bytes()))
+        s.len() == expected_token.len() && bool::from(s.as_bytes().ct_eq(expected_token.as_bytes()))
     }) {
         return Err("tester_unconfigured");
     }
