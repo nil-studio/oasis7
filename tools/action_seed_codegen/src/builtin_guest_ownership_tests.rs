@@ -195,6 +195,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/spatial_storm_upside.rs",
     ),
     (
+        "module.release_submission",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_request_support.rs",
+    ),
+    (
+        "emergency.supply_request",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy.rs",
+    ),
+    (
+        "emergency.supply_maintenance",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
+    ),
+    (
         "market.matching",
         "0.1.0",
         "module_market",
@@ -373,6 +391,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "industrial_work",
         "crates/oasis7_world_state/src/world_rules/industrial_work_terminate.rs",
+    ),
+    (
+        "module.release_attestation",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_request_support.rs",
+    ),
+    (
+        "emergency.supply_authorization",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy.rs",
+    ),
+    (
+        "emergency.supply_freeze",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
         "industrial.production_priority",
