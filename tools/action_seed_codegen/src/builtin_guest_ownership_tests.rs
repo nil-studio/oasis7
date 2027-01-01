@@ -102,13 +102,16 @@ fn rows(text: &str, label: &str) -> BTreeMap<String, Vec<String>> {
 
 #[path = "builtin_guest_candidates.rs"]
 mod candidates;
+#[path = "builtin_guest_candidates_first.rs"]
+mod first_candidates;
 use candidates::CANDIDATES;
+use first_candidates::CANDIDATES as FIRST;
 
 fn check_candidates(root: &Path, published: &Tokens) -> BTreeMap<String, String> {
     let mut sources = published.clone();
     let mut planned = BTreeSet::new();
     let mut expected = BTreeMap::new();
-    for &(id, version, domain, target) in CANDIDATES {
+    for &(id, version, domain, target) in FIRST.iter().chain(CANDIDATES) {
         assert!(planned.insert(id), "duplicate candidate {id}");
         assert!(!published.contains_key(id), "{id}: already published");
         assert!(
