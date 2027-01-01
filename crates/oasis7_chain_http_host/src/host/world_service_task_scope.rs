@@ -4,9 +4,9 @@ use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 
 #[cfg(unix)]
 #[path = "formal_live_starter_scope.rs"]
-pub(crate) mod formal;
+pub mod formal;
 
-pub(crate) fn is_active_object_delegation(
+pub fn is_active_object_delegation(
     entry: &AgentDelegationAuthorizationV1,
     object_id: &str,
     action_kind: &str,

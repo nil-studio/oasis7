@@ -1,7 +1,7 @@
 //! One installed, pinned local service. The launcher's stdout pipe never
 //! carries private signing keys. Browser enrollment precedes writer creation.
 use ed25519_dalek::SigningKey;
-use oasis7_chain_runtime::{
+use oasis7_chain_http_host::{
     GatewayError, LocalServerError, LocalWorker, StageS1Local, run_stage_s1_local,
     stage_s1_local_identity,
 };

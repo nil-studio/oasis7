@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) use crate::formal_live_survivor_participant_policy::install_for_identity;
+pub(super) use oasis7_chain_node_ops::formal_live_survivor_participant_policy::install_for_identity;
 
 pub(super) fn install(
     world: &mut RuntimeWorld,

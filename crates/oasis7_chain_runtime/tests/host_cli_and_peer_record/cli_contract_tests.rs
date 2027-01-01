@@ -144,7 +144,9 @@ fn dispatched_options(source: &str) -> std::collections::BTreeSet<&str> {
 #[test]
 fn cli_help_catalog_exactly_covers_flat_assignment_dispatch() {
     use crate::cli::cli_contract::{OPTIONS, OptionKind};
-    let mut dispatched = dispatched_options(include_str!("../../src/host/cli.rs"));
+    let mut dispatched = dispatched_options(include_str!(
+        "../../../oasis7_chain_http_host/src/host/cli.rs"
+    ));
     dispatched.extend(dispatched_options(include_str!(
         "../../../oasis7_chain_host_services/src/host/distfs_probe_runtime.rs"
     )));
@@ -217,7 +219,7 @@ fn cli_help_defaults_and_hint_sources_come_from_runtime_defaults() {
     assert!(help.contains("Omitted relay/probe hints use live detection"));
     assert!(!help.contains("relay detection to available (default)"));
     let dispatched_commands: std::collections::BTreeSet<_> =
-        include_str!("../../src/host/identity_receipt.rs")
+        include_str!("../../../oasis7_chain_http_host/src/host/identity_receipt.rs")
             .lines()
             .filter_map(|line| {
                 let (arm, _) = line.split_once("=>")?;

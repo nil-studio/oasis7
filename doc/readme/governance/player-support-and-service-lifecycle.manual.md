@@ -310,9 +310,9 @@
 
 ```bash
 rg -n '^(##|###)|<a id=|Trace refs:' doc/readme/governance/player-support-and-service-lifecycle.design.md doc/readme/governance/player-support-and-service-lifecycle.manual.md
-rg -n 'game_version|ChainFeedbackSubmitRequest' crates/oasis7_client_api/src/chain_transfer_wire.rs crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs
+rg -n 'game_version|ChainFeedbackSubmitRequest' crates/oasis7_client_api/src/chain_transfer_wire.rs crates/oasis7_chain_http_host/src/host/feedback_submit_api.rs
 rg -n 'FeedbackRootRecord|FeedbackPublicView|fn to_public_view|submit_ip' crates/oasis7_distfs_feedback/src/feedback.rs crates/oasis7_distfs_feedback/src/feedback/validation.rs crates/oasis7_distfs_feedback/src/feedback/replication.rs
-rg -n 'FEEDBACK_TTL_MS|expires_at_ms|peer_addr' crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs crates/oasis7_chain_runtime/src/host/status_server_support.rs
+rg -n 'FEEDBACK_TTL_MS|expires_at_ms|peer_addr' crates/oasis7_chain_http_host/src/host/feedback_submit_api.rs crates/oasis7_chain_http_host/src/host/status_server_support.rs
 ```
 
 实际 PR 记录受检提交/工作区、所用方法与案例、检查者、结果和未覆盖范围；不用本手册保存每次进度。仅有静态审读时写静态结果，运行栏保持未执行。资料错误修正源文案与受影响消费者；入口、权限、数据或恢复合同冲突交原专业 owner，依赖该结论的发布暂停，其他已获授权内容继续处理。
