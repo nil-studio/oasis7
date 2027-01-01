@@ -1008,7 +1008,7 @@ fn query_observation_requires_rule_module() {
 
 #[cfg(feature = "wasmtime")]
 #[path = "transfer_wasm_decision_tests.rs"]
-mod transfer_wasm_decision_tests;
+pub(super) mod transfer_wasm_decision_tests;
 
 #[cfg(feature = "wasmtime")]
 #[test]

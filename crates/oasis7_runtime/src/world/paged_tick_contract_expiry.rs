@@ -1,6 +1,8 @@
 //! Sort the current live contracts by embedded ID before any lifecycle writes.
 use super::*;
-use crate::domains::institutions::economic_contract_expiry::{Candidate, Expiry, PlannedExpiry};
+use crate::domains::institutions::economic_contract_expiry::PlannedExpiry;
+#[cfg(all(test, feature = "wasmtime"))]
+use crate::domains::institutions::economic_contract_expiry::{Candidate, Expiry};
 use oasis7_world_state::control_page_cbor::OwnedTickEvent;
 use oasis7_world_state::world::economic_contract_publication::AtomicContractExpiry;
 
@@ -169,11 +171,9 @@ where
         self.publish_selected_expiries(now, maximum, due)
     }
 
-    /// Private post-FIFO delivery. The caller supplies an admitted session
-    /// on this control page and must discard the candidate on any error.
-    /// Do not hold a contribution across a provider call or settlement.
-    #[allow(dead_code)] // #11649: pending governed post-FIFO source selection
-    pub(in super::super) fn stage_contract_expiries<S, T>(
+    // Generic failure probes have no non-test publication entry point.
+    #[cfg(all(test, feature = "wasmtime"))]
+    fn stage_contract_expiries<S, T>(
         &mut self,
         maximum: usize,
         mut session: S,
@@ -298,6 +298,15 @@ where
         Ok(())
     }
 }
+
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "paged_tick_paid_contract_expiry.rs"]
+#[allow(dead_code)] // dark: #11649 pending governed selection after FIFO
+pub(in super::super) mod paid;
 
 #[cfg(all(test, feature = "wasmtime"))]
 #[path = "../../tests/unit/contract_expiry_post_fifo_tests.rs"]

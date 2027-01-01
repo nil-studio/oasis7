@@ -9,6 +9,7 @@ use crate::world::capability_authorization_command_stage::{
     RawCommandWorker, audited_ordinary_worker,
 };
 use crate::world::effect_event_stage::StageError;
+use crate::world::paged_actions::commands::authorization::tick::decision_source::Source;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -22,6 +23,9 @@ use std::cell::RefCell;
 
 #[path = "paid_decision_release.rs"]
 pub(in crate::world) mod release;
+
+#[path = "paid_decision_history.rs"]
+pub(in crate::world) mod history;
 
 #[path = "paid_decision_input.rs"]
 mod input;
@@ -160,7 +164,7 @@ where
     C: FnMut() -> bool,
 {
     pub(in crate::world) fn new<D: SystemDecision>(
-        control: &'a IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+        source: Source<'a, 'io, 'tx, 'ctx, R, W, C>,
         stop: &'a AtomicBool,
         ledger: LogicalBudgetArithmetic,
         admission: Admission<'a>,
@@ -168,7 +172,9 @@ where
         template: &'a ModuleCallRequest,
     ) -> Result<Self, Failure> {
         check(stop)?;
-        if control.has_failure() || !release.view.has_overlay() {
+        let control = source.control();
+        let (base, view) = source.modules();
+        if control.has_failure() || !view.has_overlay() {
             return Err(Failure::Invalid);
         }
         control
@@ -182,7 +188,7 @@ where
             admission.verify::<D>(ctx, template)?;
             check(stop)?;
             release
-                .verify(ctx, admission, template)
+                .verify(ctx, admission, template, base, view)
                 .map_err(release::failure)
         })?;
         check(stop)?;
@@ -221,8 +227,8 @@ where
             input::prepare(ctx, self.template, fuel, &decision, self.stop)
         })?;
         let request = &*paid;
-        // There is no protected tail on this path. Borrow the continuing
-        // page once for the closed CBOR sizing pass, not once per byte.
+        // Carry outstanding logical reservations through every row. Borrow
+        // the continuing page once for CBOR sizing, not once per byte.
         // The loan must end before the worker or consumer can re-enter.
         let (reserved, bound, metadata) = self.control.with_io(|_, _, _, ctx| {
             let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;

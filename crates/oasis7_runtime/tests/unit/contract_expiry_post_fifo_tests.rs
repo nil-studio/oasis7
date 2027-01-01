@@ -372,7 +372,192 @@ fn exercise(tail: Tail, sealed: bool) {
     );
 }
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
+    use super::super::super::rule_plan::tests::raw_worker;
+    use crate::world::paid_rule_budget_scope::PaidRuleBudgetError;
+    use crate::world::paid_rule_budget_scope::decision_batch::{
+        Batch, Failure,
+        history::tests::{commit_bound, fixture as evidence, fork},
+        release::tests::{install, template},
+    };
+    use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
+    use std::sync::atomic::AtomicBool;
+
+    type Row = Candidate<'static>;
+    let mut source = world(ResourceKind::Electricity);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    let mut req = template::<Row>();
+    let fixture = install::<Row>(&mut source, &mut req);
+    let pin = fixture.pin::<Row>(req.wasm_bytes.len());
+    let release = fixture.release();
+    let stop = AtomicBool::new(false);
+    expiry_frame(
+        source,
+        true,
+        || false,
+        |frame, memory, file| {
+            let control = frame.control;
+            for version in [Some(VERSION), None, Some("stale"), Some(VERSION)] {
+                control
+                    .with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            frame
+                                .modules
+                                .contribute_active(pin.module, version, MAX, ctx)
+                        })
+                    })
+                    .unwrap();
+                let baseline = memory.used();
+                let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
+                let current = frame.decision_source();
+                let opened = Batch::new::<Row>(current, &stop, ledger, pin, release, &req);
+                if version == Some(VERSION) {
+                    let receipt = opened.unwrap().finish().unwrap();
+                    assert_eq!(receipt.used(), LogicalUsage::default());
+                } else {
+                    assert!(matches!(opened, Err(Failure::Invalid)));
+                    drop(opened);
+                }
+                assert_eq!(memory.used(), baseline);
+            }
+
+            // Once the correct version is back, even an empty selection must
+            // settle. Cancel after scanning and retry on the very same frame.
+            let before = frame.prefix_state_root(MAX).unwrap();
+            let baseline = memory.used();
+            let stale = paid::Delivery {
+                evidence: fork(evidence(&fixture, MAX)),
+                request: &req,
+                worker: raw_worker(file.unwrap(), &stop),
+            };
+            let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
+            let mut probe = PaidProbe::new(memory, None, &req);
+            let result = frame.stage_paid_expiries(MAX, ledger, stale, &mut probe);
+            let denied = matches!(result, Err(paid::Error::Decision(Failure::Invalid)));
+            assert!(denied);
+            assert_eq!(probe.attempts, 0);
+            assert_eq!(memory.used(), baseline);
+            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+            for cancel in [true, false] {
+                stop.store(false, std::sync::atomic::Ordering::Release);
+                let delivery = paid::Delivery {
+                    evidence: evidence(&fixture, MAX),
+                    request: &req,
+                    worker: raw_worker(file.unwrap(), &stop),
+                };
+                let ledger = LogicalBudgetArithmetic::new(commit_bound());
+                let mut probe = PaidProbe::new(memory, None, &req);
+                probe.cancel_before_finish = cancel;
+                let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
+                assert_eq!(probe.attempts, 0);
+                if cancel {
+                    let expected = oasis7_wasm_orchestrator::PortError::Cancelled;
+                    assert!(matches!(
+                        result,
+                        Err(paid::Error::Decision(Failure::Budget(
+                            PaidRuleBudgetError::Logical(code)
+                        ))) if code == expected
+                    ));
+                } else {
+                    let settled = result.unwrap();
+                    assert_eq!(settled.used(), LogicalUsage::default());
+                    assert_eq!(settled.outstanding(), commit_bound());
+                }
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
+            }
+        },
+    );
+}
+
 type HotResult<T> = std::result::Result<T, WorldError>;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(in super::super::super) struct PaidProbe<'a> {
+    memory: &'a MemoryBudget,
+    pub(super) cancel_before_finish: bool,
+    cut: Option<usize>,
+    attempts: usize,
+    selected: usize,
+    used: usize,
+    encoded: u64,
+    fuel: u64,
+    wasm_bytes: u64,
+    total: oasis7_wasm_orchestrator::LogicalUsage,
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+impl<'a> PaidProbe<'a> {
+    fn new(memory: &'a MemoryBudget, cut: Option<usize>, req: &ModuleCallRequest) -> Self {
+        Self {
+            memory,
+            cancel_before_finish: false,
+            cut,
+            attempts: 0,
+            selected: 0,
+            used: 0,
+            encoded: 0,
+            fuel: req.limits.max_gas,
+            wasm_bytes: req.wasm_bytes.len() as u64,
+            total: Default::default(),
+        }
+    }
+
+    pub(super) fn before(
+        &mut self,
+        req: &ModuleCallRequest,
+        now: u64,
+        candidate: &Candidate<'_>,
+    ) -> u64 {
+        self.attempts += 1;
+        self.used = self.memory.used();
+        assert!(req.input.is_empty());
+        let cap = if self.cut == Some(self.attempts) {
+            100
+        } else {
+            self.fuel
+        };
+        // Independent wire oracle. Never supply a decision or change the row.
+        let mut oracle = req.clone();
+        oracle.limits.max_gas = cap;
+        self.encoded =
+            decision_guest::encode(&oracle, VERSION, "contract-expiry", now, &candidate.input())
+                .len() as u64;
+        cap
+    }
+
+    pub(super) fn delivered(
+        &mut self,
+        usage: oasis7_wasm_orchestrator::LogicalUsage,
+        selected: bool,
+    ) {
+        assert_eq!(self.memory.used(), self.used);
+        assert_eq!(usage.calls, 1);
+        assert_eq!(usage.input_bytes, self.encoded);
+        assert!((1..self.fuel).contains(&usage.fuel));
+        assert!(usage.output_bytes > 0);
+        assert!(usage.request_bytes > self.wasm_bytes);
+        self.total.calls += 1;
+        self.total.fuel += usage.fuel;
+        self.total.input_bytes += usage.input_bytes;
+        self.total.request_bytes += usage.request_bytes;
+        self.total.output_bytes += usage.output_bytes;
+        self.selected += usize::from(selected);
+    }
+}
 
 #[cfg(all(
     target_os = "linux",
@@ -387,13 +572,14 @@ fn exercise_sealed(
     mut hot: crate::World,
     events: Vec<DomainEvent>,
 ) {
-    use super::super::super::module_read_view::ModuleReadView;
     use super::super::super::rule_plan::tests::raw_worker;
+    use crate::world::paid_rule_budget_scope::decision_batch::history::tests::{
+        commit_bound, fixture as evidence,
+    };
     use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let now = frame.clock.time();
     let before = frame.prefix_state_root(MAX).unwrap();
     let baseline = memory.used();
     let stage = frame.commands.stage.as_ref().unwrap();
@@ -404,96 +590,48 @@ fn exercise_sealed(
     for cut in [Some(2), None] {
         let stop = AtomicBool::new(false);
         let ledger = LogicalBudgetArithmetic::new(LogicalUsage {
-            calls: 4,
+            calls: 4 + commit_bound().calls,
             fuel: fuel * 4,
             input_bytes: 4 << 20,
             request_bytes: 8 << 20,
             output_bytes: req.limits.max_output_bytes * 4,
-            ..Default::default()
+            ..commit_bound()
         });
-        let control = frame.control;
-        let release = fixture.release(frame.base, frame.modules.view());
-        let open =
-            |source| Batch::new::<Candidate<'_>>(control, &stop, ledger, admission, source, &req);
-        let base_only = fixture.release(frame.base, ModuleReadView::base(frame.base));
-        assert!(matches!(open(base_only), Err(Failure::Invalid)));
-        let cancelled = open(release).unwrap();
+        let release = fixture.release();
+        let current = &*frame;
+        let open = || {
+            let source = current.decision_source();
+            Batch::new::<Candidate<'_>>(source, &stop, ledger, admission, release, &req)
+        };
+        let cancelled = open().unwrap();
         stop.store(true, Ordering::Release);
         assert!(cancelled.finish().is_err());
         stop.store(false, Ordering::Release);
-        let batch = open(release).unwrap();
-        let mut attempts = 0;
-        let mut selected = 0;
-        let mut total = LogicalUsage::default();
-        let result = frame.stage_contract_expiries(
-            MAX,
-            Some(batch),
-            |session, candidate| {
-                attempts += 1;
-                let cap = if cut == Some(attempts) { 100 } else { fuel };
-                let used = memory.used();
-                let mut worker = raw_worker(file, &stop);
-                worker.limits.max_request_bytes = 2 << 20;
-                worker.limits.wall_time_ms = 30_000;
-                // Only the wire oracle is built outside paid control.
-                let mut oracle = req.clone();
-                oracle.limits.max_gas = cap;
-                let expected = decision_guest::encode(
-                    &oracle,
-                    VERSION,
-                    "contract-expiry",
-                    now,
-                    &candidate.input(),
-                );
-                let expected_size = expected.len() as u64;
-                drop(expected);
-                let result = session.as_mut().unwrap().call(
-                    cap,
-                    candidate,
-                    worker,
-                    oasis7_wasm_abi::CanonicalCborWorkV1 {
-                        visits_remaining: 64_000_000,
-                        bytes_remaining: 64 << 20,
-                        max_depth: 32,
-                        max_map_keys: 256,
-                        max_key_bytes: 256,
-                    },
-                );
-                let (decision, usage) = match result {
-                    Ok(delivery) => delivery,
-                    Err(Failure::Vm(failure)) => {
-                        assert_eq!(cut, Some(attempts));
-                        let code = &failure.failure().code;
-                        assert_eq!(code, &ModuleCallErrorCode::OutOfFuel);
-                        drop(failure);
-                        assert_eq!(memory.used(), used);
-                        assert!(session.take().unwrap().finish().is_err());
-                        return Err(invalid());
-                    }
-                    Err(other) => panic!("decision batch failed: {other:?}"),
-                };
-                assert_eq!(memory.used(), used);
-                assert_eq!(usage.calls, 1);
-                assert!(req.input.is_empty());
-                assert_eq!(usage.input_bytes, expected_size);
-                assert!((1..fuel).contains(&usage.fuel));
-                assert!(usage.output_bytes > 0);
-                assert!(usage.request_bytes > req.wasm_bytes.len() as u64);
-                total.calls += 1;
-                total.fuel += usage.fuel;
-                total.input_bytes += usage.input_bytes;
-                total.request_bytes += usage.request_bytes;
-                total.output_bytes += usage.output_bytes;
-                selected += usize::from(decision.is_some());
-                Ok(decision)
-            },
-            |session| {
-                assert!(cut.is_none());
-                Ok(session.unwrap().finish().unwrap())
-            },
-        );
+        let mut worker = raw_worker(file, &stop);
+        worker.limits.max_request_bytes = 2 << 20;
+        worker.limits.wall_time_ms = 30_000;
+        let delivery = paid::Delivery {
+            evidence: evidence(fixture, MAX),
+            request: &req,
+            worker,
+        };
+        let mut probe = PaidProbe::new(memory, cut, &req);
+        let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
+        let PaidProbe {
+            attempts,
+            selected,
+            total,
+            ..
+        } = probe;
         if cut.is_some() {
-            assert!(result.is_err());
+            match result {
+                Err(paid::Error::Decision(Failure::Vm(failure))) => {
+                    let code = &failure.failure().code;
+                    assert_eq!(code, &ModuleCallErrorCode::OutOfFuel);
+                }
+                Err(error) => panic!("expected paid fuel failure: {error:?}"),
+                Ok(_) => panic!("expected paid fuel failure"),
+            }
             assert_eq!((attempts, selected, total.calls), (2, 1, 1));
             assert_eq!(memory.used(), baseline);
             let stage = frame.commands.stage.as_ref().unwrap();
@@ -503,7 +641,7 @@ fn exercise_sealed(
             let settled = result.unwrap();
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert_eq!(settled.used(), total);
-            assert_eq!(settled.outstanding(), Default::default());
+            assert_eq!(settled.outstanding(), commit_bound());
         }
     }
 
@@ -702,4 +840,85 @@ fn paged_delivery_settles_even_empty_scans_and_preserves_private_deltas() {
             },
         );
     }
+}
+
+#[test]
+fn guest_expiry_retry_discards_a_partly_published_private_frame() {
+    use super::super::super::build_factory::tests::{with_frame_owner, with_live_owner_frame};
+
+    let Some((mut executor, mut req)) = guest() else {
+        return;
+    };
+    let mut source = world(ResourceKind::Electricity);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    let first = contract("a.due");
+    let mut last = contract("z.due");
+    // Description is absent from the decision and the event. It is charged
+    // when reserving the terminal row, after the first private append.
+    last.description = "z".repeat(16 << 10);
+    let exact = size_of::<EconomicContractState>()
+        + last.contract_id.len()
+        + last.creator_agent_id.len()
+        + last.counterparty_agent_id.len()
+        + last.description.len()
+        + AtomicContractExpiry::NOTES.len();
+    for row in [last, first] {
+        source
+            .state
+            .economic_contracts
+            .insert(row.contract_id.clone(), row);
+    }
+    let mut hot = source.clone();
+    hot.state.time = 1;
+    let before = hot.current_state_root_hash().unwrap();
+    let snapshot = hot.clone();
+    let start = hot.journal.events.len();
+    let events = hot.prepared_economic_contract_expiry_events_for_test(1);
+    assert_eq!(events.len(), 2);
+    for event in events {
+        hot.append_event(WorldEventBody::Domain(event), None)
+            .unwrap();
+    }
+    let expected = &hot.journal.events[start..];
+    type Stop = Box<dyn FnMut() -> bool>;
+    let mut run = |frame: &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Stop>, limit| {
+        assert_eq!(frame.clock.time(), 1);
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &before);
+        let offset = frame.commands.stage.as_ref().unwrap().private_event_count();
+        let mut finished = false;
+        let result = frame.stage_contract_expiries(
+            limit,
+            0,
+            |calls, row| {
+                *calls += 1;
+                let output = invoke(&mut executor, &mut req, &row).map_err(|_| invalid())?;
+                row.consume(&output).map_err(|_| invalid())
+            },
+            |calls| {
+                assert_eq!(calls, 2);
+                finished = true;
+                Ok(())
+            },
+        );
+        assert!(finished);
+        let stage = frame.commands.stage.as_ref().unwrap();
+        let published = stage.indexed_lifecycle_fields_for_test().2;
+        if limit < exact {
+            assert!(result.is_err());
+            assert_eq!(&published[offset..], &expected[..1]);
+        } else {
+            result.unwrap();
+            assert_eq!(&published[offset..], expected);
+            assert_eq!(
+                &*frame.prefix_state_root(MAX).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        }
+    };
+    let (owner, ()) = with_frame_owner(source, || false, |frame, _| run(frame, exact - 1));
+    // The failing frame was dropped. Retry against the same original owner.
+    let _ = with_live_owner_frame(owner, || false, |frame, _| run(frame, exact));
+    replay_tail(snapshot, &hot);
 }
