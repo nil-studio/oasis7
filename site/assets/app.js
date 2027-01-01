@@ -164,9 +164,21 @@
       });
     };
 
-    if (links[0]) {
+    const syncFromHash = () => {
+      const currentHash = String(window.location.hash || "");
+      const matched = currentHash ? links.find((item) => item.getAttribute("href") === currentHash) : null;
+      if (matched) {
+        setActiveLink(matched);
+        return true;
+      }
+      return false;
+    };
+
+    if (!syncFromHash() && links[0]) {
       setActiveLink(links[0]);
     }
+    links.forEach((link) => link.addEventListener("click", () => setActiveLink(link)));
+    window.addEventListener("hashchange", syncFromHash);
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -216,6 +228,23 @@
     return ok;
   };
 
+  const resolveCodeContextHeading = (node) => {
+    let cur = node;
+    while (cur && cur.parentNode) {
+      const siblings = Array.from(cur.parentNode.children || []);
+      const idx = siblings.indexOf(cur);
+      for (let i = idx - 1; i >= 0; i -= 1) {
+        const tag = String(siblings[i]?.tagName || "").toUpperCase();
+        if (tag === "H2" || tag === "H3" || tag === "SUMMARY") {
+          return String(siblings[i].textContent || "").trim();
+        }
+      }
+      if (String(cur.parentNode.tagName || "").toUpperCase() === "MAIN") break;
+      cur = cur.parentNode;
+    }
+    return "";
+  };
+
   const bindDocCodeBlocks = () => {
     if (typeof document.createElement !== "function") return;
     const isZh = String(document.documentElement.lang || "").toLowerCase().startsWith("zh");
@@ -223,11 +252,18 @@
     const copiedLabel = isZh ? "已复制" : "Copied";
     const failedLabel = isZh ? "复制失败，请手动复制" : "Copy failed, select manually";
     const copiedLiveLabel = isZh ? "代码已复制到剪贴板" : "Code copied to clipboard";
+    let blockSeq = 0;
     document.querySelectorAll(".docs-main pre").forEach((pre) => {
       if (typeof pre.closest === "function" && pre.closest(".story-reader")) return;
-      if (!pre.hasAttribute("tabindex")) {
-        pre.setAttribute("tabindex", "0");
-      }
+      blockSeq += 1;
+      const heading = resolveCodeContextHeading(pre);
+      const blockLabel = isZh
+        ? (heading ? `代码片段 ${blockSeq}：${heading}` : `代码片段 ${blockSeq}`)
+        : (heading ? `Code block ${blockSeq}: ${heading}` : `Code block ${blockSeq}`);
+      const buttonIdleAria = isZh ? `复制${blockLabel}` : `Copy ${blockLabel}`;
+      if (!pre.hasAttribute("tabindex")) pre.setAttribute("tabindex", "0");
+      if (!pre.hasAttribute("role")) pre.setAttribute("role", "region");
+      if (!pre.hasAttribute("aria-label")) pre.setAttribute("aria-label", blockLabel);
       if (
         pre.getAttribute("data-code-enhanced") === "true"
         || !pre.parentNode
@@ -247,21 +283,25 @@
       button.type = "button";
       button.className = "doc-code-copy";
       button.setAttribute("data-doc-code-copy", "true");
+      button.setAttribute("aria-label", buttonIdleAria);
       button.textContent = copyLabel;
       const markResult = (ok) => {
         if (ok) {
           button.textContent = copiedLabel;
+          button.setAttribute("aria-label", `${copiedLabel} (${blockLabel})`);
           button.removeAttribute("data-copy-error");
           button.setAttribute("data-copied", "true");
           liveNode.textContent = copiedLiveLabel;
         } else {
           button.textContent = failedLabel;
+          button.setAttribute("aria-label", `${failedLabel} (${blockLabel})`);
           button.removeAttribute("data-copied");
           button.setAttribute("data-copy-error", "true");
           liveNode.textContent = failedLabel;
         }
         window.setTimeout(() => {
           button.textContent = copyLabel;
+          button.setAttribute("aria-label", buttonIdleAria);
           button.removeAttribute("data-copied");
           button.removeAttribute("data-copy-error");
           liveNode.textContent = "";

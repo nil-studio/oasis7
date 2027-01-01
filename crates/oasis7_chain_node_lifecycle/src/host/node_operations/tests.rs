@@ -645,3 +645,7 @@ fn critical_replica_removal_is_refused_before_any_operation_is_admitted() {
 
 #[path = "migration_and_status_tests.rs"]
 mod migration_and_status_tests;
+
+const _: () = {
+    let _ = super::super::node_lifecycle::tests::operation_stubborn_fixture;
+};

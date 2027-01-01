@@ -73,6 +73,29 @@ fn empty_journal(
     )
 }
 
+fn verify_transition(
+    old: &BftSigningJournalV1,
+    next: &BftSigningJournalV1,
+    set: &BftValidatorSetV1,
+    schedule: &BftHeightProposerScheduleV1,
+) -> BftHeightProposerScheduleV1 {
+    verify_bft_signing_journal_transition_v1(old, next, set, schedule, TEST_TIMEOUTS)
+        .expect("valid V1 signing journal transition")
+}
+
+fn assert_transition_err(
+    old: &BftSigningJournalV1,
+    next: &BftSigningJournalV1,
+    set: &BftValidatorSetV1,
+    schedule: &BftHeightProposerScheduleV1,
+    context: &str,
+) {
+    assert_signing_journal_err(
+        &verify_bft_signing_journal_transition_v1(old, next, set, schedule, TEST_TIMEOUTS),
+        context,
+    );
+}
+
 fn start_height(
     journal: &BftSigningJournalV1,
     set: &BftValidatorSetV1,
@@ -80,8 +103,7 @@ fn start_height(
 ) -> BftSigningJournalV1 {
     let mut started = journal.clone();
     started.height_started_at_ms = Some(100);
-    verify_bft_signing_journal_transition_v1(journal, &started, set, schedule, TEST_TIMEOUTS)
-        .expect("first timer transition");
+    verify_transition(journal, &started, set, schedule);
     started
 }
 
@@ -195,16 +217,7 @@ fn only_exact_timer_and_reserved_signed_proposal_transitions_replay() {
     let started = start_height(&journal, &set, &schedule);
     let mut changed_timer = started.clone();
     changed_timer.height_started_at_ms = Some(101);
-    assert_signing_journal_err(
-        &verify_bft_signing_journal_transition_v1(
-            &started,
-            &changed_timer,
-            &set,
-            &schedule,
-            TEST_TIMEOUTS,
-        ),
-        "verify_bft_signing_journal_transition_v1( &started, &changed_timer, &...",
-    );
+    assert_transition_err(&started, &changed_timer, &set, &schedule, "changed timer");
 
     let machine = BftConsensusMachineV1::new(
         set.clone(),
@@ -220,8 +233,7 @@ fn only_exact_timer_and_reserved_signed_proposal_transitions_replay() {
         .expect("proposal decision");
     let mut reserved = started.clone();
     reserved.pending_proposal_intent = Some(intent.clone());
-    verify_bft_signing_journal_transition_v1(&started, &reserved, &set, &schedule, TEST_TIMEOUTS)
-        .expect("exact reservation");
+    verify_transition(&started, &reserved, &set, &schedule);
 
     let mut wrong = reserved.clone();
     wrong
@@ -255,16 +267,7 @@ fn only_exact_timer_and_reserved_signed_proposal_transitions_replay() {
 
     let mut deleted = completed.clone();
     deleted.events.clear();
-    assert_signing_journal_err(
-        &verify_bft_signing_journal_transition_v1(
-            &completed,
-            &deleted,
-            &set,
-            &schedule,
-            TEST_TIMEOUTS,
-        ),
-        "verify_bft_signing_journal_transition_v1( &completed, &deleted, &set,...",
-    );
+    assert_transition_err(&completed, &deleted, &set, &schedule, "deleted events");
 }
 
 #[test]
@@ -276,20 +279,10 @@ fn vote_intent_requires_a_replayed_timeout_effect_and_signed_completion() {
     timed_out
         .events
         .push(BftSigningJournalEventV1::Timeout { now_ms: 199 });
-    assert_signing_journal_err(
-        &verify_bft_signing_journal_transition_v1(
-            &started,
-            &timed_out,
-            &set,
-            &schedule,
-            TEST_TIMEOUTS,
-        ),
-        "verify_bft_signing_journal_transition_v1( &started, &timed_out, &set,...",
-    );
+    assert_transition_err(&started, &timed_out, &set, &schedule, "early timeout");
 
     timed_out.events[0] = BftSigningJournalEventV1::Timeout { now_ms: 200 };
-    verify_bft_signing_journal_transition_v1(&started, &timed_out, &set, &schedule, TEST_TIMEOUTS)
-        .expect("deadline timeout transition");
+    verify_transition(&started, &timed_out, &set, &schedule);
     let machine = replay_bft_signing_journal_v1(&timed_out, &set, &schedule, TEST_TIMEOUTS)
         .expect("timed out replay");
     let intent = machine
@@ -303,8 +296,7 @@ fn vote_intent_requires_a_replayed_timeout_effect_and_signed_completion() {
         .expect("timeout emits prevote intent");
     let mut reserved = timed_out.clone();
     reserved.pending_vote_intent = Some(intent.clone());
-    verify_bft_signing_journal_transition_v1(&timed_out, &reserved, &set, &schedule, TEST_TIMEOUTS)
-        .expect("exact vote reservation");
+    verify_transition(&timed_out, &reserved, &set, &schedule);
     let vote = intent.sign(&set, &key).expect("signed vote");
     let completed =
         complete_reserved_bft_vote_v1(&reserved, vote, 201, &set, &schedule, TEST_TIMEOUTS)
@@ -366,15 +358,8 @@ fn verified_qc_is_the_only_transition_that_advances_the_height_schedule() {
     let mut reserved = started.clone();
     reserved.pending_commit = Some(certificate.clone());
     assert_eq!(
-        verify_bft_signing_journal_transition_v1(
-            &started,
-            &reserved,
-            &set,
-            &schedule,
-            TEST_TIMEOUTS,
-        )
-        .expect("valid QC reservation"),
-        schedule,
+        verify_transition(&started, &reserved, &set, &schedule),
+        schedule
     );
 
     let token =
@@ -384,23 +369,18 @@ fn verified_qc_is_the_only_transition_that_advances_the_height_schedule() {
         proposer_id,
         hex::encode(local_key.verifying_key().to_bytes()),
     );
-    let advanced =
-        verify_bft_signing_journal_transition_v1(&reserved, &next, &set, &schedule, TEST_TIMEOUTS)
-            .expect("exact QC height completion");
+    let advanced = verify_transition(&reserved, &next, &set, &schedule);
     assert_eq!(advanced.height(), 2);
     assert_eq!(advanced.parent_commit_ref(), token.block_id());
 
     let mut forged = next;
     forged.parent_commit_ref = "99".repeat(32);
-    assert_signing_journal_err(
-        &verify_bft_signing_journal_transition_v1(
-            &reserved,
-            &forged,
-            &set,
-            &schedule,
-            TEST_TIMEOUTS,
-        ),
-        "verify_bft_signing_journal_transition_v1( &reserved, &forged, &set, &...",
+    assert_transition_err(
+        &reserved,
+        &forged,
+        &set,
+        &schedule,
+        "forged parent_commit_ref",
     );
 }
 

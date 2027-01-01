@@ -66,7 +66,6 @@ pub(super) mod observation;
 #[cfg(unix)]
 #[path = "formal_live_runtime_owner.rs"]
 mod owner;
-pub(crate) use owner::bounded_reason;
 #[cfg(unix)]
 pub(crate) use owner::observe_operation_owner;
 #[cfg(unix)]

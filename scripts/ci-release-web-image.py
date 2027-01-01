@@ -374,8 +374,117 @@ def compatible(root, image_source, source):
         compiler_inputs.append(values)
     if compiler_inputs[0] != compiler_inputs[1]:
         return False
-    return git("diff", "--quiet", "--no-ext-diff", "--no-textconv",
-               image_source, source, "--", *TOOL_INPUTS).returncode == 0
+    for name in TOOL_INPUTS:
+        before = git("show", f"{image_source}:{name}")
+        after = git("show", f"{source}:{name}")
+        if before.returncode or after.returncode:
+            return False
+        if _normalize_release_web_tool_input(name, before.stdout) != _normalize_release_web_tool_input(name, after.stdout):
+            return False
+    return True
+
+
+_DOCKERFILE_FROM_RE = re.compile(r"^FROM\s+(\S+)(?:\s+AS\s+([A-Za-z0-9._-]+))?$", re.I)
+_DOCKERFILE_COPY_FROM_RE = re.compile(r"^COPY\s+.*?--from=([A-Za-z0-9._-]+)\b", re.I)
+_LEAF_OASIS7_CI_COPY = "COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci"
+_BUILD_SH_ABI_STAMP_RE = re.compile(
+    rb"\nabi_probe=\$\(cd \.\./\.\. && pwd\)/scripts/ci-release-web-image\.py\n"
+    rb"compile_abi_digest=\$\(docker run --rm --platform linux/amd64 --network none --user 1001:1001 \\\n"
+    rb"  --env HOME=/tmp --mount \"type=bind,src=\$abi_probe,dst=/abi-probe\.py,readonly\" \\\n"
+    rb"  --entrypoint /usr/bin/python3 \"\$image\" -I /abi-probe\.py --print-compile-abi\)\n"
+    rb"\[\[ \"\$compile_abi_digest\" =~ \^sha256:\[0-9a-f\]\{64\}\$ \]\] \|\| \{\n"
+    rb"  echo \"Invalid Compilation ABI digest for \$target: \$compile_abi_digest\" >&2\n"
+    rb"  exit 1\n"
+    rb"\}\n"
+    rb"printf 'FROM %s\\nLABEL org\.oasis7\.ci\.compile-abi\.digest=%s\\n' \"\$image\" \"\$compile_abi_digest\" \\\n"
+    rb"  \| docker build --platform linux/amd64 --tag \"\$image\" -\n"
+    rb"test \"\$\(docker image inspect --format '\{\{index \.Config\.Labels \"org\.oasis7\.ci\.compile-abi\.digest\"\}\}' \"\$image\"\)\" = \"\$compile_abi_digest\"\n"
+    rb"echo \"Measured \$target compile_abi_digest=\$compile_abi_digest\"\n",
+    re.S,
+)
+
+
+def _normalize_release_web_tool_input(name: str, raw: bytes) -> bytes:
+    if name == "docker/ci-base/build.sh":
+        return _BUILD_SH_ABI_STAMP_RE.sub(b"\n", raw)
+    if name != "docker/ci-base/Dockerfile":
+        return raw
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+    logical_lines: list[str] = []
+    buf: list[str] = []
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not buf and (not stripped or stripped.startswith("#")):
+            continue
+        if stripped.startswith("#"):
+            continue
+        if raw_line.rstrip().endswith("\\"):
+            buf.append(raw_line.rstrip()[:-1].strip())
+        else:
+            buf.append(raw_line.strip())
+            stmt = " ".join(part for part in buf if part)
+            if stmt:
+                logical_lines.append(stmt)
+            buf = []
+    if buf:
+        logical_lines.append(" ".join(part for part in buf if part))
+    pre_from: list[str] = []
+    stages: dict[str, tuple[str, list[str]]] = {}
+    current_stage: str | None = None
+    for stmt in logical_lines:
+        match = _DOCKERFILE_FROM_RE.match(stmt)
+        if match:
+            base, alias = match.group(1), match.group(2)
+            current_stage = alias or f"__anon_{len(stages)}"
+            if current_stage in stages:
+                return raw
+            stages[current_stage] = (base, [])
+        elif current_stage is None:
+            pre_from.append(stmt)
+        else:
+            stages[current_stage][1].append(stmt)
+    if "rust-release-web" not in stages:
+        return raw
+    memo: dict[str, list[str]] = {}
+    visiting: set[str] = set()
+
+    def flatten(stage_name: str) -> list[str] | None:
+        if stage_name in memo:
+            return memo[stage_name]
+        if stage_name in visiting or stage_name not in stages:
+            return None
+        visiting.add(stage_name)
+        base, body = stages[stage_name]
+        acc: list[str] = []
+        if base in stages:
+            parent = flatten(base)
+            if parent is None:
+                return None
+            acc.extend(parent)
+        else:
+            acc.append(f"BASE {base}")
+        for ins in body:
+            if ins == _LEAF_OASIS7_CI_COPY:
+                continue
+            copy_match = _DOCKERFILE_COPY_FROM_RE.match(ins)
+            if copy_match and copy_match.group(1) in stages:
+                dep_name = copy_match.group(1)
+                dep_flat = flatten(dep_name)
+                if dep_flat is None:
+                    return None
+                acc.append(f"STAGE_DEP[{dep_name}]={dep_flat!r}")
+            acc.append(ins)
+        visiting.remove(stage_name)
+        memo[stage_name] = acc
+        return acc
+
+    target_flat = flatten("rust-release-web")
+    if target_flat is None:
+        return raw
+    return ("\n".join([*pre_from, "---", *target_flat]) + "\n").encode("utf-8")
 
 
 def preflight(root, source, image_source):

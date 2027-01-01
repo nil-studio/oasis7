@@ -268,6 +268,65 @@ impl Write for BoundedHasher {
     }
 }
 
+pub fn ensure_journal_reservation_slot_open(
+    height_started_at_ms: Option<i64>,
+    other_slot_a_occupied: bool,
+    other_slot_b_occupied: bool,
+    err_msg: &'static str,
+) -> Result<(), String> {
+    if height_started_at_ms.is_none() || other_slot_a_occupied || other_slot_b_occupied {
+        return Err(err_msg.into());
+    }
+    Ok(())
+}
+
+pub fn ensure_no_pending_signer_decision(
+    has_pending_proposal: bool,
+    has_pending_vote: bool,
+    has_pending_commit: bool,
+) -> Result<(), String> {
+    if has_pending_proposal || has_pending_vote || has_pending_commit {
+        return Err("external BFT event cannot overtake a pending signer decision".into());
+    }
+    Ok(())
+}
+
+pub fn validate_replayed_timeout_advance<S: PartialEq, A>(
+    step_deadline_ms: Option<i64>,
+    now_ms: i64,
+    old_round: u64,
+    old_step: S,
+    run_timeout: impl FnOnce() -> Result<(Vec<A>, u64, S), String>,
+) -> Result<Vec<A>, String> {
+    if step_deadline_ms.is_none_or(|deadline| now_ms < deadline) {
+        return Err("BFT timeout journal event precedes the replayed deadline".into());
+    }
+    let (actions, new_round, new_step) = run_timeout()?;
+    if new_round == old_round && new_step == old_step {
+        return Err("BFT timeout journal event does not advance the protocol state".into());
+    }
+    Ok(actions)
+}
+
+pub fn complete_reserved_journal_decision<J: Clone, I, M>(
+    current: &J,
+    pending: Option<&I>,
+    (missing_err, mismatch_err): (&'static str, &'static str),
+    matches_intent: impl FnOnce(&M, &I) -> bool,
+    material: M,
+    apply_completion: impl FnOnce(&mut J, M),
+    verify_transition: impl FnOnce(&J) -> Result<(), String>,
+) -> Result<J, String> {
+    let intent = pending.ok_or_else(|| missing_err.to_string())?;
+    if !matches_intent(&material, intent) {
+        return Err(mismatch_err.into());
+    }
+    let mut next = current.clone();
+    apply_completion(&mut next, material);
+    verify_transition(&next)?;
+    Ok(next)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

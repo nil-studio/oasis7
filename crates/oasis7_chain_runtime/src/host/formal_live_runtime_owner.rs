@@ -55,32 +55,9 @@ const TEST_WORKER_REQUEST_DIGEST: &str = "OASIS7_FORMAL_OWNER_TEST_REQUEST_DIGES
 #[cfg(test)]
 const TEST_WORKER_CONFIG_DIGEST: &str = "OASIS7_FORMAL_OWNER_TEST_CONFIG_DIGEST";
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FormalRuntimeInstanceV1 {
-    pub api_version: String,
-    pub operation_id: String,
-    pub request_digest: String,
-    pub incarnation: String,
-    pub config_digest: String,
-    pub node_id: String,
-    pub world_id: String,
-    pub chain_id: String,
-    pub authority_id: String,
-    pub authority_epoch: u64,
-    pub profile_version: u32,
-    /// Diagnostic only. Control always uses the private socket and incarnation.
-    pub process_id: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FormalRuntimeOwnerSnapshotV1 {
-    pub api_version: String,
-    pub instance: FormalRuntimeInstanceV1,
-    pub state: String,
-    pub last_error: Option<String>,
-}
+pub(crate) use oasis7_chain_node_lifecycle::formal_runtime_types::{
+    FormalRuntimeInstanceV1, FormalRuntimeOwnerSnapshotV1,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
