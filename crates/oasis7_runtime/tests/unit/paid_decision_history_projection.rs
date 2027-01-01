@@ -152,3 +152,31 @@ fn paid_history_selects_the_effective_step_and_rechecks_the_world() {
     candidate.history.transitions = &rows;
     reject!(candidate);
 }
+
+#[test]
+fn historical_manifest_preserves_memory_failure_and_releases_hash_space() {
+    use oasis7_formal_protocol::incremental_value::ValueTreeError;
+
+    let world = crate::World::new();
+    let limit = 1 << 20;
+    for free in [0, size_of::<String>() + 64] {
+        let memory = MemoryBudget::new(limit, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1024, || false).unwrap();
+        let baseline = memory.used();
+        let held = memory
+            .reserve(limit - baseline - free, MemoryClass::Ordinary)
+            .unwrap();
+        let result = verify_world(&world, &[1; 32], &mut ctx);
+        assert!(matches!(
+            result,
+            Err(Failure::Budget(PaidRuleBudgetError::Control(
+                ControlPageError::Value(ValueTreeError::Memory(_))
+            )))
+        ));
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), limit - free);
+        drop(held);
+        assert_eq!(memory.used(), baseline);
+    }
+}

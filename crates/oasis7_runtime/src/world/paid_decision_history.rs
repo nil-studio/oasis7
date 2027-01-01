@@ -4,8 +4,10 @@
 use super::release::Release;
 use super::*;
 use crate::world::{
-    governed_rule_plan_binding::{GovernedRuleBindingError, GovernedRuleCut},
+    governed_rule_plan_binding::GovernedRuleCut,
+    paged_actions::commands::authorization::tick::manifest_hash::ManifestHashSource,
     rule_plan_activation_history::{Cut, History, HistoryError, Scope},
+    rule_plan_candidate::matches_manifest,
 };
 use oasis7_wasm_abi::{
     ModuleLimits,
@@ -132,12 +134,24 @@ impl Projection<'_> {
         {
             return Err(Failure::Invalid);
         }
-        match base.matches_paid_world_manifest(&picked.manifest, ctx) {
-            Ok(true) => check(stop),
-            Err(GovernedRuleBindingError::Control(error)) => Err(error.into()),
-            _ => Err(Failure::Invalid),
-        }
+        verify_world(base, &picked.manifest, ctx)?;
+        check(stop)
     }
+}
+
+// Use the typed read error while it is still available. Memory pressure
+// between releasing the index and reserving the hash output is a budget
+// failure, not an invalid historical commitment.
+fn verify_world(
+    base: &crate::World,
+    expected: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<(), Failure> {
+    let source = ManifestHashSource::World(&base.manifest);
+    let matched = ctx
+        .contribute(|ctx| matches_manifest(source, expected, ctx))
+        .map_err(super::release::failure)?;
+    matched.then_some(()).ok_or(Failure::Invalid)
 }
 
 // Keep the approved signed identity separate. Release::verify compares it to
