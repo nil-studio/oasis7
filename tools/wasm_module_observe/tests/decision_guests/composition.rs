@@ -33,7 +33,11 @@ const ACTIVATE: &str = "logistics.corridor_activation";
 const RESEARCH: &str = "industrial.duo_research";
 const STORM: &str = "gameplay.storm_mutual_aid";
 
-pub(super) const IDS: [&str; 24] = [
+const CLOSURE: &str = "industrial.research_closure";
+const RIGHTS: &str = "industrial.blueprint_rights";
+const BOUNTY: &str = "gameplay.outcome_bounty";
+
+pub(super) const IDS: [&str; 27] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -58,6 +62,9 @@ pub(super) const IDS: [&str; 24] = [
     ACTIVATE,
     RESEARCH,
     STORM,
+    CLOSURE,
+    RIGHTS,
+    BOUNTY,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -99,7 +106,8 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     corridor_holds(&mut invoke);
     research_budget(&mut invoke);
     storm_rounding(&mut invoke);
-    assert_eq!(calls, 93);
+    bounty_funding(&mut invoke);
+    assert_eq!(calls, 113);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -611,6 +619,54 @@ fn research_budget(call: &mut impl FnMut(&str, Value) -> Value) {
     assert_eq!(step["operational"]["transitions"], 23);
     assert_eq!(step["operational"]["balance"], json!([23690, 184]));
     assert_eq!(activation["closure"]["balance"], json!([32960, 256]));
+    // Hold arithmetic only. Both work units and the roster are fixed facts.
+    let mut operational = step["operational"].clone();
+    for op in ["record", "begin", "record", "close"] {
+        let next = call(
+            RESEARCH,
+            json!({"kind":"spend","op":op,"operational":operational}),
+        );
+        assert_eq!(next["kind"], "apply");
+        operational = next["operational"].clone();
+    }
+    let signed = call(
+        CLOSURE,
+        json!({"kind":"sign","spent":[6180,48],"operational":operational}),
+    );
+    assert_eq!(signed["kind"], "signed");
+    assert_eq!(signed["operational"]["transitions"], 18);
+    let plan = call(
+        CLOSURE,
+        json!({
+            "kind":"close","expired":false,"allocated":false,
+            "completed":[true,null,null,true,null,null,null,null],
+            "template":"duo_lead_support7000_3000","now":19,
+            "operational":signed["operational"],"closure":activation["closure"]
+        }),
+    );
+    assert_eq!(plan["kind"], "read_payer");
+    assert_eq!(plan["refund"], json!([33990, 264]));
+    let settled = call(
+        CLOSURE,
+        json!({
+            "kind":"settle","payer":activation["balance"],"spent":signed["spent"],
+            "operational_steps":plan["operational_steps"],
+            "closure_steps":plan["closure_steps"],"refund":plan["refund"]
+        }),
+    );
+    assert_eq!(settled["kind"], "closed");
+    assert_eq!(settled["payer"], json!([33990, 264]));
+    assert_eq!(settled["spent"], json!([24720, 192]));
+    let allocation = &plan["allocation"];
+    let rights = call(
+        RIGHTS,
+        json!({
+            "kind":"revision","expected":1,"rights":{
+                "ready":allocation["handoff_ready"],"revision":allocation["rights_revision"]
+            }
+        }),
+    );
+    assert_eq!(rights["kind"], "scan_holders");
 }
 
 fn storm_rounding(call: &mut impl FnMut(&str, Value) -> Value) {
@@ -651,4 +707,38 @@ fn storm_rounding(call: &mut impl FnMut(&str, Value) -> Value) {
     assert_eq!(bonus["kind"], "update");
     assert_eq!(bonus["amount"], "34");
     assert_eq!(bonus["left"], 0);
+}
+
+fn bounty_funding(call: &mut impl FnMut(&str, Value) -> Value) {
+    for (requested, liquid, restricted, expected) in [
+        ("7", "7", "0", "commit"),
+        ("7", "5", "2", "restricted_balance_not_eligible_for_escrow"),
+        ("0", "7", "0", "invalid_escrow_amount"),
+        ("7", "5", "1", "insufficient_liquid_oc"),
+    ] {
+        let request = call(
+            BOUNTY,
+            json!({
+                "kind":"prepare_funding","attempted":"0","requested":requested,
+                "liquid":liquid,"restricted":restricted,"held":"0"
+            }),
+        );
+        assert_eq!(request["kind"], "funding");
+        let decision = call(STORM, request);
+        if expected == "commit" {
+            assert_eq!(decision["kind"], "eligible");
+            assert_eq!(decision["locked"], requested);
+        } else {
+            assert_eq!(decision["kind"], expected);
+        }
+        let result = call(BOUNTY, decision);
+        assert_eq!(result["kind"], expected);
+        if expected == "commit" {
+            assert_eq!(result["lifecycle"], "active_locked");
+            assert_eq!(result["locked_in_oc"], requested);
+            assert_eq!(result["payout_out_oc"], "0");
+            assert_eq!(result["refunded_out_oc"], "0");
+            assert_eq!(result["consume_world_receipt"], false);
+        }
+    }
 }

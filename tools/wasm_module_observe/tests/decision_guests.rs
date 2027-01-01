@@ -634,6 +634,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/remedy_package_rings.rs"]
     mod remedy_package_rings;
     register(remedy_package_rings::cases());
+    #[path = "decision_guests/research_closure_blueprint_bounty.rs"]
+    mod research_closure_blueprint_bounty;
+    register(research_closure_blueprint_bounty::cases());
     #[path = "decision_guests/wake_charter_recognition.rs"]
     mod wake_charter_recognition;
     register(wake_charter_recognition::cases());
