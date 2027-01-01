@@ -120,10 +120,11 @@ fn record_dir_disk_deserialization(world_dir: &Path, canonical_key: &Path) {
     let mut guard = dir_counter_lock()
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !guard.contains_key(canonical_key) && guard.len() >= MAX_PREFLIGHT_CACHE_ENTRIES {
-        if let Some(evict_key) = guard.keys().next().cloned() {
-            guard.remove(&evict_key);
-        }
+    if !guard.contains_key(canonical_key)
+        && guard.len() >= MAX_PREFLIGHT_CACHE_ENTRIES
+        && let Some(evict_key) = guard.keys().next().cloned()
+    {
+        guard.remove(&evict_key);
     }
     *guard.entry(canonical_key.to_path_buf()).or_insert(0) += 1;
     if canonical_key != world_dir {
@@ -319,7 +320,7 @@ mod tests {
                             "oc:pk:1111111111111111111111111111111111111111111111111111111111111111",
                         )
                         .expect("seeded account exists in cached snapshot");
-                    assert_eq!(u128::from(bal.liquid_balance), 50_000_000);
+                    assert_eq!(bal.liquid_balance, 50_000_000);
                 }
             }));
         }
