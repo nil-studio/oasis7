@@ -141,7 +141,10 @@ fn grants(call: &mut impl FnMut(&str, Value) -> Value) {
             assert_eq!(step["kind"], "active_or_pending_settlement");
             continue;
         }
-        let balances = [("0", "validate_issue"), ("1", "seeded_without_reusable_slot")];
+        let balances = [
+            ("0", "validate_issue"),
+            ("1", "seeded_without_reusable_slot"),
+        ];
         for (amount, expected) in balances {
             let policy = call(GRANT, json!({"kind":"issue_balance","restricted":amount}));
             let issue = json!({

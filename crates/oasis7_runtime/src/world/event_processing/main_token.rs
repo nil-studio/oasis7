@@ -303,7 +303,6 @@ impl MonetaryEvaluator<'_, '_> {
         event
     }
 
-    // dark: #11200
     fn quote_tx_event_fees(
         &self,
         (priority_tip, max_fee): (Option<u128>, Option<u128>),

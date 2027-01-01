@@ -22,15 +22,49 @@ const KNOWN_DEVICE_MATERIAL_LABELS = Object.freeze({
   electricity: ["电力", "Electricity"],
 });
 
+const KNOWN_MARKET_FIELD_LABELS = Object.freeze({
+  unit_price: ["单价", "unit price"],
+  price: ["价格", "price"],
+  cost: ["成本", "cost"],
+  oc_amount: ["OC 金额", "OC amount"],
+  side: ["方向", "side"],
+  amount: ["数量", "amount"],
+  fee: ["手续费", "fee"],
+  status: ["状态", "status"],
+  lot_size: ["批量", "lot size"],
+  settlement_tick: ["结算时刻", "settlement tick"],
+  quote_id: ["报价编号", "quote ID"],
+  venue: ["市场", "venue"],
+  currency: ["币种", "currency"],
+});
+
+const KNOWN_MARKET_VALUE_LABELS = Object.freeze({
+  buy: ["采购", "Buy"],
+  sell: ["售出", "Sell"],
+  settled: ["已结算", "settled"],
+  unconfirmed: ["待确认", "unconfirmed"],
+  pending: ["待确认", "pending"],
+  open: ["开放", "open"],
+  closed: ["已关闭", "closed"],
+  active: ["生效中", "active"],
+  expired: ["已过期", "expired"],
+});
+
 const formatMaterialKind = (kind, t) => {
   const key = String(kind ?? "").trim();
   const known = KNOWN_DEVICE_MATERIAL_LABELS[key];
   return known ? t(known[0], known[1]) : key;
 };
 
+const formatMarketValue = (value, t) => {
+  const key = String(value ?? "").trim();
+  const knownVal = KNOWN_MARKET_VALUE_LABELS[key] || KNOWN_DEVICE_MATERIAL_LABELS[key];
+  return knownVal ? t(knownVal[0], knownVal[1]) : String(value);
+};
+
 const format = (rows, t) => rows?.map(row => formatMaterialKind(row.kind, t) + " × " + String(row.amount)).join(", ") || "—";
 
-const formatMarketQuote = (rows, t) => (rows || []).map((entry) => {
+export const formatMarketQuote = (rows, t) => (rows || []).map((entry) => {
   if (!entry || typeof entry !== "object") return String(entry ?? "");
   const kindLabel = entry.kind ? formatMaterialKind(entry.kind, t) : t("市场报价", "Market");
   if (
@@ -54,9 +88,14 @@ const formatMarketQuote = (rows, t) => (rows || []).map((entry) => {
   const side = entry.side === "buy" ? t("采购", "Buy") : entry.side === "sell" ? t("售出", "Sell") : "";
   const head = [side, `${kindLabel}${amount}`.trim()].filter(Boolean).join(" ");
   if (price != null) return `${head} @ ${price}`;
+  const omittedKeys = new Set(["kind", ...(entry.amount != null ? ["amount"] : []), ...(side ? ["side"] : [])]);
   const extra = Object.entries(entry)
-    .filter(([k, v]) => k !== "kind" && v !== null && v !== undefined && typeof v !== "object")
-    .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)
+    .filter(([k, v]) => !omittedKeys.has(k) && v !== null && v !== undefined && typeof v !== "object")
+    .map(([k, v]) => {
+      const knownField = KNOWN_MARKET_FIELD_LABELS[k];
+      const fieldLabel = knownField ? t(knownField[0], knownField[1]) : k.replace(/_/g, " ");
+      return `${fieldLabel}: ${formatMarketValue(v, t)}`;
+    })
     .join(" · ");
   return [head, extra].filter(Boolean).join(" · ");
 }).filter(Boolean).join("; ");
@@ -81,6 +120,10 @@ export function DeviceControlPanel(props) {
   const [viewing, setViewing] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
   const [codeInvalid, setCodeInvalid] = createSignal(false);
+  const [notice, setNotice] = createSignal("");
+  const [noticeTone, setNoticeTone] = createSignal("status");
+  const setStatusNotice = (msg) => { setNoticeTone("status"); setNotice(msg); };
+  const setAlertNotice = (msg) => { setNoticeTone("alert"); setNotice(msg); };
   const noticeId = `device-control-notice-${createUniqueId()}`;
   let mapToggle;
   const showMap = () => {
@@ -93,7 +136,7 @@ export function DeviceControlPanel(props) {
       await api.showMap(() => {
         if (!active()) return;
         setViewing(false);
-        setNotice(t("地图已断开，请重新核对。", "Map disconnected. Refresh to check access."));
+        setAlertNotice(t("地图已断开，请重新核对。", "Map disconnected. Refresh to check access."));
       });
       if (active()) {
         setViewing(true);
@@ -101,7 +144,6 @@ export function DeviceControlPanel(props) {
       }
     });
   };
-  const [notice, setNotice] = createSignal("");
   const [preview, setPreview] = createSignal();
   const [scope, setScope] = createSignal();
   const [target, setTarget] = createSignal("");
@@ -126,7 +168,7 @@ export function DeviceControlPanel(props) {
   async function act(work) {
     if (busy() || !active()) return;
     setBusy(true);
-    setNotice("");
+    setStatusNotice("");
     setReceipt();
     try {
       if (!api) {
@@ -145,11 +187,11 @@ export function DeviceControlPanel(props) {
       const status = error?.diagnostic?.httpStatus ?? error?.status;
       const serverCode = error?.diagnostic?.serverCode ?? error?.code;
       if (error?.code === "participant_account_changed" || status === 401 || ["session_expired", "authentication_failed"].includes(serverCode)) {
-        setNotice(t("登录会话已过期或已切换账号。请返回重新核对登录状态后再试。", "Sign-in session expired or account changed. Go back to verify your sign-in and try again."));
+        setAlertNotice(t("登录会话已过期或已切换账号。请返回重新核对登录状态后再试。", "Sign-in session expired or account changed. Go back to verify your sign-in and try again."));
       } else if (status === 403 || ["csrf_failed", "origin_rejected", "reauth_required"].includes(serverCode)) {
-        setNotice(t("请求被权限或安全校验拒绝（HTTP 403）。请刷新核对当前设备授权后再试。", "Request rejected by permission or security check (HTTP 403). Refresh and verify device authorization before retrying."));
+        setAlertNotice(t("请求被权限或安全校验拒绝（HTTP 403）。请刷新核对当前设备授权后再试。", "Request rejected by permission or security check (HTTP 403). Refresh and verify device authorization before retrying."));
       } else {
-        setNotice(t("未确认。请核对登录、设备授权和世界状态。结果未知时先查原单。", "Unconfirmed. Check login, device access and world state. Check the original request before retrying."));
+        setAlertNotice(t("未确认。请核对登录、设备授权和世界状态。结果未知时先查原单。", "Unconfirmed. Check login, device access and world state. Check the original request before retrying."));
       }
     } finally {
       if (active()) setBusy(false);
@@ -172,7 +214,7 @@ export function DeviceControlPanel(props) {
         device = parsed;
       } catch {
         setCodeInvalid(true);
-        setNotice(t("交接码格式无效。请粘贴新设备生成的完整交接码 JSON。", "Invalid handover code format. Paste the complete JSON code generated on the new device."));
+        setAlertNotice(t("交接码格式无效。请粘贴新设备生成的完整交接码 JSON。", "Invalid handover code format. Paste the complete JSON code generated on the new device."));
         return;
       }
     }
@@ -187,7 +229,7 @@ export function DeviceControlPanel(props) {
       const view = preview();
       setPreview();
       const answer = await run({ kind: "confirm", view });
-      setNotice(t("请求已送出，等待世界确认。", "Sent. Waiting for world confirmation."));
+      setStatusNotice(t("请求已送出，等待世界确认。", "Sent. Waiting for world confirmation."));
       setState({ ...state(), operation: answer.operation, pending: true });
       await refresh();
     });
@@ -196,8 +238,8 @@ export function DeviceControlPanel(props) {
     void act(async () => {
       const result = await run({ kind: "lookup", operation: state().operation });
       setReceipt(result);
-      if (result.status === "expired") setNotice(t("已过期，未在当前世界记录中找到原单。", "Expired. No matching request in the current world."));
-      if (result.status === "unconfirmed") setNotice(t("世界尚未确认，请稍后查原单。", "Still unconfirmed. Check again later."));
+      if (result.status === "expired") setAlertNotice(t("已过期，未在当前世界记录中找到原单。", "Expired. No matching request in the current world."));
+      if (result.status === "unconfirmed") setStatusNotice(t("世界尚未确认，请稍后查原单。", "Still unconfirmed. Check again later."));
       await refresh();
     });
   }
@@ -236,7 +278,7 @@ export function DeviceControlPanel(props) {
         {viewing() ? t("返回生产面板", "Back to production") : t("在地图上查看机器人", "Show robot on map")}
       </button>
     </Show>
-    <p id={noticeId} role="status">{busy() ? t("正在核对…", "Checking…") : notice()}</p>
+    <p id={noticeId} role={busy() ? "status" : noticeTone()}>{busy() ? t("正在核对…", "Checking…") : notice()}</p>
     <Show when={receipt()?.status === "committed"}>
       <p>{t("已提交至世界", "Committed")} · {t("代次", "Generation")} {receipt().generation} · {t("时刻", "Tick")} {receipt().committed_tick}</p>
       <Show when={receipt().delivery}>{delivery =>
@@ -269,15 +311,15 @@ export function DeviceControlPanel(props) {
                     const writeText = globalThis.navigator?.clipboard?.writeText;
                     if (typeof writeText !== "function") {
                       setCopied(false);
-                      setNotice(t("当前环境不支持自动复制，请手动全选复制上方交接码。", "Automatic copy is unavailable; select and copy the handover code manually."));
+                      setAlertNotice(t("当前环境不支持自动复制，请手动全选复制上方交接码。", "Automatic copy is unavailable; select and copy the handover code manually."));
                       return;
                     }
                     void Promise.resolve(writeText.call(globalThis.navigator.clipboard, target()))
-                      .then(() => { if (active()) { setCopied(true); setNotice(t("已复制交接码。", "Handover code copied.")); } })
+                      .then(() => { if (active()) { setCopied(true); setStatusNotice(t("已复制交接码。", "Handover code copied.")); } })
                       .catch(() => {
                         if (!active()) return;
                         setCopied(false);
-                        setNotice(t("复制未完成，请手动全选复制上方交接码。", "Copy failed; select and copy the handover code manually."));
+                        setAlertNotice(t("复制未完成，请手动全选复制上方交接码。", "Copy failed; select and copy the handover code manually."));
                       });
                   }}
                 >
@@ -314,7 +356,7 @@ export function DeviceControlPanel(props) {
               <Show when={!data().current}>
                 <label>{t("授权批数", "Batch allowance")}<input inputmode="numeric" value={batches()} onInput={e => setBatches(e.currentTarget.value)} /></label>
                 <label>{t("到期时刻", "Expires at tick")}<input inputmode="numeric" value={until()} onInput={e => setUntil(e.currentTarget.value)} /></label>
-                <label>{t("目标设备交接码", "Target device code")}<textarea value={code()} aria-invalid={codeInvalid() ? "true" : undefined} aria-describedby={codeInvalid() ? noticeId : undefined} onInput={e => { setCode(e.currentTarget.value); if (codeInvalid()) { setCodeInvalid(false); setNotice(""); } }} /></label>
+                <label>{t("目标设备交接码", "Target device code")}<textarea value={code()} aria-invalid={codeInvalid() ? "true" : undefined} aria-describedby={codeInvalid() ? noticeId : undefined} onInput={e => { setCode(e.currentTarget.value); if (codeInvalid()) { setCodeInvalid(false); setStatusNotice(""); } }} /></label>
                 <button onClick={() => authorize(true)}>{t("核对单次批准", "Review one-time approval")}</button>
                 <button onClick={() => authorize(false)}>{t("核对预授权", "Review preauthorization")}</button>
               </Show>

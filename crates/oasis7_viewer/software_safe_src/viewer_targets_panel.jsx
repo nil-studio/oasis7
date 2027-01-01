@@ -362,7 +362,7 @@ export function TargetsPanel(props) {
             badgeClass={firstAgentClaimWaiting() ? "badge badge--accent" : "badge badge--good"}
             variant={firstAgentClaimWaiting() ? "warn" : null}
           >
-            <div class="feedback-summary">
+            <div id="targets-first-agent-claim-summary" class="feedback-summary">
               {gameplayActionDisabledReason(action(), gameplaySummary(), locale())
                 || tr(
                   locale(),
@@ -381,6 +381,7 @@ export function TargetsPanel(props) {
               <button
                 class={gameplayActionButtonClass(action())}
                 aria-busy={gameplayActionButtonBusyAttrs(action())}
+                aria-describedby={firstAgentClaimWaiting() ? "targets-first-agent-claim-summary" : undefined}
                 disabled={gameplayActionButtonDisabled(action(), gameplaySummary(), locale())}
                 onClick={() => props.renderGameplayAction(action())}
               >

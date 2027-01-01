@@ -84,7 +84,6 @@ pub(super) fn settle_main_token_fee_supply_and_treasury(
     Ok(Some(supply))
 }
 
-// dark: #11200
 pub fn apply_embedded_tx_gas_fee_to_supply_and_treasury(
     read: &MonetaryRead<'_>,
     base_supply: Option<MainTokenSupplyState>,
@@ -154,7 +153,6 @@ pub fn apply_embedded_tx_gas_fee_to_supply_and_treasury(
     Ok(Some(supply))
 }
 
-// dark: #11200
 pub fn should_prune_zero_balance_ordinary_account(
     read: &MonetaryRead<'_>,
     account: &MainTokenAccountBalance,
@@ -191,7 +189,6 @@ pub fn should_prune_zero_balance_ordinary_account(
     !has_genesis_bucket
 }
 
-// dark: #11200
 pub fn resolve_embedded_tx_fee_triplet(
     fee_paid: Option<u128>,
     fee_burned: Option<u128>,
@@ -218,7 +215,6 @@ pub fn resolve_embedded_tx_fee_triplet(
     }
 }
 
-// dark: #11200
 pub fn validate_monetary_recipient_existential_deposit(
     read: &MonetaryRead<'_>,
     to: &str,
@@ -243,7 +239,6 @@ pub fn validate_monetary_recipient_existential_deposit(
     .map_err(invalid)
 }
 
-// dark: #11200
 pub fn finalize_monetary_debited_account(
     read: &MonetaryRead<'_>,
     balances: &mut BTreeMap<String, MainTokenAccountBalance>,

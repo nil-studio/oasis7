@@ -211,10 +211,18 @@ export function ReprioritizeActionForm(props) {
         />
         <div id="viewer-reprioritize-help" class="feedback-detail">{props.tr(props.locale, "这会替换短期目标，不保证行动体下一步必定执行。", "This replaces the short-term goal; it does not guarantee the Agent's next action.")}</div>
         <Show when={localError()}><div ref={errorNode} id="viewer-reprioritize-status" role="alert" tabindex="-1" class="feedback-detail reprioritize-goal-form__alert">{localError()}</div></Show>
-        <Show when={!localError() && inFlight()}><div id="viewer-reprioritize-status" aria-live="polite" class="feedback-detail reprioritize-goal-form__pending">{props.tr(props.locale, "正在认证并提交新目标…", "Authenticating and submitting the new goal…")}</div></Show>
+        <Show when={!localError() && inFlight()}><div id="viewer-reprioritize-status" role="status" aria-live="polite" class="feedback-detail reprioritize-goal-form__pending">{props.tr(props.locale, "正在认证并提交新目标…", "Authenticating and submitting the new goal…")}</div></Show>
         <div class="toolbar reprioritize-goal-form__actions">
           <button type="button" class="button button--secondary" onClick={cancel} disabled={inFlight()}>{props.tr(props.locale, "取消", "Cancel")}</button>
-          <button type="submit" class="button button--primary" disabled={!draft().trim() || inFlight()}>{props.tr(props.locale, "应用新目标", "Apply new goal")}</button>
+          <button
+            type="submit"
+            class="button button--primary"
+            aria-busy={inFlight() ? "true" : undefined}
+            aria-describedby={localError() || inFlight() ? "viewer-reprioritize-status" : undefined}
+            disabled={!draft().trim() || inFlight()}
+          >
+            {props.tr(props.locale, "应用新目标", "Apply new goal")}
+          </button>
         </div>
       </form>
     }>

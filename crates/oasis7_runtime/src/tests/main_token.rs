@@ -204,6 +204,8 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
 
     // Issuance uses circulating, not total, supply. Release the other six
     // allocations through the real vesting action; issuance stays in treasury.
+    const VEST_TX_FEE: u128 = 1_000_000;
+    const VEST_FEE_BURN: u128 = 300_000;
     for allocation in allocations
         .iter()
         .filter(|a| a.recipient != "treasury:ecosystem_pool")
@@ -214,11 +216,14 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
             beneficiary: allocation.recipient.clone(),
             nonce: 1,
             priority_tip: None,
-            max_fee: None,
+            max_fee: Some(VEST_TX_FEE),
         });
         w.step()
             .expect("release fixture allocation into circulation");
-        assert_eq!(w.main_token_liquid_balance(&allocation.recipient), expected);
+        assert_eq!(
+            w.main_token_liquid_balance(&allocation.recipient),
+            expected - VEST_TX_FEE
+        );
         assert_eq!(
             w.main_token_genesis_bucket(&allocation.bucket_id)
                 .expect("genesis bucket")
@@ -226,7 +231,13 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
             expected
         );
     }
-    let circulation = FROZEN_MAIN_TOKEN_INITIAL_SUPPLY - ECOSYSTEM + STARTER;
+    let total_vest_fees = 6 * VEST_TX_FEE;
+    let total_vest_burned = 6 * VEST_FEE_BURN;
+    assert_eq!(
+        w.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE),
+        total_vest_fees - total_vest_burned
+    );
+    let circulation = FROZEN_MAIN_TOKEN_INITIAL_SUPPLY - ECOSYSTEM + STARTER - total_vest_fees;
     assert_eq!(w.main_token_supply().circulating_supply, circulation);
     let expected_issued = circulation * 800 / 10_000;
     let buckets = [
@@ -263,8 +274,11 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
         let s = w.main_token_supply();
         let issued = u128::from(e) * expected_issued;
         assert_eq!(s.total_issued, issued);
-        assert_eq!(s.total_burned, 0);
-        assert_eq!(s.total_supply, FROZEN_MAIN_TOKEN_INITIAL_SUPPLY + issued);
+        assert_eq!(s.total_burned, total_vest_burned);
+        assert_eq!(
+            s.total_supply,
+            FROZEN_MAIN_TOKEN_INITIAL_SUPPLY - total_vest_burned + issued
+        );
         assert_eq!(s.circulating_supply, circulation);
     }
     assert!(w.main_token_supply().total_supply > u128::from(u64::MAX));
@@ -340,8 +354,8 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
             tx_version: Some(2),
             tx_type: Some("asset_transfer".to_string()),
             valid_until_unix_ms,
-            max_fee: None,
-            fee_asset_id: None,
+            max_fee: Some(1_000_000),
+            fee_asset_id: Some("main_token".to_string()),
             application_payload_hash: None,
             client_request_id: None,
             priority_tip: None,
@@ -629,4 +643,165 @@ fn fee_paying_transfer_preserves_unrelated_treasuries_and_uses_governance_epoch_
     assert_eq!(world.main_token_supply().total_burned, 300_000);
     assert_eq!(world.main_token_liquid_balance(sender), 79_000_000);
     assert_eq!(world.main_token_liquid_balance(recipient), 20_000_000);
+}
+
+#[test]
+fn hardened_cutover_enforces_real_fees_existential_deposit_pruning_and_snapshot_replay_parity() {
+    let sender = "oc:pk:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let dust_target = "oc:pk:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let recipient = "oc:pk:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    let mut world = World::new();
+    world.set_chain_id_for_tests("oasis7-mainnet-1");
+    world.set_main_token_config(production_hardened_main_token_config());
+    world.state.main_token_balances.insert(
+        sender.to_string(),
+        MainTokenAccountBalance {
+            account_id: sender.to_string(),
+            liquid_balance: 30_000_000,
+            vested_balance: 0,
+            restricted_starter_claim_balance: 0,
+        },
+    );
+    world.state.main_token_supply = MainTokenSupplyState {
+        total_supply: 30_000_000,
+        circulating_supply: 30_000_000,
+        total_issued: 0,
+        total_burned: 0,
+    };
+    let baseline = world.snapshot();
+
+    // 1) Dust account creation (1 atomic unit < 10_000_000) is rejected with 0 state tree growth.
+    world.submit_action(Action::TransferMainToken {
+        from_account_id: sender.to_string(),
+        to_account_id: dust_target.to_string(),
+        amount: 1,
+        nonce: 1,
+        asset_id: Some("main_token".to_string()),
+        memo: None,
+        chain_id: Some("oasis7-mainnet-1".to_string()),
+        network_id: Some("mainnet".to_string()),
+        tx_version: Some(2),
+        tx_type: Some("asset_transfer".to_string()),
+        valid_until_unix_ms: None,
+        max_fee: Some(1_000_000),
+        fee_asset_id: Some("main_token".to_string()),
+        application_payload_hash: None,
+        client_request_id: None,
+        priority_tip: None,
+    });
+    // 2) Under-fee transfer (max_fee < base_fee + priority_tip) is rejected.
+    world.submit_action(Action::TransferMainToken {
+        from_account_id: sender.to_string(),
+        to_account_id: recipient.to_string(),
+        amount: 15_000_000,
+        nonce: 1,
+        asset_id: Some("main_token".to_string()),
+        memo: None,
+        chain_id: Some("oasis7-mainnet-1".to_string()),
+        network_id: Some("mainnet".to_string()),
+        tx_version: Some(2),
+        tx_type: Some("asset_transfer".to_string()),
+        valid_until_unix_ms: None,
+        max_fee: Some(1_100_000),
+        fee_asset_id: Some("main_token".to_string()),
+        application_payload_hash: None,
+        client_request_id: None,
+        priority_tip: Some(250_000),
+    });
+    world.step().expect("reject dust and under-fee transfers");
+    assert!(!world.state.main_token_balances.contains_key(dust_target));
+    assert!(!world.state.main_token_balances.contains_key(recipient));
+    assert_eq!(world.main_token_liquid_balance(sender), 30_000_000);
+
+    // 3) Valid new-account transfer (15_000_000 >= 10_000_000) + priority_tip = 250_000:
+    //    required_fee = 1_250_000, burned = 300_000 (30% of 1_000_000 base_fee), gas_fee_treasury = 950_000.
+    world.submit_action(Action::TransferMainToken {
+        from_account_id: sender.to_string(),
+        to_account_id: recipient.to_string(),
+        amount: 15_000_000,
+        nonce: 1,
+        asset_id: Some("main_token".to_string()),
+        memo: None,
+        chain_id: Some("oasis7-mainnet-1".to_string()),
+        network_id: Some("mainnet".to_string()),
+        tx_version: Some(2),
+        tx_type: Some("asset_transfer".to_string()),
+        valid_until_unix_ms: None,
+        max_fee: Some(1_500_000),
+        fee_asset_id: Some("main_token".to_string()),
+        application_payload_hash: None,
+        client_request_id: None,
+        priority_tip: Some(250_000),
+    });
+    world
+        .step()
+        .expect("apply fee-bearing new-account transfer");
+    assert_eq!(world.main_token_liquid_balance(sender), 13_750_000);
+    assert_eq!(world.main_token_liquid_balance(recipient), 15_000_000);
+    assert_eq!(world.main_token_supply().total_burned, 300_000);
+    assert_eq!(world.main_token_supply().total_supply, 29_700_000);
+    assert_eq!(world.main_token_supply().circulating_supply, 28_750_000);
+    assert_eq!(
+        world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE),
+        950_000
+    );
+
+    // 4) Small transfer (1 atomic unit) into already-active recipient succeeds; then draining sender
+    //    to exact 0 prunes sender from main_token_balances while preserving main_token_transfer_nonces.
+    world.submit_action(Action::TransferMainToken {
+        from_account_id: sender.to_string(),
+        to_account_id: recipient.to_string(),
+        amount: 1,
+        nonce: 2,
+        asset_id: Some("main_token".to_string()),
+        memo: None,
+        chain_id: Some("oasis7-mainnet-1".to_string()),
+        network_id: Some("mainnet".to_string()),
+        tx_version: Some(2),
+        tx_type: Some("asset_transfer".to_string()),
+        valid_until_unix_ms: None,
+        max_fee: Some(1_000_000),
+        fee_asset_id: Some("main_token".to_string()),
+        application_payload_hash: None,
+        client_request_id: None,
+        priority_tip: None,
+    });
+    world.submit_action(Action::FundMainTokenTreasury {
+        funding_id: "drain-sender-1".to_string(),
+        funder_account_id: sender.to_string(),
+        target_bucket_id: MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.to_string(),
+        amount: 11_749_999,
+        nonce: 3,
+        memo: None,
+        priority_tip: None,
+        max_fee: Some(1_000_000),
+    });
+    world.step().expect("small top-up and exact-zero pruning");
+
+    assert!(!world.state.main_token_balances.contains_key(sender));
+    assert_eq!(world.main_token_last_transfer_nonce(sender), Some(3));
+    assert_eq!(world.main_token_liquid_balance(recipient), 15_000_001);
+    assert_eq!(
+        world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
+        11_749_999
+    );
+    assert_eq!(
+        world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE),
+        2_350_000
+    );
+    assert_eq!(world.main_token_supply().total_burned, 900_000);
+    assert_eq!(
+        world.main_token_supply().circulating_supply
+            + world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL)
+            + world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE),
+        world.main_token_supply().total_supply
+    );
+
+    // 5) Snapshot + Journal replay produces bit-identical state and state root hash.
+    let replayed = World::from_snapshot(baseline, world.journal().clone()).expect("replay journal");
+    assert_eq!(replayed.snapshot(), world.snapshot());
+    assert_eq!(
+        replayed.current_state_root_hash().unwrap(),
+        world.current_state_root_hash().unwrap()
+    );
 }
