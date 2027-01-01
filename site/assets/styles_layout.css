@@ -292,6 +292,10 @@
   font-weight: 800;
 }
 
+.reader-chapter-group:first-child {
+  padding-top: 0.72rem;
+}
+
 .reader-chapter-group + .reader-chapter-group {
   margin-top: 0;
   padding-top: 0.72rem;
@@ -360,6 +364,22 @@
   color: var(--story-ink-soft);
   padding: 0.34rem 0.74rem;
   font-size: 0.82rem;
+}
+
+.reader-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.75rem;
+}
+
+.reader-recovery a,
+.reader-recovery button,
+.story-page .reference-details a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .story-reader[data-reader-state="ready"] .reader-recovery {
