@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use std::{
     path::Path,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -27,6 +27,12 @@ mod fixture;
 mod worker_exe_fixture;
 use fixture::{Allocator, Pool, Sink};
 use worker_exe_fixture::{charged_sealed_fixture as sealed_fixture, executable};
+
+// Worker directories are named by this test process PID, not by the test.
+// Keep the process-wide leak assertion isolated while preserving the explicit
+// concurrent workers within each test. Every test that spawns a worker here
+// must hold this guard until all its workers have been reaped.
+static SPAWNED_WORKER_TEST_SCOPE: Mutex<()> = Mutex::new(());
 
 fn build_request(trace: &str, out_byte: u8, loops: u32, max_gas: u64) -> ModuleCallRequest {
     let body = if loops == 0 {
@@ -90,6 +96,7 @@ fn expect_spawned<C>(start: SpawnedMeteredWorkerStartV1<C>) -> SpawnedMeteredWor
 
 #[test]
 fn concurrent_spawned_workers_match_serial_usage_and_release_pool_in_order() {
+    let _scope = SPAWNED_WORKER_TEST_SCOPE.lock().unwrap();
     let pool = Pool::new(2 << 30);
     let alloc = Allocator(&pool);
     let (file, _bin_charge) = sealed_fixture(&alloc);
@@ -198,6 +205,7 @@ fn concurrent_spawned_workers_match_serial_usage_and_release_pool_in_order() {
 
 #[test]
 fn abort_drop_timeout_and_fixture_rejection_reap_children_and_free_reservations() {
+    let _scope = SPAWNED_WORKER_TEST_SCOPE.lock().unwrap();
     let pool = Pool::new(2 << 30);
     let alloc = Allocator(&pool);
     let (file, _bin_charge) = sealed_fixture(&alloc);
@@ -298,6 +306,7 @@ fn abort_drop_timeout_and_fixture_rejection_reap_children_and_free_reservations(
 
 #[test]
 fn replay_mismatch_trap_long_vm_detail_saturation_and_tempdir_cleanup() {
+    let _scope = SPAWNED_WORKER_TEST_SCOPE.lock().unwrap();
     let pool = Pool::new(2 << 30);
     let alloc = Allocator(&pool);
     let (file, _bin_charge) = sealed_fixture(&alloc);
