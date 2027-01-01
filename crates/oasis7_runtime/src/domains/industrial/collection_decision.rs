@@ -47,7 +47,9 @@ impl Serialize for Prefix {
             Self::Collector(collector) => [Collector { collector }].serialize(serializer),
             Self::Lease(unbuilt_lease) => (found, Lease { unbuilt_lease }).serialize(serializer),
             Self::Electricity(electricity) => {
-                let lease = Lease { unbuilt_lease: false };
+                let lease = Lease {
+                    unbuilt_lease: false,
+                };
                 (found, lease, Electricity { electricity }).serialize(serializer)
             }
         }
@@ -197,7 +199,11 @@ impl SystemDecision for Admission {
             }
             (Prefix::Collector(false), AgentNotFound {}) => Rejection::Missing,
             (Prefix::Collector(true), InvalidAmount { amount }) => {
-                let first = if self.cost <= 0 { self.cost } else { self.amount };
+                let first = if self.cost <= 0 {
+                    self.cost
+                } else {
+                    self.amount
+                };
                 if amount > 0 || amount != first {
                     return None;
                 }

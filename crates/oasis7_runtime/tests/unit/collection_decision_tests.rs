@@ -135,7 +135,9 @@ fn bound_collection_guests_match_shared_stock_oracle() {
         for data in [i64::MIN, -3, -2, 0, i64::MAX - 3, i64::MAX] {
             for amount in [1, 3, i64::MAX] {
                 let mut stocks = Stocks::new(electricity, data);
-                let pair = walk(&mut admission, &mut stocks, 2, amount).unwrap().unwrap();
+                let pair = walk(&mut admission, &mut stocks, 2, amount)
+                    .unwrap()
+                    .unwrap();
                 let actual = invoke(&mut settlement, pair);
                 let before = CollectionBalances { electricity, data };
                 assert_eq!(actual, before.settle(2, amount));
@@ -180,7 +182,11 @@ fn malformed_or_unbound_outputs_cannot_advance_or_publish_one_stock() {
     let name = "data.collection.decision.v1";
     let start = || Admission::start(37, 2, 3);
     for kind in ["collect", "read_lease", "invalid_prefix", "agent_not_found"] {
-        assert!(start().accept(&output(name, json!({"kind":kind}))).is_none());
+        assert!(
+            start()
+                .accept(&output(name, json!({"kind":kind})))
+                .is_none()
+        );
     }
     let mut duplicate = output(name, json!({"kind":"read_collector"}));
     duplicate.emits.push(duplicate.emits[0].clone());
