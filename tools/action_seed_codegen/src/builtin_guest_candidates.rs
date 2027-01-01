@@ -861,6 +861,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/agent_delegation_decision.rs",
     ),
     (
+        "agent.wake_conditions",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_agent_api/src/legacy_scheduler.rs",
+    ),
+    (
+        "industrial.regional_charter",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/regional_charter_sink.rs",
+    ),
+    (
+        "supply.regional_recognition",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/pitstop_and_regional_recognition.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",
