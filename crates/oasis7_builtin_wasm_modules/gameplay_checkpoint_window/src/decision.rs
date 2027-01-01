@@ -206,6 +206,28 @@ pub fn decide(input: Input) -> Decision {
                 threshold: 15,
             }
         }
+        // These three paths do not inspect or validate the pool table.
+        // The paid caller may omit it, even on oversized historical data.
+        Input::Record { active: false, .. } => AlreadyConcluded,
+        Input::Resolve {
+            due: None,
+            prior: Some(outcome),
+            ..
+        } => Resolved {
+            outcome,
+            transfer: None,
+            edits: None,
+        },
+        Input::Rollover {
+            active: false,
+            open,
+            pending,
+            ..
+        } => Rolled {
+            open,
+            pending,
+            edits: None,
+        },
         Input::Rollover { ref pools, .. }
         | Input::Record { ref pools, .. }
         | Input::Resolve { ref pools, .. }
@@ -227,15 +249,10 @@ pub fn decide(input: Input) -> Decision {
                 edits: changed.then(|| edits(&pools)),
             }
         }
-        Input::Record { active, mut pools } => {
-            if !active {
-                return AlreadyConcluded;
-            }
-            Recorded {
-                statuses: pools.iter_mut().map(Pool::record).collect(),
-                edits: edits(&pools),
-            }
-        }
+        Input::Record { mut pools, .. } => Recorded {
+            statuses: pools.iter_mut().map(Pool::record).collect(),
+            edits: edits(&pools),
+        },
         Input::Resolve {
             due,
             prior,
@@ -409,6 +426,42 @@ mod tests {
                 open: 7,
                 pending: None,
                 edits: Some(vec![]),
+            }
+        );
+    }
+
+    #[test]
+    fn terminal_reads_do_not_revalidate_oversized_historical_pools() {
+        let rows = vec![pool(0, 0); 17];
+        assert_eq!(
+            decide(Input::Record {
+                active: false,
+                pools: rows.clone(),
+            }),
+            AlreadyConcluded
+        );
+        let prior = Some(AttackerWinsControl);
+        assert_eq!(
+            resolve(None, prior, rows.clone()),
+            Resolved {
+                outcome: AttackerWinsControl,
+                transfer: None,
+                edits: None,
+            }
+        );
+        assert_eq!(resolve(Some(due()), prior, rows.clone()), TooManyPools);
+        assert_eq!(
+            decide(Input::Rollover {
+                active: false,
+                open: 1,
+                pending: Some(2),
+                until: 3,
+                pools: rows,
+            }),
+            Rolled {
+                open: 1,
+                pending: Some(2),
+                edits: None,
             }
         );
     }
