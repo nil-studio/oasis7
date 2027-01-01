@@ -705,6 +705,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/war_declaration_admission.rs",
     ),
     (
+        "logistics.corridor_delivery",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime/src/domains/industrial/phase4_wave2_adapter.rs",
+    ),
+    (
+        "organization.collaborative_recognition",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/peacetime_coordination_and_season.rs",
+    ),
+    (
+        "gameplay.peacetime_chapter",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/peacetime_coordination_and_season.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
