@@ -610,6 +610,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/bond_remedy_progression.rs"]
     mod bond_remedy_progression;
     register(bond_remedy_progression::cases());
+    #[path = "decision_guests/badges_supply_delegation.rs"]
+    mod badges_supply_delegation;
+    register(badges_supply_delegation::cases());
     #[path = "decision_guests/merit_windows_quotes_construction.rs"]
     mod merit_windows_quotes_construction;
     register(merit_windows_quotes_construction::cases());
