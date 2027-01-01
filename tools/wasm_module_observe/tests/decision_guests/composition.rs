@@ -26,8 +26,24 @@ const CHARTER: &str = "industrial.regional_charter";
 const RECOGNITION: &str = "supply.regional_recognition";
 
 pub(super) const IDS: [&str; 18] = [
-    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR, CONTAINER,
-    REVEAL, DECLARE, CONDITIONS, SELECT, CHARTER, RECOGNITION,
+    QUOTE,
+    TRANSFER,
+    FUND,
+    OPEN,
+    CENSUS,
+    CANDIDATE,
+    CONFIRM,
+    GRANT,
+    ISSUE,
+    SUPPLY,
+    WAR,
+    CONTAINER,
+    REVEAL,
+    DECLARE,
+    CONDITIONS,
+    SELECT,
+    CHARTER,
+    RECOGNITION,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
