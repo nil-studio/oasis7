@@ -171,6 +171,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
     ),
     (
+        "logistics.material_handoff",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/material_transfer_admission.rs",
+    ),
+    (
+        "gameplay.electorate_weight",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/state.rs",
+    ),
+    (
+        "agent.wake_selection",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/cognition_scheduler.rs",
+    ),
+    (
         "agent.standing_policy",
         "0.1.0",
         "service_transport",
