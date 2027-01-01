@@ -36,6 +36,7 @@
         <a href="#why">Why</a>
         <a href="#vision">Vision</a>
         <a href="#play">Player Role</a>
+        <a href="#architecture">Architecture</a>
         <a href="#status">Status</a>
       </nav>
       <button class="menu-button" type="button" aria-label="Toggle menu" data-menu-toggle>☰</button>
@@ -184,7 +185,7 @@
         </article>
       </section>
 
-      <section class="section" data-reveal>
+      <section id="architecture" class="section" data-reveal>
         <h2>Why the technical base looks like this</h2>
         <p class="section-intro">
           The high-level shape connects <code>LLM Agents -> World Runtime</code> (with optional <code>WASM Modules</code> attached as needed) over a staged authority layer: Stage S1 uses controlled single-authority durable commits and storage, while future Stage S2 / M5 extends to multi-validator BFT consensus and distributed storage/networking (source/design framing only, not live deployment evidence).
@@ -227,6 +228,11 @@
     </main>
 
     <footer class="footer">
+      <div class="footer-links">
+        <a href="index.html">Back to Docs Hub</a>
+        <a href="viewer-manual.html">Viewer Manual</a>
+        <a href="../../en/index.html">Back to Main Site</a>
+      </div>
       <p>© <span data-year></span> oasis7 docs · This page explains the project, but it is not a source-of-truth spec.</p>
     </footer>
   </body>

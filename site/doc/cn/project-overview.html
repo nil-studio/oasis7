@@ -36,6 +36,7 @@
         <a href="#why">为什么做</a>
         <a href="#vision">愿景</a>
         <a href="#play">玩家位置</a>
+        <a href="#architecture">技术底座</a>
         <a href="#status">当前状态</a>
       </nav>
       <button class="menu-button" type="button" aria-label="切换菜单" data-menu-toggle>☰</button>
@@ -184,7 +185,7 @@
         </article>
       </section>
 
-      <section class="section" data-reveal>
+      <section id="architecture" class="section" data-reveal>
         <h2>技术底座为什么这样搭</h2>
         <p class="section-intro">
           <code>oasis7</code> 的高层架构由 <code>LLM Agents -> World Runtime</code>（按需挂接可选 <code>WASM Modules</code>）与底层权威层构成：Stage S1 采用受控单权威持久提交与存储，未来 Stage S2 / M5 演进至多验证人 BFT 共识层与分布式存储/网络（以下为源码与设计说明，不作为线上部署证据）。
@@ -220,13 +221,18 @@
           <article class="timeline-item active">
             <span class="status-tag active">当前边界</span>
             <h3>还不能误读成正式公开发布</h3>
-            <p>浏览器可验证、构建可下载，不等于已经进入封闭内测、正式公开发布 或赛季上线。当前仍是受限可玩技术预览。</p>
+            <p>浏览器可验证、构建可下载，不等于已经进入封闭内测、正式公开发布或赛季上线。当前仍是受限可玩技术预览。</p>
           </article>
         </div>
       </section>
     </main>
 
     <footer class="footer">
+      <div class="footer-links">
+        <a href="index.html">返回文档中心</a>
+        <a href="viewer-manual.html">Viewer 手册</a>
+        <a href="../../index.html">回到主站</a>
+      </div>
       <p>© <span data-year></span> oasis7 docs · 这是站内项目总览页，不替代规格真值。</p>
     </footer>
   </body>

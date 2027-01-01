@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="oasis7 文档中心：受限可玩技术预览 阶段的文档入口。" />
+    <meta name="description" content="oasis7 文档中心：受限可玩技术预览阶段的文档入口。" />
     <meta property="og:title" content="oasis7 文档中心（中文）" />
     <meta property="og:description" content="集中访问受限可玩技术预览阶段的游戏设计、引擎与 Viewer 文档。" />
     <meta property="og:type" content="website" />
@@ -26,6 +26,7 @@
         <span>oasis7 docs</span>
       </a>
       <nav class="nav" aria-label="主导航" data-menu data-section-nav>
+        <a href="#paths">按目标开始</a>
         <a href="#catalog">文档目录</a>
         <a href="#workflow">维护流程</a>
       </nav>
@@ -55,48 +56,40 @@
       <section class="section docs-hero" data-reveal>
         <p class="eyebrow">Game + Engine Docs Hub</p>
         <h1>oasis7 文档中心</h1>
-        <p class="subtitle">这里不是首页的替代品，而是给已经决定继续看的人准备的深读入口。当前是受限可玩技术预览，不是封闭内测或正式发布；先在首页看清玩法、玩家位置和公开边界，再按目标进入完整文档与验证链路。</p>
+        <p class="subtitle">这里是首页之后的深读与验证入口：先在首页了解玩法、玩家位置与公开边界，再按目标查阅完整文档与测试链路。</p>
         <div class="cta-row">
           <a class="button primary" href="../../index.html#download">先回首页看公开入口</a>
           <a class="button secondary" href="#catalog">再浏览文档目录</a>
         </div>
         <div class="proof-strip">
-          <span class="proof-chip is-highlight">先首页，后深读：这里负责补充阅读，不负责第一次介绍项目</span>
-          <span class="proof-chip">当前为 受限可玩技术预览</span>
+          <span class="proof-chip is-highlight">先首页，后深读：负责补充阅读与验证导航，不替代首页首次介绍</span>
+          <span class="proof-chip">当前为受限可玩技术预览（非封闭内测、正式公开发布或赛季上线）</span>
         </div>
-        <p class="doc-entry-note">公开说明：正式公告仍在准备中；当前文档中心用于补充阅读、技术预览协作与验证导航，不等同于对外正式发布说明。</p>
       </section>
 
       <section id="paths" class="section" data-reveal>
         <h2>按目标开始</h2>
-        <p class="section-intro">如果你已经知道自己想继续看，就按目标选入口；如果你还在判断这是什么游戏，先回首页。</p>
+        <p class="section-intro">如果你已经决定继续深读，按目标选一条最快路径；若仍在判断这是什么游戏，请先回首页。</p>
         <div class="docs-grid">
           <article class="doc-card">
             <p class="doc-kicker">Overview</p>
             <h3>我已经知道想继续看，先给我完整全貌</h3>
-            <p>适合第一次接触 oasis7 的读者，先用一份白皮书式长说明建立全貌，再决定要不要继续下钻玩法、架构和测试文档。</p>
+            <p>适合希望先建立系统全貌的读者：用一份白皮书式长说明看清世界模型、两阶段路径与当前边界，再决定下钻方向。</p>
             <p class="doc-meta">推荐顺序：白皮书式项目总览 → 文档目录</p>
             <a class="button secondary" href="project-overview.html">打开项目总览</a>
           </article>
           <article class="doc-card">
             <p class="doc-kicker">Deck</p>
             <h3>我要按固定顺序快速讲清这个项目</h3>
-            <p>适合路演、合作沟通或内部统一口径：直接打开站内 HTML deck，用一条顺序化叙事讲清项目定位、玩法差异、当前阶段与下一步。</p>
+            <p>适合路演、合作沟通或统一口径：打开站内 HTML Deck，沿顺序化叙事查看项目定位、玩法差异、当前边界与下一步。</p>
             <p class="doc-meta">推荐顺序：HTML 路演 Deck → 项目总览 / 首页证据链</p>
             <a class="button secondary" href="../../deck/index.html">打开 HTML 路演 Deck</a>
           </article>
           <article class="doc-card">
-            <p class="doc-kicker">Preview</p>
-            <h3>我还想先确认现在公开到了哪一步</h3>
-            <p>适合想先看当前公开边界、证据链和下载定位的访客；这部分优先在首页理解，文档中心只负责补充。</p>
-            <p class="doc-meta">推荐顺序：首页公开入口 → 文档中心目录</p>
-            <a class="button secondary" href="../../index.html#download">回到首页公开入口</a>
-          </article>
-          <article class="doc-card">
             <p class="doc-kicker">Validation</p>
             <h3>我要本地验证 Viewer / Web / API</h3>
-            <p>适合要跑 smoke、回归或验收的执行者，先选测试层级，再看专项手册。</p>
-            <p class="doc-meta">推荐顺序：<code>testing-manual</code> → Viewer/Web manual</p>
+            <p>适合执行 smoke、回归或验收的开发者：先选定测试层级，再对照 Viewer 手册或本地 Provider Skill 执行验证。</p>
+            <p class="doc-meta">推荐顺序：<code>testing-manual</code> → Viewer 手册 / Skill</p>
             <a
               class="button secondary"
               href="https://github.com/nil-studio/oasis7/blob/main/testing-manual.md"
@@ -106,16 +99,9 @@
             >
           </article>
           <article class="doc-card">
-            <p class="doc-kicker">Builder Path / Skill</p>
-            <h3>我要作为开发者或代理执行者跑 <code>oasis7</code> skill 的本地验证链路</h3>
-            <p>这条路适合开发者、operator 或自动化代理，不是第一次认识项目的公开主入口：直接获取原始 Markdown skill 内容，再按其中命令跑本地 Provider 验证。</p>
-            <p class="doc-meta">推荐顺序：原始 Skill Markdown → 本地验证执行</p>
-            <a class="button secondary" href="../../skills/oasis7.md">获取原始 Skill Markdown</a>
-          </article>
-          <article class="doc-card">
             <p class="doc-kicker">Development</p>
             <h3>我要参与开发或继续治理</h3>
-            <p>适合需要进入模块 PRD/project、继续做文档治理或代码开发的协作者。</p>
+            <p>适合进入各模块 PRD / project、参与文档治理或代码开发的协作者。</p>
             <p class="doc-meta">推荐顺序：仓库 README → <code>doc/README.md</code></p>
             <a
               class="button secondary"
@@ -130,20 +116,14 @@
 
       <section id="catalog" class="section" data-reveal>
         <h2>文档目录</h2>
-        <p class="section-intro">目录用于受限可玩技术预览阶段的信息公开与开发协作，不代表封闭内测、正式公开发布 或赛季上线。</p>
+        <p class="section-intro">汇集当前受限可玩技术预览阶段对外公开的总览、玩法、引擎、Viewer、测试与本地验证 Skill 入口。</p>
         <div class="docs-grid">
           <article class="doc-card">
             <p class="doc-kicker">Overview</p>
             <h3>白皮书式项目总览</h3>
             <p>用一份 Explanation 文档把项目目标、世界模型、玩家边界、两阶段路径和当前技术预览边界收在一起。</p>
             <p class="doc-meta">状态：对外总览入口（不替代真值规格）</p>
-            <a
-              class="button secondary"
-              href="project-overview.html"
-              target="_blank"
-              rel="noreferrer"
-              >查看文档</a
-            >
+            <a class="button secondary" href="project-overview.html">查看文档</a>
           </article>
           <article class="doc-card">
             <p class="doc-kicker">Deck</p>
@@ -212,14 +192,18 @@
         <h2>怎么使用这里</h2>
         <ol class="steps">
           <li>第一次接触 oasis7 时，优先回首页理解“这是什么游戏 / 你扮演谁 / 现在公开到哪一步”。</li>
-          <li>当你已经确定想继续看，再用这里进入项目总览、玩法文档、Viewer 手册、测试手册，或直接打开 <code>oasis7</code> raw skill。</li>
-          <li>如果你需要最完整、最权威的细节，继续沿链接进入仓库内的 canonical 文档。</li>
+          <li>确定继续深读后，从上方目标路径或目录进入项目总览、玩法文档、Viewer 手册、测试手册，或获取 <code>oasis7</code> raw skill。</li>
+          <li>需要最权威的模块规格与实现真值时，继续沿卡片链接进入仓库 canonical 文档。</li>
         </ol>
-        <p class="doc-entry-note">当前口径：受限可玩技术预览；不是封闭内测、正式公开发布 或赛季上线。这里是公开深读入口，首页才是第一次对外介绍的主面。</p>
       </section>
     </main>
 
     <footer class="footer">
+      <div class="footer-links">
+        <a href="../../index.html">返回主站</a>
+        <a href="project-overview.html">项目总览</a>
+        <a href="viewer-manual.html">Viewer 手册</a>
+      </div>
       <p>© <span data-year></span> oasis7 docs · Built for static hosting</p>
     </footer>
   </body>
