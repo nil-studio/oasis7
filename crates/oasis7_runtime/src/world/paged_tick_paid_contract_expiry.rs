@@ -106,8 +106,15 @@ where
                 .store(true, std::sync::atomic::Ordering::Release);
         }
         let settled = batch.finish().map_err(Error::Decision)?;
+        let floor = protected.commit_control;
+        self.control
+            .with_io(|_, _, _, ctx| floor.verify(ctx, worker.cancelled))
+            .map_err(Error::Decision)?;
         self.publish_selected_expiries(now, maximum, due)
             .map_err(Error::Publication)?;
+        self.control
+            .with_io(|_, _, _, ctx| floor.verify(ctx, worker.cancelled))
+            .map_err(Error::Decision)?;
         Ok(protected.commit_memory.retain(settled))
     }
 }
