@@ -6369,7 +6369,6 @@ dependencies = [
  "oasis7_formal_fixture_source",
  "oasis7_formal_protocol",
  "oasis7_proto",
- "serde_json",
 ]
 
 [[package]]
