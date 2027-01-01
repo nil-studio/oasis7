@@ -33,6 +33,12 @@ where
 
 /// Returns the process-wide mutex used to serialize test mutations of
 /// process environment variables across modules and crates in the same binary.
+#[cfg(test)]
+pub fn process_env_lock() -> &'static std::sync::Mutex<()> {
+    oasis7_test_support::process_env_mutex()
+}
+
+#[cfg(not(test))]
 pub fn process_env_lock() -> &'static std::sync::Mutex<()> {
     static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| std::sync::Mutex::new(()))

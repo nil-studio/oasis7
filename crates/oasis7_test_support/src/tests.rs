@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::{StepGate, TestLatch, TestTempDir, poll_until, try_poll_until};
+use crate::{
+    StepGate, TestLatch, TestTempDir, env_lock, poll_until, process_env_mutex, try_poll_until,
+};
 
 #[test]
 fn concurrent_1000_temp_dirs_have_zero_collisions_and_clean_up_on_drop() {
@@ -212,4 +214,81 @@ fn poll_until_converges_with_backoff_and_surfaces_attempt_count_on_timeout() {
         err.attempts
     );
     assert!(err.to_string().contains("never_ready_probe"));
+}
+
+#[test]
+fn env_lock_is_reentrant_on_same_thread_and_excludes_concurrent_threads() {
+    let outer = env_lock();
+    let inner = env_lock();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let _guard = env_lock();
+        tx.send(()).expect("signal env_lock acquired");
+    });
+
+    assert!(
+        rx.recv_timeout(Duration::from_millis(25)).is_err(),
+        "concurrent thread must block while outer EnvLockGuard is held"
+    );
+    drop(inner);
+    assert!(
+        rx.recv_timeout(Duration::from_millis(25)).is_err(),
+        "concurrent thread must remain blocked until outermost EnvLockGuard drops"
+    );
+    drop(outer);
+    rx.recv_timeout(Duration::from_secs(5))
+        .expect("concurrent thread acquires env_lock after outer drop");
+    worker.join().expect("join env_lock worker");
+}
+
+#[test]
+fn env_lock_retains_exclusion_across_out_of_order_reentrant_drops() {
+    let first = env_lock();
+    let second = env_lock();
+    drop(first);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let _guard = env_lock();
+        tx.send(())
+            .expect("signal env_lock acquired after second drop");
+    });
+
+    // negative_timeout: verify worker stays blocked after out-of-order drop(first)
+    assert!(
+        rx.recv_timeout(Duration::from_millis(25)).is_err(),
+        "out-of-order drop of first guard must not release mutex while second guard lives"
+    );
+    let third = env_lock();
+    drop(third);
+    // negative_timeout: verify nested reacquisition after out-of-order drop retains ownership
+    assert!(
+        rx.recv_timeout(Duration::from_millis(25)).is_err(),
+        "nested reacquisition while second guard lives must keep mutex held"
+    );
+    drop(second);
+    rx.recv_timeout(Duration::from_secs(5))
+        .expect("worker acquires env_lock once last reentrant guard drops");
+    worker.join().expect("join out-of-order env_lock worker");
+}
+
+#[test]
+fn env_lock_recovers_cleanly_after_panic_poison_and_clears_poison_flag() {
+    let panicked = panic::catch_unwind(|| {
+        let _guard = env_lock();
+        panic!("simulated test failure while holding env_lock");
+    });
+    assert!(panicked.is_err());
+
+    let recovered = env_lock();
+    assert!(
+        !process_env_mutex().is_poisoned(),
+        "env_lock() must clear poison so try_lock()/lock() callers do not cascade-fail"
+    );
+    drop(recovered);
+    assert!(
+        process_env_mutex().lock().is_ok(),
+        "blocking lock() must succeed without PoisonError even under parallel test execution"
+    );
 }

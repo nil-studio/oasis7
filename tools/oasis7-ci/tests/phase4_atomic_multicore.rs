@@ -27,33 +27,9 @@ use oasis7_ci::cargo_target_fs::{
 use oasis7_ci::json_lite::{JsonValue, parse_json_strict};
 use oasis7_ci::sha256::{Sha256, digest_to_hex, sha256_hex};
 
+use super::TempDir as TempDirGuard;
+
 static P4_SEQ: AtomicUsize = AtomicUsize::new(1);
-
-struct TempDirGuard {
-    path: PathBuf,
-}
-
-impl TempDirGuard {
-    fn new(tag: &str) -> Self {
-        let seq = P4_SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or(Duration::ZERO)
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "o7ci_p4_{tag}_{}_{seq}_{nanos}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&path).expect("create temp dir");
-        Self { path }
-    }
-}
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
 
 fn ci_bin() -> &'static str {
     env!("CARGO_BIN_EXE_oasis7-ci")
@@ -277,7 +253,10 @@ fn target_stage_canonical_manifests_and_atomic_sibling_preserve() {
     // Copy ro_cache back to cache too for later checks, then lock ro_parent as 0o555
     fs::create_dir_all(cache.join("target")).unwrap();
     let _ = fs::remove_dir_all(&cache);
-    let cp_status = Command::new("cp").args(["-a", ro_cache.to_str().unwrap(), cache.to_str().unwrap()]).status().unwrap();
+    let cp_status = Command::new("cp")
+        .args(["-a", ro_cache.to_str().unwrap(), cache.to_str().unwrap()])
+        .status()
+        .unwrap();
     assert!(cp_status.success());
     fs::set_permissions(&ro_parent, fs::Permissions::from_mode(0o555)).unwrap();
 
@@ -297,7 +276,10 @@ fn target_stage_canonical_manifests_and_atomic_sibling_preserve() {
         String::from_utf8_lossy(&rest_out.stderr)
     );
     let rest_rep = parse_json_strict(std::str::from_utf8(&rest_out.stdout).unwrap()).unwrap();
-    assert_eq!(rest_rep.as_object().unwrap()["restored"].as_bool(), Some(true));
+    assert_eq!(
+        rest_rep.as_object().unwrap()["restored"].as_bool(),
+        Some(true)
+    );
     assert_eq!(
         rest_rep.as_object().unwrap()["changed_inputs"].as_int(),
         Some(0),
@@ -430,10 +412,10 @@ fn seed_recordable_workspace(root: &Path) -> (PathBuf, String) {
             .join(format!("debug/deps/libdemo_pkg-{uh}.rmeta"))
             .display(),
     );
-    let msg_path = root
-        .parent()
-        .unwrap()
-        .join(format!("messages_{}.ndjson", P4_SEQ.fetch_add(1, Ordering::Relaxed)));
+    let msg_path = root.parent().unwrap().join(format!(
+        "messages_{}.ndjson",
+        P4_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     write_text(&msg_path, &format!("{msg}\n"));
     (msg_path, uh.to_string())
 }
@@ -900,7 +882,10 @@ fn move_path_preserve_fallback_keeps_originals_intact_on_mid_copy_failure() {
     write_text(&dst.join("z_second.txt/blocker"), "dir-blocks-file-copy");
 
     let res = move_path_preserve(&src, &dst);
-    assert!(res.is_err(), "expected mid-copy failure when file collides with dir");
+    assert!(
+        res.is_err(),
+        "expected mid-copy failure when file collides with dir"
+    );
     assert_eq!(
         fs::read_to_string(src.join("a_first.txt")).unwrap(),
         "alpha-original",

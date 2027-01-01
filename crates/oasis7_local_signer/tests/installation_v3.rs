@@ -2,27 +2,21 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oasis7_local_signer::error::SignerError;
 use oasis7_local_signer::installation::load_installation_config;
 use oasis7_local_signer::job::{resolve_existing_work_dir, resolve_work_dir};
 use oasis7_local_signer::types::InstallationConfig;
+use oasis7_test_support::TestTempDir;
 use serde_json::{Value, json};
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(PathBuf, TestTempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "oasis7-installation-v3-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(fs::canonicalize(path).unwrap())
+        let dir = TestTempDir::new("oasis7-installation-v3");
+        let canonical = fs::canonicalize(dir.path()).unwrap();
+        Self(canonical, dir)
     }
 
     fn config_json(&self) -> Value {
@@ -43,12 +37,6 @@ impl Fixture {
             "release_id": "release-01", "worker_executable": "/usr/bin/true",
             "worker_sha256": "ab".repeat(32), "control_schema_version": "control-v1"
         })
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
     }
 }
 
