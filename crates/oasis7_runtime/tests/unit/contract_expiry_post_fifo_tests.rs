@@ -102,21 +102,11 @@ fn expiry_frame(
     if sealed {
         use super::super::super::build_factory::tests::with_live_owner_frame;
         use super::super::super::rule_plan::tests::bootstrap_paged_owner;
-        use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
 
-        // A standalone raw worker owns its own sealed image, pages and pool.
-        // No governed plan, shared distfs setup or heavy plan fixture lock.
-        let (source_file, length) = binary();
-        let memory = MemoryBudget::new(length.checked_add(700 << 20).unwrap(), 0).unwrap();
-        let worker = install(source_file, length, &memory);
-        let baseline = memory.used();
-        {
-            let (owner, _pages) = bootstrap_paged_owner(source, &memory);
-            with_live_owner_frame(owner, cancelled, |f, m| run(f, m, Some(&worker.file)));
-        }
-        assert_eq!(memory.used(), baseline);
-        drop(worker);
-        assert_eq!(memory.used(), 0);
+        sealed_retry::with_worker(|memory, file| {
+            let (owner, _pages) = bootstrap_paged_owner(source, memory);
+            with_live_owner_frame(owner, cancelled, |f, m| run(f, m, Some(file)));
+        });
         return;
     }
     assert!(!sealed);
@@ -865,13 +855,14 @@ fn paged_delivery_settles_even_empty_scans_and_preserves_private_deltas() {
     }
 }
 
-#[test]
-fn guest_expiry_retry_discards_a_partly_published_private_frame() {
-    use super::super::super::build_factory::tests::{with_frame_owner, with_live_owner_frame};
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "contract_expiry_sealed_retry.rs"]
+mod sealed_retry;
 
-    let Some((mut executor, mut req)) = guest() else {
-        return;
-    };
+fn late_publication_case() -> (crate::World, usize) {
     let mut source = world(ResourceKind::Electricity);
     source.chain_resource_manifest.world_id = "economic-world".into();
     source.chain_resource_manifest.chain_id = "economic-chain".into();
@@ -893,6 +884,17 @@ fn guest_expiry_retry_discards_a_partly_published_private_frame() {
             .economic_contracts
             .insert(row.contract_id.clone(), row);
     }
+    (source, exact)
+}
+
+#[test]
+fn guest_expiry_retry_discards_a_partly_published_private_frame() {
+    use super::super::super::build_factory::tests::{with_frame_owner, with_live_owner_frame};
+
+    let Some((mut executor, mut req)) = guest() else {
+        return;
+    };
+    let (source, exact) = late_publication_case();
     let mut hot = source.clone();
     hot.state.time = 1;
     let before = hot.current_state_root_hash().unwrap();
