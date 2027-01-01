@@ -51,8 +51,8 @@ pub(crate) enum Probe<'a> {
     },
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Reply {
     Cancel {},
     NextBid {},
@@ -77,15 +77,23 @@ impl<'a> SystemDecision for Row<'a> {
 
     fn accept(self, out: &ModuleOutput) -> Option<Reply> {
         let value = payload(out, "market.order_admission.decision.v1")?;
-        let reply = Reply::deserialize(value).ok()?;
+        if value.as_object()?.len() != 1 {
+            return None;
+        }
+        let reply = match value.get("kind")?.as_str()? {
+            "cancel" => Reply::Cancel {},
+            "next_bid" => Reply::NextBid {},
+            _ => return None,
+        };
         let Probe::Cancel {
             actor,
             requested,
             bidder,
             order,
         } = self.1;
-        // An edit cannot remove a different party's bid or another order.
-        if matches!(reply, Reply::Cancel {}) && (actor != bidder || requested != order) {
+        // Bind both directions: a matched sale must not leave a duplicate
+        // live, nor can this edit remove another party's bid or order.
+        if matches!(reply, Reply::Cancel {}) != (actor == bidder && requested == order) {
             return None;
         }
         Some(reply)
@@ -135,10 +143,26 @@ enum Input<'a> {
     },
 }
 
+#[derive(Default)]
+struct Edits {
+    positions: [usize; PAGE],
+    count: usize,
+}
+
+impl Edits {
+    fn append(self, remove: &mut Vec<usize>) {
+        remove.extend_from_slice(&self.positions[..self.count]);
+    }
+}
+
 enum Step {
     Inspect(Target),
-    More(Cursor),
-    Complete { clear_listing: bool },
+    More(Cursor, Edits),
+    Complete {
+        edits: Edits,
+        clear_listing: bool,
+        clear_bids: bool,
+    },
     MissingBook,
     NoMatch,
 }
@@ -165,13 +189,18 @@ impl<'a> SystemDecision for Edit<'a> {
         let fields = value.as_object()?.len();
         let kind = value.get("kind")?.as_str()?;
         let bound = |expected| {
+            let target = value.get("target")?.as_object()?;
+            target.get("party")?.as_str()?;
             let actual = Target::deserialize(value.get("target")?).ok()?;
             (fields == 2 && actual == expected).then_some(actual)
         };
-        let more = |expected| {
+        let more = |expected, edits| {
+            let cursor = value.get("cursor")?.as_object()?;
+            let target = cursor.get("target")?.as_object()?;
+            target.get("party")?.as_str()?;
             let actual = Cursor::deserialize(value.get("cursor")?).ok()?;
             let valid = kind == "continue" && fields == 3 && actual == expected;
-            valid.then_some(Step::More(actual))
+            valid.then_some(Step::More(actual, edits))
         };
         match self.1 {
             Input::BidCancelled { order } | Input::Sale { bid_order: order } => {
@@ -186,12 +215,13 @@ impl<'a> SystemDecision for Edit<'a> {
                 None if kind == "missing_book" => bound(target).map(|_| Step::MissingBook),
                 Some(0) if kind == "no_match" => bound(target).map(|_| Step::NoMatch),
                 Some(length) if length > 0 && value.get("remove")?.as_array()?.is_empty() => {
-                    more(Cursor {
+                    let cursor = Cursor {
                         target,
                         length,
                         next: 0,
                         removed: 0,
-                    })
+                    };
+                    more(cursor, Edits::default())
                 }
                 _ => None,
             },
@@ -200,34 +230,47 @@ impl<'a> SystemDecision for Edit<'a> {
                 start,
                 replies,
             } => {
-                let hits = replies.iter().enumerate().filter_map(|(i, reply)| {
-                    matches!(reply, Reply::Cancel {}).then_some(Some(start + i as u64))
+                let mut hits = replies.iter().enumerate().filter_map(|(i, reply)| {
+                    matches!(reply, Reply::Cancel {}).then_some(start + i as u64)
                 });
                 cursor.next += replies.len() as u64;
                 cursor.removed += hits.clone().count() as u64;
                 if cursor.next == cursor.length && cursor.removed == 0 && kind == "no_match" {
                     return bound(cursor.target).map(|_| Step::NoMatch);
                 }
-                let positions = value.get("remove")?.as_array()?.iter().map(Value::as_u64);
-                if !positions.eq(hits) {
+                let mut edits = Edits::default();
+                for position in value.get("remove")?.as_array()? {
+                    let index = position.as_u64()?;
+                    if index != hits.next()? {
+                        return None;
+                    }
+                    edits.positions[edits.count] = usize::try_from(index).ok()?;
+                    edits.count += 1;
+                }
+                if hits.next().is_some() {
                     return None;
                 }
                 if cursor.next < cursor.length {
-                    return more(cursor);
+                    return more(cursor, edits);
                 }
-                let clear_listing = cursor.target.party == Party::Buyer;
-                let listing = if clear_listing { "clear" } else { "keep" };
-                let bids = if cursor.removed == cursor.length {
-                    "clear"
-                } else {
-                    "retain_survivors"
+                let clear_listing = match (value.get("listing")?.as_str()?, cursor.target.party) {
+                    ("clear", Party::Buyer) => true,
+                    ("keep", Party::Bidder) => false,
+                    _ => return None,
                 };
-                (kind == "complete"
-                    && fields == 4
-                    && cursor.removed > 0
-                    && value.get("listing")? == listing
-                    && value.get("bids")? == bids)
-                    .then_some(Step::Complete { clear_listing })
+                let clear_bids = match value.get("bids")?.as_str()? {
+                    "clear" if cursor.removed == cursor.length => true,
+                    "retain_survivors" if cursor.removed < cursor.length => false,
+                    _ => return None,
+                };
+                if kind != "complete" || fields != 4 || cursor.removed == 0 {
+                    return None;
+                }
+                Some(Step::Complete {
+                    edits,
+                    clear_listing,
+                    clear_bids,
+                })
             }
         }
     }
@@ -263,7 +306,7 @@ pub(crate) fn stage<P: Port>(
         return Err(Failure::Invalid);
     };
     let mut cursor = match run(port, Edit(now, Input::Book { target, length }))? {
-        Step::More(cursor) => cursor,
+        Step::More(cursor, _) => cursor,
         Step::MissingBook => return Err(Failure::MissingBook),
         Step::NoMatch => return Err(Failure::NoMatch),
         _ => return Err(Failure::Invalid),
@@ -280,9 +323,6 @@ pub(crate) fn stage<P: Port>(
                 order: bid.order_id,
             };
             replies[i] = run(port, Row(now, probe))?;
-            if matches!(replies[i], Reply::Cancel {}) {
-                remove.push(start as usize + i);
-            }
         }
         let page = Input::Page {
             cursor,
@@ -290,9 +330,17 @@ pub(crate) fn stage<P: Port>(
             replies: &replies[..chunk.len()],
         };
         match run(port, Edit(now, page))? {
-            Step::More(next) => cursor = next,
+            Step::More(next, edits) => {
+                edits.append(&mut remove);
+                cursor = next;
+            }
             Step::NoMatch => return Err(Failure::NoMatch),
-            Step::Complete { clear_listing } => {
+            Step::Complete {
+                edits,
+                clear_listing,
+                clear_bids,
+            } => {
+                edits.append(&mut remove);
                 let mut edits = remove.into_iter().peekable();
                 let mut i = 0;
                 rows.retain(|_| {
@@ -302,7 +350,7 @@ pub(crate) fn stage<P: Port>(
                 });
                 return Ok(Staged {
                     clear_listing,
-                    bids: (!rows.is_empty()).then_some(rows),
+                    bids: (!clear_bids).then_some(rows),
                 });
             }
             _ => return Err(Failure::Invalid),

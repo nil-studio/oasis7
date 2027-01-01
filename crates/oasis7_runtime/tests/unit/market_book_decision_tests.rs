@@ -150,15 +150,28 @@ fn market_pair_rejects_incomplete_or_unbound_book_edits_before_install() {
     }
     pair.stop = 0;
     let wrong_party = json!({"kind":"inspect","target":{"party":"buyer","order":7}});
+    let array_target = json!({"kind":"inspect","target":["bidder",7]});
+    let array_cursor = json!({
+        "kind":"continue","cursor":[{"party":"bidder","order":7},35,0,0],"remove":[]
+    });
+    let nested = json!({
+        "kind":"continue","remove":[],
+        "cursor":{"target":["bidder",7],"length":35,"next":0,"removed":0}
+    });
     let stale = json!({"kind":"continue","cursor":{},"remove":[]});
     let relative = json!({
         "kind":"complete","listing":"keep","bids":"retain_survivors","remove":[0,2]
     });
     for (at, forged) in [
         (1, wrong_party),
+        (1, array_target),
+        (2, array_cursor),
+        (2, nested),
         (3, json!({"kind":"cancel"})),
         (4, json!({"kind":"cancel","extra":0})),
+        (4, json!({"kind":"next_bid"})),
         (35, stale),
+        (38, json!({"kind":"next_bid"})),
         (39, relative),
     ] {
         pair.replace = Some((at, forged));
