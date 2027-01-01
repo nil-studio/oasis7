@@ -105,9 +105,30 @@ struct CachedPreflightWorld {
 static PREFLIGHT_WORLD_CACHE: OnceLock<RwLock<HashMap<PathBuf, CachedPreflightWorld>>> =
     OnceLock::new();
 static PREFLIGHT_DISK_DESERIALIZATIONS: AtomicU64 = AtomicU64::new(0);
+static PREFLIGHT_DIR_DISK_DESERIALIZATIONS: OnceLock<RwLock<HashMap<PathBuf, u64>>> =
+    OnceLock::new();
 
 fn cache_lock() -> &'static RwLock<HashMap<PathBuf, CachedPreflightWorld>> {
     PREFLIGHT_WORLD_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn dir_counter_lock() -> &'static RwLock<HashMap<PathBuf, u64>> {
+    PREFLIGHT_DIR_DISK_DESERIALIZATIONS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn record_dir_disk_deserialization(world_dir: &Path, canonical_key: &Path) {
+    let mut guard = dir_counter_lock()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !guard.contains_key(canonical_key) && guard.len() >= MAX_PREFLIGHT_CACHE_ENTRIES {
+        if let Some(evict_key) = guard.keys().next().cloned() {
+            guard.remove(&evict_key);
+        }
+    }
+    *guard.entry(canonical_key.to_path_buf()).or_insert(0) += 1;
+    if canonical_key != world_dir {
+        *guard.entry(world_dir.to_path_buf()).or_insert(0) += 1;
+    }
 }
 
 fn normalize_cache_key(world_dir: &Path) -> PathBuf {
@@ -136,13 +157,32 @@ pub fn preflight_disk_deserialization_count() -> u64 {
     PREFLIGHT_DISK_DESERIALIZATIONS.load(Ordering::SeqCst)
 }
 
+pub fn preflight_disk_deserialization_count_for_dir(world_dir: &Path) -> u64 {
+    let canonical_key = normalize_cache_key(world_dir);
+    let guard = dir_counter_lock()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .get(&canonical_key)
+        .or_else(|| guard.get(world_dir))
+        .copied()
+        .unwrap_or(0)
+}
+
 pub fn invalidate_preflight_execution_world_cache(world_dir: &Path) {
     let canonical_key = normalize_cache_key(world_dir);
-    let mut guard = cache_lock()
+    {
+        let mut guard = cache_lock()
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.remove(world_dir);
+        guard.remove(canonical_key.as_path());
+    }
+    let mut counts = dir_counter_lock()
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.remove(world_dir);
-    guard.remove(canonical_key.as_path());
+    counts.remove(world_dir);
+    counts.remove(canonical_key.as_path());
 }
 
 pub fn refresh_preflight_execution_world_cache(world_dir: &Path, execution_world: &RuntimeWorld) {
@@ -206,6 +246,7 @@ pub fn load_cached_execution_world_for_preflight(
     let stamp = DiskPersistenceStamp::probe(world_dir);
     if stamp.both_files_exist() {
         PREFLIGHT_DISK_DESERIALIZATIONS.fetch_add(1, Ordering::SeqCst);
+        record_dir_disk_deserialization(world_dir, key.as_path());
     }
     let loaded_world = load_execution_world(world_dir)?;
     let loaded = Arc::new(PreflightWorldView::from_world(&loaded_world));
@@ -236,6 +277,7 @@ mod tests {
 
     #[test]
     fn commit_refreshed_cache_serves_1000_concurrent_reads_with_zero_disk_deserializations() {
+        // keep(raw_temp_dir): oasis7_chain_live_services avoids dev-dependency cycles on oasis7_test_support and removes uniquely-suffixed directory before exit
         let temp_dir = std::env::temp_dir().join(format!(
             "oasis7-preflight-cache-unit-{}-{}",
             std::process::id(),
@@ -261,7 +303,7 @@ mod tests {
         let _ = fs::remove_file(temp_dir.join("snapshot.json"));
         let _ = fs::remove_file(temp_dir.join("journal.json"));
 
-        let loads_before = preflight_disk_deserialization_count();
+        let loads_before = preflight_disk_deserialization_count_for_dir(temp_dir.as_path());
         let shared_dir = Arc::new(temp_dir.clone());
         let mut threads = Vec::with_capacity(8);
         for _ in 0..8 {
@@ -284,7 +326,10 @@ mod tests {
         for handle in threads {
             handle.join().expect("worker join");
         }
-        assert_eq!(preflight_disk_deserialization_count() - loads_before, 0);
+        assert_eq!(
+            preflight_disk_deserialization_count_for_dir(temp_dir.as_path()) - loads_before,
+            0
+        );
 
         invalidate_preflight_execution_world_cache(temp_dir.as_path());
         let _ = fs::remove_dir_all(temp_dir);

@@ -507,7 +507,7 @@ fn preflight_cache_serves_1000_concurrent_requests_with_zero_disk_deserializatio
     let _ = fs::remove_file(temp_dir.join("journal.json"));
 
     let disk_loads_before =
-        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count();
+        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count_for_dir(temp_dir.as_path());
     let shared_dir = Arc::new(temp_dir.clone());
     let shared_req = Arc::new(valid_req.clone());
     let mut workers = Vec::with_capacity(8);
@@ -543,7 +543,7 @@ fn preflight_cache_serves_1000_concurrent_requests_with_zero_disk_deserializatio
         worker.join().expect("preflight worker thread");
     }
     let disk_loads_after =
-        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count();
+        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count_for_dir(temp_dir.as_path());
     assert_eq!(
         disk_loads_after - disk_loads_before,
         0,
@@ -577,7 +577,7 @@ fn preflight_cache_serves_1000_concurrent_requests_with_zero_disk_deserializatio
         .expect_err("committed nonce=1 must now fail preflight as nonce_replay");
     assert_eq!(replay_code, "nonce_replay");
     assert_eq!(
-        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count()
+        oasis7_chain_live_services::execution_persistence::preflight_disk_deserialization_count_for_dir(temp_dir.as_path())
             - disk_loads_before,
         0
     );
