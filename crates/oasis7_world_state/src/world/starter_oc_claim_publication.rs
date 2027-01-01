@@ -7,13 +7,11 @@ use super::super::{
     AgentCell, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId,
     WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::serialize_sparse_map;
+use super::economy_data_publication::{
+    into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
+    serialize_sparse_map, serialize_world_materials,
+};
 use crate::gameplay_state::StarterOcClaimState;
-
-#[inline]
-fn into_u128<T: Into<u128>>(v: T) -> u128 {
-    v.into()
-}
 
 /// Checked token effects shared by raw replay and the paid starter producer.
 #[derive(Debug)]
@@ -324,9 +322,7 @@ impl PreparedStarterOcClaimed {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.world_materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
@@ -355,18 +351,7 @@ impl PreparedStarterOcClaimed {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
-            out,
-            "main_token_treasury_balances",
-            &state.main_token_treasury_balances,
-            &self.treasury,
-        )
-    }
-}
-
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
+        serialize_main_token_treasury(out, state, &self.treasury)
     }
 }
 

@@ -643,6 +643,38 @@ impl<F: Format> GenericLedger<F> {
     pub(super) fn origin_digest(&self) -> Result<String, String> {
         self.origin()?.digest()
     }
+    pub(super) fn clean_committed_cut_fingerprint(
+        &self,
+        cursor_height: u64,
+        handoff_height: u64,
+    ) -> Result<Option<String>, String> {
+        if self.init_pending {
+            return Ok(None);
+        }
+        if cursor_height == handoff_height {
+            if !self.slots.is_empty() {
+                return Ok(None);
+            }
+        } else if self.slots.keys().next_back().copied() != Some(cursor_height)
+            || self
+                .slots
+                .values()
+                .any(|slot| !slot.committed || slot.intent || slot.reserved)
+        {
+            return Ok(None);
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"oasis7.formal.bft.node_verified_parent_ledger.v1\0");
+        hasher.update(self.origin_digest()?.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(self.material_pin_digest()?.as_bytes());
+        hasher.update(&cursor_height.to_be_bytes());
+        for (height, slot) in &self.slots {
+            hasher.update(&height.to_be_bytes());
+            hasher.update(slot.record.digest()?.as_bytes());
+        }
+        Ok(Some(hasher.finalize().to_hex().to_string()))
+    }
 
     pub(super) fn accept_prepared(
         &mut self,

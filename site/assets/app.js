@@ -355,7 +355,13 @@
 
     const statusNodes = Array.from(document.querySelectorAll("[data-release-status]"));
     const pageLang = String(document.documentElement.lang || "").toLowerCase();
-    statusNodes.forEach((node) => node.setAttribute("data-release-state", "checking"));
+    const isZhRelease = pageLang.startsWith("zh");
+    statusNodes.forEach((node) => {
+      node.setAttribute("data-release-state", "checking");
+      node.textContent = historicalReleaseTag
+        ? (isZhRelease ? "正在核对历史版本发行元数据…" : "Checking historical release metadata…")
+        : (isZhRelease ? "正在核对发行元数据…" : "Checking release metadata…");
+    });
 
     window
       .fetch(apiUrl, requestOptions)
@@ -379,16 +385,13 @@
           node.setAttribute("href", releaseUrl);
         });
 
-        const locale = pageLang.startsWith("zh") ? "zh-CN" : "en-US";
-        const formattedDate = new Intl.DateTimeFormat(locale, {
-          year: "numeric",
-          month: "short",
-          day: "2-digit",
-        }).format(new Date(publishedAt));
+        const locale = isZhRelease ? "zh-CN" : "en-US";
+        const formattedDate = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "2-digit" }).format(new Date(publishedAt));
+        const dateSep = isZhRelease ? "：" : ": ";
 
         dateNodes.forEach((node) => {
           const prefix = String(node.getAttribute("data-release-date-prefix") || "").trim();
-          node.textContent = prefix ? `${prefix}: ${formattedDate}` : formattedDate;
+          node.textContent = prefix ? `${prefix}${dateSep}${formattedDate}` : formattedDate;
         });
         document.querySelectorAll('a[href*="oasis7-checksums.txt"]').forEach((node) => {
           setDownloadLink(node, releaseAssetUrl(node.getAttribute("href")));
@@ -396,8 +399,8 @@
         statusNodes.forEach((node) => {
           node.setAttribute("data-release-state", "loaded");
           node.textContent = historicalReleaseTag
-            ? (pageLang.startsWith("zh") ? "已读取历史版本发行元数据；未代签安装或玩法验收。" : "Historical release metadata loaded; not installation or gameplay validation.")
-            : (pageLang.startsWith("zh") ? "已读取发行元数据；未代签安装或玩法验收。" : "Release metadata loaded; not installation or gameplay validation.");
+            ? (isZhRelease ? "已读取历史版本发行元数据；未代签安装或玩法验收。" : "Historical release metadata loaded; not installation or gameplay validation.")
+            : (isZhRelease ? "已读取发行元数据；未代签安装或玩法验收。" : "Release metadata loaded; not installation or gameplay validation.");
         });
         releaseRefreshCallbacks.forEach((refresh) => refresh());
       })
@@ -405,8 +408,8 @@
         statusNodes.forEach((node) => {
           node.setAttribute("data-release-state", "fallback");
           node.textContent = historicalReleaseTag
-            ? (pageLang.startsWith("zh") ? "在线核对暂不可用；当前保留已记录的静态历史版本元数据。" : "Live metadata check unavailable; retaining recorded static historical release metadata.")
-            : (pageLang.startsWith("zh") ? "在线核对暂不可用；当前保留静态版本记录。" : "Live metadata check unavailable; retaining static release metadata.");
+            ? (isZhRelease ? "在线核对暂不可用；当前保留已记录的静态历史版本元数据。" : "Live metadata check unavailable; retaining recorded static historical release metadata.")
+            : (isZhRelease ? "在线核对暂不可用；当前保留静态版本记录。" : "Live metadata check unavailable; retaining static release metadata.");
         });
       })
       .finally(() => {

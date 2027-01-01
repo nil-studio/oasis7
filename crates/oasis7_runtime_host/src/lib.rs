@@ -64,8 +64,10 @@ pub(crate) mod simulator {
     };
     pub use crate::agent_execution::llm_agent::*;
     pub use crate::cognition_policy::*;
+    #[cfg(any(test, feature = "test_tier_required"))]
+    pub use crate::decision_provider::DecisionResponse;
     pub use crate::decision_provider::*;
-    pub use crate::decision_provider::{DecisionResponse, FeedbackEnvelope, ProviderDecision};
+    pub use crate::decision_provider::{FeedbackEnvelope, ProviderDecision};
     pub(crate) use crate::provider_json_admission;
     pub use crate::provider_loopback_adapter::ProviderLoopbackAdapter;
     pub use crate::provider_loopback_http::*;
@@ -75,7 +77,9 @@ pub(crate) mod simulator {
         PlayerGameplayAction, PlayerGameplayRecentFeedback, PlayerGameplaySnapshot,
         PlayerGameplayStageStatus, WorldSnapshot,
     };
-    pub use oasis7_agent_harness::{BudgetContractV1, cognition_response_digest};
+    pub use oasis7_agent_harness::BudgetContractV1;
+    #[cfg(any(test, feature = "test_tier_required"))]
+    pub use oasis7_agent_harness::cognition_response_digest;
     pub use oasis7_simulator::*;
 
     #[cfg(test)]

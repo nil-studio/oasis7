@@ -10,7 +10,10 @@ use super::super::{
 use super::agent_claim_terminal_replay::{
     AgentClaimTerminalEvent, AgentClaimTerminalReplayError, ClaimTerminalRead,
 };
-use super::economy_data_publication::{serialize_sparse_map, serialize_sparse_map_with_deletion};
+use super::economy_data_publication::{
+    invalid_resource_balance as invalid, serialize_main_token_treasury, serialize_sparse_map,
+    serialize_sparse_map_with_deletion, serialize_world_materials,
+};
 
 #[derive(Debug)]
 pub struct PreparedAgentClaimTerminal {
@@ -135,9 +138,7 @@ impl PreparedAgentClaimTerminal {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.materials)
     }
 
     pub fn serialize_claims<S: SerializeStruct>(
@@ -183,15 +184,6 @@ impl PreparedAgentClaimTerminal {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
-            out,
-            "main_token_treasury_balances",
-            &state.main_token_treasury_balances,
-            &self.treasury,
-        )
+        serialize_main_token_treasury(out, state, &self.treasury)
     }
-}
-
-fn invalid(reason: String) -> WorldError {
-    WorldError::ResourceBalanceInvalid { reason }
 }

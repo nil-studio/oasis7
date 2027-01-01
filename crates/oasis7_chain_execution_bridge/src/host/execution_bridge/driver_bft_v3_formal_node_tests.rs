@@ -33,6 +33,8 @@ mod node_cli_tests;
 mod node_identity_tests;
 #[path = "driver_bft_v3_node_multivalue_tests.rs"]
 mod node_multivalue_tests;
+#[path = "driver_bft_v3_node_parent_cache_tests.rs"]
+mod node_parent_cache_tests;
 #[path = "driver_bft_v3_node_publication_failure_tests.rs"]
 mod node_publication_failure_tests;
 #[path = "driver_bft_v3_provider_retry_tests.rs"]
