@@ -176,8 +176,68 @@ fn map_binding_error(error: GovernedRuleBindingError) -> FormalReadError {
     }
 }
 
+// A separately retained rule_interval is a consistency witness, never a
+// trust anchor. Compare its public facts even at steps without a publication.
+// Finality is verified from the fresh strict input inventory, not copied
+// from the ordinary projection (which does not collect finality details).
+fn compare_step<C: FnMut() -> bool>(
+    step: &Step,
+    retained: &Step,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Read<()> {
+    // Charge the verified side before comparing strings. A retained string
+    // of a different length cannot extend that scan. Candidate inspection
+    // accepts at most one publication per position.
+    let mut charge = |fields: &[&str]| {
+        let bytes = fields.iter().try_fold(0u64, |n, s| {
+            n.checked_add(s.len() as u64)
+                .ok_or_else(|| unavailable("retained history size"))
+        })?;
+        ctx.charge_work(16, bytes).map_err(map_control_error)
+    };
+    charge(&[
+        &step.record_id,
+        &step.after_state_root,
+        &step.rules_root,
+        &step.wasm_root,
+        &step.manifest_hash,
+    ])?;
+    if step.position != retained.position
+        || step.record_id != retained.record_id
+        || step.record_kind != retained.record_kind
+        || step.record_schema_version != retained.record_schema_version
+        || step.after_state_root != retained.after_state_root
+        || step.rules_root != retained.rules_root
+        || step.wasm_root != retained.wasm_root
+        || step.manifest_hash != retained.manifest_hash
+    {
+        return Err(invalid("retained rule step mismatch"));
+    }
+    if let Some(facts) = &step.publications {
+        charge(&[&facts.from_record, &facts.to_record])?;
+        if facts.changes.len() > 1 {
+            return Err(invalid(
+                "multiple governed manifest publications in single execution step unsupported",
+            ));
+        }
+        if let Some(change) = facts.changes.first() {
+            charge(&[
+                &change.base_hash,
+                &change.proposal_base_hash,
+                &change.proposal_hash,
+                &change.applied_hash,
+            ])?;
+        }
+    }
+    if step.publications != retained.publications {
+        return Err(invalid("retained rule publications mismatch"));
+    }
+    Ok(())
+}
+
 pub(crate) fn read_candidate_rule_series<C: FnMut() -> bool>(
     validated: &ValidatedFormalLiveConfigV1,
+    retained: &[Step],
     query: ActiveRuleBindingQuery<'_>,
     deadline: Instant,
     cancelled: impl Fn() -> bool,
@@ -187,7 +247,7 @@ pub(crate) fn read_candidate_rule_series<C: FnMut() -> bool>(
     let reader =
         formal_live_runtime::business_reader_for(validated).map_err(FormalReadError::Internal)?;
     let resolver = resolver_from_validated(validated, reader).map_err(FormalReadError::Internal)?;
-    resolver.inspect_candidate_rule_series(query, deadline, cancelled, ctx)
+    resolver.inspect_candidate_rule_series(retained, query, deadline, cancelled, ctx)
 }
 
 pub(crate) fn read_active_rule_binding<C: FnMut() -> bool>(
@@ -258,6 +318,7 @@ impl NativeHistoryResolver {
         )
     }
 
+    /// Compare a prior rule_interval's public steps to a fresh strict replay.
     /// Candidate-only strict archive series cross-check joining `rule_series`
     /// (`WithFinality` submission inventory + original certificate bytes),
     /// `after_state_root` + `ReleaseSecurityPolicy` + pre-publication authority
@@ -265,6 +326,7 @@ impl NativeHistoryResolver {
     /// minting [`ActiveRuleBinding`] or equating `step.position` to canonical height.
     pub(in super::super) fn inspect_candidate_rule_series<C: FnMut() -> bool>(
         &self,
+        retained: &[Step],
         query: ActiveRuleBindingQuery<'_>,
         deadline: Instant,
         cancelled: impl Fn() -> bool,
@@ -284,6 +346,9 @@ impl NativeHistoryResolver {
         let series_inputs = series.inputs;
         let interval = series.interval;
         check_existing_profile2_series_schemas(&interval)?;
+        if interval.steps.len() != retained.len() {
+            return Err(invalid("retained rule interval length mismatch"));
+        }
         if series_inputs.len() != query.publications.len() {
             return Err(invalid(
                 "activation material count differs from verified publications",
@@ -331,8 +396,12 @@ impl NativeHistoryResolver {
 
         let mut expected_prev_manifest = origin_manifest;
         let mut cursor = 0usize;
-        for (step_idx, step) in interval.steps.iter().enumerate().skip(1) {
+        for (step_idx, step) in interval.steps.iter().enumerate() {
             check_read(deadline, &cancelled)?;
+            compare_step(step, &retained[step_idx], ctx)?;
+            if step_idx == 0 {
+                continue;
+            }
             ctx.charge_work(16, 256).map_err(map_control_error)?;
             let step_manifest = decode_hex32(&step.manifest_hash, "step manifest_hash")?;
             let facts = step
@@ -344,11 +413,6 @@ impl NativeHistoryResolver {
                     return Err(invalid("unpublished manifest drift in rule series"));
                 }
                 continue;
-            }
-            if facts.changes.len() != 1 {
-                return Err(invalid(
-                    "multiple governed manifest publications in single execution step unsupported",
-                ));
             }
             let prev_step = &interval.steps[step_idx - 1];
             let matched = series_inputs
