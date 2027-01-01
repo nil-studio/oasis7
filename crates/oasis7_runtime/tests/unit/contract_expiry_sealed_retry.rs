@@ -75,7 +75,10 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
         // The artifact, request and logical allowances stay identical.
         // Only the terminal row reservation should fail at exact - 1.
         let result = frame.stage_paid_expiries(limit, ledger, delivery, &mut probe);
-        assert_eq!((probe.attempts, probe.selected, probe.total.calls), (2, 2, 2));
+        assert_eq!(
+            (probe.attempts, probe.selected, probe.total.calls),
+            (2, 2, 2)
+        );
         let stage = frame.commands.stage.as_ref().unwrap();
         let suffix = &stage.indexed_lifecycle_fields_for_test().2[offset..];
         if limit < exact {
@@ -113,11 +116,8 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
             |frame, pool| run(frame, pool, file, exact - 1),
         );
         // The old frame, transaction and control page have all been dropped.
-        let (_, retried) = with_live_owner_frame(
-            owner,
-            || false,
-            |frame, pool| run(frame, pool, file, exact),
-        );
+        let (_, retried) =
+            with_live_owner_frame(owner, || false, |frame, pool| run(frame, pool, file, exact));
         assert_eq!(failed, retried);
     });
     replay_tail(snapshot, &hot);
