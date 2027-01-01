@@ -30,6 +30,7 @@ where
 {
     /// A publication failure can follow earlier private writes. Discard the
     /// whole candidate on error. No native fallback and no public install.
+    /// The returned ledger still holds the approved commit reserve.
     pub(in super::super::super) fn stage_paid_expiries(
         &mut self,
         maximum: usize,
@@ -45,19 +46,19 @@ where
         if !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_)) {
             return Err(Error::Decision(Failure::Invalid));
         }
-        let (admission, release, work) = self
+        let protected = self
             .control
             .with_io(|_, _, _, ctx| {
-                evidence.resolve::<Candidate<'_>>(ctx, worker.cancelled, self.base)
+                evidence.protect::<Candidate<'_>>(ctx, worker.cancelled, self.base, ledger)
             })
             .map_err(Error::Decision)?;
         let now = self.clock.time();
         let mut batch = Batch::new::<Candidate<'_>>(
             self.decision_source(),
             worker.cancelled,
-            ledger,
-            admission,
-            release,
+            protected.ledger,
+            protected.admission,
+            protected.release,
             request,
         )
         .map_err(Error::Decision)?;
@@ -76,7 +77,7 @@ where
                 fuel,
                 candidate,
                 clone_raw_worker(&worker),
-                copy_cbor_work(&work),
+                copy_cbor_work(&protected.work),
             );
             match call {
                 Ok((decision, _usage)) => {

@@ -11,6 +11,15 @@ use release::tests::{Fixture, install, template};
 
 type Row = Candidate<'static>;
 
+pub(in crate::world) fn commit_bound() -> LogicalUsage {
+    LogicalUsage {
+        calls: 1,
+        work: 7,
+        live_bytes: 64,
+        ..Default::default()
+    }
+}
+
 const GENESIS: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 // Test-only values. These are neither execution version IDs in the registry
@@ -52,6 +61,7 @@ pub(in crate::world) fn fixture(fx: &Fixture, max_bytes: usize) -> Evidence<'_> 
             depth: 32,
             keys: 256,
             key_bytes: 256,
+            commit: commit_bound(),
         },
     };
     Evidence {
@@ -143,6 +153,7 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     mismatch!(meter.keys = 257);
     mismatch!(meter.key_bytes = 257);
     mismatch!(meter.depth = 33);
+    mismatch!(meter.commit.work = 6);
 
     // Agreement between the two fixtures cannot authorize a wrong world,
     // phase, instance, future activation or rollback.
@@ -160,7 +171,75 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     both!(chain = "other");
     both!(genesis = "other");
     both!(post_fifo = false);
+    both!(meter.commit = LogicalUsage::default());
     both!(instance = "other");
     both!(rolled_back = true);
     both!(effective = 41);
+}
+
+#[test]
+fn commit_reserve_is_additive_and_cannot_be_spent_by_a_decision() {
+    let mut world = crate::World::new();
+    world.chain_resource_manifest.world_id = "economic-world".into();
+    world.chain_resource_manifest.chain_id = "economic-chain".into();
+    world.chain_resource_manifest.genesis_ref = Some(GENESIS.into());
+    let mut req = template::<Row>();
+    let fx = install::<Row>(&mut world, &mut req);
+    let prior = LogicalUsage {
+        calls: 1,
+        work: 3,
+        ..Default::default()
+    };
+    let limit = LogicalUsage {
+        calls: 3,
+        work: 13,
+        live_bytes: 64,
+        ..Default::default()
+    };
+    let run = |limit| {
+        let mut ledger = LogicalBudgetArithmetic::new(limit);
+        ledger.reserve(prior).unwrap();
+        ledger.settle(prior, prior).unwrap();
+        ledger.reserve(prior).unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let stop = AtomicBool::new(false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1024, || false).unwrap();
+        let baseline = memory.used();
+        let result = fixture(&fx, 512).protect::<Row>(&mut ctx, &stop, &world, ledger);
+        assert_eq!(memory.used(), baseline);
+        assert_eq!(ledger.used(), prior);
+        assert_eq!(ledger.outstanding(), prior);
+        result.map(|protected| protected.ledger)
+    };
+    for short in [
+        LogicalUsage { calls: 2, ..limit },
+        LogicalUsage { work: 12, ..limit },
+        LogicalUsage {
+            live_bytes: 63,
+            ..limit
+        },
+    ] {
+        assert!(matches!(
+            run(short),
+            Err(Failure::Budget(PaidRuleBudgetError::Logical(
+                PortError::Limit
+            )))
+        ));
+    }
+    let mut next = run(limit).unwrap();
+    assert_eq!(next.used(), prior);
+    assert_eq!(next.outstanding().calls, 2);
+    assert_eq!(next.outstanding().work, 10);
+    assert_eq!(next.reserved_live_peak(), 64);
+    let saved = next;
+    let row = LogicalUsage {
+        calls: 1,
+        ..Default::default()
+    };
+    assert_eq!(next.reserve(row), Err(PortError::Limit));
+    assert_eq!(next, saved);
+    next.settle(commit_bound(), LogicalUsage::default()).unwrap();
+    assert_eq!(next.outstanding(), prior);
+    assert_eq!(next.used(), prior);
 }
