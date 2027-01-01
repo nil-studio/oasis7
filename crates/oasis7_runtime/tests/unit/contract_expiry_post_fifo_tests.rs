@@ -561,6 +561,7 @@ impl<'a> PaidProbe<'a> {
     ) {
         assert_eq!(self.memory.used(), self.used);
         assert_eq!(usage.calls, 1);
+        assert_eq!(usage.original_events, 0);
         assert_eq!(usage.input_bytes, self.encoded);
         assert!((1..self.fuel).contains(&usage.fuel));
         assert!(usage.output_bytes > 0);
@@ -658,7 +659,6 @@ fn exercise_sealed(
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert!(settled.uses_budget(memory));
             assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
-            assert_eq!(total.original_events, 0);
             let expected = LogicalUsage {
                 original_events: events.len() as u64,
                 ..total
