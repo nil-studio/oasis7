@@ -141,6 +141,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             assert!(cases.insert(id, case).is_none(), "duplicate guest case");
         }
     };
+    #[path = "decision_guests/attestation_authorization_freeze.rs"]
+    mod attestation_authorization_freeze;
+    register(attestation_authorization_freeze::cases());
     #[path = "decision_guests/capacity_observation_successor.rs"]
     mod capacity_observation_successor;
     register(capacity_observation_successor::cases());
@@ -256,9 +259,15 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/submission_request_maintenance.rs"]
+    mod submission_request_maintenance;
+    register(submission_request_maintenance::cases());
     #[path = "decision_guests/estate_depot_settlement.rs"]
     mod estate_depot_settlement;
     register(estate_depot_settlement::cases());
+    #[path = "decision_guests/organization_continuity_checks.rs"]
+    mod organization_continuity_checks;
+    register(organization_continuity_checks::cases());
     #[path = "decision_guests/slot_genesis_review.rs"]
     mod slot_genesis_review;
     register(slot_genesis_review::cases());
