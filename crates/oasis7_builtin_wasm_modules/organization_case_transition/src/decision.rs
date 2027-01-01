@@ -1,7 +1,10 @@
 //! AdvancePhase after command authentication. Pin the case, registration,
 //! actor, paid scan positions and staged prefix across all calls. Propagate
-//! every control error. Use exact byte keys and, for source references,
-//! order-preserving ranks shared by all activity rows (ties included).
+//! every control error. Keys intern exact bytes without ordering.
+//! For both ReadClock and ReadActivityClock use organization.case_open's
+//! Interval fold over base and staged rows. Only after the clock filter,
+//! CompareActivity reuses its Activity (candidate present) and SourceBlock
+//! on the two paid rows. Keep the latest receipt key, including equal ties.
 //! Hashing, controller proofs, authorization, reservations and atomic writes
 //! remain host obligations. A census suggestion never authorizes a transition.
 use serde::{Deserialize, Serialize};
@@ -25,19 +28,6 @@ pub enum Phase {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ClockRow {
-    certified: bool,
-    world: u64,
-    receipt: u64,
-    writes: bool,
-    notice: bool,
-    remedy: bool,
-    from: u64,
-    through: u64,
-}
-
-#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
     Missing {},
@@ -49,8 +39,12 @@ pub enum Input {
     Registration {
         present: bool,
     },
-    Manifest {
+    CurrentRoot {
         computed: u64,
+        registered: u64,
+    },
+    // Pay the second root comparison only after the first match.
+    Manifest {
         registered: u64,
         frozen: u64,
         current_count: u64,
@@ -85,15 +79,6 @@ pub enum Input {
     Holder {
         matches: bool,
     },
-    // For now and each receipt tick, fold base intervals then staged
-    // appends. Unknown extensions do not add certified time.
-    Interval {
-        world: u64,
-        receipt: u64,
-        enabled: u64,
-        tick: u64,
-        row: ClockRow,
-    },
     Clock {
         phase: Phase,
         revision: u64,
@@ -116,9 +101,6 @@ pub enum Input {
         covered: bool,
         clock: u64,
         after: u64,
-        pair: (u64, u64),
-        #[serde(deserialize_with = "Option::deserialize")]
-        latest: Option<(u64, u64)>,
     },
     EndNotice {
         revision: u64,
@@ -126,7 +108,7 @@ pub enum Input {
         #[serde(deserialize_with = "Option::deserialize")]
         notified: Option<u64>,
         #[serde(deserialize_with = "Option::deserialize")]
-        latest: Option<(u64, u64)>,
+        latest: Option<u64>,
     },
 }
 
@@ -137,6 +119,7 @@ pub enum Decision {
     InvalidCursor,
     ReadRegistration,
     ReadManifest,
+    CompareFrozenRoot,
     CompareReference { remaining: u64 },
     ReadWatermark,
     ReadCatalogue,
@@ -144,11 +127,10 @@ pub enum Decision {
     VerifyController,
     VerifyHolder,
     ReadClock,
-    Contribution { ticks: u64, covered: bool },
     ScanActivity { after: u64 },
     ReadActivityClock,
     KeepLatest,
-    ReplaceLatest,
+    CompareActivity,
     // Only a protection start overwrites existing window fields. Append
     // the selected resume receipt, if any, before the new stage receipt.
     Advance {
@@ -200,17 +182,21 @@ pub fn decide(input: Input) -> Decision {
         }
         I::Registration { present: false } => deny("organization_registration_missing"),
         I::Registration { present: true } => ReadManifest,
+        I::CurrentRoot { computed, registered } => {
+            if computed == registered {
+                CompareFrozenRoot
+            } else {
+                deny("organization_manifest_drift")
+            }
+        }
         I::Manifest {
-            computed,
             registered,
             frozen,
             current_count,
             frozen_count,
             dormant,
         } => {
-            if computed != registered {
-                deny("organization_manifest_drift")
-            } else if registered != frozen || current_count != frozen_count {
+            if registered != frozen || current_count != frozen_count {
                 deny(DRIFT)
             } else {
                 references(current_count, dormant)
@@ -252,31 +238,6 @@ pub fn decide(input: Input) -> Decision {
         I::Controller { matches: false } => VerifyHolder,
         I::Controller { matches: true } | I::Holder { matches: true } => ReadClock,
         I::Holder { matches: false } => deny("organization_phase_advance_authority_required"),
-        I::Interval {
-            world,
-            receipt,
-            enabled,
-            tick,
-            row,
-        } => {
-            let eligible = row.certified
-                && row.world == world
-                && row.receipt == receipt
-                && row.writes
-                && row.notice
-                && row.remedy
-                && row.from <= tick;
-            let ticks = if eligible && row.through >= enabled {
-                let start = row.from.max(enabled.saturating_add(1));
-                row.through.min(tick).saturating_sub(start).saturating_add(1)
-            } else {
-                0
-            };
-            Contribution {
-                ticks,
-                covered: eligible && row.through >= tick,
-            }
-        }
         I::Clock {
             phase,
             revision,
@@ -305,11 +266,9 @@ pub fn decide(input: Input) -> Decision {
             covered,
             clock,
             after,
-            pair,
-            latest,
         } => {
-            if covered && clock > after && latest.is_none_or(|prior| pair >= prior) {
-                ReplaceLatest
+            if covered && clock > after {
+                CompareActivity
             } else {
                 KeepLatest
             }
@@ -320,7 +279,7 @@ pub fn decide(input: Input) -> Decision {
             notified,
             latest,
         } => {
-            if let Some((_, receipt)) = latest {
+            if let Some(receipt) = latest {
                 advance(Cancelled, revision, None, Some(receipt))
             } else if clock >= notified.unwrap_or(clock).saturating_add(7 * PERIOD) {
                 advance(Protection, revision, Some(clock), None)
@@ -354,9 +313,9 @@ mod tests {
 
     #[test]
     fn manifest_precedes_evidence_and_distinguishes_drift() {
-        let manifest = |computed, frozen| {
+        let root = |computed| decide(I::CurrentRoot { computed, registered: 5 });
+        let manifest = |frozen| {
             decide(I::Manifest {
-                computed,
                 registered: 5,
                 frozen,
                 current_count: 1,
@@ -365,13 +324,14 @@ mod tests {
             })
         };
         assert_eq!(
-            manifest(4, 3),
+            root(4),
             Denied {
                 reason: "organization_manifest_drift"
             }
         );
-        assert_eq!(manifest(5, 3), Denied { reason: DRIFT });
-        assert_eq!(manifest(5, 5), CompareReference { remaining: 1 });
+        assert_eq!(root(5), CompareFrozenRoot);
+        assert_eq!(manifest(3), Denied { reason: DRIFT });
+        assert_eq!(manifest(5), CompareReference { remaining: 1 });
         let last = |dormant| {
             decide(I::Reference {
                 current: 9,
@@ -417,31 +377,6 @@ mod tests {
         assert!(matches!(decide(I::Holder { matches: false }), Denied { .. }));
     }
 
-    #[test]
-    fn certified_ticks_and_coverage_are_independent() {
-        let interval = |tick, receipt| {
-            decide(I::Interval {
-                world: 2,
-                receipt: 3,
-                enabled: 4,
-                tick,
-                row: ClockRow {
-                    certified: true,
-                    world: 2,
-                    receipt,
-                    writes: true,
-                    notice: true,
-                    remedy: true,
-                    from: 1,
-                    through: 9,
-                },
-            })
-        };
-        assert_eq!(interval(7, 3), Contribution { ticks: 3, covered: true });
-        assert_eq!(interval(10, 3), Contribution { ticks: 5, covered: false });
-        assert_eq!(interval(7, 2), Contribution { ticks: 0, covered: false });
-    }
-
     fn clock(phase: Phase, clock: u64) -> Decision {
         decide(I::Clock {
             phase,
@@ -455,23 +390,19 @@ mod tests {
     }
 
     #[test]
-    fn latest_requires_a_strictly_later_certified_time_and_uses_bytes_for_ties() {
+    fn latest_requires_a_strictly_later_certified_time_before_ranking() {
         assert_eq!(clock(Notice, 50), ScanActivity { after: 10 });
         assert_eq!(decide(I::Activity { tick: 8, complete: 7 }), KeepLatest);
-        let select = |covered, clock, pair| {
+        let select = |covered, clock| {
             decide(I::ActivityClock {
                 covered,
                 clock,
                 after: 10,
-                pair,
-                latest: Some((7, 2)),
             })
         };
-        assert_eq!(select(false, 11, (9, 2)), KeepLatest);
-        assert_eq!(select(true, 10, (9, 2)), KeepLatest);
-        assert_eq!(select(true, 11, (7, 1)), KeepLatest);
-        assert_eq!(select(true, 11, (7, 2)), ReplaceLatest);
-        assert_eq!(select(true, 11, (7, 3)), ReplaceLatest);
+        assert_eq!(select(false, 11), KeepLatest);
+        assert_eq!(select(true, 10), KeepLatest);
+        assert_eq!(select(true, 11), CompareActivity);
     }
 
     #[test]
@@ -485,7 +416,7 @@ mod tests {
             })
         };
         assert!(matches!(end(10_080, None), Denied { .. }));
-        assert_eq!(end(10_081, Some((8, 6))), advance(Cancelled, 8, None, Some(6)));
+        assert_eq!(end(10_081, Some(6)), advance(Cancelled, 8, None, Some(6)));
         assert_eq!(
             end(10_081, None),
             Advance {
