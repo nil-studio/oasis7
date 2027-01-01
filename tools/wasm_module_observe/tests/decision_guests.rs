@@ -578,6 +578,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/offer_assembler_loss.rs"]
     mod offer_assembler_loss;
     register(offer_assembler_loss::cases());
+    #[path = "decision_guests/root_start_delivery.rs"]
+    mod root_start_delivery;
+    register(root_start_delivery::cases());
     #[path = "decision_guests/policy_evidence_profiles.rs"]
     mod policy_evidence_profiles;
     register(policy_evidence_profiles::cases());
