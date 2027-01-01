@@ -1226,6 +1226,7 @@
     "oasis7_chain_runtime",
     "oasis7_chain_entry",
     "oasis7_chain_execution_bridge",
+    "oasis7_chain_node_lifecycle",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
     "oasis7_chain_live_services",
@@ -1358,6 +1359,7 @@
     {
       "match": [
         "crates/oasis7_chain_runtime/src/host/node_lifecycle*",
+        "crates/oasis7_chain_node_lifecycle/src/host/node_lifecycle*",
         "crates/oasis7_chain_node_ops/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
         "scripts/tests/local-node-lifecycle.test.sh"
@@ -2950,6 +2952,9 @@
         "logical_alias": "execution-bridge-tests"
       }
     },
+    "oasis7_chain_node_lifecycle": {
+      "ordinary_package": true
+    },
     "oasis7_chain_node_ops": {
       "ordinary_package": true
     },
@@ -3711,6 +3716,10 @@
       "oasis7_required",
       "formal_process"
     ],
+    "oasis7_chain_node_lifecycle": [
+      "oasis7_required",
+      "formal_process"
+    ],
     "oasis7_chain_node_ops": [
       "oasis7_required",
       "formal_process"
@@ -4028,10 +4037,16 @@
       "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
       "crates/oasis7_builtin_wasm_modules/data_collection/**",
       "crates/oasis7_builtin_wasm_modules/data_permission/**",
+      "crates/oasis7_builtin_wasm_modules/starter_oc_claim/**",
+      "crates/oasis7_builtin_wasm_modules/agent_body_attributes/**",
+      "crates/oasis7_builtin_wasm_modules/starter_grant_admission/**",
       "crates/oasis7_builtin_wasm_modules/agent_interface_expansion/**",
       "crates/oasis7_builtin_wasm_modules/industrial_root_admission/**",
       "crates/oasis7_builtin_wasm_modules/industrial_job_start/**",
       "crates/oasis7_builtin_wasm_modules/emergency_supply_delivery/**",
+      "crates/oasis7_builtin_wasm_modules/agent_claim_release/**",
+      "crates/oasis7_builtin_wasm_modules/data_collection_settlement/**",
+      "crates/oasis7_builtin_wasm_modules/starter_liveops_top_up/**",
       "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
       "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
       "crates/oasis7_builtin_wasm_modules/power_redemption/**",
@@ -5343,10 +5358,16 @@
         "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
         "crates/oasis7_builtin_wasm_modules/data_collection/**",
         "crates/oasis7_builtin_wasm_modules/data_permission/**",
+        "crates/oasis7_builtin_wasm_modules/starter_oc_claim/**",
+        "crates/oasis7_builtin_wasm_modules/agent_body_attributes/**",
+        "crates/oasis7_builtin_wasm_modules/starter_grant_admission/**",
         "crates/oasis7_builtin_wasm_modules/agent_interface_expansion/**",
         "crates/oasis7_builtin_wasm_modules/industrial_root_admission/**",
         "crates/oasis7_builtin_wasm_modules/industrial_job_start/**",
         "crates/oasis7_builtin_wasm_modules/emergency_supply_delivery/**",
+        "crates/oasis7_builtin_wasm_modules/agent_claim_release/**",
+        "crates/oasis7_builtin_wasm_modules/data_collection_settlement/**",
+        "crates/oasis7_builtin_wasm_modules/starter_liveops_top_up/**",
         "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
         "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
         "crates/oasis7_builtin_wasm_modules/power_redemption/**"

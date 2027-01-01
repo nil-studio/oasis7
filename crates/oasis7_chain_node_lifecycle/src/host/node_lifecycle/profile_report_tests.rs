@@ -2,7 +2,7 @@
 use serde_json::Value;
 use std::{path::Path, process::Command};
 
-pub(super) fn assert_report(root: &Path, status: &Value, expected: &str) -> Result<(), String> {
+pub fn assert_report(root: &Path, status: &Value, expected: &str) -> Result<(), String> {
     let input = root.join("profile-report-input.json");
     let output = root.join("profile-report.json");
     let markdown = root.join("profile-report.md");
@@ -65,7 +65,7 @@ pub(super) fn assert_report(root: &Path, status: &Value, expected: &str) -> Resu
 /// Exercise the explicit local collector against a shipping node binary. The
 /// expected producer value stays in memory; the collector receives only its
 /// executable and existing data directory, and never starts or stops the node.
-pub(super) fn assert_local_collection(
+pub fn assert_local_collection(
     root: &Path,
     binary: &Path,
     data: &Path,

@@ -479,9 +479,12 @@ class TargetedArtifactPartitions(unittest.TestCase):
                    'paged_tick_and_rolls_back_to_v0_while_failing_closed',
             tick + 'factory_depreciation::native_build_fifo::transfer_guest_tests::'
                    'sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result',
+            tick + 'factory_depreciation::native_build_fifo::transfer_guest_tests::'
+                   'sealed_paged_direct_emit_matches_frozen_hot_fifo_through_last_result',
         ]
         self.assertTrue(set(isolated).isdisjoint(artifacts.SLOW_RUNTIME_CASES))
-        for present in [[], isolated[:1], isolated[1:], isolated]:
+        for mask in range(1 << len(isolated)):
+            present = [name for i, name in enumerate(isolated) if mask & (1 << i)]
             with self.subTest(present=present):
                 names = ['neighbor', *present]
                 binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
