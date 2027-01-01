@@ -687,6 +687,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world/pure_helpers.rs",
     ),
     (
+        "organization.enable",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_registration_reducer.rs",
+    ),
+    (
+        "organization.activity_registration",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_registration_reducer.rs",
+    ),
+    (
+        "organization.estate_deposit",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_deposit.rs",
+    ),
+    (
         "organization.continuity",
         "0.1.0",
         "organizations",
