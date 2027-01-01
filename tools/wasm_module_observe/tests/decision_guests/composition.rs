@@ -19,9 +19,31 @@ const CONTAINER: &str = "industrial.output_container";
 const REVEAL: &str = "industrial.subsurface_reveal";
 const DECLARE: &str = "gameplay.war_admission";
 
-pub(super) const IDS: [&str; 14] = [
-    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR, CONTAINER,
-    REVEAL, DECLARE,
+const CONDITIONS: &str = "agent.wake_conditions";
+const SELECT: &str = "agent.wake_selection";
+
+const CHARTER: &str = "industrial.regional_charter";
+const RECOGNITION: &str = "supply.regional_recognition";
+
+pub(super) const IDS: [&str; 18] = [
+    QUOTE,
+    TRANSFER,
+    FUND,
+    OPEN,
+    CENSUS,
+    CANDIDATE,
+    CONFIRM,
+    GRANT,
+    ISSUE,
+    SUPPLY,
+    WAR,
+    CONTAINER,
+    REVEAL,
+    DECLARE,
+    CONDITIONS,
+    SELECT,
+    CHARTER,
+    RECOGNITION,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -56,7 +78,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     checkpoint_quotes(&mut invoke);
     discovery_capacity(&mut invoke);
     mobilization(&mut invoke);
-    assert_eq!(calls, 52);
+    eligible_wakes(&mut invoke);
+    regional_limits(&mut invoke);
+    assert_eq!(calls, 67);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -297,4 +321,131 @@ fn mobilization(call: &mut impl FnMut(&str, Value) -> Value) {
             assert_eq!(verdict["resource"], resource);
         }
     }
+}
+
+fn eligible_wakes(call: &mut impl FnMut(&str, Value) -> Value) {
+    let schedule = call(
+        CONDITIONS,
+        json!({
+            "kind":"schedule","row":{"index":0,"total":1},"now":8,
+            "derived":null,"at":6
+        }),
+    );
+    assert_eq!(schedule["kind"], "scheduled");
+    assert_eq!(schedule["next_wake_tick"], 8);
+    let mut wakes = Vec::new();
+    for (agent, total, at) in [(0, 2, 12), (1, 1, 6)] {
+        let first = call(
+            CONDITIONS,
+            json!({
+                "kind":"evaluate","row":{"index":0,"total":total},"prior":"ready",
+                "check":{"kind":"clock","tick":10,"at":at}
+            }),
+        );
+        let result = if total == 2 {
+            assert_eq!(first["kind"], "next");
+            assert_eq!(first["prior"], "pending");
+            let mut reference = json!({
+                "kind":"evaluate","row":{"index":first["index"],"total":total},
+                "prior":first["prior"],"check":{"kind":"reference","present":true}
+            });
+            let gc = call(CONDITIONS, reference.clone());
+            assert_eq!(gc["kind"], "read_gc");
+            reference["check"] = json!({
+                "kind":"gc","present":gc["present"],"collected":true
+            });
+            call(CONDITIONS, reference)
+        } else {
+            first
+        };
+        assert_eq!(result["kind"], "verdict");
+        if result["status"] == "ready" {
+            wakes.push(json!({
+                "agent":agent,"continuation":3,"next_wake_tick":schedule["next_wake_tick"],
+                "starvation_deadline_tick":14,"eligible_since_tick":8,
+                "initial_priority":0,"wake_seq":6
+            }));
+        } else {
+            assert_eq!(result["status"], "expired");
+            assert_eq!(result["reason"], "wake_condition_expired");
+        }
+    }
+    let ranked = call(
+        SELECT,
+        json!({
+            "kind":"rank","tick":10,"logical_tick":9,"aging_after_ticks":2,
+            "agents":2,"cursor":null,"start":0,"wakes":wakes
+        }),
+    );
+    assert_eq!(ranked["kind"], "ranked");
+    assert_eq!(ranked["keys"], json!([[1, 8, 6, 14, 1, 1, 3, 6, 0]]));
+    let selected = call(
+        SELECT,
+        json!({
+            "kind":"serve","key":ranked["keys"][0],"max_total":1,"max_per_agent":1,
+            "selected":0,"served":0,"cursor_seq":1
+        }),
+    );
+    assert_eq!(selected["kind"], "take");
+    assert_eq!(selected["last_agent"], 1);
+    assert_eq!(selected["full"], true);
+}
+
+fn regional_limits(call: &mut impl FnMut(&str, Value) -> Value) {
+    // Bind the historical index width explicitly, regardless of wasm32.
+    for (width, expected) in [("bits32", "alloy_plate"), ("bits64", "gear")] {
+        let slot = call(
+            CHARTER,
+            json!({
+                "kind":"derive","width":width,"material_word":4_294_967_296_u64,
+                "quantity_word":8,"start":5,"duration":10
+            }),
+        );
+        assert_eq!(slot["kind"], "demand");
+        assert_eq!(slot["material"], expected);
+        let debit = call(
+            CHARTER,
+            json!({
+                "kind":"inventory","available":20,"requested":15,
+                "remaining":slot["target"],"matched":0
+            }),
+        );
+        assert_eq!(debit["kind"], "read_reward");
+        assert_eq!(debit["accepted"], 12);
+        assert_eq!(debit["balance"], 8);
+        assert_eq!(debit["surplus"], 3);
+        let award = call(
+            CHARTER,
+            json!({
+                "kind":"reward","accepted":debit["accepted"],
+                "per_unit":slot["per_unit"],"rewarded":false
+            }),
+        );
+        assert_eq!(award["kind"], "settle");
+        assert_eq!(award["credit"], 24);
+        assert_eq!(award["domain"], "agent_acquisition");
+    }
+
+    // A separate verified manufacturing use, unrelated to charter inventory.
+    let pair = call(
+        RECOGNITION,
+        json!({"kind":"epoch_pair","rewarded":false,"consumed_qty":20}),
+    );
+    assert_eq!(pair["kind"], "read_assisted");
+    let record = call(
+        RECOGNITION,
+        json!({
+            "kind":"assisted","seen":false,"distinct":1,"credit":pair["credit"],
+            "facts":{"settlement_id":7,"region_id":8,"site_id":9,"supplied_material":10,
+                "consumed_qty":20,"downstream_product_kind":11,"settled_at_tick":140}
+        }),
+    );
+    assert_eq!(record["kind"], "record");
+    assert_eq!(record["recognition_domain"], "regional_supply_utility");
+    assert_eq!(record["recognition_credit_awarded"], 24);
+    let echo = &record["redacted_echo"];
+    assert_eq!(echo["consumed_qty"], 20);
+    assert_eq!(echo["cumulative_unique_assisted_count"], 2);
+    assert_eq!(echo["issues_ledger_reward"], false);
+    assert!(echo.get("consumer_owner_id").is_none());
 }
