@@ -25,7 +25,11 @@ const SELECT: &str = "agent.wake_selection";
 const CHARTER: &str = "industrial.regional_charter";
 const RECOGNITION: &str = "supply.regional_recognition";
 
-pub(super) const IDS: [&str; 18] = [
+const FRONTIER: &str = "gameplay.frontier_window";
+const CARDS: &str = "agent.veteran_doctrine";
+const CORRIDOR: &str = "logistics.corridor_settlement";
+
+pub(super) const IDS: [&str; 21] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -44,6 +48,9 @@ pub(super) const IDS: [&str; 18] = [
     SELECT,
     CHARTER,
     RECOGNITION,
+    FRONTIER,
+    CARDS,
+    CORRIDOR,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -80,7 +87,10 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     mobilization(&mut invoke);
     eligible_wakes(&mut invoke);
     regional_limits(&mut invoke);
-    assert_eq!(calls, 67);
+    frontier_expiry(&mut invoke);
+    card_limits(&mut invoke);
+    corridor_holds(&mut invoke);
+    assert_eq!(calls, 82);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -448,4 +458,109 @@ fn regional_limits(call: &mut impl FnMut(&str, Value) -> Value) {
     assert_eq!(echo["cumulative_unique_assisted_count"], 2);
     assert_eq!(echo["issues_ledger_reward"], false);
     assert!(echo.get("consumer_owner_id").is_none());
+}
+
+fn frontier_expiry(call: &mut impl FnMut(&str, Value) -> Value) {
+    let terms = call(
+        FRONTIER,
+        json!({"kind":"terms","sensor":true,"settled":5,"duration":3}),
+    );
+    assert_eq!(terms["kind"], "read_site");
+    let issue = call(
+        FRONTIER,
+        json!({"kind":"site","surveyed":false,"expires":terms["expires"]}),
+    );
+    assert_eq!(issue["kind"], "issued");
+    let recipient = call(
+        FRONTIER,
+        json!({
+            "kind":"recipient","holder":11,"recipient":12,
+            "remaining":issue["transfer_remaining"]
+        }),
+    );
+    assert_eq!(recipient["kind"], "check_eligibility");
+    let transfer = call(
+        FRONTIER,
+        json!({"kind":"eligibility","eligible":true,"expires":issue["expires_at_tick"]}),
+    );
+    assert_eq!(transfer["kind"], "transferred");
+    assert_eq!(transfer["transfer_remaining"], 0);
+    assert_eq!(transfer["expires_at_tick"], 8);
+    let check = call(
+        FRONTIER,
+        json!({
+            "kind":"window","op":"consume","now":8,
+            "record":{"active":true,"expires":transfer["expires_at_tick"]}
+        }),
+    );
+    assert_eq!(check["kind"], "pioneer_window_expired");
+}
+
+fn card_limits(call: &mut impl FnMut(&str, Value) -> Value) {
+    let edited = call(
+        CARDS,
+        json!({"kind":"override","op":"activate","card":{"state":"muted","pinned":false}}),
+    );
+    assert_eq!(edited["kind"], "check_override_deck");
+    let size = call(CARDS, json!({"kind":"measure","current":380,"retired":384}));
+    assert_eq!(size["kind"], "card_bytes");
+    let charge = call(
+        CARDS,
+        json!({
+            "kind":"charge","state":edited["state"],"total":3713,
+            "bytes":size["bytes"],"host32":false
+        }),
+    );
+    assert_eq!(charge["kind"], "charged");
+    let verdict = call(
+        CARDS,
+        json!({"kind":"finish","total":charge["total"],"refs":null}),
+    );
+    assert_eq!(verdict["kind"], "harness_memory_budget_exceeded");
+    assert_eq!(verdict["actual"], 4097);
+}
+
+fn corridor_holds(call: &mut impl FnMut(&str, Value) -> Value) {
+    let window = |operation, tick| {
+        json!({
+            "kind":"window","operation":operation,"tick":tick,"grace":2,
+            "checkpoint":{"closed":false,"opens":3,"due":6}
+        })
+    };
+    assert_eq!(call(CORRIDOR, window("deliver", 7))["kind"], "check_range");
+    let range = call(
+        CORRIDOR,
+        json!({"kind":"range","start":0,"end":5,"quantity":6}),
+    );
+    assert_eq!(range["kind"], "read_range");
+    let price = call(
+        CORRIDOR,
+        json!({"kind":"scan","start":0,"end":5,"prior":null}),
+    );
+    assert_eq!(price["kind"], "price");
+    let delivery = call(
+        CORRIDOR,
+        json!({
+            "kind":"payment","units":price["units"],"unit_price":5,"unit_collateral":2,
+            "tick":7,"held":{"price":30,"collateral":12,"delivered":0,"last":null}
+        }),
+    );
+    assert_eq!(delivery["kind"], "deliver");
+    assert_eq!(call(CORRIDOR, window("tail", 8))["kind"], "read_tail");
+    let tail = call(
+        CORRIDOR,
+        json!({
+            "kind":"tail","quantity":6,"due":6,"unit_price":5,
+            "held":{"price":delivery["price_left"],"collateral":delivery["collateral_left"],
+                "delivered":delivery["delivered"],"last":delivery["last"]},
+            "blocked":false,"confirmed_storms":0
+        }),
+    );
+    assert_eq!(tail["kind"], "close");
+    assert_eq!(tail["paid"], delivery["paid"]);
+    assert_eq!(tail["paid"], 25);
+    assert_eq!(tail["refund"], 5);
+    assert_eq!(delivery["released"], 10);
+    assert_eq!(tail["compensated"], 2);
+    assert_eq!(tail["released"], 0);
 }
