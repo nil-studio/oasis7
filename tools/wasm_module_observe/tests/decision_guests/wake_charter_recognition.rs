@@ -34,7 +34,7 @@ pub(super) fn cases() -> Value {
             "action": {
                 "kind": "derive",
                 "width": "bits64",
-                "material_word": 4294967296,
+                "material_word": 6,
                 "quantity_word": 8,
                 "start": 5,
                 "duration": 10

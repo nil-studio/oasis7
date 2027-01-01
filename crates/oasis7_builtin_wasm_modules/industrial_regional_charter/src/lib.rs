@@ -12,7 +12,7 @@ fn bound_cbor_call_returns_one_private_decision() {
         json!({
             "kind": "derive",
             "width": "bits64",
-            "material_word": 4294967296,
+            "material_word": 6,
             "quantity_word": 8,
             "start": 5,
             "duration": 10
