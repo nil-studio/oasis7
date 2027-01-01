@@ -81,6 +81,17 @@ fn malformed_response_is_not_a_business_denial() {
         assert_eq!(request().accept(&out), None);
     }
     let mut out = preview();
+    out.effects.push(oasis7_wasm_abi::ModuleEffectIntent {
+        kind: "unexpected".into(),
+        params: json!({}),
+        cap_ref: "unexpected".into(),
+        cap_slot: None,
+    });
+    assert_eq!(request().accept(&out), None);
+    let mut out = preview();
+    out.tick_lifecycle = Some(oasis7_wasm_abi::ModuleTickLifecycleDirective::Suspend);
+    assert_eq!(request().accept(&out), None);
+    let mut out = preview();
     out.new_state = Some(vec![]);
     assert_eq!(request().accept(&out), None);
     let mut out = preview();
