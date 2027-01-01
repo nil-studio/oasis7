@@ -281,6 +281,10 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_node_lifecycle --no-default-features --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_node_lifecycle --features test_tier_required --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_node_lifecycle --features test_tier_full --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_http_host --lib --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_http_host --no-default-features --lib
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_http_host --features test_tier_required --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_chain_http_host --features test_tier_full --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_node -p oasis7_node_types --lib --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client -p oasis7_game_client_dev_test -p oasis7_node -p oasis7_node_network -p oasis7_world_service -p oasis7_executable_image --no-default-features --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_executable_image --no-default-features --tests

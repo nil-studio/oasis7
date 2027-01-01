@@ -11,6 +11,7 @@ pub(crate) use oasis7_chain_node_lifecycle::node_lifecycle::{
     actions, management, migration, operation_read, package, process, runtime_compatibility,
 };
 
+#[cfg(test)]
 pub(crate) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
     oasis7_chain_node_lifecycle::node_lifecycle::run_with_validator(args, |runtime_args| {
         crate::cli::parse_options(runtime_args.iter().map(String::as_str)).map(|_| ())
@@ -24,12 +25,6 @@ pub(crate) use oasis7_chain_node_lifecycle::node_lifecycle::profile_report_tests
 #[cfg(test)]
 #[path = "node_lifecycle/formal_full_sync.rs"]
 pub(crate) mod formal_full_sync;
-
-#[cfg(all(test, feature = "node-libp2p"))]
-#[allow(unused_imports)]
-pub(crate) use formal_full_sync::tests::read_gate_tests::network_fixture::{
-    NetworkGates, network_gates, network_gates_for_count, network_gates_with_candidate_readers,
-};
 
 #[cfg(test)]
 #[allow(unused_imports)]

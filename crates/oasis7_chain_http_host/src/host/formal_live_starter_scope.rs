@@ -5,7 +5,7 @@ use oasis7_agent_api::world_action::{
     OrdinaryStarterClaimV1,
 };
 
-pub(crate) struct ClaimTarget<'a> {
+pub struct ClaimTarget<'a> {
     site: &'a str,
     factory: &'a str,
     recipe: &'a str,
@@ -30,11 +30,11 @@ impl ClaimTarget<'_> {
         self.factory == factory && self.recipe == recipe
     }
 
-    pub(crate) fn factory_read(&self, site: &str, factory: &str, kind: &str) -> bool {
+    pub fn factory_read(&self, site: &str, factory: &str, kind: &str) -> bool {
         self.matches_build(site, factory) && kind == ORDINARY_STARTER_FACTORY_KIND
     }
 
-    pub(crate) fn recipe_read(&self, factory: &str, recipe: &str, batches: u32) -> bool {
+    pub fn recipe_read(&self, factory: &str, recipe: &str, batches: u32) -> bool {
         self.matches_schedule(factory, recipe)
             && recipe == ORDINARY_STARTER_RECIPE_ID
             && batches == 1
@@ -44,7 +44,7 @@ impl ClaimTarget<'_> {
 /// Caller has already checked validate_executor_write and the task fence.
 /// In particular, the WorldRule branch has already been restricted to Claim.
 /// Scheduler payloads do not enter this Cognition-only check.
-pub(crate) fn matches_executor_target(action: &Action, claim: Option<ClaimTarget<'_>>) -> bool {
+pub fn matches_executor_target(action: &Action, claim: Option<ClaimTarget<'_>>) -> bool {
     match (action, claim) {
         (Action::WorldRule { .. }, None) => true,
         (Action::BuildFactory { site_id, spec, .. }, Some(c)) => {

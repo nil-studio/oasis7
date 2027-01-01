@@ -142,52 +142,52 @@
       "max_unannotated_sites": 9,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/agent_claim_api.rs": {
+    "crates/oasis7_chain_http_host/src/host/agent_claim_api.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_chain_runtime/src/host/development_runtime.rs": {
+    "crates/oasis7_chain_http_host/src/host/development_runtime.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/devlocal_participant_cli.rs": {
+    "crates/oasis7_chain_http_host/src/host/devlocal_participant_cli.rs": {
       "category": "subprocess",
       "max_unannotated_sites": 1,
       "reason": "Child process / CLI binary invocation and lifecycle verification suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service.rs": {
       "category": "io",
       "max_unannotated_sites": 12,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_logistics_playtest.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_logistics_playtest.rs": {
       "category": "io",
       "max_unannotated_sites": 9,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_native_prefix_recovery.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_native_prefix_recovery.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_playtest.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_playtest.rs": {
       "category": "network",
       "max_unannotated_sites": 1,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_production_playtest.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_production_playtest.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_starter_chain_playtest.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_starter_chain_playtest.rs": {
       "category": "io",
       "max_unannotated_sites": 2,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_world_rule_identity.rs": {
+    "crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_world_rule_identity.rs": {
       "category": "network",
       "max_unannotated_sites": 2,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
@@ -227,37 +227,37 @@
       "max_unannotated_sites": 6,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/gameplay_submit_api.rs": {
+    "crates/oasis7_chain_http_host/src/host/gameplay_submit_api.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_chain_runtime/src/host/gameplay_submit_api_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/gameplay_submit_api_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 11,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/governance_registry.rs": {
+    "crates/oasis7_chain_http_host/src/host/governance_registry.rs": {
       "category": "slow",
       "max_unannotated_sites": 5,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_chain_runtime/src/host/governance_registry_bootstrap_and_tier_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/governance_registry_bootstrap_and_tier_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 8,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/governance_registry_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/governance_registry_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 5,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/local_provider_setup.rs": {
+    "crates/oasis7_chain_http_host/src/host/local_provider_setup.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/main_token_submit_api.rs": {
+    "crates/oasis7_chain_http_host/src/host/main_token_submit_api.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
@@ -277,72 +277,72 @@
       "max_unannotated_sites": 1,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_network_tier_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/oasis7_chain_runtime_network_tier_tests.rs": {
       "category": "network",
       "max_unannotated_sites": 1,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_observability_readiness_publication_lifecycle_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/oasis7_chain_runtime_observability_readiness_publication_lifecycle_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_chain_proof_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/oasis7_chain_runtime_status_payload_chain_proof_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_gate_policy_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/oasis7_chain_runtime_status_payload_gate_policy_tests.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/oasis7_chain_runtime_status_payload_tests.rs": {
       "category": "network",
       "max_unannotated_sites": 10,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/preview_world_init_provider_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/preview_world_init_provider_tests.rs": {
       "category": "network",
       "max_unannotated_sites": 4,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/preview_world_init_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/preview_world_init_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 14,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/runtime_authority.rs": {
+    "crates/oasis7_chain_http_host/src/host/runtime_authority.rs": {
       "category": "slow",
       "max_unannotated_sites": 5,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_chain_runtime/src/host/runtime_authority_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/runtime_authority_tests.rs": {
       "category": "network",
       "max_unannotated_sites": 19,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
     },
-    "crates/oasis7_chain_runtime/src/host/status_payload_chain_proof.rs": {
+    "crates/oasis7_chain_http_host/src/host/status_payload_chain_proof.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/status_payload_validator_provider.rs": {
+    "crates/oasis7_chain_http_host/src/host/status_payload_validator_provider.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs": {
+    "crates/oasis7_chain_http_host/src/host/transfer_submit_api_tests.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_runtime/src/host/world_service_api.rs": {
+    "crates/oasis7_chain_http_host/src/host/world_service_api.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"

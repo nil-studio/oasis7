@@ -1017,10 +1017,6 @@ mod remote_evidence;
 #[path = "formal_full_sync_remote_lease_tests.rs"]
 mod remote_lease;
 
-#[cfg(feature = "node-libp2p")]
-#[path = "formal_bft_network_gate_fixture.rs"]
-pub(crate) mod network_fixture;
-
 #[test]
 fn ordinary_v3_configuration_binds_existing_trust_and_node_key_without_rpc() {
     use crate::formal_live_config::{
