@@ -19,6 +19,7 @@
 //!
 //! Electricity settles at current time before looking up both location
 //! authorities and the anchor. Check positions even with valid authorities.
+//! If the provider is absent, skip the receiver position read and pass null.
 //! Read the provider balance only after a match. Stage the electricity
 //! transfer before payout. For both paths pay the provider from escrow,
 //! persist the corridor, then credit the request at the current tick.
@@ -39,7 +40,7 @@ pub enum Transfer {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
     Completed {},
-    Direct { identified: bool, distance: u64 },
+    Direct { identified: bool, distance: i64 },
     Other {},
 }
 
@@ -329,6 +330,7 @@ mod tests {
         assert_eq!(event(Some(Event::Completed {})), CheckEvidence);
         let direct = |identified, distance| event(Some(Event::Direct { identified, distance }));
         assert_eq!(direct(false, 0), SettledLogisticsEventMismatch);
+        assert_eq!(direct(true, -1), SettledLogisticsEventMismatch);
         assert_eq!(direct(true, 1), SettledLogisticsEventMismatch);
         assert_eq!(direct(true, 0), CheckEvidence);
     }
