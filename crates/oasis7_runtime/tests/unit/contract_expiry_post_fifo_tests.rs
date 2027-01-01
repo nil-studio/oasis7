@@ -382,7 +382,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
     use crate::world::paid_rule_budget_scope::PaidRuleBudgetError;
     use crate::world::paid_rule_budget_scope::decision_batch::{
         Batch, Failure,
-        history::tests::{commit_bound, fixture as evidence, fork},
+        history::tests::{COMMIT_BYTES, commit_bound, fixture as evidence, fork},
         release::tests::{install, template},
     };
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
@@ -467,6 +467,9 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                     ));
                 } else {
                     let settled = result.unwrap();
+                    assert!(settled.uses_budget(memory));
+                    assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
+                    assert_eq!(memory.used(), baseline + COMMIT_BYTES);
                     assert_eq!(settled.used(), LogicalUsage::default());
                     assert_eq!(settled.outstanding(), commit_bound());
                 }
@@ -574,7 +577,7 @@ fn exercise_sealed(
 ) {
     use super::super::super::rule_plan::tests::raw_worker;
     use crate::world::paid_rule_budget_scope::decision_batch::history::tests::{
-        commit_bound, fixture as evidence,
+        COMMIT_BYTES, commit_bound, fixture as evidence,
     };
     use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
@@ -640,6 +643,8 @@ fn exercise_sealed(
         } else {
             let settled = result.unwrap();
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
+            assert!(settled.uses_budget(memory));
+            assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
             assert_eq!(settled.used(), total);
             assert_eq!(settled.outstanding(), commit_bound());
         }

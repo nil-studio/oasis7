@@ -20,6 +20,8 @@ pub(in crate::world) fn commit_bound() -> LogicalUsage {
     }
 }
 
+pub(in crate::world) const COMMIT_BYTES: usize = 16 << 10;
+
 const GENESIS: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 // Test-only values. These are neither execution version IDs in the registry
@@ -62,6 +64,7 @@ pub(in crate::world) fn fixture(fx: &Fixture, max_bytes: usize) -> Evidence<'_> 
             keys: 256,
             key_bytes: 256,
             commit: commit_bound(),
+            commit_memory: COMMIT_BYTES,
         },
     };
     Evidence {
@@ -154,6 +157,7 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     mismatch!(meter.key_bytes = 257);
     mismatch!(meter.depth = 33);
     mismatch!(meter.commit.work = 6);
+    mismatch!(meter.commit_memory = COMMIT_BYTES + 1);
 
     // Agreement between the two fixtures cannot authorize a wrong world,
     // phase, instance, future activation or rollback.
@@ -172,6 +176,7 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     both!(genesis = "other");
     both!(post_fifo = false);
     both!(meter.commit = LogicalUsage::default());
+    both!(meter.commit_memory = 0);
     both!(instance = "other");
     both!(rolled_back = true);
     both!(effective = 41);
@@ -207,10 +212,15 @@ fn commit_reserve_is_additive_and_cannot_be_spent_by_a_decision() {
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1024, || false).unwrap();
         let baseline = memory.used();
         let result = fixture(&fx, 512).protect::<Row>(&mut ctx, &stop, &world, ledger);
+        let next = result.map(|protected| {
+            assert!(protected.commit_memory.uses_budget(&memory));
+            assert_eq!(memory.used(), baseline + COMMIT_BYTES);
+            protected.ledger
+        });
         assert_eq!(memory.used(), baseline);
         assert_eq!(ledger.used(), prior);
         assert_eq!(ledger.outstanding(), prior);
-        result.map(|protected| protected.ledger)
+        next
     };
     for short in [
         LogicalUsage { calls: 2, ..limit },
@@ -243,4 +253,45 @@ fn commit_reserve_is_additive_and_cannot_be_spent_by_a_decision() {
         .unwrap();
     assert_eq!(next.outstanding(), prior);
     assert_eq!(next.used(), prior);
+}
+
+#[test]
+fn commit_memory_is_exclusive_and_cannot_spend_recovery_bytes() {
+    let mut world = crate::World::new();
+    world.chain_resource_manifest.world_id = "economic-world".into();
+    world.chain_resource_manifest.chain_id = "economic-chain".into();
+    world.chain_resource_manifest.genesis_ref = Some(GENESIS.into());
+    let mut req = template::<Row>();
+    let fx = install::<Row>(&mut world, &mut req);
+    let stop = AtomicBool::new(false);
+    for short in [1, 0] {
+        let memory = MemoryBudget::new(1 << 20, 4096).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1024, || false).unwrap();
+        let baseline = memory.used();
+        let earlier = (1 << 20) - 4096 - baseline - COMMIT_BYTES + short;
+        let prior = memory.reserve(earlier, MemoryClass::Ordinary).unwrap();
+        let ledger = LogicalBudgetArithmetic::new(commit_bound());
+        let result = fixture(&fx, 512).protect::<Row>(&mut ctx, &stop, &world, ledger);
+        if short == 1 {
+            assert!(matches!(
+                result,
+                Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
+            ));
+            drop(result);
+        } else {
+            let protected = result.unwrap();
+            assert_eq!(protected.ledger.outstanding(), commit_bound());
+            assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
+            let recovery = memory.reserve(4096, MemoryClass::Recovery).unwrap();
+            assert_eq!(memory.used(), 1 << 20);
+            drop(recovery);
+            drop(protected);
+            let free = memory.reserve(COMMIT_BYTES, MemoryClass::Ordinary).unwrap();
+            drop(free);
+        }
+        assert_eq!(memory.used(), baseline + earlier);
+        drop(prior);
+        assert_eq!(memory.used(), baseline);
+    }
 }
