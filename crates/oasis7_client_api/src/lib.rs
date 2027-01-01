@@ -6,6 +6,8 @@
 
 pub mod action_builders;
 pub mod auth_field_support;
+// dark: #11204
+pub mod bech32_address;
 pub mod bootstrap;
 pub mod chain_transfer_wire;
 pub mod config;
@@ -15,9 +17,18 @@ pub mod orthogonal_response;
 pub mod provider;
 pub mod runtime_action_auth;
 pub mod signing;
+// dark: #11204
+pub mod tx_receipt;
 pub mod world_service;
 pub mod world_service_full_sync;
 
+// dark: #11204
+pub use bech32_address::{
+    OC_BECH32_ADDRESS_LEN, OC_BECH32_HRP, OC_CANONICAL_USER_ACCOUNT_PREFIX, OcBech32AddressError,
+    decode_bech32_to_canonical_account_id, decode_oc_bech32_address_to_pubkey_bytes,
+    encode_canonical_account_id_to_bech32, encode_oc_bech32_address_from_pubkey_bytes,
+    looks_like_oc_bech32_address, normalize_account_id_or_bech32,
+};
 pub use chain_transfer_wire::{
     ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferAccountEntry,
     ChainTransferAccountsResponse, ChainTransferSubmitRequest, ChainTransferSubmitResponse,
@@ -33,6 +44,14 @@ pub use signing::{
     MainTokenActionParticipantSignature, MainTokenTransfer, VerifiedMainTokenActionAuth,
     build_main_token_transfer_signing_payload, build_signed_main_token_transfer_request,
     sign_main_token_transfer, verify_main_token_transfer_signature,
+};
+// dark: #11204
+pub use tx_receipt::{
+    ChainTxReceipt, ChainTxReceiptEvent, ChainTxReceiptResponse, TX_HASH_HEX_PREFIX,
+    TX_HASH_RAW_HEX_LEN, TX_HASH_WITH_PREFIX_LEN, compute_consensus_envelope_tx_hash,
+    compute_transfer_submit_tx_hash, derive_deterministic_transfer_action_id,
+    encode_signed_runtime_action_envelope_cbor, encode_transfer_submit_envelope_cbor,
+    normalize_tx_hash_hex,
 };
 
 pub mod world_service_correlation;

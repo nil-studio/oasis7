@@ -293,6 +293,9 @@ impl ChainTransferSubmitRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTransferSubmitResponse {
     pub ok: bool,
+    // dark: #11204
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -309,6 +312,24 @@ impl ChainTransferSubmitResponse {
     pub fn success(action_id: u64, submitted_at_unix_ms: i64) -> Self {
         Self {
             ok: true,
+            tx_hash: None,
+            action_id: Some(action_id),
+            submitted_at_unix_ms: Some(submitted_at_unix_ms),
+            lifecycle_status: Some(TransferLifecycleStatus::Accepted),
+            error_code: None,
+            error: None,
+        }
+    }
+
+    // dark: #11204
+    pub fn success_with_tx_hash(
+        action_id: u64,
+        tx_hash: impl Into<String>,
+        submitted_at_unix_ms: i64,
+    ) -> Self {
+        Self {
+            ok: true,
+            tx_hash: Some(tx_hash.into()),
             action_id: Some(action_id),
             submitted_at_unix_ms: Some(submitted_at_unix_ms),
             lifecycle_status: Some(TransferLifecycleStatus::Accepted),
@@ -320,6 +341,7 @@ impl ChainTransferSubmitResponse {
     pub fn error(error_code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             ok: false,
+            tx_hash: None,
             action_id: None,
             submitted_at_unix_ms: None,
             lifecycle_status: None,
