@@ -262,6 +262,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/wear_acceptance_mount.rs"]
+    mod wear_acceptance_mount;
+    register(wear_acceptance_mount::cases());
     #[path = "decision_guests/submission_request_maintenance.rs"]
     mod submission_request_maintenance;
     register(submission_request_maintenance::cases());
