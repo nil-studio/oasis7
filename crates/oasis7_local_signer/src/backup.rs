@@ -778,7 +778,10 @@ mod tests {
             "keys/signer-01/seed.bin".into(),
             "A".repeat(MAX_MEMBER_BYTES.div_ceil(3) * 4 + 4),
         );
-        assert!(validate_snapshot(&a, &s).is_err());
+        assert!(matches!(
+            validate_snapshot(&a, &s),
+            Err(SignerError::RecoveryRequired)
+        ));
     }
 
     #[cfg(unix)]

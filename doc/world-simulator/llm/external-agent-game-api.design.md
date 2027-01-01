@@ -200,7 +200,7 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
 
 业务幂等 digest 不包含 token、transport_attempt 或 actor_proof；同一个操作在 prepare 时固定其待签 canonical payload 和底层 correlation，重试返回原 challenge/operation，不能通过重新签名重置 nonce、预算或重复 World Service submit。状态漂移导致原请求不可用时先 lookup 原结果，再明确生成新业务操作与 context。pairing 的 owner 批准仅是开始世界委托注册，只有对应 Delegation 提交和受权回读成立后才进入 execution_ready。设备配对通过、API token 有效或 proof prepare 成功都不代签此点。
 
-原 `crates/oasis7/tests/world-service-conformance.manual.md` 与 `crates/oasis7/scripts/world-service-conformance.sh` 均已移除，不再作为现行入口。当前实际验证分两层：`crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_agc02_conformance.rs` 提供带预构建前置的局部 CLI/SDK 一致性见证；完整外部 Agent 运行合同验收另由 [`external-agent-runtime-contract-validation.manual.md`](../../testing/manual/external-agent-runtime-contract-validation.manual.md) 承接。上述局部见证不代签公开 `/v1/game` 写入、问答、审批或真实外部 Runtime 体验。私有正文仍由协作设计所述 Runtime 受控存储保存，应用不获取世界存储挂载权。
+原 `crates/oasis7/tests/world-service-conformance.manual.md` 与 `crates/oasis7/scripts/world-service-conformance.sh` 均已移除，不再作为现行入口。当前实际验证分两层：`crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_task_agc02_conformance.rs` 提供带预构建前置的局部 CLI/SDK 一致性见证；完整外部 Agent 运行合同验收另由 [`external-agent-runtime-contract-validation.manual.md`](../../testing/manual/external-agent-runtime-contract-validation.manual.md) 承接。上述局部见证不代签公开 `/v1/game` 写入、问答、审批或真实外部 Runtime 体验。私有正文仍由协作设计所述 Runtime 受控存储保存，应用不获取世界存储挂载权。
 
 <a id="api-first-session-composition"></a>
 ### 4.3 首局、合法能力与恢复的同一组合

@@ -60,7 +60,7 @@ fn run_local_world(args: Vec<String>) {
         );
         std::process::exit(64);
     }
-    if let Err(error) = oasis7_chain_runtime::run_local_server(
+    if let Err(error) = oasis7_chain_http_host::run_local_server(
         oasis7_client_gateway::task_read::DECODERS,
         std::path::Path::new(&args[1]),
         &args[3],

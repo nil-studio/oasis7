@@ -4447,7 +4447,7 @@
           "crates/oasis7_chain_http_host/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4460,7 +4460,7 @@
           "crates/oasis7_chain_http_host/Cargo.toml",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4473,7 +4473,7 @@
           "crates/oasis7_chain_http_host/Cargo.toml",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4486,7 +4486,7 @@
           "crates/oasis7_chain_http_host/Cargo.toml",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4499,7 +4499,7 @@
           "crates/oasis7_chain_http_host/Cargo.toml",
           "test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4513,7 +4513,7 @@
           "default",
           "node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4527,7 +4527,7 @@
           "default",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4541,7 +4541,7 @@
           "node-libp2p",
           "dep:oasis7_executable_image"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4555,7 +4555,7 @@
           "node-libp2p",
           "dep:oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4569,7 +4569,7 @@
           "node-libp2p",
           "oasis7_node/libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4583,7 +4583,7 @@
           "wasmtime",
           "oasis7_world_service/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4597,7 +4597,7 @@
           "test_tier_required",
           "oasis7_simulator/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4611,7 +4611,7 @@
           "test_tier_full",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4625,7 +4625,7 @@
           "test_tier_full",
           "oasis7_simulator/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4639,7 +4639,7 @@
           "test_tier_full",
           "oasis7_world_service/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4656,7 +4656,7 @@
           "<unconditional>",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4673,7 +4673,7 @@
           "<unconditional>",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4690,7 +4690,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_node"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4707,7 +4707,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4724,7 +4724,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4741,7 +4741,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_executable_image"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4758,7 +4758,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_wasm_executor"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4775,7 +4775,7 @@
           "<unconditional>",
           "oasis7_node"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4793,7 +4793,7 @@
           "oasis7_node",
           "test-hooks"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4810,7 +4810,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4828,7 +4828,7 @@
           "oasis7_runtime",
           "test-support"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4846,7 +4846,7 @@
           "oasis7_simulator",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -4863,7 +4863,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Pre-register L3 oasis7_chain_http_host HTTP status, world-service, and local_server boundary split from oasis7_chain_runtime (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5113,7 +5113,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_chain_execution_bridge"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5127,7 +5127,7 @@
           "node-libp2p",
           "oasis7_chain_execution_bridge/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5141,7 +5141,7 @@
           "wasmtime",
           "oasis7_chain_execution_bridge/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5155,7 +5155,7 @@
           "test_tier_required",
           "oasis7_chain_execution_bridge/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5169,7 +5169,7 @@
           "test_tier_full",
           "oasis7_chain_execution_bridge/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_execution_bridge (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5186,7 +5186,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_chain_node_lifecycle"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5200,7 +5200,7 @@
           "node-libp2p",
           "oasis7_chain_node_lifecycle/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5214,7 +5214,7 @@
           "wasmtime",
           "oasis7_chain_node_lifecycle/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5228,7 +5228,7 @@
           "test_tier_required",
           "oasis7_chain_node_lifecycle/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5242,7 +5242,7 @@
           "test_tier_full",
           "oasis7_chain_node_lifecycle/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 HTTP host capability and test-tier features to oasis7_chain_node_lifecycle (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5259,7 +5259,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_chain_http_host"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5273,7 +5273,7 @@
           "node-libp2p",
           "oasis7_chain_http_host/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5287,7 +5287,7 @@
           "wasmtime",
           "oasis7_chain_http_host/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5301,7 +5301,7 @@
           "test_tier_required",
           "oasis7_chain_http_host/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5315,7 +5315,7 @@
           "test_tier_full",
           "oasis7_chain_http_host/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain runtime capability and test-tier features to oasis7_chain_http_host (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5332,7 +5332,7 @@
           "<unconditional>",
           "oasis7_chain_http_host"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5346,7 +5346,7 @@
           "default",
           "oasis7_chain_http_host/default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5360,7 +5360,7 @@
           "node-libp2p",
           "oasis7_chain_http_host/node-libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5374,7 +5374,7 @@
           "wasmtime",
           "oasis7_chain_http_host/wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5388,7 +5388,7 @@
           "test_tier_required",
           "oasis7_chain_http_host/test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5402,7 +5402,7 @@
           "test_tier_full",
           "oasis7_chain_http_host/test_tier_full"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward L3 chain entry capability and test-tier features to oasis7_chain_http_host for oasis7_local_server (#11582).",
         "owner_role": "repository_health_engineer",
         "issue": 11582,
@@ -5875,7 +5875,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -6003,6 +6003,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -6080,7 +6083,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -6208,6 +6211,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -6273,7 +6279,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
+      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -6386,6 +6392,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -6467,7 +6476,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -6586,7 +6595,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -6681,7 +6690,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -6704,7 +6713,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -7115,6 +7124,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -7442,6 +7454,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -7775,6 +7790,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -8120,6 +8138,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -8167,6 +8188,11 @@
       "roots": [
         {
           "name": "oasis7_chain_runtime",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_chain_http_host",
           "source": null,
           "version": "0.1.0"
         }
@@ -8596,6 +8622,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -8889,6 +8918,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -8985,6 +9017,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -9250,6 +9285,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -9586,6 +9624,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -9930,6 +9971,11 @@
           "name": "oasis7_chain_node_lifecycle",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_chain_http_host",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -10172,7 +10218,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -10341,6 +10387,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -10422,6 +10471,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -10598,6 +10650,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -10708,6 +10763,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -10763,6 +10821,11 @@
       "roots": [
         {
           "name": "oasis7_chain_runtime",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_chain_http_host",
           "source": null,
           "version": "0.1.0"
         }
@@ -10936,7 +10999,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -11115,6 +11178,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -11135,7 +11201,7 @@
     },
     {
       "key": "world-state-effects",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_effects",
@@ -11311,6 +11377,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -11331,7 +11400,7 @@
     },
     {
       "key": "world-state-owned-graph",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_owned_graph",
@@ -11504,6 +11573,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -11700,6 +11772,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -11911,6 +11986,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -12110,6 +12188,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -12235,6 +12316,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -12459,6 +12543,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -12649,6 +12736,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -12832,6 +12922,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "allows": [
@@ -13006,6 +13099,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -13125,6 +13221,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -13343,6 +13442,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -13686,6 +13788,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -13911,6 +14016,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -14128,6 +14236,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -14474,6 +14585,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -14621,6 +14735,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -14869,6 +14986,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -15102,6 +15222,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -15329,6 +15452,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -15424,6 +15550,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         },
         {
           "name": "oasis7_chain_host_services"
@@ -15864,6 +15993,9 @@
         },
         {
           "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         }
       ],
       "kinds": [
@@ -15941,6 +16073,9 @@
         },
         {
           "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_http_host"
         },
         {
           "name": "oasis7_chain_entry"
@@ -16060,6 +16195,143 @@
       ],
       "allows": [
         "L3 oasis7_chain_node_lifecycle isolates Unix local node lifecycle supervision, formal observer/compatibility probes, executable-image identity, and operating-domain lifecycle orchestration above oasis7_chain_execution_bridge and below oasis7_chain_runtime, completely free of oasis7_chain_runtime HTTP status/world-service servers, oasis7_client_gateway, oasis7_runtime_host, Viewer/WebSocket stacks, and Agent/LLM harnesses (#11581)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "test_tier_required",
+        "test_tier_full"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "chain-http-host-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_chain_http_host",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_entry"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_provider_local_bridge"
+        },
+        {
+          "name": "async-openai"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "tungstenite"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_protocol_tools"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "test_tier_required",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_required"
+          ],
+          "mode": "test"
+        },
+        {
+          "id": "test_tier_full",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "test_tier_full"
+          ],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L3 oasis7_chain_http_host isolates HTTP status/observability, world-service/task-read host adapters, submit/explorer APIs, local_server, and native host CLI/startup orchestration below oasis7_chain_runtime and oasis7_chain_entry, completely free of oasis7_chain_runtime Formal live runtime owners, oasis7_runtime_host, Viewer/WebSocket stacks, and provider/LLM runtime implementations (#11582)"
       ],
       "exceptions": [],
       "required_profiles": [

@@ -4,7 +4,7 @@ use crate::world_service_task_scope::is_active_object_delegation;
 use oasis7_runtime::World;
 use oasis7_task_read_api::{Outcome, Target};
 
-pub(crate) trait PinnedQuery: Sized {
+pub trait PinnedQuery: Sized {
     fn ordinary(self, world: &World, agent: &str) -> Result<Outcome, &'static str>;
     #[cfg(unix)]
     fn formal(self, world: &World, agent: &str) -> Result<Outcome, &'static str>;

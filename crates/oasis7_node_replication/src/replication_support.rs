@@ -4,6 +4,7 @@ pub(crate) fn validate_replication_node_id_path_component(
     node_id: &str,
 ) -> Result<&str, NodeError> {
     if node_id.is_empty()
+        || node_id != node_id.trim()
         || node_id == "."
         || node_id == ".."
         || node_id
@@ -95,7 +96,7 @@ pub fn verify_replication_message_signature(
     let signature = Signature::from_bytes(&signature_bytes);
     let payload = replication_signing_bytes(message)?;
     public_key
-        .verify(&payload, &signature)
+        .verify_strict(&payload, &signature)
         .map_err(|err| NodeError::Replication {
             reason: format!("verify replication signature failed: {}", err),
         })
@@ -142,7 +143,7 @@ pub fn verify_signed_fetch_request(
     }
     let signature = Signature::from_bytes(&signature_bytes);
     public_key
-        .verify(payload, &signature)
+        .verify_strict(payload, &signature)
         .map_err(|err| NodeError::Replication {
             reason: format!("verify {request_label} requester signature failed: {err}"),
         })
@@ -396,5 +397,96 @@ mod tests {
                 reason: "fetch-commit requester public key is weak".to_string(),
             }
         );
+    }
+
+    #[test]
+    fn replication_verifiers_enforce_strict_ed25519_and_reject_padded_node_ids() {
+        assert_eq!(
+            validate_replication_node_id_path_component("node-1").unwrap(),
+            "node-1",
+        );
+        for bad_node_id in [" node-1", "node-1 ", " node-1 ", "node\t1"] {
+            assert_eq!(
+                validate_replication_node_id_path_component(bad_node_id).unwrap_err(),
+                NodeError::Replication {
+                    reason: format!("invalid replication node_id path component: {bad_node_id:?}"),
+                },
+            );
+        }
+
+        let signing_key = SigningKey::from_bytes(&[39_u8; 32]);
+        let public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let signer = ReplicationSigningKey {
+            signing_key,
+            public_key_hex: public_key_hex.clone(),
+        };
+        let payload = b"commit-payload-strict".to_vec();
+        let mut message = GossipReplicationMessage {
+            version: REPLICATION_VERSION,
+            world_id: "w1".to_string(),
+            node_id: "node-1".to_string(),
+            record: FileReplicationRecord {
+                world_id: "w1".to_string(),
+                writer_id: public_key_hex.clone(),
+                writer_epoch: 1,
+                sequence: 1,
+                path: "commits/1.json".to_string(),
+                content_hash: oasis7_cas::blake3_hex(&payload),
+                size_bytes: payload.len() as u64,
+                updated_at_ms: 1_000,
+            },
+            payload,
+            public_key_hex: Some(public_key_hex.clone()),
+            signature_hex: None,
+        };
+        let valid_sig_hex = sign_replication_message(&message, &signer).unwrap();
+        message.signature_hex = Some(valid_sig_hex.clone());
+        verify_replication_message_signature(&message).unwrap();
+
+        let mut bad_sig_bytes: [u8; 64] = hex::decode(&valid_sig_hex).unwrap().try_into().unwrap();
+        bad_sig_bytes[..32].fill(0);
+        bad_sig_bytes[0] = 1;
+        let bad_sig_hex = hex::encode(bad_sig_bytes);
+        message.signature_hex = Some(bad_sig_hex.clone());
+        let msg_err = verify_replication_message_signature(&message).unwrap_err();
+        match msg_err {
+            NodeError::Replication { reason } => {
+                assert!(
+                    reason.starts_with("verify replication signature failed:"),
+                    "{reason}",
+                );
+            }
+            other => panic!("unexpected error variant: {other:?}"),
+        }
+
+        let fetch_payload = b"fetch-commit-strict";
+        let fetch_sig = signer.signing_key.sign(fetch_payload);
+        verify_signed_fetch_request(
+            &public_key_hex,
+            &hex::encode(fetch_sig.to_bytes()),
+            fetch_payload,
+            "fetch-commit",
+        )
+        .unwrap();
+
+        let mut bad_fetch_sig = fetch_sig.to_bytes();
+        bad_fetch_sig[..32].fill(0);
+        bad_fetch_sig[0] = 1;
+        let fetch_err = verify_signed_fetch_request(
+            &public_key_hex,
+            &hex::encode(bad_fetch_sig),
+            fetch_payload,
+            "fetch-commit",
+        )
+        .unwrap_err();
+        match fetch_err {
+            NodeError::Replication { reason } => {
+                assert!(
+                    reason.starts_with("verify fetch-commit requester signature failed:"),
+                    "{reason}",
+                );
+            }
+            other => panic!("unexpected error variant: {other:?}"),
+        }
     }
 }

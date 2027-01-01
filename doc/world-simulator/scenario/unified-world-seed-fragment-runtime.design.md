@@ -67,7 +67,7 @@ Trace refs: O7-REQ-f8497929-34dc-4193-a435-7dbe60bf0e4c；承接[既有产品消
 3. 接收前核对 manifest 的 world/chain/genesis、seed、生成版本、配置摘要及 generated chunks；`world_seed` 与固定 chunk runtime 必须一致。正式初始 snapshot 的 typed 恢复不能改变这些值。缺输入、未知版本、摘要不匹配或其他世界材料均阻塞，不能回退到 `runtime_agent_chunk_v1`、本地固定 seed 或生成一个“相同外观”的世界。
 4. 后续同世界记录继承上述生成上下文；允许变化的是已提交的资源状态。替换 seed、空间尺寸或生成上下文不是普通刷新/claim 的恢复方式。旧世界沿自己的已承诺历史恢复，本选择不把它就地重建为新开局；确需改变时沿原世界迁移/治理合同另作明确变更。
 
-当前 [manifest DTO](../../../crates/oasis7_domain_types/src/world_resource/manifest.rs)已有 world/chain/genesis、seed、配置与生成摘要字段；[正式初始检查点](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_initial.rs)核身份并把整个 snapshot 纳入 state root，[初始化入口](../../../crates/oasis7_chain_runtime/src/host/world_initialization.rs)只恢复外部准备的 snapshot/journal，不创建 World 或授权。它们提供可复用的承载与信任边界；固定生成上下文、真实自然资源内容及逐消费者引用仍须实际接入，不能声称这些文件已经验证完整 unified seed。
+当前 [manifest DTO](../../../crates/oasis7_domain_types/src/world_resource/manifest.rs)已有 world/chain/genesis、seed、配置与生成摘要字段；[正式初始检查点](../../../crates/oasis7_chain_execution_bridge/src/host/execution_bridge/formal_initial.rs)核身份并把整个 snapshot 纳入 state root，[初始化入口](../../../crates/oasis7_chain_http_host/src/host/world_initialization.rs)只恢复外部准备的 snapshot/journal，不创建 World 或授权。它们提供可复用的承载与信任边界；固定生成上下文、真实自然资源内容及逐消费者引用仍须实际接入，不能声称这些文件已经验证完整 unified seed。
 
 ### 3.2 Seed 派生
 
@@ -285,14 +285,14 @@ Trace refs: O7-REQ-41fc7ce2-9979-43b2-be4f-1c7f8c80e58b；唯一工程声明与�
 
 [分离身份](unified-world-seed-fragment-runtime.prd.md#uws-artifact-separation)由[#1797 采用记录](https://github.com/nil-studio/oasis7/issues/1797#issuecomment-4867727910)及[#1801](https://github.com/nil-studio/oasis7/pull/1801)支持。[build/validate 脚本](../../../scripts/p2p-build-governed-bootstrap-world.sh)保留 audited governed runtime world，将生成场景写入 generated-scenario-world；[generator](../../../crates/oasis7_ops_tools/src/bin/oasis7_generate_world_artifact.rs)保存 scenario/seed/config/public manifest provenance。artifact 生成成功或 sidecar 存在不代替 governed world 激活，也不证明 public genesis 已选择 canonical seed 字段、starter 或自然资源承载。
 
-[world_initialization.rs](../../../crates/oasis7_chain_runtime/src/host/world_initialization.rs)接收 externally prepared world/snapshot/journal/issuer/approval，并不创建 World 或制造身份；这是真实正式激活信任边界，不是业务生成方案的选择记录。
+[world_initialization.rs](../../../crates/oasis7_chain_http_host/src/host/world_initialization.rs)接收 externally prepared world/snapshot/journal/issuer/approval，并不创建 World 或制造身份；这是真实正式激活信任边界，不是业务生成方案的选择记录。
 
 <a id="status-source-design"></a>
 ### 10.4 当前 resource status 的权威来源接收
 
 Trace refs: O7-REQ-88cc07e6-ae98-4ecf-a173-39b235e39fe6；唯一工程声明与范围见下方对应 PRD 身份。
 
-[status 来源身份](unified-world-seed-fragment-runtime.prd.md#uws-status-source)由[#2762](https://github.com/nil-studio/oasis7/issues/2762)与[#2766](https://github.com/nil-studio/oasis7/pull/2766)接收。[status_payload_world_resource.rs](../../../crates/oasis7_chain_runtime/src/host/status_payload_world_resource.rs)优先最新 execution record/CAS；其损坏、无效或高度不一致路径拒绝用旧 ready 材料掩盖，合法 genesis/recovery fallback 仍保留。这里接收的是 status 读取决定，不是新 resource execution record schema、正式生成动作或最终性协议选择。
+[status 来源身份](unified-world-seed-fragment-runtime.prd.md#uws-status-source)由[#2762](https://github.com/nil-studio/oasis7/issues/2762)与[#2766](https://github.com/nil-studio/oasis7/pull/2766)接收。[status_payload_world_resource.rs](../../../crates/oasis7_chain_http_host/src/host/status_payload_world_resource.rs)优先最新 execution record/CAS；其损坏、无效或高度不一致路径拒绝用旧 ready 材料掩盖，合法 genesis/recovery fallback 仍保留。这里接收的是 status 读取决定，不是新 resource execution record schema、正式生成动作或最终性协议选择。
 
 原 R6/AC6/AC7 要求的生成、消费、提交、恢复 remaining 与跨消费者 provenance 仍需单独验证。latest manifest/delta 有字段、有 hash 或 status ready，都不能据此宣称自然资源 chain-authoritative 全部落地。
 

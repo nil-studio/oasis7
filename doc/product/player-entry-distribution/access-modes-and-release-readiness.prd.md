@@ -240,7 +240,7 @@ Trace ID: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e
 - 系统设计状态：已覆盖
 - 系统设计依据：[支持入口与结果](../../readme/governance/player-support-and-service-lifecycle.design.md#support-entry-results)承接实际路径、结果文案和说明的采用；Launcher 的传输、门控及回落沿原反馈专业合同。
 - 实现状态：部分实现
-- 实现与验证依据：[runtime 请求构造](../../../crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs)；原 `crates/oasis7_client_launcher/src/feedback_window.rs`（native 反馈窗口，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_entry.rs`（native 提交与本地回落，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_window_web.rs`（Web 反馈窗口，已移除/已下线）曾有各自门控与结果消费（仅历史源码审读，不代表同候选 UI 或网络验收）。
+- 实现与验证依据：[runtime 请求构造](../../../crates/oasis7_chain_http_host/src/host/feedback_submit_api.rs)；原 `crates/oasis7_client_launcher/src/feedback_window.rs`（native 反馈窗口，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_entry.rs`（native 提交与本地回落，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_window_web.rs`（Web 反馈窗口，已移除/已下线）曾有各自门控与结果消费（仅历史源码审读，不代表同候选 UI 或网络验收）。
 - 基线：2026-11-03（[`B-d210`][d2]）。
 - 剩余范围：后续活跃候选仅按正式支持入口、Web `viewer` 与受支持控制面代理核验可用性、提交结果与恢复组合；本地文件和远端受理不等于人工已经接收处理。
 - 验收：[AC-ENTRY-PREVIEW-FEEDBACK-001][r27]。
@@ -376,7 +376,7 @@ Trace ID: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9
 - 关联专业依赖：[实际反馈数据路径与误传处置][r6]区分 Launcher 本地包、GitHub、DistFS 原件/公开视图和复制记录，不产生新的身份或世界权限。
 - 设计验证方法：[DR01–07][r8]核对到期、目的提前完成、有效例外、正文/历史/备份差异、请求者无权及逾期未处置。
 - 实现状态：部分实现
-- 实现与验证依据：底层技术路径已落地 [DistFS 反馈追加式墓碑边界](../../../crates/oasis7_distfs_feedback/src/feedback.rs)（区分公开视图撤回与不可控复制历史）、[Runtime 7 天签名 TTL 反馈提交校验](../../../crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs) 与[缺陷模板最小披露提示](../../../.github/ISSUE_TEMPLATE/defect.yml)，并配有[保留与数据请求核对手册][r8]（`DR01–DR07` 桌面演练）与[数据与误传核对][r17]；但本条未新增私密入口、自动到期删除或全网擦除实现，当前技术边界见[原反馈数据合同][r6]，尚未取得生产运营副本到期清理、渠道政策告知采用或用户数据请求的真实处置记录。
+- 实现与验证依据：底层技术路径已落地 [DistFS 反馈追加式墓碑边界](../../../crates/oasis7_distfs_feedback/src/feedback.rs)（区分公开视图撤回与不可控复制历史）、[Runtime 7 天签名 TTL 反馈提交校验](../../../crates/oasis7_chain_http_host/src/host/feedback_submit_api.rs) 与[缺陷模板最小披露提示](../../../.github/ISSUE_TEMPLATE/defect.yml)，并配有[保留与数据请求核对手册][r8]（`DR01–DR07` 桌面演练）与[数据与误传核对][r17]；但本条未新增私密入口、自动到期删除或全网擦除实现，当前技术边界见[原反馈数据合同][r6]，尚未取得生产运营副本到期清理、渠道政策告知采用或用户数据请求的真实处置记录。
 - 核对日期与基线：2026-12-24 主干 `b976cae5376a` 拆包源码与手册/证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 与 [`b94d76d8`][d4] 基线）。
 - 剩余范围：当前持有资料、访问权限、政策告知采用、各渠道实际请求与处置验证；未知平台/地区的法定义务须按实际范围核定，不能由本条代签。
 - 验收：[AC-ENTRY-SUPPORT-DATA-001][r30]。

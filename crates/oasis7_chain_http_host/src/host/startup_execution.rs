@@ -15,7 +15,7 @@ pub(super) fn run_formal_live(
     config_path: &Path,
     reads: crate::task_read::Decoders,
 ) -> Result<(), String> {
-    super::formal_live_runtime::run(config_path, reads.formal)
+    crate::formal_host_hooks::run_formal_live(config_path, reads)
 }
 
 #[cfg(not(unix))]

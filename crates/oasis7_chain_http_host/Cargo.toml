@@ -1,0 +1,100 @@
+[package]
+name = "oasis7_chain_http_host"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+oasis7_world_state = { path = "../oasis7_world_state" }
+oasis7_world_projection = { path = "../oasis7_world_projection" }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
+oasis7_simulator = { path = "../oasis7_simulator" }
+oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
+oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
+hex = "0.4"
+sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+blake3 = "1"
+ed25519-dalek = { version = "3", features = ["rand_core"] }
+getrandom = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_task_read_api = { path = "../oasis7_task_read_api" }
+oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
+oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
+oasis7_chain_live_services = { path = "../oasis7_chain_live_services" }
+oasis7_chain_execution_bridge = { path = "../oasis7_chain_execution_bridge", default-features = false }
+oasis7_chain_node_lifecycle = { path = "../oasis7_chain_node_lifecycle", default-features = false }
+oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
+oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
+oasis7_client_storage = { path = "../oasis7_client_storage" }
+zeroize = "1"
+libc = "0.2"
+oasis7_cas = { path = "../oasis7_cas" }
+oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
+oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false }
+oasis7_observability = { path = "../oasis7_observability" }
+oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false, optional = true }
+oasis7_wasm_executor = { version = "0.1.0", path = "../oasis7_wasm_executor", default-features = false }
+toml = "1.1.6"
+tracing = "0.1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+[features]
+default = ["node-libp2p", "wasmtime"]
+node-libp2p = [
+    "dep:oasis7_executable_image",
+    "dep:oasis7_net",
+    "oasis7_node/libp2p",
+    "oasis7_chain_execution_bridge/node-libp2p",
+    "oasis7_chain_node_lifecycle/node-libp2p",
+]
+wasmtime = [
+    "oasis7_world_service/wasmtime",
+    "oasis7_chain_execution_bridge/wasmtime",
+    "oasis7_chain_node_lifecycle/wasmtime",
+]
+test_tier_required = [
+    "oasis7_simulator/test_tier_required",
+    "oasis7_chain_execution_bridge/test_tier_required",
+    "oasis7_chain_node_lifecycle/test_tier_required",
+]
+test_tier_full = [
+    "test_tier_required",
+    "oasis7_simulator/test_tier_full",
+    "oasis7_world_service/test_tier_full",
+    "oasis7_chain_execution_bridge/test_tier_full",
+    "oasis7_chain_node_lifecycle/test_tier_full",
+]
+
+[dev-dependencies]
+oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
+oasis7_consensus = { path = "../oasis7_consensus" }
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_client_gateway = { path = "../oasis7_client_gateway" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
+oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
+oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
+oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
+reqwest = { version = "0.13.4", features = ["blocking", "json", "rustls"], default-features = false }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["chain-runtime", "host-docker"]
+forbidden_transitive_capabilities = ["browser-dom"]
+split_from = "oasis7_chain_runtime"
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

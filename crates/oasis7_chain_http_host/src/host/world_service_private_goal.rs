@@ -24,7 +24,7 @@ use oasis7_world_service::private_goal_read::{
     GOAL_PREPARE_PATH as PREPARE_PATH, verify_current_request,
 };
 /// Load once; never place this secret or private namespace in public config/CAS.
-pub(crate) fn configured_store(
+pub fn configured_store(
     address: std::net::SocketAddr,
     public_roots: &[&Path],
 ) -> Result<Option<Arc<PrivateGoalStore>>, String> {

@@ -183,13 +183,13 @@ mod tests {
             &**open("key", fixture, b"synthetic legacy test passphrase").unwrap(),
             b"legacy signer fixture"
         );
-        assert!(
+        assert_eq!(
             open(
                 "context_export_v1",
                 fixture,
                 b"synthetic legacy test passphrase"
-            )
-            .is_err()
+            ),
+            Err(EnvelopeError::InvalidEnvelope)
         );
     }
     #[test]
@@ -198,43 +198,82 @@ mod tests {
         let b = seal("key", b"secret", PASS).unwrap();
         assert_ne!(a, b);
         assert_eq!(&**open("key", &a, PASS).unwrap(), b"secret");
-        assert!(open("key", &a, b"different password").is_err());
-        assert!(open("archive", &a, PASS).is_err());
+        assert_eq!(
+            open("key", &a, b"different password"),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
+        assert_eq!(
+            open("archive", &a, PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
     }
     #[test]
     fn tamper_and_closed_header() {
         let original = seal("archive", b"private archive", PASS).unwrap();
         let mut value: serde_json::Value = serde_json::from_slice(&original).unwrap();
         value["header"]["memory_kib"] = 4294967295u32.into();
-        assert!(open("archive", &serde_json::to_vec(&value).unwrap(), PASS).is_err());
+        assert_eq!(
+            open("archive", &serde_json::to_vec(&value).unwrap(), PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
         value = serde_json::from_slice(&original).unwrap();
         value["header"]["extra"] = true.into();
-        assert!(open("archive", &serde_json::to_vec(&value).unwrap(), PASS).is_err());
+        assert_eq!(
+            open("archive", &serde_json::to_vec(&value).unwrap(), PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
         value = serde_json::from_slice(&original).unwrap();
         let ciphertext = value["ciphertext"].as_str().unwrap();
         let mut bytes = STANDARD.decode(ciphertext).unwrap();
         bytes[0] ^= 1;
         value["ciphertext"] = STANDARD.encode(bytes).into();
-        assert!(open("archive", &serde_json::to_vec(&value).unwrap(), PASS).is_err());
+        assert_eq!(
+            open("archive", &serde_json::to_vec(&value).unwrap(), PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
         value = serde_json::from_slice(&original).unwrap();
         value["header"]["kind"] = "key".into();
-        assert!(open("key", &serde_json::to_vec(&value).unwrap(), PASS).is_err());
+        assert_eq!(
+            open("key", &serde_json::to_vec(&value).unwrap(), PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
     }
     #[test]
     fn backup_archive_exceeds_key_envelope_limit_without_widening_key_import() {
         let plaintext = Zeroizing::new(vec![7; 25 * 1024 * 1024]);
-        assert!(seal("key", &plaintext, PASS).is_err());
+        assert_eq!(
+            seal("key", &plaintext, PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
         let envelope = seal("backup", &plaintext, PASS).unwrap();
         assert!(envelope.len() > MAX_ENVELOPE_BYTES);
-        assert!(open("key", &envelope, PASS).is_err());
+        assert_eq!(
+            open("key", &envelope, PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
         assert_eq!(*open("backup", &envelope, PASS).unwrap(), *plaintext);
     }
     #[test]
     fn input_bounds_before_crypto() {
-        assert!(seal("key", b"data", b"short").is_err());
-        assert!(seal("key", b"data", &[1; 1025]).is_err());
-        assert!(seal("bad kind", b"data", PASS).is_err());
-        assert!(open("key", &vec![0; MAX_ENVELOPE_BYTES + 1], PASS).is_err());
-        assert!(seal("key", &vec![0; MAX_PLAINTEXT_BYTES + 1], PASS).is_err());
+        assert_eq!(
+            seal("key", b"data", b"short"),
+            Err(EnvelopeError::InvalidInput)
+        );
+        assert_eq!(
+            seal("key", b"data", &[1; 1025]),
+            Err(EnvelopeError::InvalidInput)
+        );
+        assert_eq!(
+            seal("bad kind", b"data", PASS),
+            Err(EnvelopeError::InvalidInput)
+        );
+        assert_eq!(
+            open("key", &vec![0; MAX_ENVELOPE_BYTES + 1], PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
+        assert_eq!(
+            seal("key", &vec![0; MAX_PLAINTEXT_BYTES + 1], PASS),
+            Err(EnvelopeError::InvalidEnvelope)
+        );
     }
 }

@@ -350,3 +350,29 @@ it("does not create an original from a continuation with nothing retained",async
  expect(env.calls.some(c=>c.path==="/participant/submit")).toBe(false);
  expect(env.ownerSigner.sign).not.toHaveBeenCalled();
 });
+
+it("surfaces participant_owner_mismatch on HTTP 403 owner-view instead of falling back to needs_participant", async () => {
+  const env = setup();
+  const baseFetch = env.fetchImpl;
+  const fetchImpl = vi.fn(async (url, options) => {
+    if (url.endsWith("/participant/owner-view")) {
+      return new Response(JSON.stringify({ api_version: 2, ok: false, error_code: "participant_owner_mismatch" }), { status: 403 });
+    }
+    return baseFetch(url, options);
+  });
+  await expect(env.create({ fetchImpl }).inspect()).rejects.toMatchObject({ code: "participant_owner_mismatch" });
+});
+
+it("surfaces participant_owner_mismatch on HTTP 403 lookup instead of looping on pending", async () => {
+  const env = setup();
+  const baseFetch = env.fetchImpl;
+  const fetchImpl = vi.fn(async (url, options) => {
+    if (url.endsWith("/participant/submit") || url.endsWith("/participant/lookup")) {
+      return new Response(JSON.stringify({ api_version: 2, ok: false, error_code: "participant_owner_mismatch" }), { status: 403 });
+    }
+    return baseFetch(url, options);
+  });
+  const entry = env.create({ fetchImpl });
+  await expect(entry.registerParticipant(true)).rejects.toMatchObject({ code: "participant_owner_mismatch" });
+  await expect(entry.inspect()).rejects.toMatchObject({ code: "participant_owner_mismatch" });
+});

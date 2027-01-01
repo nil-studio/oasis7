@@ -173,13 +173,31 @@ fn admission_cancel_pool_and_one_less_object_or_bytes_never_return_marker() {
         };
         let before = s.memory.used();
         let mut calls = 0;
-        assert!(
-            verify_native_environment(&core, &mut objects, &s.memory, &mut quota, || {
-                calls += 1;
-                mode == 2 || (mode == 5 && calls > 2)
-            })
-            .is_err()
-        );
+        let err = verify_native_environment(&core, &mut objects, &s.memory, &mut quota, || {
+            calls += 1;
+            mode == 2 || (mode == 5 && calls > 2)
+        })
+        .expect_err("bounded admission/cancellation/pool violation rejected");
+        match mode {
+            0 => assert!(
+                matches!(err, CoreError::ResourceLimited(_)),
+                "mode {mode}: {err:?}"
+            ),
+            1 => assert!(
+                matches!(err, CoreError::Object(ref io_err) if io_err.kind() == std::io::ErrorKind::InvalidInput),
+                "mode {mode}: {err:?}"
+            ),
+            2 | 5 => assert!(matches!(err, CoreError::Cancelled), "mode {mode}: {err:?}"),
+            3 | 6 => assert!(
+                matches!(err, CoreError::Invalid("native source memory pools")),
+                "mode {mode}: {err:?}"
+            ),
+            4 => assert!(
+                matches!(err, CoreError::Execution(ExecutionError::Memory(_))),
+                "mode {mode}: {err:?}"
+            ),
+            _ => unreachable!(),
+        }
         assert_eq!(s.memory.used(), before);
         if mode == 2 || mode == 3 || mode == 4 || mode == 6 {
             assert_eq!(objects.reads, before_reads);

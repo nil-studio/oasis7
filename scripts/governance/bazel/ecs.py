@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 TRIPLE = "x86_64-unknown-linux-gnu"
 ROOTS = {
-    "oasis7_chain_entry": ("oasis7_chain_runtime", {"node-libp2p", "wasmtime", "oasis7_chain_runtime/default"}),
+    "oasis7_chain_entry": ("oasis7_chain_runtime", {"node-libp2p", "wasmtime", "oasis7_chain_runtime/default", "oasis7_chain_http_host/default"}),
     "oasis7_runtime_host": ("oasis7_session_worker", set()),
     "oasis7_launcher_backend": ("oasis7_game_launcher", {"hosted-custody"}),
     "oasis7_game_client": ("oasis7_game_client", {"hosted-custody"}),

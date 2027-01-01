@@ -468,4 +468,4 @@ ENTRY 与 GATE 的受测世界/身份必须来自获准的测试条件；工程 
 [r12]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-03-loss
 [r13]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-04-recovery
 [r14]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/snapshot_first_chat_unlock_preview.rs
-[r15]: ../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_agent_chat.rs
+[r15]: ../../../crates/oasis7_chain_http_host/src/host/execution_bridge/tests/world_service_agent_chat.rs

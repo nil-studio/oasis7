@@ -1,4 +1,4 @@
-//! HTTP host, participant, and QA conformance tests over `oasis7_chain_execution_bridge`.
+//! QA conformance harness over `oasis7_chain_execution_bridge` and `oasis7_chain_http_host`.
 #![allow(dead_code, unused_imports)]
 use std::fs;
 use std::path::Path;
@@ -36,15 +36,11 @@ use oasis7_wasm_abi::ModuleOutput;
 use oasis7_wasm_executor::FixedSandbox;
 use sha2::{Digest, Sha256};
 
-// tier_full(io): retained commit restart spawns full execution driver storage recovery fixtures.
-#[cfg(feature = "test_tier_full")]
-mod node_retained_commit_restart;
 // tier_full(network): loopback HTTP QA conformance harness exercises live TCP endpoints and viewer processes.
 #[cfg(feature = "test_tier_full")]
 mod qa_conformance;
 #[path = "qa_conformance/scenario_resource.rs"]
 mod scenario_resource;
-pub(super) mod world_service;
 
 use crate::formal_live_test_artifact_identity::{
     TEST_MODULE_ARTIFACT_SIGNER_NODE_ID, sha256_hex, signed_test_artifact_identity,
@@ -69,7 +65,3 @@ fn temp_dir(prefix: &str) -> std::path::PathBuf {
         std::process::id()
     ))
 }
-
-const _: () = {
-    let _ = crate::status_admission::start_test_server;
-};
