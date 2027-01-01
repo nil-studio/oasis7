@@ -239,7 +239,8 @@ fn commit_reserve_is_additive_and_cannot_be_spent_by_a_decision() {
     };
     assert_eq!(next.reserve(row), Err(PortError::Limit));
     assert_eq!(next, saved);
-    next.settle(commit_bound(), LogicalUsage::default()).unwrap();
+    next.settle(commit_bound(), LogicalUsage::default())
+        .unwrap();
     assert_eq!(next.outstanding(), prior);
     assert_eq!(next.used(), prior);
 }
