@@ -56,24 +56,41 @@ pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
     assert_eq!(u2, expected_usage);
     assert!(after_hit.disk_cache_hits > before_hit.disk_cache_hits);
 
-    // 3. Live CoW executor sharing the same directory isolates its incompatible
-    // engine fingerprint (never loading replay's non-CoW image).
+    // 3. Executor with a distinct fingerprinted configuration sharing the same root
+    // directory isolates its `compiled_engine_fingerprint` subdirectory and never
+    // loads an artifact compiled under different execution budgets/mode.
+    let isolated_cfg = WasmExecutorConfig {
+        max_call_ms: replay_cfg.max_call_ms + 500,
+        ..replay_cfg.clone()
+    };
     let live_metrics = init_shared_wasm_executor_metrics();
-    let live_same_dir = WasmExecutor::new_with_metrics(replay_cfg.clone(), live_metrics).unwrap();
-    let (out_live, u_live) = execute_with_usage(&live_same_dir, request).unwrap();
-    let snap_live = live_same_dir.metrics_snapshot();
+    let isolated_exec = WasmExecutor::new_with_metrics(isolated_cfg, live_metrics).unwrap();
+    let (out_live, u_live) = execute_with_usage(&isolated_exec, request).unwrap();
+    let snap_live = isolated_exec.metrics_snapshot();
     assert_eq!(&out_live, expected_out);
     assert_eq!(u_live, expected_usage);
     assert_eq!(snap_live.disk_cache_hits, 0);
     assert_eq!(snap_live.compile_misses, 1);
 
-    // 4. Corrupting persisted cache entries on disk safely falls back to clean recompile.
+    // 4. Corrupting persisted `<fingerprint>/<hash>.cwasm` entries on disk safely
+    // evicts the bad file and falls back to a clean deterministic recompile.
+    let mut corrupted = 0usize;
     for entry in std::fs::read_dir(cache_dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::write(&path, b"corrupt-compiled-artifact").unwrap();
+        let sub = entry.unwrap().path();
+        if sub.is_dir() {
+            for artifact in std::fs::read_dir(&sub).unwrap() {
+                let path = artifact.unwrap().path();
+                if path.is_file() {
+                    std::fs::write(&path, b"corrupt-compiled-artifact").unwrap();
+                    corrupted += 1;
+                }
+            }
         }
     }
+    assert!(
+        corrupted >= 2,
+        "expected fingerprinted .cwasm files on disk"
+    );
     let recovered = WasmExecutor::new_for_deterministic_replay(replay_cfg).unwrap();
     let before_corrupt = recovered.metrics_snapshot();
     let (out3, u3) = execute_with_usage(&recovered, request).unwrap();
