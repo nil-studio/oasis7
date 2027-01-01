@@ -6,8 +6,9 @@ use oasis7_agent_api::world_action::{OrdinaryStarterSlotV1, ResourceKind::Electr
 use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_agent_api::world_quote::{
     FACTORY_KIND_MINER_MK1 as MINER_KIND, FACTORY_KIND_RADIATION_POWER_MK1 as RAD_KIND,
-    MATERIAL_FRAGMENT_IRON_VEIN as IRON_VEIN, RECIPE_MINER_EXTRACT_IRON_ORE as MINE_IRON,
-    builtin_or_progression_factory_spec as f_spec,
+    MATERIAL_FRAGMENT_IRON_VEIN as IRON_VEIN, MATERIAL_FRAGMENT_SILICATE_VEIN as SILICATE_VEIN,
+    RECIPE_MINER_EXTRACT_IRON_ORE as MINE_IRON, RECIPE_MINER_EXTRACT_SILICATE_ORE as MINE_SILICATE,
+    RECIPE_SMELTER_REFRACTORY_BRICK as SMELT_BRICK, builtin_or_progression_factory_spec as f_spec,
 };
 use oasis7_runtime::World;
 use oasis7_world_service::ordinary_starter::{LOCATION_ID, parcel_facility_id as pf};
@@ -37,23 +38,21 @@ impl Ops<'_, '_> {
             .push(self.e.action(&format!("{tag}-op"), move |_, _| act.clone()));
     }
 
-    fn retire_first_recipe_grant(&mut self, factory_id: &str) {
-        // A spent grant still reserves its scope. Retire it through the
-        // authenticated owner path before requesting a new four-batch budget.
+    fn revoke_spent_grant(&mut self, op_id: &str, grant_id: &str, factory_id: &str) {
         let original = native_delegation::signed(
             self.e.identity,
             self.e.owner,
             self.e.fence,
-            "ordinary-first-recipe-revoke",
+            op_id,
             GameNativeDelegationOperationV1::Revoke {
-                grant_id: "ordinary-recipe-grant".into(),
+                grant_id: grant_id.into(),
                 expected_revision: DecimalU64(1),
             },
         );
         let receipt = settle(self.e.owner_client, &original);
         let authorization = &receipt["authorization"];
         let grant = &authorization["grant"];
-        assert_eq!(grant["grant_id"], "ordinary-recipe-grant");
+        assert_eq!(grant["grant_id"], grant_id);
         assert_eq!(grant["object_id"], factory_id);
         assert_eq!(grant["revision"], 2);
         assert_eq!(grant["revoked"], true);
@@ -132,6 +131,7 @@ pub(super) fn run(
         MaterialLedgerId::agent(actor),
     );
     assert_eq!(cur.ledger_material_balance(&sl, IRON_VEIN), 240);
+    assert_eq!(cur.ledger_material_balance(&sl, SILICATE_VEIN), 20);
     for role in ["rad-power", "miner", "thermal-power", "assembler"] {
         assert!(cur.state().factory_profiles.contains_key(&pf(role, idx)));
     }
@@ -142,7 +142,11 @@ pub(super) fn run(
         s: &sel.site_id,
         o: out,
     };
-    ops.retire_first_recipe_grant(&sel.factory_id);
+    ops.revoke_spent_grant(
+        "ordinary-first-recipe-revoke",
+        "ordinary-recipe-grant",
+        &sel.factory_id,
+    );
     let smelt = paced_plan(w().state(), &sel.factory_id, ORDINARY_STARTER_RECIPE_ID, 4).unwrap();
     let r_smelt = ORDINARY_STARTER_RECIPE_ID;
     ops.recipe("fw-smelt", &sel.factory_id, r_smelt, smelt);
@@ -194,4 +198,33 @@ pub(super) fn run(
     let mined = w();
     assert_eq!(mined.ledger_material_balance(&sl, IRON_VEIN), 236);
     assert_eq!(mined.ledger_material_balance(&sl, "iron_ore"), 12);
+
+    // Zero-manual-injection baseline silicate extraction -> refractory_brick closure (#11829):
+    wait_until("silicate_power_ready", 120, || {
+        observe(&|world| pwr(world) >= 8)
+    });
+    ops.revoke_spent_grant("fw-mine-revoke", "fw-mine", &min);
+    let sp = paced_plan(w().state(), &min, MINE_SILICATE, 2).unwrap();
+    ops.recipe("fw-mine-silicate", &min, MINE_SILICATE, sp);
+    wait_until("silicate_output", 120, || {
+        observe(&|world| world.ledger_material_balance(&sl, "silicate_ore") >= 2)
+    });
+    let sil_mined = w();
+    assert_eq!(sil_mined.ledger_material_balance(&sl, SILICATE_VEIN), 18);
+    assert_eq!(sil_mined.ledger_material_balance(&sl, "silicate_ore"), 2);
+    assert_eq!(sil_mined.ledger_material_balance(&sl, "slag"), 5);
+
+    wait_until("brick_power_ready", 120, || {
+        observe(&|world| pwr(world) >= 6)
+    });
+    ops.revoke_spent_grant("fw-smelt-revoke", "fw-smelt", &sel.factory_id);
+    let bp = paced_plan(w().state(), &sel.factory_id, SMELT_BRICK, 1).unwrap();
+    ops.recipe("fw-smelt-brick", &sel.factory_id, SMELT_BRICK, bp);
+    wait_until("brick_output", 120, || {
+        observe(&|world| world.ledger_material_balance(&sl, "refractory_brick") >= 2)
+    });
+    let closed = w();
+    assert_eq!(closed.ledger_material_balance(&sl, "refractory_brick"), 2);
+    assert_eq!(closed.ledger_material_balance(&sl, "silicate_ore"), 0);
+    assert_eq!(closed.ledger_material_balance(&sl, "slag"), 3);
 }
