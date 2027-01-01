@@ -411,6 +411,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "agent.claim_release",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/claim_release_admission.rs",
+    ),
+    (
+        "data.collection_settlement",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_world_state/src/world/economy_data_publication.rs",
+    ),
+    (
+        "starter.liveops_top_up",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world/main_token_restricted_claim_publication.rs",
+    ),
+    (
         "agent.claim_due",
         "0.1.0",
         "starter_claims",
