@@ -282,6 +282,15 @@
       return { button: fallback, fromQuery: false };
     };
 
+    const focusRecoveryOrPanel = () => {
+      const retryControl = reader.querySelector("[data-story-retry]");
+      if (retryControl && typeof retryControl.focus === "function") {
+        retryControl.focus({ preventScroll: true });
+      } else if (typeof panel.focus === "function") {
+        panel.focus({ preventScroll: true });
+      }
+    };
+
     const loadChapter = async (button, options = {}) => {
       const { userInitiated = false, syncQuery = false } = options;
       const src = String(button.getAttribute("data-story-src") || "").trim();
@@ -302,9 +311,6 @@
         if (typeof panel.scrollIntoView === "function") {
           const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
           panel.scrollIntoView({ block: "start", behavior: reduced ? "instant" : "smooth" });
-        }
-        if (typeof panel.focus === "function") {
-          panel.focus({ preventScroll: true });
         }
       }
 
@@ -333,15 +339,20 @@
 
         if (!String(markdown).trim()) {
           setStatus(`当前章节暂无内容：${button.textContent.trim()}。可查看原文或重试。`, "empty", button);
+          if (userInitiated) {
+            focusRecoveryOrPanel();
+          }
           return;
         }
         content.innerHTML = renderMarkdown(markdown);
         setStatus(`已加载：${button.textContent.trim()}`, "ready", button);
-        if (userInitiated && typeof content.querySelector === "function") {
-          const heading = content.querySelector("h1, h2, h3");
+        if (userInitiated) {
+          const heading = typeof content.querySelector === "function" ? content.querySelector("h1, h2, h3") : null;
           if (heading && typeof heading.setAttribute === "function" && typeof heading.focus === "function") {
             heading.setAttribute("tabindex", "-1");
             heading.focus({ preventScroll: true });
+          } else if (typeof panel.focus === "function") {
+            panel.focus({ preventScroll: true });
           }
         }
       } catch {
@@ -353,6 +364,9 @@
           : "请确认当前静态站点服务仍在运行，或打开正文索引查看原始 markdown。";
         content.innerHTML = "";
         setStatus(`加载失败：${button.textContent.trim()}。${localHint}`, "error", button);
+        if (userInitiated) {
+          focusRecoveryOrPanel();
+        }
       }
     };
 

@@ -11,7 +11,10 @@ use super::super::{
     AgentCell, AllianceState, DomainEvent, MaterialLedgerId, WarParticipantOutcome, WarState,
     WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::{serialize_sparse_map, serialize_sparse_map_with_deletion};
+use super::economy_data_publication::{
+    invalid_resource_balance as invalid, serialize_sparse_map, serialize_sparse_map_with_deletion,
+    serialize_world_materials,
+};
 
 const MIN_MEMBERS: usize = 2;
 
@@ -514,9 +517,7 @@ impl PreparedAllianceWarEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.materials)
     }
     pub fn serialize_alliances<S: SerializeStruct>(
         &self,
@@ -553,11 +554,6 @@ impl PreparedAllianceWarEvent {
     }
 }
 
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
-    }
-}
 fn require_agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, WorldError> {
     state
         .agents

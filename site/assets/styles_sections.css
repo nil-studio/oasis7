@@ -275,6 +275,9 @@
 }
 
 .release-meta a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 0.84rem;
 }
 
@@ -389,6 +392,14 @@
 
 .download-support-card {
   padding: 1rem;
+}
+
+.landing-download .download-support-card summary,
+.landing-download .download-advanced summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
 }
 
 .download-support-list {

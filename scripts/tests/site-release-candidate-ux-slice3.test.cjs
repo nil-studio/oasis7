@@ -45,7 +45,7 @@ for (const [rel, attr] of [
   assert.ok(read(rel).includes(attr), `S4: ${rel} persists ${attr}`);
 }
 const storyHtml = read('site/story/index.html');
-assert.ok(storyHtml.includes('>English Home</a>') && storyHtml.includes('小说正文当前仅提供中文版'), 'S4: story language link clarifies English Home target');
+assert.ok(storyHtml.includes('>English 首页</a>') && storyHtml.includes('小说正文当前仅提供中文版'), 'S4: story language link clarifies English Home target');
 for (const deckRel of ['site/deck/index.html', 'site/deck/en/index.html']) {
   const deckHtml = read(deckRel);
   assert.ok(deckHtml.includes('transition: prefersReducedMotion ? "none" : "slide"'), `S4: ${deckRel} disables slide transition under reduced motion`);

@@ -597,3 +597,37 @@ where
         &SparseDecimalU128MapProjection { base, updates },
     )
 }
+
+#[inline]
+pub(in crate::world) fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
+
+pub(in crate::world) fn invalid_resource_balance(reason: impl Into<String>) -> WorldError {
+    WorldError::ResourceBalanceInvalid {
+        reason: reason.into(),
+    }
+}
+
+pub(in crate::world) fn serialize_world_materials<S: SerializeStruct>(
+    out: &mut S,
+    state: &WorldState,
+    world_materials: &BTreeMap<String, i64>,
+) -> Result<(), S::Error> {
+    out.serialize_field("materials", world_materials)?;
+    let updates = BTreeMap::from([(MaterialLedgerId::world(), world_materials.clone())]);
+    serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+}
+
+pub(in crate::world) fn serialize_main_token_treasury<S: SerializeStruct>(
+    out: &mut S,
+    state: &WorldState,
+    treasury_updates: &BTreeMap<String, u128>,
+) -> Result<(), S::Error> {
+    serialize_sparse_decimal_u128_map(
+        out,
+        "main_token_treasury_balances",
+        &state.main_token_treasury_balances,
+        treasury_updates,
+    )
+}

@@ -272,6 +272,16 @@ impl FormalBftHeaderLedgerExecutionV3 {
         })
     }
 
+    pub(super) fn verify_cached_cut_storage(
+        &mut self,
+        exact_height: u64,
+        prefix_proof_bytes: usize,
+    ) -> Result<(), String> {
+        self.ensure_origin_material()?;
+        self.ledger.preload(&self.store, Some(exact_height))?;
+        self.ledger.charge_proof(prefix_proof_bytes)
+    }
+
     fn replay(&mut self, input: &PrivateHeaderPrefixV3, append: bool) -> Result<String, String> {
         let mut previous = self.ledger.origin_digest()?;
         for entry in input.entries() {
