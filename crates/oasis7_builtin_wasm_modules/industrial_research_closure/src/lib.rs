@@ -26,10 +26,10 @@ fn bound_cbor_call_returns_one_private_decision() {
             "template": "duo_lead_support7000_3000",
             "now": 19,
             "operational": {
-                "transitions": 5,
+                "transitions": 18,
                 "balance": [
-                    5150,
-                    40
+                    18540,
+                    144
                 ]
             },
             "closure": {
@@ -46,16 +46,16 @@ fn bound_cbor_call_returns_one_private_decision() {
             "operational_steps": 2,
             "closure_steps": 15,
             "operational_refund": [
-                3090,
-                24
+                16480,
+                128
             ],
             "closure_refund": [
                 17510,
                 136
             ],
             "refund": [
-                20600,
-                160
+                33990,
+                264
             ],
             "blocked": null,
             "allocation": {

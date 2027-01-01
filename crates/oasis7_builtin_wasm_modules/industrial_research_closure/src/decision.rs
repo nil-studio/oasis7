@@ -656,16 +656,16 @@ mod tests {
         completed[0] = Some(true);
         completed[3] = Some(true);
         let t = DuoLeadSupport7000_3000;
-        let plan = close(false, false, completed, t, 19, hold(5), hold(32));
+        let plan = close(false, false, completed, t, 19, hold(18), hold(32));
         assert_eq!(
             plan,
             ReadPayer {
                 epoch: 1,
                 operational_steps: 2,
                 closure_steps: 15,
-                operational_refund: [3090, 24],
+                operational_refund: [16480, 128],
                 closure_refund: [17510, 136],
-                refund: [20600, 160],
+                refund: [33990, 264],
                 blocked: None,
                 allocation: Some(Allocation {
                     shares_bps: &[7000, 3000],
@@ -682,7 +682,7 @@ mod tests {
     fn credit_precedes_fee_overflow_and_clearing() {
         let pay = |payer, spent| {
             decide(I::Settle {
-                refund: [20600, 160],
+                refund: [33990, 264],
                 operational_steps: 2,
                 closure_steps: 15,
                 payer,
@@ -695,10 +695,10 @@ mod tests {
         assert_eq!(pay(Some(max), zero), ArithmeticOverflow);
         assert_eq!(pay(Some(zero), max), ArithmeticOverflow);
         assert_eq!(
-            pay(Some([1, 2]), [3, 4]),
+            pay(Some(zero), [7210, 56]),
             Closed {
-                payer: [20601, 162],
-                spent: [17513, 140],
+                payer: [33990, 264],
+                spent: [24720, 192],
                 operational: ZERO,
                 closure: ZERO,
             }
