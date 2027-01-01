@@ -285,6 +285,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/organization_continuity_checks.rs"]
     mod organization_continuity_checks;
     register(organization_continuity_checks::cases());
+    #[path = "decision_guests/cognition_and_intent.rs"]
+    mod cognition_and_intent;
+    register(cognition_and_intent::cases());
     #[path = "decision_guests/slot_genesis_review.rs"]
     mod slot_genesis_review;
     register(slot_genesis_review::cases());
