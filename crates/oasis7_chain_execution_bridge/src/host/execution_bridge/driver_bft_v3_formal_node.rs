@@ -20,10 +20,10 @@ mod private_store;
 pub(super) use covered_source::{
     hold_completed_local_publication, verify_archived_original_source,
 };
+#[cfg(test)]
+use node_helpers::private_action_size;
 pub(super) use node_helpers::{capture_h_index, node_material_identity};
-use node_helpers::{
-    encode_private_actions, hash_origin_nodes, private_action_size, with_validation_bytes,
-};
+use node_helpers::{encode_private_actions, hash_origin_nodes, with_validation_bytes};
 use private_store::NodePrivateStore;
 
 #[cfg(test)]

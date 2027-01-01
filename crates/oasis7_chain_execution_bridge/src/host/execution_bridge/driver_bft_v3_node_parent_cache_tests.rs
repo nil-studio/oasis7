@@ -350,7 +350,11 @@ fn parent_cache_storage_tamper_case() {
         .clone();
     let bogus_ref = "0".repeat(64);
     store
-        .replace_pin_scope_shard(scope, &target_shard, &BTreeSet::from([bogus_ref]))
+        .replace_pin_scope_shard(
+            scope,
+            &target_shard,
+            &std::collections::BTreeSet::from([bogus_ref]),
+        )
         .unwrap();
 
     assert!(
