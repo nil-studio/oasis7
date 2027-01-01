@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn all_five_materials_keep_the_neutral_crisis_floor() {
-        use Material::*;
+        use super::Material::{Carbon, Composite, Ice, Metal, Silicate};
         for (material, expected) in [
             (Silicate, 10_000),
             (Ice, 10_000),
