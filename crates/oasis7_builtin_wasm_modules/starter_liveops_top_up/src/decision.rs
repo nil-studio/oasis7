@@ -1,6 +1,7 @@
-//! TopUpRestrictedStarterClaimLiveopsPool. The host authenticates the
-//! issuer and checks the controller registry and ecosystem slot before
-//! starting a command. Replay starts at Record without fresh authorization.
+//! TopUpRestrictedStarterClaimLiveopsPool. For live actions, the host first
+//! checks registry presence. Controller then precedes ecosystem slot resolution.
+//! Only after CheckSlot and successful host authorization may Command start.
+//! Replay starts at Record without fresh authorization.
 //! Intern trimmed UTF-8 fields in one snapshot, with zero denoting empty.
 //! Bind continuations to that command or record. Never respond to a failed
 //! lookup with absence. Paged still prepays both indexes and treasury reads
@@ -60,6 +61,9 @@ pub enum Bucket {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
+    Controller {
+        controller: u64,
+    },
     Command {
         terms: Terms,
     },
@@ -94,6 +98,7 @@ pub enum Input {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Decision {
     EmptyController,
+    CheckSlot,
     EmptyTopUpId,
     Duplicate,
     WrongSource,
@@ -131,6 +136,8 @@ pub fn decide(input: Input) -> Decision {
     use self::Decision::*;
 
     match input {
+        Input::Controller { controller: 0 } => EmptyController,
+        Input::Controller { .. } => CheckSlot,
         Input::Command { terms } | Input::Record { terms } => {
             if terms.controller == 0 {
                 EmptyController
@@ -223,6 +230,8 @@ mod tests {
 
     #[test]
     fn controller_then_key_before_duplicate_lookup() {
+        assert_eq!(decide(Input::Controller { controller: 0 }), EmptyController);
+        assert_eq!(decide(Input::Controller { controller: 8 }), CheckSlot);
         let mut t = terms(0);
         t.top_up_id = 0;
         t.controller = 0;
