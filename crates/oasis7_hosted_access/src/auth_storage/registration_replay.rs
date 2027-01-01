@@ -202,13 +202,7 @@ fn recovery_claim_owner(recovery_dir: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-    fn now_unix_ms() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64
-    }
+    use std::time::{Duration, Instant};
     #[test]
     fn registration_recovery_claim_child_process() {
         let Some(recovery_dir) = std::env::var_os("OASIS7_TEST_REGISTRATION_RECOVERY_OWNER") else {
@@ -235,11 +229,7 @@ mod tests {
     }
 
     fn concurrent_nonce_operations(consume_second: bool) {
-        let root = std::env::temp_dir().join(format!(
-            "oasis7-registration-xproc-{}-{}",
-            std::process::id(),
-            now_unix_ms()
-        ));
+        let root = oasis7_test_support::TestTempDir::new("oasis7-registration-xproc");
         let ledger = root.join("registration-replay.json");
         let barrier = root.join("barrier");
         let owner_a = root.join("recovery-owner-a");

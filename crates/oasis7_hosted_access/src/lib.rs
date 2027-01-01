@@ -1,6 +1,8 @@
 use serde::Serialize;
 #[cfg(any(test, feature = "test-support"))]
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(all(not(test), feature = "test-support"))]
+use std::sync::OnceLock;
 
 pub mod process_env;
 pub mod viewer_build;
@@ -27,7 +29,12 @@ pub mod hosted_test_env;
 
 // Retain the shared test API for existing web-launcher consumers. Launcher
 // environment scenarios use child startup configuration instead of this lock.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
+pub fn hosted_strong_auth_test_env_lock() -> &'static Mutex<()> {
+    oasis7_test_support::process_env_mutex()
+}
+
+#[cfg(all(not(test), feature = "test-support"))]
 pub fn hosted_strong_auth_test_env_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))

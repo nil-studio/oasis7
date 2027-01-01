@@ -60,26 +60,31 @@ fn toml_lite_subset_parser_contracts() {
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-struct TempDir {
-    path: PathBuf,
+pub(crate) struct TempDir {
+    pub(crate) path: PathBuf,
 }
 
 impl TempDir {
-    fn new(prefix: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "oasis7-ci-test-{prefix}-{}-{nanos}-{seq}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        Self { path: dir }
+    pub(crate) fn new(prefix: &str) -> Self {
+        let pid = std::process::id();
+        for _ in 0..64 {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            // keep(raw_temp_dir): standalone oasis7-ci test guard stays decoupled from workspace crates and uses PID plus atomic counter
+            let dir = std::env::temp_dir()
+                .join(format!("oasis7-ci-test-{prefix}-p{pid}-s{seq}-t{nanos}"));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self { path: dir },
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => panic!("create temp dir {dir:?} failed: {err}"),
+            }
+        }
+        panic!("exhausted 64 attempts creating exclusive TempDir for {prefix}");
     }
 
-    fn write(&self, rel: &str, content: &str) -> PathBuf {
+    pub(crate) fn write(&self, rel: &str, content: &str) -> PathBuf {
         let target = self.path.join(rel);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).expect("create parent dirs");
@@ -89,9 +94,43 @@ impl TempDir {
     }
 }
 
+fn make_tree_writable(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut perms = meta.permissions();
+        let mode = perms.mode();
+        let target = if meta.is_dir() {
+            mode | 0o700
+        } else {
+            mode | 0o200
+        };
+        if target != mode {
+            perms.set_mode(target);
+            let _ = fs::set_permissions(path, perms);
+        }
+    }
+    if meta.is_dir()
+        && let Ok(entries) = fs::read_dir(path)
+    {
+        for entry in entries.flatten() {
+            make_tree_writable(&entry.path());
+        }
+    }
+}
+
 impl Drop for TempDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        if fs::remove_dir_all(&self.path).is_err() {
+            make_tree_writable(&self.path);
+            let _ = fs::remove_dir_all(&self.path);
+        }
     }
 }
 

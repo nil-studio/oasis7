@@ -1,7 +1,5 @@
 use super::*;
-use std::sync::Mutex;
-
-static BUILTIN_WASM_ENV_LOCK: Mutex<()> = Mutex::new(());
+use oasis7_test_support::{TestTempDir, env_lock};
 
 #[test]
 fn builtin_module_manifests_follow_runtime_artifact_owner() {
@@ -42,15 +40,7 @@ fn builtin_module_ids_path_supports_m5_prefix() {
 
 #[test]
 fn module_hash_index_roundtrip_keeps_latest_hash_per_module() {
-    let temp_root = std::env::temp_dir().join(format!(
-        "oasis7-materializer-index-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("unix epoch")
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_root).expect("create temp root");
+    let temp_root = TestTempDir::new("oasis7-materializer-index");
 
     persist_cached_module_hash(
         "m1.rule.move",
@@ -70,21 +60,11 @@ fn module_hash_index_roundtrip_keeps_latest_hash_per_module() {
         cached,
         "2222222222222222222222222222222222222222222222222222222222222222"
     );
-
-    let _ = fs::remove_dir_all(&temp_root);
 }
 
 #[test]
 fn cached_expected_module_hash_ignores_stale_hashes() {
-    let temp_root = std::env::temp_dir().join(format!(
-        "oasis7-materializer-expected-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("unix epoch")
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_root).expect("create temp root");
+    let temp_root = TestTempDir::new("oasis7-materializer-expected");
 
     let stale_hash = "1111111111111111111111111111111111111111111111111111111111111111";
     let expected_hash = "2222222222222222222222222222222222222222222222222222222222222222";
@@ -101,8 +81,6 @@ fn cached_expected_module_hash_ignores_stale_hashes() {
             .as_deref(),
         Some(stale_hash)
     );
-
-    let _ = fs::remove_dir_all(&temp_root);
 }
 
 #[test]
@@ -115,7 +93,6 @@ fn temp_build_dir_stays_under_repo_tmp_root() {
         temp_dir.display()
     );
     assert!(temp_dir.is_dir());
-    fs::remove_dir_all(repo_root).expect("remove fixture");
 }
 
 #[test]
@@ -134,7 +111,6 @@ fn same_clock_builds_keep_artifacts_when_another_call_cleans_up() {
         fs::read(second.join("module.wasm")).expect("other build still owns its artifact"),
         b"second"
     );
-    fs::remove_dir_all(repo_root).expect("remove fixture");
 }
 
 #[test]
@@ -152,12 +128,11 @@ fn existing_build_directory_is_not_claimed_or_cleaned() {
         fs::read(occupied.join("sentinel")).expect("existing owner keeps its artifact"),
         b"existing owner"
     );
-    fs::remove_dir_all(repo_root).expect("remove fixture");
 }
 
 #[test]
 fn allocation_errors_reach_fetcher_and_both_compiler_entry_points() {
-    let _env_lock = BUILTIN_WASM_ENV_LOCK.lock().expect("lock builtin wasm env");
+    let _env_lock = env_lock();
     let repo_root = temporary_repo("blocked");
     fs::write(repo_root.join(".tmp"), b"not a directory").expect("block temporary root");
     let unavailable_command = repo_root.join("must-not-run");
@@ -189,25 +164,15 @@ fn allocation_errors_reach_fetcher_and_both_compiler_entry_points() {
         fs::read(repo_root.join(".tmp")).expect("preserve blocked root"),
         b"not a directory"
     );
-    fs::remove_dir_all(repo_root).expect("remove fixture");
 }
 
-fn temporary_repo(label: &str) -> PathBuf {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("unix epoch")
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "oasis7-materializer-build-dir-{label}-{}-{now}",
-        std::process::id()
-    ));
-    fs::create_dir(&root).expect("create fixture repository");
-    root
+fn temporary_repo(label: &str) -> TestTempDir {
+    TestTempDir::new(&format!("oasis7-materializer-build-dir-{label}"))
 }
 
 #[test]
 fn builtin_wasm_env_non_empty_reads_oasis7_prefix() {
-    let _env_lock = BUILTIN_WASM_ENV_LOCK.lock().expect("lock builtin wasm env");
+    let _env_lock = env_lock();
     let primary_key = builtin_wasm_env_key("FETCHER");
     let _primary_guard = TestEnvGuard::capture(primary_key.as_str());
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -223,7 +188,7 @@ fn builtin_wasm_env_non_empty_reads_oasis7_prefix() {
 
 #[test]
 fn builtin_wasm_env_non_empty_rejects_removed_old_brand_prefix() {
-    let _env_lock = BUILTIN_WASM_ENV_LOCK.lock().expect("lock builtin wasm env");
+    let _env_lock = env_lock();
     let primary_key = builtin_wasm_env_key("FETCHER");
     let _primary_guard = TestEnvGuard::capture(primary_key.as_str());
     let removed_old_brand_key = removed_old_brand_builtin_wasm_env("FETCHER");
@@ -245,7 +210,7 @@ fn builtin_wasm_env_non_empty_rejects_removed_old_brand_prefix() {
 
 #[test]
 fn env_truthy_recognizes_ci_style_values() {
-    let _env_lock = BUILTIN_WASM_ENV_LOCK.lock().expect("lock builtin wasm env");
+    let _env_lock = env_lock();
     let _guard = TestEnvGuard::capture("CI");
 
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -315,27 +280,19 @@ fn empty_expected_hashes_preserves_invalid_module_reason() {
 
 #[test]
 fn verified_expected_cas_artifact_needs_no_fetch_or_compiler() {
-    let root = std::env::temp_dir().join(format!(
-        "oasis7-materializer-cas-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let root = TestTempDir::new("oasis7-materializer-cas");
     let bytes = b"\0asmverified-artifact";
     let hash = sha256_hex(bytes);
-    let store = LocalCasStore::new_with_hash_algorithm(&root, HashAlgorithm::Sha256);
+    let store = LocalCasStore::new_with_hash_algorithm(root.path(), HashAlgorithm::Sha256);
     store.put(&hash, bytes).expect("store verified bytes");
     let loaded = load_builtin_wasm_with_fetch_fallback(
         "m9.test.cas",
         &[&hash],
-        &root,
+        root.path(),
         Path::new("/unused/repo"),
     )
     .expect("verified CAS hit bypasses host IO");
     assert_eq!(loaded, bytes);
-    fs::remove_dir_all(root).expect("remove fixture");
 }
 
 #[test]
@@ -420,7 +377,6 @@ fn is_sha256_hex_rejects_uppercase_and_non_hex() {
     persist_cached_module_hash("m1.rule.move", upper, &temp_root)
         .expect("ignore uppercase hash persistence");
     assert!(cached_module_hash_for("m1.rule.move", &temp_root).is_none());
-    let _ = fs::remove_dir_all(&temp_root);
 }
 
 #[test]
@@ -462,5 +418,4 @@ fn module_hash_index_rejects_malformed_module_ids_and_trailing_tokens() {
         cached_module_hash_for("m1.clean", &temp_root).as_deref(),
         Some(other_hash)
     );
-    let _ = fs::remove_dir_all(&temp_root);
 }

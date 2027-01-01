@@ -6594,6 +6594,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "libc",
+ "oasis7_test_support",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -6995,6 +6996,7 @@ dependencies = [
  "oasis7_runtime_kernel",
  "oasis7_runtime_paged_domain_steps",
  "oasis7_runtime_paged_plan",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
  "oasis7_wasm_materializer",
@@ -7289,6 +7291,7 @@ dependencies = [
  "hex",
  "oasis7_cas",
  "oasis7_proto",
+ "oasis7_test_support",
  "oasis7_wasm_build",
  "reqwest 0.13.5",
  "serde",
