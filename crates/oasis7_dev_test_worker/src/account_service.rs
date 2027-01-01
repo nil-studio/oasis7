@@ -11,5 +11,6 @@ mod managed;
 mod metadata;
 pub(crate) mod platform;
 mod state;
+mod tester_http;
 #[cfg(test)]
 mod tests;
