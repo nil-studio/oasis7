@@ -1,5 +1,5 @@
-//! #11605. No injected RuleDecision or synthetic Emit. The frozen M1 guest
-//! sees the queued originals after real movement events in both engines.
+//! #11605. Separate queues of original transfers and direct Emit actions.
+//! Compare each against its own Hot prefix. No injected decisions.
 use super::super::super::rule_plan::tests::{bootstrap_paged_owner, raw_worker};
 use super::super::FactoryDepreciationRoute;
 use super::TickFrame;
@@ -15,8 +15,22 @@ use std::sync::atomic::AtomicBool;
 
 #[test]
 fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
+    for (source, expected) in crate::tests::frozen_transfer_fifo() {
+        assert_paid_prefix(source, expected);
+    }
+}
+
+// tier_full(wasm_fixture): requires the materialized builtin M1 guest.
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn sealed_paged_transfer_matches_builtin_and_direct_hot_prefixes() {
+    for (source, expected) in crate::tests::builtin_transfer_fifo() {
+        assert_paid_prefix(source, expected);
+    }
+}
+
+fn assert_paid_prefix(source: crate::World, expected: Vec<crate::WorldEvent>) {
     const MAX: usize = 8 << 20;
-    let (source, expected) = crate::tests::frozen_transfer_fifo();
     // Replay just the ordinary prefix, not the Hot system tail. The M1
     // transfer fixture has no fee entries outside the recorded events.
     let mut replay = source.clone();
@@ -62,7 +76,21 @@ fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
                 .unwrap_or_else(|_| panic!("private transfer prologue"));
             let mut drained = phase
                 .drain_native_fifo(&mut worker, MAX)
-                .unwrap_or_else(|_| panic!("private transfer FIFO"));
+                .unwrap_or_else(|failure| {
+                    use super::NativeBuildFifoFailure::*;
+                    use crate::world::capability_authorization_command_stage::{
+                        event_route::EventRouteFailure as E, rule_phase::RulePhaseFailure as R,
+                    };
+                    match failure {
+                        Control(err) => panic!("transfer FIFO control: {err:?}"),
+                        Rule(R::Fatal(err)) => panic!("transfer FIFO rule: {err:?}"),
+                        Rule(R::Vm(_)) => panic!("transfer FIFO rule VM"),
+                        Rule(R::Business(_)) => panic!("transfer FIFO rule business"),
+                        Event(E::Fatal(err)) => panic!("transfer FIFO event: {err:?}"),
+                        Event(E::Vm(_)) => panic!("transfer FIFO event VM"),
+                        Event(E::Business(_)) => panic!("transfer FIFO event business"),
+                    }
+                });
             let frame = &mut drained.frame;
             let stage = frame.commands.stage.as_ref().unwrap();
             assert_eq!(stage.private_event_count(), expected.len());

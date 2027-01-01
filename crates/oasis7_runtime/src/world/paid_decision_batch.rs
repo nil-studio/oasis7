@@ -227,8 +227,8 @@ where
             input::prepare(ctx, self.template, fuel, &decision, self.stop)
         })?;
         let request = &*paid;
-        // There is no protected tail on this path. Borrow the continuing
-        // page once for the closed CBOR sizing pass, not once per byte.
+        // Carry outstanding logical reservations through every row. Borrow
+        // the continuing page once for CBOR sizing, not once per byte.
         // The loan must end before the worker or consumer can re-enter.
         let (reserved, bound, metadata) = self.control.with_io(|_, _, _, ctx| {
             let mut scope = PaidRuleBudgetScope::new_with_ledger(ctx, ledger)?;
