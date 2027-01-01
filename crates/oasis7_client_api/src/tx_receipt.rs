@@ -128,10 +128,7 @@ pub fn encode_transfer_submit_envelope_cbor(
             valid_until_unix_ms: request.valid_until_unix_ms,
             max_fee: request.max_fee,
             fee_asset_id: opt(&request.fee_asset_id, "fee_asset_id")?,
-            application_payload_hash: opt(
-                &request.application_payload_hash,
-                "application_payload_hash",
-            )?,
+            application_payload_hash: request.application_payload_hash.clone(),
             client_request_id: opt(&request.client_request_id, "client_request_id")?,
         },
     );
@@ -281,6 +278,7 @@ mod tests {
         req_c.max_fee = Some(1_250_000);
         req_c.priority_tip = Some(250_000);
         req_c.fee_asset_id = Some("main_token".to_string());
+        req_c.application_payload_hash = Some("  blake3:raw-payload-hash  ".to_string());
 
         let mut req_b = req_c.clone();
         req_b.from_account_id = from_oc1;
@@ -302,6 +300,7 @@ mod tests {
                 chain_id,
                 max_fee,
                 priority_tip,
+                application_payload_hash,
                 ..
             }) => {
                 assert_eq!(from_account_id, &from_c);
@@ -311,6 +310,10 @@ mod tests {
                 assert_eq!(chain_id.as_deref(), Some("oasis7-main"));
                 assert_eq!(*max_fee, Some(1_250_000));
                 assert_eq!(*priority_tip, Some(250_000));
+                assert_eq!(
+                    application_payload_hash.as_deref(),
+                    Some("  blake3:raw-payload-hash  ")
+                );
             }
             other => panic!("expected TransferMainToken, got {other:?}"),
         }
