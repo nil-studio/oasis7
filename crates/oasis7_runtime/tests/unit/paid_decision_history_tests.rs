@@ -22,6 +22,15 @@ pub(in crate::world) fn commit_bound() -> LogicalUsage {
 
 pub(in crate::world) const COMMIT_BYTES: usize = 16 << 10;
 
+const CONTROL: CommitControl = CommitControl {
+    visits: 11,
+    work_bytes: 53,
+    nodes: 3,
+    read_bytes: 13,
+    write_bytes: 17,
+    operations: 7,
+};
+
 const GENESIS: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 // Test-only values. These are neither execution version IDs in the registry
@@ -65,6 +74,7 @@ pub(in crate::world) fn fixture(fx: &Fixture, max_bytes: usize) -> Evidence<'_> 
             key_bytes: 256,
             commit: commit_bound(),
             commit_memory: COMMIT_BYTES,
+            commit_control: CONTROL,
         },
     };
     Evidence {
@@ -158,6 +168,12 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     mismatch!(meter.depth = 33);
     mismatch!(meter.commit.work = 6);
     mismatch!(meter.commit_memory = COMMIT_BYTES + 1);
+    mismatch!(meter.commit_control.visits = 10);
+    mismatch!(meter.commit_control.work_bytes = 52);
+    mismatch!(meter.commit_control.nodes = 2);
+    mismatch!(meter.commit_control.read_bytes = 12);
+    mismatch!(meter.commit_control.write_bytes = 16);
+    mismatch!(meter.commit_control.operations = 6);
 
     // Agreement between the two fixtures cannot authorize a wrong world,
     // phase, instance, future activation or rollback.
@@ -177,6 +193,7 @@ fn isolated_history_checks_cut_route_and_paid_limits_before_selection() {
     both!(post_fifo = false);
     both!(meter.commit = LogicalUsage::default());
     both!(meter.commit_memory = 0);
+    both!(meter.commit_control = CommitControl::default());
     both!(instance = "other");
     both!(rolled_back = true);
     both!(effective = 41);
@@ -294,4 +311,57 @@ fn commit_memory_is_exclusive_and_cannot_spend_recovery_bytes() {
         drop(prior);
         assert_eq!(memory.used(), baseline);
     }
+}
+
+#[test]
+fn commit_control_checks_each_remaining_dimension_on_the_same_page() {
+    let stop = AtomicBool::new(false);
+    for short in 0..=6 {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        io.nodes_remaining = CONTROL.nodes - u64::from(short == 1);
+        io.read_bytes_remaining = CONTROL.read_bytes - u64::from(short == 2);
+        io.write_bytes_remaining = CONTROL.write_bytes - u64::from(short == 3);
+        let mut cap = work();
+        cap.visits_remaining = CONTROL.visits - u64::from(short == 4);
+        cap.bytes_remaining = CONTROL.work_bytes - u64::from(short == 5);
+        let ops = CONTROL.operations - u64::from(short == 6);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, cap, ops, || false).unwrap();
+        let baseline = memory.used();
+        let result = CONTROL.verify(&mut ctx, &stop);
+        assert_eq!(memory.used(), baseline);
+        if short == 0 {
+            result.unwrap();
+            CONTROL.verify(&mut ctx, &stop).unwrap();
+            ctx.charge_work(1, 1).unwrap();
+            assert!(matches!(
+                CONTROL.verify(&mut ctx, &stop),
+                Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
+            ));
+        }
+        assert!(ctx.is_poisoned());
+    }
+}
+
+#[test]
+fn separate_worker_stop_is_checked_even_when_the_page_has_capacity() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let stop = AtomicBool::new(false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1024, || {
+        stop.store(true, Ordering::Release);
+        false
+    })
+    .unwrap();
+    assert!(matches!(
+        CONTROL.verify(&mut ctx, &stop),
+        Err(Failure::Budget(PaidRuleBudgetError::Logical(
+            PortError::Cancelled
+        )))
+    ));
 }
