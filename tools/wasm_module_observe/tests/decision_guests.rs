@@ -581,6 +581,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/release_collection_top_up.rs"]
+    mod release_collection_top_up;
+    register(release_collection_top_up::cases());
     #[path = "decision_guests/bond_remedy_progression.rs"]
     mod bond_remedy_progression;
     register(bond_remedy_progression::cases());
