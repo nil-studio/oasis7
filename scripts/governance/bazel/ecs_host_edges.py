@@ -28,6 +28,7 @@ REVIEWED = {
     },
     "#11322": {
         "chain_execution_bridge": set(),
+        "chain_node_lifecycle": set(),
         "chain_runtime": set(),
         "chain_host_services": set(),
         "chain_live_services": set(),

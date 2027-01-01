@@ -326,9 +326,36 @@ class GitHub:
         if not token:
             raise ValueError("GH_TOKEN or GITHUB_TOKEN is required for CI verification")
         self.repository, self.root, self.token = repository, f"https://api.github.com/repos/{repository}/", token
+        self.repo_url = f"https://api.github.com/repos/{repository}"
+        self._numeric_root, self._numeric_lock = None, threading.Lock()
         self.opener = urllib.request.build_opener(NoRedirect)
         self.deadline, self.requests, self.budget_lock = time.monotonic() + API_BUDGET_SECONDS, 0, threading.Lock()
         self.collection_attempts = COLLECTION_READ_ATTEMPTS if recover_collections else 1
+
+    def _resolve_numeric_root(self):
+        with self._numeric_lock:
+            if self._numeric_root is None:
+                info = self.get(self.repo_url)
+                repo_id = info.get("id") if isinstance(info, dict) else None
+                full_name = info.get("full_name") if isinstance(info, dict) else None
+                if (type(repo_id) is not int or repo_id <= 0 or not isinstance(full_name, str)
+                        or full_name.lower() != self.repository.lower()):
+                    raise ValueError("unable to verify numeric repository identity")
+                self._numeric_root = f"https://api.github.com/repositories/{repo_id}/"
+            return self._numeric_root
+
+    def _canonical_repo_url(self, path_or_url):
+        url = path_or_url if path_or_url.startswith("https://") else self.root + path_or_url
+        split_path = urllib.parse.urlsplit(url).path
+        if "/../" in split_path or split_path.endswith("/.."):
+            return None
+        if url == self.repo_url or url.startswith(self.root):
+            return url
+        if re.match(r"^https://api\.github\.com/repositories/[1-9][0-9]*/", url):
+            numeric_root = self._resolve_numeric_root()
+            if url.startswith(numeric_root):
+                return self.root + url.removeprefix(numeric_root)
+        return None
 
     def request_timeout(self):
         with self.budget_lock:
@@ -344,7 +371,7 @@ class GitHub:
 
     def request(self, path):
         url = path if path.startswith("https://") else self.root + path
-        if not url.startswith(self.root):
+        if self._canonical_repo_url(url) is None:
             raise ValueError("API pagination escaped the repository")
         req = urllib.request.Request(url, headers={
             "Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
@@ -404,7 +431,10 @@ class GitHub:
         next_url, visited, identities, collected, total = path, set(), set(), [], None
         for page in range(1, 21):
             facts.update(page=page, reported_count=None, has_next=None, failure="pagination_cycle")
-            canonical_url = next_url if next_url.startswith("https://") else self.root + next_url
+            canonical_url = self._canonical_repo_url(next_url)
+            if canonical_url is None:
+                facts["failure"] = "request_error"
+                raise ValueError("API pagination escaped the repository")
             if canonical_url in visited:
                 raise ValueError("API pagination cycle")
             visited.add(canonical_url)
@@ -435,10 +465,11 @@ class GitHub:
                 collected.append(item)
             if next_links:
                 facts["failure"] = "invalid_next"
-                if len(next_links) != 1 or not next_links[0].startswith(self.root):
+                next_canonical = self._canonical_repo_url(next_links[0]) if len(next_links) == 1 else None
+                if next_canonical is None:
                     raise ValueError("invalid API next page")
                 facts["failure"] = "pagination_cycle"
-                if next_links[0] in visited:
+                if next_canonical in visited:
                     raise ValueError("API pagination cycle")
             if total is not None and count != total:
                 facts["failure"] = "changed_count"

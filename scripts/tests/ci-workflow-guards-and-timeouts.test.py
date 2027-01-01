@@ -200,7 +200,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             },
             '.github/workflows/codeql.yml': {
                 'plan': 5,
-                'analyze': 90,
+                'analyze': 120,
             },
             '.github/workflows/wasm-determinism-gate.yml': {
                 'plan-wasm-determinism-scope': 5,
@@ -318,7 +318,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                         self.assertIn('    timeout-minutes: ${{ matrix.timeout_minutes }}\n', jobs[job_name])
                         fn_block = wf_text.split('def timeout_minutes(language):\n', 1)[1].split('checkout =', 1)[0]
                         branches = [int(v) for v in re.findall(r'\b(\d+)\b', fn_block)]
-                        self.assertEqual(sorted(branches), [12, 45, 90])
+                        self.assertEqual(sorted(branches), [12, 45, 120])
                         self.assertLessEqual(max(branches), max_minutes)
                         for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
                             self.assertLess(int(step), min(branches))
@@ -450,6 +450,7 @@ class DependabotCoverageGuardTests(unittest.TestCase):
             for p in sorted((ROOT / 'third_party/oasis7-ci/vendor').glob('*/Cargo.toml'))
         } if (ROOT / 'third_party/oasis7-ci/vendor').is_dir() else {}),
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
+        '/vendor/eventsource-stream-0.2.3': 'vendored crate patched by root Cargo.toml',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
         '/vendor/snow-0.10.0': 'vendored crate patched by root Cargo.toml',

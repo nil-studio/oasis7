@@ -108,6 +108,7 @@ fn real_tcp_new_service_rejects_distinct_legacy_claim_transfer_and_unknown_codec
         nonce: 1,
         public_key: public.clone(),
         signature: format!("ocagentclaimauth:v1:{}", "00".repeat(64)),
+        max_fee: None,
     };
     // This is the separate legacy transfer wire type, not GameplayActionRequest.
     let transfer:crate::transfer_submit_api::ChainTransferSubmitRequest=serde_json::from_value(serde_json::json!({"from_account_id":"agent-a","to_account_id":"agent-b","amount":1,"nonce":1,"public_key":public,"signature":"00".repeat(64)})).unwrap();

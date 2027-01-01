@@ -71,7 +71,7 @@ def ecs_crate(node, data):
     if name == "oasis7_hosted_access" and node["hosted"]:
         env["OASIS7_ECS_VIEWER_MODE"] = "hosted"
 
-    if name == "oasis7_chain_runtime":
+    if name == "oasis7_chain_node_lifecycle":
         native.filegroup(
             name = "executable_image_sources",
             srcs = native.glob(["src/host/executable_image/**/*.rs"]),
@@ -80,7 +80,7 @@ def ecs_crate(node, data):
 
     extra = []
     if name == "oasis7_executable_image":
-        extra = ["//crates/oasis7_chain_runtime:executable_image_sources"]
+        extra = ["//crates/oasis7_chain_node_lifecycle:executable_image_sources"]
     elif name == "oasis7_client_api":
         extra = ["//:config/chain-pos-defaults.env"]
     elif name == "oasis7_agent_api":

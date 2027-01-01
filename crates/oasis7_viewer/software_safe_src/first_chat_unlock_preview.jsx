@@ -3,9 +3,12 @@ import { For } from "solid-js";
 const CHAT_PURPOSE = "Start a first conversation with the Agent you control.";
 const CHAT_GATE_EXPLANATION = "First chat passes the starter OC gate with a positive liquid OC balance or an existing starter OC claim record. An existing starter OC record keeps this gate open even after the balance is spent.";
 const RESOURCE_BOUNDARY = `Starter OC grants initial liquid OC and a one-time first-chat unlock. ${CHAT_GATE_EXPLANATION} It is separate from economic slot-1 claim and upkeep funding.`;
-const DEFER_WITHOUT_ECONOMIC_CLAIM = `Deferring leaves your Agent binding unchanged and creates no economic claim or upkeep obligation. ${CHAT_GATE_EXPLANATION}`;
-const DEFER_WITH_ECONOMIC_CLAIMS = `Deferring leaves your existing economic claims and their current upkeep rules unchanged. ${CHAT_GATE_EXPLANATION}`;
-const DEFER_WITH_UNKNOWN_CLAIMS = `Current economic claim obligations are not confirmed. Refresh authoritative state; deferring creates or clears no obligation. ${CHAT_GATE_EXPLANATION}`;
+const DEFER_WITHOUT_ECONOMIC_CLAIM = "Deferring leaves your Agent binding unchanged and creates no economic claim or upkeep obligation.";
+const DEFER_WITH_ECONOMIC_CLAIMS = "Deferring leaves your existing economic claims and their current upkeep rules unchanged.";
+const DEFER_WITH_UNKNOWN_CLAIMS = "Current economic claim obligations are not confirmed. Refresh authoritative state; deferring creates or clears no obligation.";
+const WIRE_DEFER_WITHOUT_ECONOMIC_CLAIM = `${DEFER_WITHOUT_ECONOMIC_CLAIM} ${CHAT_GATE_EXPLANATION}`;
+const WIRE_DEFER_WITH_ECONOMIC_CLAIMS = `${DEFER_WITH_ECONOMIC_CLAIMS} ${CHAT_GATE_EXPLANATION}`;
+const WIRE_DEFER_WITH_UNKNOWN_CLAIMS = `${DEFER_WITH_UNKNOWN_CLAIMS} ${CHAT_GATE_EXPLANATION}`;
 const LEGACY_CHAT_PURPOSE = "Start a first conversation with your claimed Agent.";
 const LEGACY_RESOURCE_BOUNDARY = "Starter OC unlocks first chat and initial liquid OC; it is separate from slot-1 claim and upkeep funding.";
 const LEGACY_DEFER_EFFECT = "Deferring keeps the completed claim and its upkeep responsibility, but first chat stays locked while liquid OC is zero and no starter OC claim exists.";
@@ -25,9 +28,9 @@ const ZH_VALUE_MAP = {
     [RESOURCE_BOUNDARY]: `初始 OC 提供一次性首聊解锁和初始可用 OC。${ZH_CHAT_GATE_EXPLANATION}它与经济认领中第 1 个槽位的认领及维护资金分开。`,
   },
   defer_effect: {
-    [DEFER_WITHOUT_ECONOMIC_CLAIM]: `暂缓不改变当前 Agent 绑定，也不会新增经济认领或维护义务。${ZH_CHAT_GATE_EXPLANATION}`,
-    [DEFER_WITH_ECONOMIC_CLAIMS]: `暂缓不改变已有经济认领，其现行维护规则继续适用。${ZH_CHAT_GATE_EXPLANATION}`,
-    [DEFER_WITH_UNKNOWN_CLAIMS]: `当前经济认领义务尚未确认，请刷新权威状态；暂缓不会创建或清除义务。${ZH_CHAT_GATE_EXPLANATION}`,
+    [DEFER_WITHOUT_ECONOMIC_CLAIM]: "暂缓不改变当前 Agent 绑定，也不会新增经济认领或维护义务。",
+    [DEFER_WITH_ECONOMIC_CLAIMS]: "暂缓不改变已有经济认领，其现行维护规则继续适用。",
+    [DEFER_WITH_UNKNOWN_CLAIMS]: "当前经济认领义务尚未确认，请刷新权威状态；暂缓不会创建或清除义务。",
   },
 };
 
@@ -39,8 +42,16 @@ function canonicalPreviewValue(field, value) {
   }
   // Legacy copy did not distinguish binding from an economic claim. Missing
   // evidence must remain unknown; do not infer either responsibility or absence.
-  if (field === "defer_effect" && (!hasText || value === LEGACY_DEFER_EFFECT)) {
-    return DEFER_WITH_UNKNOWN_CLAIMS;
+  if (field === "defer_effect") {
+    if (!hasText || value === LEGACY_DEFER_EFFECT || value === WIRE_DEFER_WITH_UNKNOWN_CLAIMS) {
+      return DEFER_WITH_UNKNOWN_CLAIMS;
+    }
+    if (value === WIRE_DEFER_WITHOUT_ECONOMIC_CLAIM) {
+      return DEFER_WITHOUT_ECONOMIC_CLAIM;
+    }
+    if (value === WIRE_DEFER_WITH_ECONOMIC_CLAIMS) {
+      return DEFER_WITH_ECONOMIC_CLAIMS;
+    }
   }
   return value;
 }

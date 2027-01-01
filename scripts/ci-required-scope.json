@@ -1226,6 +1226,7 @@
     "oasis7_chain_runtime",
     "oasis7_chain_entry",
     "oasis7_chain_execution_bridge",
+    "oasis7_chain_node_lifecycle",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
     "oasis7_chain_live_services",
@@ -1358,6 +1359,7 @@
     {
       "match": [
         "crates/oasis7_chain_runtime/src/host/node_lifecycle*",
+        "crates/oasis7_chain_node_lifecycle/src/host/node_lifecycle*",
         "crates/oasis7_chain_node_ops/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
         "scripts/tests/local-node-lifecycle.test.sh"
@@ -2950,6 +2952,9 @@
         "logical_alias": "execution-bridge-tests"
       }
     },
+    "oasis7_chain_node_lifecycle": {
+      "ordinary_package": true
+    },
     "oasis7_chain_node_ops": {
       "ordinary_package": true
     },
@@ -3711,6 +3716,10 @@
       "oasis7_required",
       "formal_process"
     ],
+    "oasis7_chain_node_lifecycle": [
+      "oasis7_required",
+      "formal_process"
+    ],
     "oasis7_chain_node_ops": [
       "oasis7_required",
       "formal_process"
@@ -3892,6 +3901,9 @@
       "crates/oasis7_builtin_wasm_modules/logistics_beacon_release/**",
       "crates/oasis7_builtin_wasm_modules/agent_continuation_budget/**",
       "crates/oasis7_builtin_wasm_modules/industrial_recipe_pacing/**",
+      "crates/oasis7_builtin_wasm_modules/logistics_material_handoff/**",
+      "crates/oasis7_builtin_wasm_modules/gameplay_electorate_weight/**",
+      "crates/oasis7_builtin_wasm_modules/agent_wake_selection/**",
       "crates/oasis7_builtin_wasm_modules/agent_standing_policy/**",
       "crates/oasis7_builtin_wasm_modules/currency_endogenous_fee/**",
       "crates/oasis7_builtin_wasm_modules/gameplay_policy_admission/**",
@@ -3942,6 +3954,9 @@
       "crates/oasis7_builtin_wasm_modules/module_release_submission/**",
       "crates/oasis7_builtin_wasm_modules/emergency_supply_request/**",
       "crates/oasis7_builtin_wasm_modules/emergency_supply_maintenance/**",
+      "crates/oasis7_builtin_wasm_modules/industrial_site_wear/**",
+      "crates/oasis7_builtin_wasm_modules/industrial_product_acceptance/**",
+      "crates/oasis7_builtin_wasm_modules/agent_capability_mount/**",
       "crates/oasis7_builtin_wasm_modules/market_matching/**",
       "crates/oasis7_builtin_wasm_modules/emergency_minimum_service/**",
       "crates/oasis7_builtin_wasm_modules/industrial_order_eligibility/**",
@@ -4035,6 +4050,9 @@
       "crates/oasis7_builtin_wasm_modules/industrial_root_admission/**",
       "crates/oasis7_builtin_wasm_modules/industrial_job_start/**",
       "crates/oasis7_builtin_wasm_modules/emergency_supply_delivery/**",
+      "crates/oasis7_builtin_wasm_modules/agent_claim_release/**",
+      "crates/oasis7_builtin_wasm_modules/data_collection_settlement/**",
+      "crates/oasis7_builtin_wasm_modules/starter_liveops_top_up/**",
       "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
       "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
       "crates/oasis7_builtin_wasm_modules/power_redemption/**",
@@ -5210,6 +5228,9 @@
         "crates/oasis7_builtin_wasm_modules/logistics_beacon_release/**",
         "crates/oasis7_builtin_wasm_modules/agent_continuation_budget/**",
         "crates/oasis7_builtin_wasm_modules/industrial_recipe_pacing/**",
+        "crates/oasis7_builtin_wasm_modules/logistics_material_handoff/**",
+        "crates/oasis7_builtin_wasm_modules/gameplay_electorate_weight/**",
+        "crates/oasis7_builtin_wasm_modules/agent_wake_selection/**",
         "crates/oasis7_builtin_wasm_modules/agent_standing_policy/**",
         "crates/oasis7_builtin_wasm_modules/currency_endogenous_fee/**",
         "crates/oasis7_builtin_wasm_modules/gameplay_policy_admission/**",
@@ -5260,6 +5281,9 @@
         "crates/oasis7_builtin_wasm_modules/module_release_submission/**",
         "crates/oasis7_builtin_wasm_modules/emergency_supply_request/**",
         "crates/oasis7_builtin_wasm_modules/emergency_supply_maintenance/**",
+        "crates/oasis7_builtin_wasm_modules/industrial_site_wear/**",
+        "crates/oasis7_builtin_wasm_modules/industrial_product_acceptance/**",
+        "crates/oasis7_builtin_wasm_modules/agent_capability_mount/**",
         "crates/oasis7_builtin_wasm_modules/market_matching/**",
         "crates/oasis7_builtin_wasm_modules/emergency_minimum_service/**",
         "crates/oasis7_builtin_wasm_modules/industrial_order_eligibility/**",
@@ -5353,6 +5377,9 @@
         "crates/oasis7_builtin_wasm_modules/industrial_root_admission/**",
         "crates/oasis7_builtin_wasm_modules/industrial_job_start/**",
         "crates/oasis7_builtin_wasm_modules/emergency_supply_delivery/**",
+        "crates/oasis7_builtin_wasm_modules/agent_claim_release/**",
+        "crates/oasis7_builtin_wasm_modules/data_collection_settlement/**",
+        "crates/oasis7_builtin_wasm_modules/starter_liveops_top_up/**",
         "crates/oasis7_builtin_wasm_modules/agent_claim_due/**",
         "crates/oasis7_builtin_wasm_modules/emergency_supply_allocation/**",
         "crates/oasis7_builtin_wasm_modules/power_redemption/**"

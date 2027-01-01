@@ -1,7 +1,7 @@
 # Local Node Lifecycle Runbook
 
 - 对应项目文档: GitHub Issue / GitHub Project
-- 实现入口: `crates/oasis7_chain_runtime/src/host/node_lifecycle.rs`（拆分后的节点生命周期实现主体见 `crates/oasis7_chain_node_ops/src/host/node_lifecycle.rs`）
+- 实现入口: `crates/oasis7_chain_node_lifecycle/src/host/node_lifecycle.rs`（拆分后的底层节点生命周期模型与配置见 `crates/oasis7_chain_node_ops/src/host/node_lifecycle.rs`）
 - 整体计划与未完成项: [Persistent World Node Lifecycle](persistent-world-node-lifecycle.runbook.md)
 
 审计轮次: 1

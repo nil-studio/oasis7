@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use super::VoteTally;
 use super::{BFT_MAX_VALIDATORS_V1, BftProposerPriorityV1, BftValidatorSetV1};
 use crate::tendermint_common::{
-    FutureRoundWindow, QuorumVoteErrorLabels, distinct_quorum_values,
+    FutureRoundWindow, QuorumVoteErrorLabels, check_local_vote_intent_slot, distinct_quorum_values,
     ensure_cached_proposal_capacity, ensure_cached_vote_capacity, expected_proposer_in_window,
-    is_safe_to_prevote, record_future_round_voter, step_deadline_ms, validate_local_precommit_lock,
-    validate_local_prevote_safety, verify_distinct_quorum_votes,
+    is_safe_to_prevote, record_future_round_voter, record_local_vote_slot, step_deadline_ms,
+    validate_local_precommit_lock, validate_local_prevote_safety,
+    validate_proposal_window_and_proposer, verify_distinct_quorum_votes,
 };
 
 mod proposal;
@@ -284,20 +285,18 @@ impl BftConsensusMachineV1 {
         round: u64,
     ) -> Result<Option<BftVoteIntentV1>, String> {
         let validator_id = validator_id.into();
-        if validator_id != self.local_validator_id {
-            return Err("BFT vote intent validator is not the local signer".into());
-        }
-        if self.set.validator(&validator_id).is_none() {
+        if self.set.validator(&validator_id).is_none() && validator_id == self.local_validator_id {
             return Err("local BFT validator is not in the active set".into());
         }
-        if round != self.round {
-            return Err("BFT local signing intent must target the current round".into());
-        }
-        let slot = (round, phase);
-        if let Some(existing) = self.local_votes.get(&slot) {
-            if existing.value != value {
-                return Err("BFT local signing slot already contains a different value".into());
-            }
+        if !check_local_vote_intent_slot(
+            &validator_id,
+            &self.local_validator_id,
+            (round, phase),
+            self.round,
+            &self.local_votes,
+            &value,
+            |existing| &existing.value,
+        )? {
             return Ok(None);
         }
         Ok(Some(BftVoteIntentV1 {
@@ -321,14 +320,15 @@ impl BftConsensusMachineV1 {
         }
         self.validate_vote_position(&vote)?;
         self.validate_local_vote_rule(&vote)?;
-        let slot = (vote.round, vote.phase);
-        if let Some(previous) = self.local_votes.get(&slot) {
-            if previous != &vote {
-                return Err("BFT local signing slot conflicts with persisted vote".into());
-            }
-        } else {
-            self.local_votes.insert(slot, vote.clone());
-        }
+        record_local_vote_slot(
+            &self.local_validator_id,
+            self.round,
+            &vote.validator_id,
+            vote.round,
+            (vote.round, vote.phase),
+            &mut self.local_votes,
+            &vote,
+        )?;
         self.receive_vote_inner(vote, false, now_ms)
     }
 
@@ -438,18 +438,23 @@ impl BftConsensusMachineV1 {
     ) -> Result<Vec<BftConsensusActionV1>, String> {
         proposal.validate_binding()?;
         self.set.validate_proposer(&proposal.header)?;
-        if proposal.header.height != self.height {
-            return Err("BFT proposal height is not current".into());
-        }
-        if proposal.header.round > self.round
-            && proposal.header.round.saturating_sub(self.round) > BFT_MAX_TRACKED_ROUNDS_V1
+        let expected_proposer = if proposal.header.height == self.height
+            && (proposal.header.round <= self.round
+                || proposal.header.round.saturating_sub(self.round) <= BFT_MAX_TRACKED_ROUNDS_V1)
         {
-            return Err("BFT proposal round exceeds bounded window".into());
-        }
-        let expected_proposer = self.expected_proposer_for_round(proposal.header.round)?;
-        if expected_proposer != proposal.header.proposer_id {
-            return Err("BFT proposal does not come from deterministic proposer".into());
-        }
+            self.expected_proposer_for_round(proposal.header.round)?
+        } else {
+            String::new()
+        };
+        validate_proposal_window_and_proposer(
+            proposal.header.height,
+            self.height,
+            proposal.header.round,
+            self.round,
+            BFT_MAX_TRACKED_ROUNDS_V1,
+            &proposal.header.proposer_id,
+            &expected_proposer,
+        )?;
         self.validate_valid_round_evidence(&proposal)?;
         if !locally_validated {
             return Err("BFT proposal candidate failed deterministic valid(v)".into());

@@ -111,6 +111,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "industrial.site_wear",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_kernel/src/world/factory_depreciation.rs",
+    ),
+    (
+        "industrial.product_acceptance",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/event_processing/product_validation_result.rs",
+    ),
+    (
+        "agent.capability_mount",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
         "market.matching",
         "0.1.0",
         "module_market",
@@ -169,6 +187,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "industrial_work",
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
+    ),
+    (
+        "logistics.material_handoff",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/material_transfer_admission.rs",
+    ),
+    (
+        "gameplay.electorate_weight",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/state.rs",
+    ),
+    (
+        "agent.wake_selection",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/cognition_scheduler.rs",
     ),
     (
         "agent.standing_policy",
@@ -427,6 +463,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "supply_orders",
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
+    ),
+    (
+        "agent.claim_release",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/claim_release_admission.rs",
+    ),
+    (
+        "data.collection_settlement",
+        "0.1.0",
+        "data_access",
+        "crates/oasis7_world_state/src/world/economy_data_publication.rs",
+    ),
+    (
+        "starter.liveops_top_up",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world/main_token_restricted_claim_publication.rs",
     ),
     (
         "agent.claim_due",

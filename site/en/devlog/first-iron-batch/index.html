@@ -35,7 +35,7 @@
 </span>oasis7</a>
 <nav class="nav" aria-label="Primary navigation">
 <a href="../../../en/#proof">Gameplay</a>
-<a href="../../../en/devlog/">Development</a>
+<a class="active" href="../../../en/devlog/">Development</a>
 <a href="../../../en/#download">About the preview</a>
 <a href="../../../devlog/first-iron-batch/" data-lang-choice="zh">中文</a>
 </nav>
@@ -57,10 +57,10 @@
 <p>Two real transfers then moved eight iron ore and two fuel from the Agent to starter-site. The Agent scheduled one iron-ingot batch on the allowed smelter. World events recorded construction starting at tick 27 and finishing at 28, then the recipe starting at 45 and finishing at 46.</p>
 <h2>Reconcile inputs, output and what remains</h2>
 <ul>
-<li><strong>Construction inputs:</strong>12 structural frames, four heat coils, six refractory bricks and six electricity.</li>
-<li><strong>Batch inputs:</strong>four iron ore, one fuel and eight electricity.</li>
-<li><strong>Actual batch output:</strong>three iron ingots and one slag, settled into the site inventory.</li>
-<li><strong>Final readback:</strong>the site held four iron ore, one fuel and the output above. The Agent’s material inventory was empty, electricity was 86, and no construction or recipe jobs remained pending.</li>
+<li><strong>Construction inputs:</strong> 12 structural frames, four heat coils, six refractory bricks and six electricity.</li>
+<li><strong>Batch inputs:</strong> four iron ore, one fuel and eight electricity.</li>
+<li><strong>Actual batch output:</strong> three iron ingots and one slag, settled into the site inventory.</li>
+<li><strong>Final readback:</strong> the site held four iron ore, one fuel and the output above. The Agent’s material inventory was empty, electricity was 86, and no construction or recipe jobs remained pending.</li>
 </ul>
 <p>An independent check of world events and inventory confirmed the output and industrial milestone at tick 46. Completion meant that output and ledgers had changed, rather than just a request being accepted. Call counts and verification methods are in the details below.</p>
 <h2>What this batch did not prove</h2>
