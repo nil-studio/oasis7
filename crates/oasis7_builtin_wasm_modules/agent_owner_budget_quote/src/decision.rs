@@ -261,6 +261,29 @@ mod tests {
     }
 
     #[test]
+    fn catalog_never_revives_zero_or_preserves_a_stale_unknown_reason() {
+        let mut quote = classify([None; 3], true, false);
+        assert_eq!(quote.reason, CapabilityBudgetAccountUnproven);
+        quote.until = 0;
+        for stale in [false, true] {
+            let result = decide(Input::Catalog {
+                quote,
+                tick: 9,
+                stale,
+                catalog_until: 11,
+            });
+            assert_eq!(result.until, 0);
+            assert_eq!(result.status, Status::Unknown);
+            let reason = if stale {
+                CatalogSnapshotUnprovenOrStale
+            } else {
+                CapabilityBudgetAccountUnproven
+            };
+            assert_eq!(result.reason, reason);
+        }
+    }
+
+    #[test]
     fn wire_requires_separate_ledgers_and_rejects_extra_payer_fields() {
         let mut action = json!({
             "kind":"derive","quoted":[5,6,7],"remaining":[5,6,7],
