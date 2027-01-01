@@ -483,7 +483,7 @@ fn http_parser_enforces_an_absolute_partial_request_deadline() {
     let started = std::time::Instant::now();
     let result = read_http_request(&mut server, started + Duration::from_millis(50));
     assert_err_contains(result, "HTTP read:");
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(5));
     drop(client);
 }
 

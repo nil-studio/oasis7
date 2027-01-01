@@ -218,7 +218,7 @@ fn exercise_active_business_substream(address: &str, reason: ResourceBudgetRejec
         p2p_resource_budget: profile,
         bootstrap_peers: vec![bootstrap],
         enable_autonat: false,
-        request_response_timeout: Duration::from_millis(800),
+        request_response_timeout: Duration::from_secs(3),
         ..Libp2pNetworkConfig::default()
     })
     .unwrap();

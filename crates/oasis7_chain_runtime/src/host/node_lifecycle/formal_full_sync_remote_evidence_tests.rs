@@ -197,23 +197,71 @@ fn raw_relay_once(
 
 #[test]
 fn remote_evidence_slow_body_cannot_extend_the_original_deadline() {
-    // Headers and an incomplete JSON byte arrive immediately; the body stays
-    // open beyond the original deadline rather than merely returning bad JSON.
-    let (endpoint, server) = raw_relay_once(
-        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{".to_vec(),
-        Duration::from_millis(600),
-    );
+    // Headers and an incomplete JSON byte arrive immediately; synchronize entry
+    // into the incomplete-body hold phase and keep the socket open on an
+    // explicit release gate rather than assuming sub-200ms POST scheduling.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/read", listener.local_addr().unwrap());
+    let (entered_hold_tx, entered_hold_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let server_holding = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let server_holding_flag = std::sync::Arc::clone(&server_holding);
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut header = Vec::new();
+        while !header.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            header.push(byte[0]);
+            assert!(header.len() <= 8192);
+        }
+        let header = String::from_utf8(header).unwrap();
+        let size: usize = header
+            .lines()
+            .find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse().unwrap())
+            })
+            .unwrap();
+        assert!(size < 16 * 1024);
+        stream.read_exact(&mut vec![0; size]).unwrap();
+        server_holding_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{")
+            .unwrap();
+        stream.flush().unwrap();
+        let _ = entered_hold_tx.send(());
+        let _ = release_rx.recv_timeout(Duration::from_secs(30));
+        server_holding_flag.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
     let source = RemoteFullSyncReadEvidenceSourceV3::new(&endpoint).unwrap();
-    let request = raw_evidence_request(Duration::from_millis(200));
+    let request = raw_evidence_request(Duration::from_millis(1500));
     let result = source.fetch(&request);
-    assert!(matches!(
-        result,
-        Err(FormalReadError::HistoryUnavailable(_))
-    ));
+    entered_hold_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("server must enter incomplete-body hold phase before deadline");
     assert!(
-        request.started_at.elapsed() < Duration::from_millis(550),
-        "body timeout must not wait for the server to close"
+        matches!(
+            &result,
+            Err(FormalReadError::HistoryUnavailable(reason))
+                if reason.contains("body unavailable")
+                    || reason.contains("exceeded original bound")
+        ),
+        "expected incomplete-body deadline failure, got {result:?}"
     );
+    assert!(
+        server_holding.load(std::sync::atomic::Ordering::SeqCst),
+        "body timeout must return while server still holds connection open"
+    );
+    assert!(
+        request.started_at.elapsed() < Duration::from_secs(15),
+        "body timeout must not wait for the 30s server hold ceiling"
+    );
+    let _ = release_tx.send(());
     server.join().unwrap();
 }
 

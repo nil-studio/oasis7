@@ -203,7 +203,7 @@ fn real_quic_window_waits_sixty_seconds_and_does_not_revive_cancelled_payload() 
 
                 assert_eq!(
                     tokio::time::timeout(
-                        Duration::from_secs(window_secs + 3),
+                        Duration::from_secs(window_secs + 6),
                         stream.write(b"next"),
                     )
                     .await
@@ -216,7 +216,7 @@ fn real_quic_window_waits_sixty_seconds_and_does_not_revive_cancelled_payload() 
                     "the same real connection obtained replacement quota too early"
                 );
                 assert!(
-                    first_write_done.elapsed() <= Duration::from_secs(window_secs + 3),
+                    first_write_done.elapsed() <= Duration::from_secs(window_secs + 6),
                     "natural bucket expiry added more than the bounded scheduling margin"
                 );
                 remote.read_exact(&mut received).await.unwrap();

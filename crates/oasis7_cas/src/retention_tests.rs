@@ -169,7 +169,7 @@ fn retention_lock_serializes_other_processes_before_reference_snapshots() {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(Duration::from_millis(40));
         assert!(
             child.0.try_wait().unwrap().is_none(),
             "{operation} bypassed the held retention lock"

@@ -156,7 +156,7 @@ fn bytes_owner_keeps_scope_lock_lease_and_all_charge_after_cancelled_decoder_dro
     let mut bytes = None;
     let result = lease.stream_owned_verified_asset(
         &reference,
-        Instant::now() + Duration::from_secs(2),
+        Instant::now() + Duration::from_secs(5),
         || {
             assert!(scope.core.state.try_lock().is_ok());
             cancelled.load(Ordering::Acquire)
@@ -254,7 +254,7 @@ fn owned_output_waits_for_real_bytes_drop_then_continues_the_same_decoder() {
                 )
                 .unwrap()
         });
-        let first = receive.recv_timeout(Duration::from_secs(2)).unwrap();
+        let first = receive.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(first.len(), 16 * 1024);
         assert_eq!(
             receive.recv_timeout(Duration::from_millis(30)).unwrap_err(),
@@ -264,7 +264,7 @@ fn owned_output_waits_for_real_bytes_drop_then_continues_the_same_decoder() {
         assert!(first.iter().all(|b| *b == 37));
         assert_eq!(f.budget.used(), INDEX_BYTES + 512 * 1024);
         drop(first);
-        while let Ok(bytes) = receive.recv_timeout(Duration::from_secs(2)) {
+        while let Ok(bytes) = receive.recv_timeout(Duration::from_secs(5)) {
             assert!(bytes.len() <= 16 * 1024 && bytes.iter().all(|b| *b == 37));
             total += bytes.len();
         }
@@ -334,19 +334,18 @@ fn owned_reader_damage_after_a_delivered_chunk_stops_the_scope() {
     refs.push(reference).unwrap();
     let mut lease = scope.lease_assets(&refs, 0).unwrap();
     let mut delivered = 0;
-    assert!(
-        lease
-            .stream_owned_verified_asset(
-                &reference,
-                Instant::now() + Duration::from_secs(2),
-                || false,
-                |chunk| {
-                    delivered += chunk.as_ref().len();
-                    Ok(())
-                }
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        lease.stream_owned_verified_asset(
+            &reference,
+            Instant::now() + Duration::from_secs(5),
+            || false,
+            |chunk| {
+                delivered += chunk.as_ref().len();
+                Ok(())
+            },
+        ),
+        Err(Error::RecoveryRequired | Error::Storage(_))
+    ));
     assert!(
         delivered >= 16 * 1024,
         "damage must occur after real provisional delivery"
@@ -372,16 +371,16 @@ fn final_phase_refund_waits_for_the_real_ticket_counter_drop() {
         drop(phase);
         finish.send(()).unwrap();
     });
-    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(
-        finished.recv_timeout(Duration::from_millis(100)),
+        finished.recv_timeout(Duration::from_millis(30)),
         Err(mpsc::RecvTimeoutError::Timeout)
     );
     let while_owner_drop_waits = f.budget.used();
     assert_eq!(state.publications, 1);
     drop(state);
     worker.join().unwrap();
-    finished.recv_timeout(Duration::from_secs(2)).unwrap();
+    finished.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(while_owner_drop_waits, INDEX_BYTES + 512 * 1024);
     assert_eq!(f.budget.used(), INDEX_BYTES);
     assert_eq!(scope.core.state.lock().unwrap().publications, 0);

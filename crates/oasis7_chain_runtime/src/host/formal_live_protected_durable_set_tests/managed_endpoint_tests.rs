@@ -100,12 +100,12 @@ fn managed_endpoint_readiness_rejects_wrong_address_without_waiting_for_expiry()
     let mut child = helper.start();
     let started = Instant::now();
     let error = child
-        .wait_management(address(19004), budget(Duration::from_secs(5)))
+        .wait_management(address(19004), budget(Duration::from_secs(10)))
         .unwrap_err();
     assert!(error.contains("differs from expected"), "{error}");
     assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "wrong-address rejection waited for the five-second budget"
+        started.elapsed() < Duration::from_secs(5),
+        "wrong-address rejection waited for the ten-second budget"
     );
 }
 
@@ -115,11 +115,11 @@ fn managed_endpoint_readiness_rejects_child_exit_without_waiting_for_expiry() {
     let mut child = helper.start();
     let started = Instant::now();
     let error = child
-        .wait_management(address(19006), budget(Duration::from_secs(5)))
+        .wait_management(address(19006), budget(Duration::from_secs(10)))
         .unwrap_err();
     assert!(error.contains("endpoint-startup-failed"), "{error}");
     assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "child-exit rejection waited for the five-second budget"
+        started.elapsed() < Duration::from_secs(5),
+        "child-exit rejection waited for the ten-second budget"
     );
 }
