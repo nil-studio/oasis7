@@ -111,7 +111,8 @@ pub fn canonical_recipe_throughput_quantum_k(recipe_id: &str) -> Option<u32> {
         | "recipe.assembler.sensor_pack"
         | "recipe.assembler.module_rack"
         | "recipe.assembler.factory_core" => Some(1),
-        _ => None,
+        _ => super::progression_mining_recipe_throughput_quantum_k(recipe_id)
+            .or_else(|| super::supply_chain_progression_recipe_throughput_quantum_k(recipe_id)),
     }
 }
 
@@ -128,7 +129,8 @@ pub fn canonical_recipe_batch_preset_counts(recipe_id: &str) -> Option<[u32; 3]>
         "recipe.assembler.logistics_drone"
         | "recipe.assembler.module_rack"
         | "recipe.assembler.factory_core" => Some([1, 2, 3]),
-        _ => None,
+        _ => super::progression_mining_recipe_batch_preset_counts(recipe_id)
+            .or_else(|| super::supply_chain_progression_recipe_batch_preset_counts(recipe_id)),
     }
 }
 

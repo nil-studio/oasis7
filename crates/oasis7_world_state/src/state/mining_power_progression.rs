@@ -7,10 +7,11 @@ use crate::world_rules::ordinary_starter::is_active_ordinary_starter_claim;
 use oasis7_agent_api::world_action::OrdinaryStarterClaimV1;
 use oasis7_agent_api::world_quote::{
     EnergyDomainSeparationContractV1, MATERIAL_FRAGMENT_CARBON_VEIN, MATERIAL_FRAGMENT_COPPER_VEIN,
-    MATERIAL_FRAGMENT_IRON_VEIN, OwnerEnergyLoopProjectionV1, PROGRESSION_FACTORY_KIND_IDS,
-    PowerPlantGenerationProfileV1, ProgressionFacilityCandidateV1,
-    RECIPE_MINER_EXTRACT_CARBON_FUEL, RECIPE_MINER_EXTRACT_COPPER_ORE,
-    RECIPE_MINER_EXTRACT_IRON_ORE, default_progression_site_id, is_miner_factory_spec,
+    MATERIAL_FRAGMENT_IRON_VEIN, MATERIAL_FRAGMENT_SILICATE_VEIN, OwnerEnergyLoopProjectionV1,
+    PROGRESSION_FACTORY_KIND_IDS, PROGRESSION_VEIN_MATERIAL_KINDS, PowerPlantGenerationProfileV1,
+    ProgressionFacilityCandidateV1, RECIPE_MINER_EXTRACT_CARBON_FUEL,
+    RECIPE_MINER_EXTRACT_COPPER_ORE, RECIPE_MINER_EXTRACT_IRON_ORE,
+    RECIPE_MINER_EXTRACT_SILICATE_ORE, default_progression_site_id, is_miner_factory_spec,
     is_progression_factory_kind_id, is_progression_factory_spec,
     ordinary_starter_progression_facility_id_for_kind, power_plant_generation_profile_for_spec,
     progression_factory_construction_electricity_cost, progression_factory_spec,
@@ -231,49 +232,46 @@ pub fn default_progression_construction_power_profiles() -> Vec<FactoryConstruct
 
 /// Canonical default [`MaterialProfileV1`] entries for finite site-fragment vein deposits.
 pub fn default_progression_vein_material_profiles() -> Vec<MaterialProfileV1> {
-    [
-        MATERIAL_FRAGMENT_IRON_VEIN,
-        MATERIAL_FRAGMENT_COPPER_VEIN,
-        MATERIAL_FRAGMENT_CARBON_VEIN,
-    ]
-    .into_iter()
-    .map(|kind| MaterialProfileV1 {
-        kind: kind.to_string(),
-        tier: 1,
-        category: "deposit".to_string(),
-        stack_limit: 2_000,
-        transport_loss_class: MaterialTransportLossClass::High,
-        decay_bps_per_tick: 0,
-        default_priority: MaterialDefaultPriority::Standard,
-    })
-    .collect()
+    PROGRESSION_VEIN_MATERIAL_KINDS
+        .iter()
+        .map(|kind| MaterialProfileV1 {
+            kind: (*kind).to_string(),
+            tier: 1,
+            category: "deposit".to_string(),
+            stack_limit: 2_000,
+            transport_loss_class: MaterialTransportLossClass::High,
+            decay_bps_per_tick: 0,
+            default_priority: MaterialDefaultPriority::Standard,
+        })
+        .collect()
 }
 
 /// Canonical default [`RecipeProfileV1`] entries for `Miner MK1` extraction recipes.
 pub fn default_progression_mining_recipe_profiles() -> Vec<RecipeProfileV1> {
-    vec![
-        RecipeProfileV1 {
-            substitution_rules: Vec::new(),
-            recipe_id: RECIPE_MINER_EXTRACT_IRON_ORE.to_string(),
-            bottleneck_tags: vec![MATERIAL_FRAGMENT_IRON_VEIN.to_string()],
-            stage_gate: "bootstrap".to_string(),
-            preferred_factory_tags: vec!["miner".to_string()],
-        },
-        RecipeProfileV1 {
-            substitution_rules: Vec::new(),
-            recipe_id: RECIPE_MINER_EXTRACT_COPPER_ORE.to_string(),
-            bottleneck_tags: vec![MATERIAL_FRAGMENT_COPPER_VEIN.to_string()],
-            stage_gate: "bootstrap".to_string(),
-            preferred_factory_tags: vec!["miner".to_string()],
-        },
-        RecipeProfileV1 {
-            substitution_rules: Vec::new(),
-            recipe_id: RECIPE_MINER_EXTRACT_CARBON_FUEL.to_string(),
-            bottleneck_tags: vec![MATERIAL_FRAGMENT_CARBON_VEIN.to_string()],
-            stage_gate: "bootstrap".to_string(),
-            preferred_factory_tags: vec!["miner".to_string()],
-        },
+    [
+        (RECIPE_MINER_EXTRACT_IRON_ORE, MATERIAL_FRAGMENT_IRON_VEIN),
+        (
+            RECIPE_MINER_EXTRACT_COPPER_ORE,
+            MATERIAL_FRAGMENT_COPPER_VEIN,
+        ),
+        (
+            RECIPE_MINER_EXTRACT_CARBON_FUEL,
+            MATERIAL_FRAGMENT_CARBON_VEIN,
+        ),
+        (
+            RECIPE_MINER_EXTRACT_SILICATE_ORE,
+            MATERIAL_FRAGMENT_SILICATE_VEIN,
+        ),
     ]
+    .into_iter()
+    .map(|(recipe_id, vein_kind)| RecipeProfileV1 {
+        substitution_rules: Vec::new(),
+        recipe_id: recipe_id.to_string(),
+        bottleneck_tags: vec![vein_kind.to_string()],
+        stage_gate: "bootstrap".to_string(),
+        preferred_factory_tags: vec!["miner".to_string()],
+    })
+    .collect()
 }
 
 fn ledger_balance_for_state(state: &WorldState, ledger: &MaterialLedgerId, kind: &str) -> i64 {
