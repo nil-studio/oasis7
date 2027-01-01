@@ -24,6 +24,9 @@ use std::cell::RefCell;
 #[path = "paid_decision_release.rs"]
 pub(in crate::world) mod release;
 
+#[path = "paid_decision_history.rs"]
+pub(in crate::world) mod history;
+
 #[path = "paid_decision_input.rs"]
 mod input;
 

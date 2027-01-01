@@ -382,6 +382,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
     use crate::world::paid_rule_budget_scope::PaidRuleBudgetError;
     use crate::world::paid_rule_budget_scope::decision_batch::{
         Batch, Failure,
+        history::tests::{fixture as evidence, fork},
         release::tests::{install, template},
     };
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
@@ -431,14 +432,25 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
             // settle. Cancel after scanning and retry on the very same frame.
             let before = frame.prefix_state_root(MAX).unwrap();
             let baseline = memory.used();
+            let stale = paid::Delivery {
+                evidence: fork(evidence(&fixture, MAX)),
+                request: &req,
+                worker: raw_worker(file.unwrap(), &stop),
+            };
+            let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
+            let mut probe = PaidProbe::new(memory, None, &req);
+            let result = frame.stage_paid_expiries(MAX, ledger, stale, &mut probe);
+            let denied = matches!(result, Err(paid::Error::Decision(Failure::Invalid)));
+            assert!(denied);
+            assert_eq!(probe.attempts, 0);
+            assert_eq!(memory.used(), baseline);
+            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
             for cancel in [true, false] {
                 stop.store(false, std::sync::atomic::Ordering::Release);
                 let delivery = paid::Delivery {
-                    admission: pin,
-                    release,
+                    evidence: evidence(&fixture, MAX),
                     request: &req,
                     worker: raw_worker(file.unwrap(), &stop),
-                    work: cbor_work(),
                 };
                 let ledger = LogicalBudgetArithmetic::new(LogicalUsage::default());
                 let mut probe = PaidProbe::new(memory, None, &req);
@@ -482,20 +494,6 @@ pub(in super::super::super) struct PaidProbe<'a> {
     fuel: u64,
     wasm_bytes: u64,
     total: oasis7_wasm_orchestrator::LogicalUsage,
-}
-
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-fn cbor_work() -> oasis7_wasm_abi::CanonicalCborWorkV1 {
-    oasis7_wasm_abi::CanonicalCborWorkV1 {
-        visits_remaining: 64_000_000,
-        bytes_remaining: 64 << 20,
-        max_depth: 32,
-        max_map_keys: 256,
-        max_key_bytes: 256,
-    }
 }
 
 #[cfg(all(
@@ -575,6 +573,7 @@ fn exercise_sealed(
     events: Vec<DomainEvent>,
 ) {
     use super::super::super::rule_plan::tests::raw_worker;
+    use crate::world::paid_rule_budget_scope::decision_batch::history::tests::fixture as evidence;
     use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
     use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -610,11 +609,9 @@ fn exercise_sealed(
         worker.limits.max_request_bytes = 2 << 20;
         worker.limits.wall_time_ms = 30_000;
         let delivery = paid::Delivery {
-            admission,
-            release,
+            evidence: evidence(fixture, MAX),
             request: &req,
             worker,
-            work: cbor_work(),
         };
         let mut probe = PaidProbe::new(memory, cut, &req);
         let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);

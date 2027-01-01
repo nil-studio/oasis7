@@ -4,19 +4,15 @@ use super::super::super::rule_plan::{clone_raw_worker, copy_cbor_work};
 use super::*;
 use crate::domains::institutions::economic_contract_expiry::Candidate;
 use crate::world::capability_authorization_command_stage::RawCommandWorker;
-use crate::world::paid_rule_budget_scope::decision_batch::{
-    Admission, Batch, Failure, release::Release,
-};
-use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleCallRequest};
+use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure, history::Evidence};
+use oasis7_wasm_abi::ModuleCallRequest;
 use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
 use oasis7_wasm_orchestrator::LogicalBudgetArithmetic;
 
 pub(in super::super::super) struct Delivery<'a> {
-    pub admission: Admission<'a>,
-    pub release: Release<'a>,
+    pub evidence: Evidence<'a>,
     pub request: &'a ModuleCallRequest,
     pub worker: RawCommandWorker<'a>,
-    pub work: CanonicalCborWorkV1,
 }
 
 #[derive(Debug)]
@@ -42,15 +38,19 @@ where
         #[cfg(test)] probe: &mut super::tests::PaidProbe<'_>,
     ) -> std::result::Result<LogicalBudgetArithmetic, Error> {
         let Delivery {
-            admission,
-            release,
+            evidence,
             request,
             worker,
-            work,
         } = delivery;
         if !matches!(&worker.executable, WorkerExecutableV1::SealedFd(_)) {
             return Err(Error::Decision(Failure::Invalid));
         }
+        let (admission, release, work) = self
+            .control
+            .with_io(|_, _, _, ctx| {
+                evidence.resolve::<Candidate<'_>>(ctx, worker.cancelled, self.base)
+            })
+            .map_err(Error::Decision)?;
         let now = self.clock.time();
         let mut batch = Batch::new::<Candidate<'_>>(
             self.decision_source(),
