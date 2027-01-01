@@ -1,9 +1,5 @@
 //! Persistent deterministic `tx_hash = blake3(canonical_signed_envelope_cbor)`
-//! transaction receipt index (`#11204`).
-//!
-//! Stores `(tx_hash -> block_height, block_hash, tx_index, status, fee_charged, events)`
-//! atomically under `<execution_world_dir>/tx-receipts-index.json` so receipts survive
-//! node restarts and scale far beyond the hot 500-entry in-memory `TransferTracker`.
+//! transaction receipt index under `<execution_world_dir>/tx-receipts-index.json` (`#11204`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,15 +7,11 @@ use std::sync::{Mutex, OnceLock};
 
 use oasis7_client_api::{
     ChainTransferSubmitRequest, ChainTxReceipt, ChainTxReceiptResponse, MainTokenWireAmount,
-    TransferLifecycleStatus, compute_consensus_envelope_tx_hash, normalize_tx_hash_hex,
+    TransferLifecycleStatus, normalize_tx_hash_hex,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::oasis7_node::NodeCommittedActionBatch;
-use crate::oasis7_world_service::consensus_action_payload::{
-    ConsensusActionAuthEnvelope, ConsensusActionPayloadBody,
-    decode_consensus_action_payload_envelope,
-};
 
 use super::transfer_submit_api::{ChainTransferRecord, advance_transfer_lifecycle_status};
 
@@ -31,20 +23,14 @@ pub const MAX_PERSISTED_TX_RECEIPTS: usize = 100_000;
 
 static TX_RECEIPT_STORE: OnceLock<Mutex<TxReceiptStore>> = OnceLock::new();
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PersistedTxReceiptEntry {
-    pub receipt: ChainTxReceipt,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersistedTransferMeta {
     pub asset_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memo: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tx_version: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_until_unix_ms: Option<i64>,
     #[serde(
         default,
@@ -58,46 +44,61 @@ pub struct PersistedTxReceiptEntry {
         with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount::option"
     )]
     pub priority_tip: Option<MainTokenWireAmount>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application_payload_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_request_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedTxReceiptEntry {
+    pub receipt: ChainTxReceipt,
+    #[serde(flatten, default)]
+    pub meta: PersistedTransferMeta,
+}
+
 impl PersistedTxReceiptEntry {
+    pub fn overlay_onto(&self, rec: &mut ChainTransferRecord) {
+        rec.tx_hash = Some(self.receipt.tx_hash.clone());
+        if self.receipt.block_height.is_some() {
+            rec.block_height = self.receipt.block_height;
+            rec.block_hash.clone_from(&self.receipt.block_hash);
+            rec.tx_index = self.receipt.tx_index;
+            rec.fee_charged = Some(self.receipt.fee_charged);
+            rec.status = self.receipt.status;
+            rec.error_code.clone_from(&self.receipt.error_code);
+            rec.error.clone_from(&self.receipt.error);
+        }
+    }
+
     pub fn to_transfer_record(&self) -> Option<ChainTransferRecord> {
-        let to_account_id = self.receipt.to_account_id.clone()?;
-        let amount = self.receipt.amount?;
-        let nonce = self.receipt.nonce?;
+        let (r, m) = (&self.receipt, &self.meta);
         Some(ChainTransferRecord {
-            tx_hash: Some(self.receipt.tx_hash.clone()),
-            action_id: self.receipt.action_id,
-            from_account_id: self.receipt.from_account_id.clone(),
-            to_account_id,
-            amount,
-            nonce,
-            asset_id: self.asset_id.clone(),
-            memo: self.memo.clone(),
-            chain_id: self.chain_id.clone(),
-            network_id: self.network_id.clone(),
-            tx_version: self.tx_version,
-            tx_type: Some(self.receipt.tx_type.clone()),
-            valid_until_unix_ms: self.valid_until_unix_ms,
-            max_fee: self.max_fee,
-            fee_asset_id: self.fee_asset_id.clone(),
-            application_payload_hash: self.application_payload_hash.clone(),
-            client_request_id: self.client_request_id.clone(),
-            status: self.receipt.status,
-            block_height: self.receipt.block_height,
-            block_hash: self.receipt.block_hash.clone(),
-            tx_index: self.receipt.tx_index,
-            fee_charged: Some(self.receipt.fee_charged),
-            submitted_at_unix_ms: self.receipt.submitted_at_unix_ms,
-            updated_at_unix_ms: self.receipt.updated_at_unix_ms,
-            error_code: self.receipt.error_code.clone(),
-            error: self.receipt.error.clone(),
+            tx_hash: Some(r.tx_hash.clone()),
+            action_id: r.action_id,
+            from_account_id: r.from_account_id.clone(),
+            to_account_id: r.to_account_id.clone()?,
+            amount: r.amount?,
+            nonce: r.nonce?,
+            asset_id: m.asset_id.clone(),
+            memo: m.memo.clone(),
+            chain_id: m.chain_id.clone(),
+            network_id: m.network_id.clone(),
+            tx_version: m.tx_version,
+            tx_type: Some(r.tx_type.clone()),
+            valid_until_unix_ms: m.valid_until_unix_ms,
+            max_fee: m.max_fee,
+            fee_asset_id: m.fee_asset_id.clone(),
+            application_payload_hash: m.application_payload_hash.clone(),
+            client_request_id: m.client_request_id.clone(),
+            status: r.status,
+            block_height: r.block_height,
+            block_hash: r.block_hash.clone(),
+            tx_index: r.tx_index,
+            fee_charged: r.block_height.map(|_| r.fee_charged),
+            submitted_at_unix_ms: r.submitted_at_unix_ms,
+            updated_at_unix_ms: r.updated_at_unix_ms,
+            error_code: r.error_code.clone(),
+            error: r.error.clone(),
         })
     }
 }
@@ -114,6 +115,7 @@ pub struct TxReceiptStore {
     pub persistence_path: Option<PathBuf>,
     pub world_dir: Option<PathBuf>,
     pub loaded: bool,
+    pub persist_blocked_reason: Option<String>,
     pub by_tx_hash: BTreeMap<String, PersistedTxReceiptEntry>,
     pub tx_hash_by_action_id: BTreeMap<u64, String>,
 }
@@ -124,9 +126,16 @@ pub(crate) fn is_ephemeral_placeholder_world_dir(dir: &Path) -> bool {
 
 #[path = "tx_receipt_builder.rs"]
 mod builder;
-use builder::{build_committed_receipt_entry, resolve_active_fee_policy};
+use builder::{derive_committed_receipts_for_batch, resolve_execution_world_view};
 
 impl TxReceiptStore {
+    fn clear_cache(&mut self) {
+        self.loaded = false;
+        self.persist_blocked_reason = None;
+        self.by_tx_hash.clear();
+        self.tx_hash_by_action_id.clear();
+    }
+
     pub fn configure_persistence_path(&mut self, execution_world_dir: &Path) {
         if is_ephemeral_placeholder_world_dir(execution_world_dir) {
             return;
@@ -137,9 +146,7 @@ impl TxReceiptStore {
         }
         self.persistence_path = Some(path);
         self.world_dir = Some(execution_world_dir.to_path_buf());
-        self.loaded = false;
-        self.by_tx_hash.clear();
-        self.tx_hash_by_action_id.clear();
+        self.clear_cache();
     }
 
     pub fn ensure_loaded(&mut self) {
@@ -148,40 +155,51 @@ impl TxReceiptStore {
         }
         self.by_tx_hash.clear();
         self.tx_hash_by_action_id.clear();
-
+        self.persist_blocked_reason = None;
         let Some(path) = self.persistence_path.as_ref() else {
             self.loaded = true;
             return;
         };
-        if !path.exists() {
-            self.loaded = true;
-            return;
-        }
-        let Ok(bytes) = std::fs::read(path) else {
-            self.loaded = true;
-            return;
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.loaded = true;
+                return;
+            }
+            Err(e) => {
+                self.persist_blocked_reason = Some(format!("read {} failed: {e}", path.display()));
+                return;
+            }
         };
-        let Ok(snapshot) = serde_json::from_slice::<TxReceiptStoreSnapshot>(bytes.as_slice())
-        else {
-            self.loaded = true;
-            return;
-        };
-        if snapshot.version != TX_RECEIPT_INDEX_VERSION {
-            self.loaded = true;
-            return;
-        }
-
-        for entry in snapshot.entries {
-            let tx_hash = entry.receipt.tx_hash.clone();
-            self.tx_hash_by_action_id
-                .insert(entry.receipt.action_id, tx_hash.clone());
-            self.by_tx_hash.insert(tx_hash, entry);
-        }
-        self.prune();
         self.loaded = true;
+        match serde_json::from_slice::<TxReceiptStoreSnapshot>(&bytes) {
+            Ok(s) if s.version == TX_RECEIPT_INDEX_VERSION => {
+                for entry in s.entries {
+                    let h = entry.receipt.tx_hash.clone();
+                    self.tx_hash_by_action_id
+                        .insert(entry.receipt.action_id, h.clone());
+                    self.by_tx_hash.insert(h, entry);
+                }
+                self.prune();
+            }
+            Ok(s) => {
+                self.persist_blocked_reason = Some(format!(
+                    "unsupported tx receipt index version {} at {}",
+                    s.version,
+                    path.display()
+                ));
+            }
+            Err(e) => {
+                self.persist_blocked_reason =
+                    Some(format!("decode {} failed: {e}", path.display()));
+            }
+        }
     }
 
     pub(crate) fn persist(&self) -> Result<(), String> {
+        if let Some(reason) = self.persist_blocked_reason.as_ref() {
+            return Err(format!("refusing to overwrite tx receipt index: {reason}"));
+        }
         let Some(path) = self.persistence_path.as_ref() else {
             return Ok(());
         };
@@ -191,102 +209,38 @@ impl TxReceiptStore {
         };
         let body = serde_json::to_vec(&snapshot)
             .map_err(|err| format!("encode tx receipt index snapshot failed: {err}"))?;
-        let Some(parent) = path.parent() else {
-            return Err(format!(
-                "tx receipt index path has no parent: {}",
-                path.display()
-            ));
-        };
-        std::fs::create_dir_all(parent).map_err(|err| {
-            format!(
-                "create tx receipt index parent directory failed (path={}): {err}",
-                parent.display()
-            )
-        })?;
-
-        static RECEIPT_TEMP_SEQ: std::sync::atomic::AtomicU64 =
-            std::sync::atomic::AtomicU64::new(0);
-        let parent_dir = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        let file_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(TX_RECEIPT_INDEX_FILE);
-        let seq = RECEIPT_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp_path = parent_dir.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
-        let mut tmp_file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(tmp_path.as_path())
-            .map_err(|err| {
-                format!(
-                    "create tx receipt index temp file failed (path={}): {err}",
-                    tmp_path.display()
-                )
-            })?;
-        if let Err(err) = std::io::Write::write_all(&mut tmp_file, body.as_slice())
-            .and_then(|()| tmp_file.sync_all())
-        {
-            drop(tmp_file);
-            let _ = std::fs::remove_file(tmp_path.as_path());
-            return Err(format!(
-                "write tx receipt index temp file failed (path={}): {err}",
-                tmp_path.display()
-            ));
-        }
-        drop(tmp_file);
-        if let Err(err) = std::fs::rename(tmp_path.as_path(), path.as_path()) {
-            let _ = std::fs::remove_file(tmp_path.as_path());
-            return Err(format!(
-                "rename tx receipt index file failed (path={}): {err}",
-                path.display()
-            ));
-        }
-        #[cfg(unix)]
-        {
-            std::fs::File::open(parent_dir)
-                .and_then(|dir| dir.sync_all())
-                .map_err(|err| {
-                    format!(
-                        "sync tx receipt index parent directory failed (path={}): {err}",
-                        parent_dir.display()
-                    )
-                })?;
-        }
-        Ok(())
+        crate::write_bytes_atomic(path.as_path(), body.as_slice())
     }
 
     pub fn record_transfer_accepted(
         &mut self,
         tx_hash: String,
         action_id: u64,
-        request: &ChainTransferSubmitRequest,
+        req: &ChainTransferSubmitRequest,
         now_ms: i64,
     ) {
         self.ensure_loaded();
         if self
             .by_tx_hash
             .get(tx_hash.as_str())
-            .is_some_and(|existing| existing.receipt.status == TransferLifecycleStatus::Confirmed)
+            .is_some_and(|e| e.receipt.block_height.is_some())
         {
             return;
         }
-        let tx_type = request
+        let tx_type = req
             .tx_type
-            .clone()
-            .unwrap_or_else(|| "asset_transfer".to_string());
+            .as_deref()
+            .unwrap_or("asset_transfer")
+            .to_string();
         let entry = PersistedTxReceiptEntry {
             receipt: ChainTxReceipt {
                 tx_hash: tx_hash.clone(),
                 action_id,
                 tx_type,
-                from_account_id: request.from_account_id.clone(),
-                to_account_id: Some(request.to_account_id.clone()),
-                amount: Some(request.amount),
-                nonce: Some(request.nonce),
+                from_account_id: req.from_account_id.clone(),
+                to_account_id: Some(req.to_account_id.clone()),
+                amount: Some(req.amount),
+                nonce: Some(req.nonce),
                 status: TransferLifecycleStatus::Accepted,
                 block_height: None,
                 block_hash: None,
@@ -298,17 +252,19 @@ impl TxReceiptStore {
                 error_code: None,
                 error: None,
             },
-            asset_id: request.asset_id.clone(),
-            memo: request.memo.clone(),
-            chain_id: request.chain_id.clone(),
-            network_id: request.network_id.clone(),
-            tx_version: request.tx_version,
-            valid_until_unix_ms: request.valid_until_unix_ms,
-            max_fee: request.max_fee,
-            priority_tip: request.priority_tip,
-            fee_asset_id: request.fee_asset_id.clone(),
-            application_payload_hash: request.application_payload_hash.clone(),
-            client_request_id: request.client_request_id.clone(),
+            meta: PersistedTransferMeta {
+                asset_id: req.asset_id.clone(),
+                memo: req.memo.clone(),
+                chain_id: req.chain_id.clone(),
+                network_id: req.network_id.clone(),
+                tx_version: req.tx_version,
+                valid_until_unix_ms: req.valid_until_unix_ms,
+                max_fee: req.max_fee,
+                priority_tip: req.priority_tip,
+                fee_asset_id: req.fee_asset_id.clone(),
+                application_payload_hash: req.application_payload_hash.clone(),
+                client_request_id: req.client_request_id.clone(),
+            },
         };
         self.tx_hash_by_action_id.insert(action_id, tx_hash.clone());
         self.by_tx_hash.insert(tx_hash, entry);
@@ -328,55 +284,28 @@ impl TxReceiptStore {
         if batches.is_empty() {
             return;
         }
-        let world_dir = explicit_world_dir.or(self.world_dir.as_deref());
-        let fee_policy = resolve_active_fee_policy(world_dir);
+        let Some(view) =
+            resolve_execution_world_view(explicit_world_dir.or(self.world_dir.as_deref()))
+        else {
+            return;
+        };
         let mut dirty = false;
-
         for batch in batches {
-            for (idx, committed) in batch.actions.iter().enumerate() {
-                let Ok(envelope) =
-                    decode_consensus_action_payload_envelope(committed.payload_cbor.as_slice())
-                else {
-                    continue;
-                };
-                let ConsensusActionPayloadBody::RuntimeAction { action } = envelope.body else {
-                    continue;
-                };
-                let tx_hash = compute_consensus_envelope_tx_hash(committed.payload_cbor.as_slice());
-                let tx_index = u32::try_from(idx).unwrap_or(u32::MAX);
-                let auth_account = match envelope.auth.as_ref() {
-                    Some(ConsensusActionAuthEnvelope::MainTokenAction(proof)) => {
-                        Some(proof.account_id.as_str())
+            for (action_id, tx_hash, mut built) in derive_committed_receipts_for_batch(batch, &view)
+            {
+                if let Some(prev) = self.by_tx_hash.get(tx_hash.as_str()) {
+                    if prev.receipt.block_height.is_some() {
+                        continue;
                     }
-                    _ => None,
-                };
-
-                let Some(mut built) = build_committed_receipt_entry(
-                    tx_hash.clone(),
-                    committed.action_id,
-                    &action,
-                    auth_account,
-                    batch.height,
-                    batch.block_hash.as_str(),
-                    tx_index,
-                    batch.committed_at_unix_ms,
-                    fee_policy,
-                ) else {
-                    continue;
-                };
-
-                if let Some(previous) = self.by_tx_hash.get(tx_hash.as_str())
-                    && previous.receipt.submitted_at_unix_ms > 0
-                {
-                    built.receipt.submitted_at_unix_ms = previous.receipt.submitted_at_unix_ms;
+                    if prev.receipt.submitted_at_unix_ms > 0 {
+                        built.receipt.submitted_at_unix_ms = prev.receipt.submitted_at_unix_ms;
+                    }
                 }
-                self.tx_hash_by_action_id
-                    .insert(committed.action_id, tx_hash.clone());
+                self.tx_hash_by_action_id.insert(action_id, tx_hash.clone());
                 self.by_tx_hash.insert(tx_hash, built);
                 dirty = true;
             }
         }
-
         if dirty {
             self.prune();
             let _ = self.persist();
@@ -415,11 +344,11 @@ impl TxReceiptStore {
             Some(raw) => Some(normalize_tx_hash_hex(raw)?),
             None => action_id.and_then(|id| self.tx_hash_by_action_id.get(&id).cloned()),
         };
-        let entry = normalized_hash
+        let found = normalized_hash
             .as_deref()
             .and_then(|h| self.by_tx_hash.get(h));
-        Ok(match entry {
-            Some(found) => ChainTxReceiptResponse::success(now_ms, found.receipt.clone()),
+        Ok(match found {
+            Some(e) => ChainTxReceiptResponse::success(now_ms, e.receipt.clone()),
             None => ChainTxReceiptResponse::error(
                 now_ms,
                 normalized_hash,
@@ -434,21 +363,21 @@ impl TxReceiptStore {
             return;
         }
         let overflow = self.by_tx_hash.len() - MAX_PERSISTED_TX_RECEIPTS;
-        let mut order = self
+        let mut order: Vec<_> = self
             .by_tx_hash
             .values()
-            .map(|entry| {
+            .map(|e| {
                 (
-                    entry.receipt.submitted_at_unix_ms,
-                    entry.receipt.action_id,
-                    entry.receipt.tx_hash.clone(),
+                    e.receipt.submitted_at_unix_ms,
+                    e.receipt.action_id,
+                    e.receipt.tx_hash.clone(),
                 )
             })
-            .collect::<Vec<_>>();
-        order.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        for (_, action_id, tx_hash) in order.into_iter().take(overflow) {
-            self.by_tx_hash.remove(tx_hash.as_str());
-            self.tx_hash_by_action_id.remove(&action_id);
+            .collect();
+        order.sort_by_key(|(ts, aid, _)| (*ts, *aid));
+        for (_, aid, h) in order.into_iter().take(overflow) {
+            self.by_tx_hash.remove(&h);
+            self.tx_hash_by_action_id.remove(&aid);
         }
     }
 }
@@ -472,16 +401,14 @@ pub fn record_transfer_accepted(
     request: &ChainTransferSubmitRequest,
     now_ms: i64,
 ) {
-    let mut store = lock_receipt_store();
-    store.record_transfer_accepted(tx_hash, action_id, request, now_ms);
+    lock_receipt_store().record_transfer_accepted(tx_hash, action_id, request, now_ms);
 }
 
 pub fn ingest_committed_batches(
     batches: &[NodeCommittedActionBatch],
     execution_world_dir: Option<&Path>,
 ) {
-    let mut store = lock_receipt_store();
-    store.ingest_batches(batches, execution_world_dir);
+    lock_receipt_store().ingest_batches(batches, execution_world_dir);
 }
 
 #[doc(hidden)]
@@ -489,21 +416,13 @@ pub fn reset_store_for_tests() {
     let mut store = lock_receipt_store();
     store.persistence_path = None;
     store.world_dir = None;
-    store.loaded = false;
-    store.by_tx_hash.clear();
-    store.tx_hash_by_action_id.clear();
+    store.clear_cache();
 }
 
 #[doc(hidden)]
 pub fn simulate_cold_restart_for_tests(execution_world_dir: &Path) {
-    let mut store = lock_receipt_store();
-    store.persistence_path = None;
-    store.world_dir = None;
-    store.loaded = false;
-    store.by_tx_hash.clear();
-    store.tx_hash_by_action_id.clear();
-    store.configure_persistence_path(execution_world_dir);
-    store.ensure_loaded();
+    reset_store_for_tests();
+    configure_persistence_root(execution_world_dir);
 }
 
 #[cfg(test)]

@@ -221,6 +221,23 @@ pub fn with_transfer_tracker<T>(f: impl FnOnce(&mut TransferTracker) -> T) -> T 
     f(&mut tracker)
 }
 
+fn sync_tracker_and_receipt_store(
+    runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
+    now_ms: i64,
+) -> Result<(), String> {
+    let mut tracker = lock_transfer_tracker();
+    super::tracker::sync_tracker_from_runtime_with_dir(
+        runtime,
+        &mut tracker,
+        Some(execution_world_dir),
+    )?;
+    tracker.refresh_lifecycle_by_time(now_ms);
+    drop(tracker);
+    crate::tx_receipt_store::lock_receipt_store().refresh_lifecycle_by_time(now_ms);
+    Ok(())
+}
+
 pub(super) fn handle_transfer_receipt(
     stream: &mut TcpStream,
     request_bytes: &[u8],
@@ -239,40 +256,73 @@ pub(super) fn handle_transfer_receipt(
         .get("action_id")
         .and_then(|v| v.parse::<u64>().ok())
         .filter(|v| *v > 0);
+    let now_ms = super::super::now_unix_ms();
     if raw_tx_hash.is_none() && action_id.is_none() {
-        let response = ChainTxReceiptResponse::error(
-            super::super::now_unix_ms(),
+        let resp = ChainTxReceiptResponse::error(
+            now_ms,
             None,
             TRANSFER_ERROR_INVALID_REQUEST,
             "query parameter tx_hash or action_id is required",
         );
-        super::write_transfer_json_response(stream, 400, &response, head_only)?;
+        super::write_transfer_json_response(stream, 400, &resp, head_only)?;
         return Ok(true);
     }
 
-    let now_ms = super::super::now_unix_ms();
-    {
-        let mut tracker = lock_transfer_tracker();
-        super::tracker::sync_tracker_from_runtime_with_dir(
-            runtime,
-            &mut tracker,
-            Some(execution_world_dir),
-        )?;
-        tracker.refresh_lifecycle_by_time(now_ms);
-    }
-    let mut receipt_store = crate::tx_receipt_store::lock_receipt_store();
-    receipt_store.refresh_lifecycle_by_time(now_ms);
+    sync_tracker_and_receipt_store(runtime, execution_world_dir, now_ms)?;
+    let receipt_store = crate::tx_receipt_store::lock_receipt_store();
     match receipt_store.query_receipt(raw_tx_hash, action_id, now_ms) {
-        Ok(response) => super::write_transfer_json_response(stream, 200, &response, head_only)?,
+        Ok(resp) => super::write_transfer_json_response(stream, 200, &resp, head_only)?,
         Err(err) => {
-            let response = ChainTxReceiptResponse::error(
+            let resp = ChainTxReceiptResponse::error(
                 now_ms,
                 raw_tx_hash.map(ToOwned::to_owned),
                 TRANSFER_ERROR_INVALID_REQUEST,
                 err,
             );
-            super::write_transfer_json_response(stream, 400, &response, head_only)?;
+            super::write_transfer_json_response(stream, 400, &resp, head_only)?;
         }
     }
     Ok(true)
+}
+
+pub(super) fn resolve_transfer_status_response(
+    runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
+    normalized_tx_hash: Option<String>,
+    action_id: Option<u64>,
+) -> Result<ChainTransferStatusResponse, String> {
+    sync_tracker_and_receipt_store(runtime, execution_world_dir, super::super::now_unix_ms())?;
+    let tracker = lock_transfer_tracker();
+    let receipt_store = crate::tx_receipt_store::lock_receipt_store();
+
+    let persisted = normalized_tx_hash
+        .as_deref()
+        .and_then(|h| receipt_store.get_entry_by_tx_hash(h))
+        .or_else(|| action_id.and_then(|id| receipt_store.get_entry_by_action_id(id)));
+    let resolved_id = action_id
+        .or_else(|| persisted.map(|e| e.receipt.action_id))
+        .unwrap_or(0);
+
+    let record = tracker
+        .get_record(resolved_id)
+        .map(|mut rec| {
+            if let Some(e) = persisted {
+                e.overlay_onto(&mut rec);
+            }
+            rec
+        })
+        .or_else(|| persisted.and_then(|e| e.to_transfer_record()));
+
+    Ok(match record {
+        Some(status) => ChainTransferStatusResponse::success(status.action_id, status),
+        None => ChainTransferStatusResponse::error_with_tx_hash(
+            resolved_id,
+            normalized_tx_hash,
+            TRANSFER_ERROR_NOT_FOUND,
+            match action_id {
+                Some(id) => format!("transfer action_id not found: {id}"),
+                None => "transfer tx_hash not found".to_string(),
+            },
+        ),
+    })
 }

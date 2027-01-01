@@ -271,6 +271,10 @@ fn handle_transfer_status(
 ) -> Result<bool, String> {
     let target = parse_http_target(request_bytes)?;
     let params = parse_query_params(target.as_str());
+    let action_id = params
+        .get("action_id")
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0);
     let raw_tx_hash = params
         .get("tx_hash")
         .map(String::as_str)
@@ -292,10 +296,6 @@ fn handle_transfer_status(
         },
         None => None,
     };
-    let action_id = params
-        .get("action_id")
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0);
     if normalized_tx_hash.is_none() && action_id.is_none() {
         let response = ChainTransferStatusResponse::error(
             0,
@@ -305,56 +305,12 @@ fn handle_transfer_status(
         write_transfer_json_response(stream, 400, &response, head_only)?;
         return Ok(true);
     }
-
-    let now_ms = super::now_unix_ms();
-    let mut tracker = lock_transfer_tracker();
-    sync_tracker_from_runtime_with_dir(runtime, &mut tracker, Some(execution_world_dir))?;
-    tracker.refresh_lifecycle_by_time(now_ms);
-    let mut receipt_store = crate::tx_receipt_store::lock_receipt_store();
-    receipt_store.refresh_lifecycle_by_time(now_ms);
-
-    let persisted_entry = normalized_tx_hash
-        .as_deref()
-        .and_then(|h| receipt_store.get_entry_by_tx_hash(h))
-        .or_else(|| action_id.and_then(|id| receipt_store.get_entry_by_action_id(id)));
-    let resolved_action_id = action_id
-        .or_else(|| persisted_entry.map(|e| e.receipt.action_id))
-        .unwrap_or(0);
-
-    let record = tracker
-        .get_record(resolved_action_id)
-        .map(|mut rec| {
-            if let Some(entry) = persisted_entry {
-                rec.tx_hash = Some(entry.receipt.tx_hash.clone());
-                rec.block_height = entry.receipt.block_height;
-                rec.block_hash = entry.receipt.block_hash.clone();
-                rec.tx_index = entry.receipt.tx_index;
-                rec.fee_charged = Some(entry.receipt.fee_charged);
-                if entry.receipt.block_height.is_some() {
-                    rec.status = entry.receipt.status;
-                    rec.error_code = entry.receipt.error_code.clone();
-                    rec.error = entry.receipt.error.clone();
-                }
-            }
-            rec
-        })
-        .or_else(|| {
-            persisted_entry
-                .and_then(crate::tx_receipt_store::PersistedTxReceiptEntry::to_transfer_record)
-        });
-
-    let response = match record {
-        Some(status) => ChainTransferStatusResponse::success(status.action_id, status),
-        None => ChainTransferStatusResponse::error_with_tx_hash(
-            resolved_action_id,
-            normalized_tx_hash,
-            TRANSFER_ERROR_NOT_FOUND,
-            match action_id {
-                Some(id) => format!("transfer action_id not found: {id}"),
-                None => "transfer tx_hash not found".to_string(),
-            },
-        ),
-    };
+    let response = resolve_transfer_status_response(
+        runtime,
+        execution_world_dir,
+        normalized_tx_hash,
+        action_id,
+    )?;
     write_transfer_json_response(stream, 200, &response, head_only)?;
     Ok(true)
 }

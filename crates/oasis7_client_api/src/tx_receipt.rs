@@ -24,22 +24,21 @@ const JS_MAX_SAFE_INTEGER_MASK: u64 = (1_u64 << 53) - 1;
 
 /// Compute deterministic `tx_hash = "0x" + hex(blake3(canonical_signed_envelope_cbor))`.
 pub fn compute_consensus_envelope_tx_hash(canonical_signed_envelope_cbor: &[u8]) -> String {
-    let digest = blake3::hash(canonical_signed_envelope_cbor);
-    format!("{TX_HASH_HEX_PREFIX}{}", digest.to_hex())
+    format!(
+        "{TX_HASH_HEX_PREFIX}{}",
+        blake3::hash(canonical_signed_envelope_cbor).to_hex()
+    )
 }
 
-/// Derive a deterministic, non-zero, restart-safe `action_id` (`1..=2^53-1`) from the
-/// signed consensus envelope CBOR bytes so restarts never reset IDs back to `1`.
+/// Derive a deterministic restart-safe `action_id` (`1..=2^53-1`) from the signed envelope CBOR.
 pub fn derive_deterministic_transfer_action_id(canonical_signed_envelope_cbor: &[u8]) -> u64 {
     let digest = blake3::hash(canonical_signed_envelope_cbor);
-    let mut head = [0u8; 8];
-    head.copy_from_slice(&digest.as_bytes()[..8]);
+    let head = digest.as_bytes()[..8].try_into().unwrap_or([0u8; 8]);
     let candidate = u64::from_be_bytes(head) & JS_MAX_SAFE_INTEGER_MASK;
     if candidate == 0 { 1 } else { candidate }
 }
 
-/// Validate and normalize a hex `tx_hash` query string (`0x<64-hex>` or `<64-hex>`)
-/// into canonical lowercase `0x<64-lowercase-hex>`.
+/// Validate and normalize a hex `tx_hash` (`0x<64-hex>` or `<64-hex>`) to `0x<64-lowercase-hex>`.
 pub fn normalize_tx_hash_hex(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -51,7 +50,7 @@ pub fn normalize_tx_hash_hex(raw: &str) -> Result<String, String> {
         .unwrap_or(trimmed);
     if hex_body.len() != TX_HASH_RAW_HEX_LEN {
         return Err(format!(
-            "tx_hash must be {TX_HASH_RAW_HEX_LEN} hex characters (with optional 0x prefix), got length {}",
+            "tx_hash must be {TX_HASH_RAW_HEX_LEN} hex characters, got {}",
             hex_body.len()
         ));
     }
@@ -64,8 +63,7 @@ pub fn normalize_tx_hash_hex(raw: &str) -> Result<String, String> {
     ))
 }
 
-/// Serialize `(Action, MainTokenActionAuthProof)` into the exact canonical consensus
-/// signed envelope CBOR bytes (`ConsensusActionPayloadEnvelope` v1) consumed by `NodeRuntime`.
+/// Serialize `(Action, MainTokenActionAuthProof)` into canonical `ConsensusActionPayloadEnvelope` CBOR.
 pub fn encode_signed_runtime_action_envelope_cbor(
     action: Action,
     proof: MainTokenActionAuthProof,
@@ -78,9 +76,7 @@ pub fn encode_signed_runtime_action_envelope_cbor(
         .map_err(|err| format!("encode consensus action payload envelope failed: {err}"))
 }
 
-/// Encode a `ChainTransferSubmitRequest` offline into the exact canonical signed consensus
-/// envelope CBOR bytes produced on the node (`build_transfer_submit_action_payload`),
-/// normalizing `oc1...` Bech32 account strings to canonical `oc:pk:<64-lowercase-hex>`.
+/// Encode `ChainTransferSubmitRequest` offline into canonical signed consensus envelope CBOR (`oc1...` normalized).
 pub fn encode_transfer_submit_envelope_cbor(
     request: &ChainTransferSubmitRequest,
 ) -> Result<Vec<u8>, String> {
@@ -96,22 +92,18 @@ pub fn encode_transfer_submit_envelope_cbor(
         request.signature.as_str(),
         "transfer signature",
     )?;
-    fn normalize_optional_non_empty(
-        raw: Option<&str>,
-        label: &str,
-    ) -> Result<Option<String>, String> {
-        let Some(raw) = raw else {
+    let opt = |raw: &Option<String>, label: &str| -> Result<Option<String>, String> {
+        let Some(s) = raw.as_deref() else {
             return Ok(None);
         };
-        let trimmed = raw.trim();
+        let trimmed = s.trim();
         if trimmed.is_empty() {
             return Err(format!("{label} cannot be empty"));
         }
         Ok(Some(trimmed.to_string()))
-    }
+    };
 
-    let chain_id = normalize_optional_non_empty(request.chain_id.as_deref(), "chain_id")?;
-
+    let chain_id = opt(&request.chain_id, "chain_id")?;
     let action = build_transfer_main_token_action_with_priority_tip(
         from_account_id.clone(),
         to_account_id,
@@ -119,26 +111,20 @@ pub fn encode_transfer_submit_envelope_cbor(
         request.nonce,
         request.priority_tip,
         MainTokenTransferActionMeta {
-            asset_id: normalize_optional_non_empty(request.asset_id.as_deref(), "asset_id")?,
-            memo: normalize_optional_non_empty(request.memo.as_deref(), "memo")?,
+            asset_id: opt(&request.asset_id, "asset_id")?,
+            memo: opt(&request.memo, "memo")?,
             chain_id: chain_id.clone(),
-            network_id: normalize_optional_non_empty(request.network_id.as_deref(), "network_id")?,
+            network_id: opt(&request.network_id, "network_id")?,
             tx_version: request.tx_version,
-            tx_type: normalize_optional_non_empty(request.tx_type.as_deref(), "tx_type")?,
+            tx_type: opt(&request.tx_type, "tx_type")?,
             valid_until_unix_ms: request.valid_until_unix_ms,
             max_fee: request.max_fee,
-            fee_asset_id: normalize_optional_non_empty(
-                request.fee_asset_id.as_deref(),
-                "fee_asset_id",
-            )?,
-            application_payload_hash: normalize_optional_non_empty(
-                request.application_payload_hash.as_deref(),
+            fee_asset_id: opt(&request.fee_asset_id, "fee_asset_id")?,
+            application_payload_hash: opt(
+                &request.application_payload_hash,
                 "application_payload_hash",
             )?,
-            client_request_id: normalize_optional_non_empty(
-                request.client_request_id.as_deref(),
-                "client_request_id",
-            )?,
+            client_request_id: opt(&request.client_request_id, "client_request_id")?,
         },
     );
 
@@ -260,69 +246,61 @@ mod tests {
 
     #[test]
     fn offline_transfer_tx_hash_matches_canonical_and_bech32_addressed_requests() {
-        let from_canonical = format!("oc:pk:{FROM_HEX}");
-        let to_canonical = format!("oc:pk:{TO_HEX}");
-        let from_oc1 = encode_canonical_account_id_to_bech32(&from_canonical).unwrap();
-        let to_oc1 = encode_canonical_account_id_to_bech32(&to_canonical).unwrap();
+        let (from_c, to_c) = (format!("oc:pk:{FROM_HEX}"), format!("oc:pk:{TO_HEX}"));
+        let from_oc1 = encode_canonical_account_id_to_bech32(&from_c).unwrap();
+        let to_oc1 = encode_canonical_account_id_to_bech32(&to_c).unwrap();
 
-        let mut req_canonical = ChainTransferSubmitRequest::new_signed(
-            from_canonical,
-            to_canonical,
-            50_000_000,
-            3,
-            FROM_HEX,
-            "octransferauth:v2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        let sig = format!("octransferauth:v2:{}", "aa".repeat(64));
+        let mut req_c =
+            ChainTransferSubmitRequest::new_signed(from_c, to_c, 50_000_000, 3, FROM_HEX, sig);
+        req_c.chain_id = Some("oasis7-main".to_string());
+        req_c.asset_id = Some("main_token".to_string());
+        req_c.tx_version = Some(2);
+        req_c.tx_type = Some("asset_transfer".to_string());
+        req_c.max_fee = Some(1_250_000);
+        req_c.priority_tip = Some(250_000);
+        req_c.fee_asset_id = Some("main_token".to_string());
+
+        let mut req_b = req_c.clone();
+        req_b.from_account_id = from_oc1;
+        req_b.to_account_id = to_oc1;
+
+        let (cbor_a, cbor_b) = (
+            encode_transfer_submit_envelope_cbor(&req_c).unwrap(),
+            encode_transfer_submit_envelope_cbor(&req_b).unwrap(),
         );
-        req_canonical.chain_id = Some("oasis7-main".to_string());
-        req_canonical.asset_id = Some("main_token".to_string());
-        req_canonical.tx_version = Some(2);
-        req_canonical.tx_type = Some("asset_transfer".to_string());
-        req_canonical.max_fee = Some(1_250_000);
-        req_canonical.priority_tip = Some(250_000);
-        req_canonical.fee_asset_id = Some("main_token".to_string());
-
-        let mut req_bech32 = req_canonical.clone();
-        req_bech32.from_account_id = from_oc1;
-        req_bech32.to_account_id = to_oc1;
-
-        let cbor_a = encode_transfer_submit_envelope_cbor(&req_canonical).unwrap();
-        let cbor_b = encode_transfer_submit_envelope_cbor(&req_bech32).unwrap();
         assert_eq!(cbor_a, cbor_b);
 
-        let hash_a = compute_transfer_submit_tx_hash(&req_canonical).unwrap();
-        let hash_b = compute_transfer_submit_tx_hash(&req_bech32).unwrap();
-        assert_eq!(hash_a, hash_b);
+        let hash_a = compute_transfer_submit_tx_hash(&req_c).unwrap();
+        assert_eq!(hash_a, compute_transfer_submit_tx_hash(&req_b).unwrap());
         assert_eq!(hash_a.len(), TX_HASH_WITH_PREFIX_LEN);
-        assert!(hash_a.starts_with("0x"));
-        assert_eq!(
-            hash_a,
-            format!("0x{}", blake3::hash(cbor_a.as_slice()).to_hex())
-        );
+        assert_eq!(hash_a, format!("0x{}", blake3::hash(&cbor_a).to_hex()));
 
-        let action_id = derive_deterministic_transfer_action_id(cbor_a.as_slice());
+        let action_id = derive_deterministic_transfer_action_id(&cbor_a);
         assert!((1..=JS_MAX_SAFE_INTEGER_MASK).contains(&action_id));
 
-        // Tampered oc1 in offline tx_hash computation fails closed
-        let mut tampered = req_bech32;
-        tampered.to_account_id.replace_range(10..11, "q");
-        if compute_transfer_submit_tx_hash(&tampered).is_ok() {
-            // Only possible if position 10 was already 'q'; mutate to 'p' in that case
-            tampered.to_account_id.replace_range(10..11, "p");
-            assert!(compute_transfer_submit_tx_hash(&tampered).is_err());
-        }
+        let mut tampered = req_b;
+        let ch = if tampered.to_account_id.as_bytes()[10] == b'q' {
+            "p"
+        } else {
+            "q"
+        };
+        tampered.to_account_id.replace_range(10..11, ch);
+        assert!(compute_transfer_submit_tx_hash(&tampered).is_err());
     }
 
     #[test]
     fn normalize_tx_hash_hex_validates_bounds_and_lowercases() {
-        let upper = format!("0X{}", "AB".repeat(32));
-        let expected = format!("0x{}", "ab".repeat(32));
-        assert_eq!(normalize_tx_hash_hex(&upper).unwrap(), expected);
+        assert_eq!(
+            normalize_tx_hash_hex(&format!("0X{}", "AB".repeat(32))).unwrap(),
+            format!("0x{}", "ab".repeat(32))
+        );
         assert_eq!(
             normalize_tx_hash_hex(&"CD".repeat(32)).unwrap(),
             format!("0x{}", "cd".repeat(32))
         );
-        assert!(normalize_tx_hash_hex("").is_err());
-        assert!(normalize_tx_hash_hex("0x1234").is_err());
-        assert!(normalize_tx_hash_hex(&format!("0x{}zz", "aa".repeat(31))).is_err());
+        for invalid in ["", "0x1234", &format!("0x{}zz", "aa".repeat(31))] {
+            assert!(normalize_tx_hash_hex(invalid).is_err());
+        }
     }
 }

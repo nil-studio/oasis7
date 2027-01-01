@@ -7,32 +7,40 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
     ChainTransferAccountsResponse, ChainTransferSubmitRequest, ChainTransferSubmitResponse,
-    ChainTxReceiptResponse, TransferLifecycleStatus, compute_transfer_submit_tx_hash,
-    derive_deterministic_transfer_action_id, encode_canonical_account_id_to_bech32,
-    encode_transfer_submit_envelope_cbor,
+    ChainTxReceipt, ChainTxReceiptResponse, TransferLifecycleStatus,
+    compute_transfer_submit_tx_hash, derive_deterministic_transfer_action_id,
+    encode_canonical_account_id_to_bech32, encode_transfer_submit_envelope_cbor,
 };
+use serde::de::DeserializeOwned;
 
-use crate::explorer_p0_api::{ExplorerSearchResponse, ExplorerTxResponse, ExplorerTxsResponse};
+use crate::explorer_p0_api::{ExplorerSearchResponse, ExplorerTxResponse};
 use crate::oasis7_node::{
-    NodeCommittedAction, NodeCommittedActionBatch, NodeConfig, NodeRole, NodeRuntime,
+    NodeCommittedAction, NodeCommittedActionBatch, NodeConfig, NodeExecutionCommitContext,
+    NodeExecutionCommitResult, NodeExecutionHook, NodeRole, NodeRuntime,
 };
 use crate::oasis7_runtime::{
-    MainTokenAccountBalance, MainTokenBurnPolicy, MainTokenConfig, MainTokenSupplyState, WorldState,
+    Action, GovernanceExecutionPolicy, MainTokenAccountBalance, MainTokenBurnPolicy,
+    MainTokenConfig, MainTokenScheduledPolicyUpdate, MainTokenSupplyState,
+    RuntimeCommittedTickContext, WorldState,
 };
-use crate::oasis7_world_service::consensus_action_payload::sign_main_token_runtime_action_auth;
-use crate::submit_api_test_support::{
-    NoopExecutionHook, decode_http_json_response, tcp_stream_pair,
+use crate::oasis7_world_service::consensus_action_payload::{
+    ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+    decode_consensus_action_payload_envelope, encode_consensus_action_payload,
+    sign_main_token_runtime_action_auth,
 };
+use crate::submit_api_test_support::{decode_http_json_response, tcp_stream_pair};
 use crate::transfer_submit_api::explorer_p1_api::{
     ExplorerAddressResponse, ExplorerAssetsResponse,
 };
 use crate::transfer_submit_api::{
-    ChainTransferHistoryResponse, ChainTransferStatusResponse, build_transfer_submit_action,
+    ChainTransferRecord, ChainTransferStatusResponse, build_transfer_submit_action,
     build_transfer_submit_action_payload, maybe_handle_transfer_submit_request,
     with_transfer_tracker,
 };
 
 use super::*;
+
+type TestRuntime = Arc<Mutex<NodeRuntime>>;
 
 struct TempWorldDirGuard {
     path: PathBuf,
@@ -45,28 +53,144 @@ impl TempWorldDirGuard {
             .duration_since(UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let (pid, seq) = (std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
         // keep(raw_temp_dir): oasis7_chain_live_services does not depend on oasis7_test_support; RAII Drop removes directory.
         let path = std::env::temp_dir().join(format!(
-            "oasis7_tx_receipt_store_{label}_{}_{stamp}_{seq}",
-            std::process::id()
+            "oasis7_tx_receipt_store_{label}_{pid}_{stamp}_{seq}"
         ));
         std::fs::create_dir_all(&path).expect("create temp world dir");
         Self { path }
     }
 
     fn path(&self) -> &Path {
-        self.path.as_path()
+        &self.path
     }
 }
 
 impl Drop for TempWorldDirGuard {
     fn drop(&mut self) {
-        crate::execution_persistence::invalidate_preflight_execution_world_cache(
-            self.path.as_path(),
-        );
+        crate::execution_persistence::invalidate_preflight_execution_world_cache(&self.path);
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+fn step_payloads_into_world_dir<'a>(
+    world_dir: &Path,
+    (height, slot, epoch, committed_at_unix_ms): (u64, u64, u64, i64),
+    action_root: &str,
+    authority_node_id: &str,
+    payloads: impl IntoIterator<Item = &'a [u8]>,
+) -> Result<String, String> {
+    let mut world = crate::execution_persistence::load_execution_world(world_dir)?;
+    for cbor in payloads {
+        if let Ok(env) = decode_consensus_action_payload_envelope(cbor)
+            && let ConsensusActionPayloadBody::RuntimeAction { action } = env.body
+            && !matches!(action, Action::WorldServiceIntent { .. })
+        {
+            world.submit_action(action);
+        }
+    }
+    let tick_ctx = RuntimeCommittedTickContext {
+        height,
+        slot,
+        epoch,
+        node_block_hash: String::new(),
+        action_root: action_root.to_string(),
+        authority_node_id: authority_node_id.to_string(),
+        committed_at_unix_ms,
+    };
+    let cfg = oasis7_wasm_executor::WasmExecutorConfig::default();
+    let mut sandbox = oasis7_wasm_executor::WasmExecutor::new(cfg).map_err(|e| e.to_string())?;
+    world
+        .step_with_modules_for_committed_context(&mut sandbox, &tick_ctx)
+        .map_err(|err| format!("step failed: {err:?}"))?;
+    crate::execution_persistence::persist_execution_world(world_dir, &world)?;
+    world
+        .latest_tick_consensus_record()
+        .map(|r| r.block.header.state_root.clone())
+        .ok_or_else(|| "missing tick consensus record".to_string())
+}
+
+#[derive(Debug)]
+struct WorldSteppingExecutionHook {
+    world_dir: PathBuf,
+}
+
+impl NodeExecutionHook for WorldSteppingExecutionHook {
+    fn on_commit(
+        &mut self,
+        ctx: NodeExecutionCommitContext,
+    ) -> Result<NodeExecutionCommitResult, String> {
+        let h = ctx.height;
+        let (execution_block_hash, execution_state_root) = if ctx.committed_actions.is_empty() {
+            (format!("idle-block-{h}"), format!("idle-root-{h}"))
+        } else {
+            let payloads = ctx
+                .committed_actions
+                .iter()
+                .map(|a| a.payload_cbor.as_slice());
+            let root = step_payloads_into_world_dir(
+                &self.world_dir,
+                (h, ctx.slot, ctx.epoch, ctx.committed_at_unix_ms),
+                &ctx.action_root,
+                &ctx.node_id,
+                payloads,
+            )?;
+            (format!("exec-block-{h}"), root)
+        };
+        Ok(NodeExecutionCommitResult {
+            execution_height: h,
+            execution_block_hash,
+            execution_state_root,
+        })
+    }
+}
+
+fn execute_batch_into_world_dir(world_dir: &Path, b: &NodeCommittedActionBatch) {
+    step_payloads_into_world_dir(
+        world_dir,
+        (b.height, b.slot, b.epoch, b.committed_at_unix_ms),
+        &b.action_root,
+        "node-receipt-batch",
+        b.actions.iter().map(|a| a.payload_cbor.as_slice()),
+    )
+    .expect("execute batch into world dir");
+}
+
+fn sync_batches_into_tracker(batches: Vec<NodeCommittedActionBatch>, dir: &Path) -> usize {
+    let mut retained = 0;
+    with_transfer_tracker(|tracker| {
+        crate::transfer_submit_api::tracker::sync_tracker_from_batches_with_dir(
+            batches,
+            tracker,
+            Some(dir),
+        )
+        .expect("sync batches");
+        retained = tracker.by_action_id.len();
+    });
+    retained
+}
+
+fn make_readonly_runtime(node_id: &str) -> TestRuntime {
+    let cfg = NodeConfig::new(node_id, "oasis7-main", NodeRole::Sequencer).expect("cfg");
+    Arc::new(Mutex::new(
+        NodeRuntime::new(cfg).with_bound_chain_id("oasis7-main"),
+    ))
+}
+
+fn clear_tracker_state() {
+    with_transfer_tracker(|tracker| {
+        tracker.by_action_id.clear();
+        tracker.action_order.clear();
+        tracker.tx_hash_by_action_id.clear();
+    });
+}
+
+fn simulate_restart(dir: &Path) -> TestRuntime {
+    clear_tracker_state();
+    crate::explorer_p0_api::reset_store_for_tests();
+    super::simulate_cold_restart_for_tests(dir);
+    make_readonly_runtime("node-receipt-restarted")
 }
 
 fn lock_receipt_test_state() -> std::sync::MutexGuard<'static, ()> {
@@ -75,116 +199,184 @@ fn lock_receipt_test_state() -> std::sync::MutexGuard<'static, ()> {
         .get_or_init(|| Mutex::new(()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    with_transfer_tracker(|tracker| {
-        tracker.by_action_id.clear();
-        tracker.action_order.clear();
-        tracker.tx_hash_by_action_id.clear();
-    });
+    clear_tracker_state();
     crate::explorer_p0_api::reset_store_for_tests();
     super::reset_store_for_tests();
     guard
 }
 
-fn signer_from_seed(seed: u8) -> (String, String, String, String) {
-    let sk_bytes = [seed; 32];
-    let sk = SigningKey::from_bytes(&sk_bytes);
-    let pk_hex = hex::encode(sk.verifying_key().to_bytes());
-    let sk_hex = hex::encode(sk_bytes);
-    let canonical = format!("oc:pk:{pk_hex}");
-    let bech32 = encode_canonical_account_id_to_bech32(&canonical).expect("encode oc1");
-    (pk_hex, sk_hex, canonical, bech32)
+struct TestActors {
+    pk_a: String,
+    sk_a: String,
+    acct_a: String,
+    oc1_a: String,
+    acct_b: String,
+    oc1_b: String,
 }
 
-fn seed_hardened_world(dir: &Path, sender_canonical: &str, recipient_canonical: &str) {
-    let mut state = WorldState::default();
-    state.main_token_config = MainTokenConfig {
-        symbol: "OC".to_string(),
-        decimals: 9,
-        tx_base_fee: Some(1_000_000),
-        min_account_existential_deposit: Some(10_000_000),
-        burn_policy: MainTokenBurnPolicy {
-            gas_base_fee_burn_bps: 3_000,
-            ..MainTokenBurnPolicy::default()
-        },
-        ..MainTokenConfig::default()
+impl TestActors {
+    fn seeded(
+        seed_a: u8,
+        seed_b: u8,
+        dir: &Path,
+        sender_liquid: u128,
+        epoch1_base_fee: Option<u128>,
+    ) -> Self {
+        let keypair = |seed: u8| {
+            let sk_bytes = [seed; 32];
+            let sk = SigningKey::from_bytes(&sk_bytes);
+            let pk_hex = hex::encode(sk.verifying_key().to_bytes());
+            let acct = format!("oc:pk:{pk_hex}");
+            let oc1 = encode_canonical_account_id_to_bech32(&acct).expect("encode oc1");
+            (pk_hex, hex::encode(sk_bytes), acct, oc1)
+        };
+        let (pk_a, sk_a, acct_a, oc1_a) = keypair(seed_a);
+        let (_, _, acct_b, oc1_b) = keypair(seed_b);
+        let mut state = WorldState::default();
+        let base_cfg = MainTokenConfig {
+            symbol: "OC".to_string(),
+            decimals: 9,
+            tx_base_fee: Some(1_000_000),
+            min_account_existential_deposit: Some(10_000_000),
+            burn_policy: MainTokenBurnPolicy {
+                gas_base_fee_burn_bps: 3_000,
+                ..MainTokenBurnPolicy::default()
+            },
+            ..MainTokenConfig::default()
+        };
+        if let Some(next_fee) = epoch1_base_fee {
+            let mut next_config = base_cfg.clone();
+            next_config.tx_base_fee = Some(next_fee);
+            state.main_token_scheduled_policy_updates.insert(
+                1,
+                MainTokenScheduledPolicyUpdate {
+                    proposal_id: 1,
+                    effective_epoch: 1,
+                    next_config,
+                },
+            );
+        }
+        state.main_token_config = base_cfg;
+        let sup = 100_000_000_000;
+        state.main_token_supply = MainTokenSupplyState {
+            total_supply: sup,
+            circulating_supply: sup,
+            total_issued: sup,
+            total_burned: 0,
+        };
+        for (acct, bal) in [(&acct_a, sender_liquid), (&acct_b, 20_000_000)] {
+            state.main_token_balances.insert(
+                acct.clone(),
+                MainTokenAccountBalance {
+                    account_id: acct.clone(),
+                    liquid_balance: bal,
+                    ..MainTokenAccountBalance::default()
+                },
+            );
+        }
+        let mut world = oasis7_runtime_world_host::world::new_with_state(state);
+        world
+            .set_governance_execution_policy(GovernanceExecutionPolicy {
+                epoch_length_ticks: 2,
+                ..GovernanceExecutionPolicy::default()
+            })
+            .expect("set epoch_length_ticks");
+        crate::execution_persistence::persist_execution_world(dir, &world).expect("save world");
+        Self {
+            pk_a,
+            sk_a,
+            acct_a,
+            oc1_a,
+            acct_b,
+            oc1_b,
+        }
+    }
+
+    fn sign_v2(
+        &self,
+        amount: u128,
+        nonce: u64,
+        max_fee: u128,
+        priority_tip: Option<u128>,
+    ) -> ChainTransferSubmitRequest {
+        let mut req = ChainTransferSubmitRequest::new_signed(
+            &self.acct_a,
+            &self.acct_b,
+            amount,
+            nonce,
+            &self.pk_a,
+            String::new(),
+        );
+        req.chain_id = Some("oasis7-main".to_string());
+        req.asset_id = Some("main_token".to_string());
+        req.tx_version = Some(2);
+        req.tx_type = Some("asset_transfer".to_string());
+        req.max_fee = Some(max_fee);
+        req.priority_tip = priority_tip;
+        req.fee_asset_id = Some("main_token".to_string());
+        let action = build_transfer_submit_action(&req);
+        req.signature =
+            sign_main_token_runtime_action_auth(&action, &self.acct_a, &self.pk_a, &self.sk_a)
+                .expect("sign transfer")
+                .signature
+                .expect("ed25519 sig");
+        req
+    }
+}
+
+fn make_batch(
+    height: u64,
+    epoch: u64,
+    committed_at_unix_ms: i64,
+    requests: &[ChainTransferSubmitRequest],
+) -> (Vec<String>, NodeCommittedActionBatch) {
+    let mut hashes = Vec::with_capacity(requests.len());
+    let mut actions = Vec::with_capacity(requests.len());
+    for req in requests {
+        hashes.push(compute_transfer_submit_tx_hash(req).expect("offline hash"));
+        let cbor = build_transfer_submit_action_payload(req).expect("cbor");
+        actions.push(NodeCommittedAction {
+            action_id: derive_deterministic_transfer_action_id(&cbor),
+            payload_cbor: cbor,
+        });
+    }
+    let batch = NodeCommittedActionBatch {
+        height,
+        slot: height,
+        epoch,
+        block_hash: format!("block-hash-{height}"),
+        action_root: format!("action-root-{height}"),
+        committed_at_unix_ms,
+        actions,
     };
-    state.main_token_supply = MainTokenSupplyState {
-        total_supply: 100_000_000_000,
-        circulating_supply: 100_000_000_000,
-        total_issued: 100_000_000_000,
-        total_burned: 0,
-    };
-    state.main_token_balances.insert(
-        sender_canonical.to_string(),
-        MainTokenAccountBalance {
-            account_id: sender_canonical.to_string(),
-            liquid_balance: 50_000_000_000,
-            vested_balance: 0,
-            restricted_starter_claim_balance: 0,
-        },
-    );
-    state.main_token_balances.insert(
-        recipient_canonical.to_string(),
-        MainTokenAccountBalance {
-            account_id: recipient_canonical.to_string(),
-            liquid_balance: 20_000_000,
-            vested_balance: 0,
-            restricted_starter_claim_balance: 0,
-        },
-    );
-    let world = oasis7_runtime_world_host::world::new_with_state(state);
-    world.save_to_dir(dir).expect("save seeded world");
+    (hashes, batch)
 }
 
-fn build_signed_v2_request(
-    from_canonical: &str,
-    to_canonical: &str,
-    pk_hex: &str,
-    sk_hex: &str,
-    amount: u128,
-    nonce: u64,
-    priority_tip: Option<u128>,
-) -> ChainTransferSubmitRequest {
-    let mut req = ChainTransferSubmitRequest::new_signed(
-        from_canonical,
-        to_canonical,
-        amount,
-        nonce,
-        pk_hex,
-        String::new(),
-    );
-    req.chain_id = Some("oasis7-main".to_string());
-    req.asset_id = Some("main_token".to_string());
-    req.tx_version = Some(2);
-    req.tx_type = Some("asset_transfer".to_string());
-    req.max_fee = Some(2_000_000);
-    req.priority_tip = priority_tip;
-    req.fee_asset_id = Some("main_token".to_string());
-    let action = build_transfer_submit_action(&req);
-    req.signature = sign_main_token_runtime_action_auth(&action, from_canonical, pk_hex, sk_hex)
-        .expect("sign transfer")
-        .signature
-        .expect("ed25519 sig");
-    req
-}
-
-fn send_http<T: serde::de::DeserializeOwned>(
-    runtime: &Arc<Mutex<NodeRuntime>>,
+fn send_http<T: DeserializeOwned>(
+    rt: &TestRuntime,
     method: &str,
-    path: &str,
-    raw_http: &str,
-    world_dir: &Path,
+    target: &str,
+    body: Option<&str>,
+    dir: &Path,
 ) -> (u16, T) {
+    let path = target.split('?').next().unwrap_or(target);
+    let raw = match body {
+        Some(b) => format!(
+            "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{b}",
+            b.len()
+        ),
+        None => format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:5121\r\n\r\n"),
+    };
     let (mut server, mut client) = tcp_stream_pair();
     let handled = maybe_handle_transfer_submit_request(
         &mut server,
-        raw_http.as_bytes(),
-        runtime,
+        raw.as_bytes(),
+        rt,
         method,
         path,
         "node-receipt-test",
         "world-receipt-test",
-        world_dir,
+        dir,
     )
     .expect("handle HTTP");
     assert!(handled, "expected {method} {path} to be handled");
@@ -197,185 +389,126 @@ fn send_http<T: serde::de::DeserializeOwned>(
     decode_http_json_response(&buf)
 }
 
-fn http_get<T: serde::de::DeserializeOwned>(
-    runtime: &Arc<Mutex<NodeRuntime>>,
-    target: &str,
-    world_dir: &Path,
-) -> (u16, T) {
-    let path = target.split('?').next().unwrap_or(target);
-    let raw = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1:5121\r\n\r\n");
-    send_http(runtime, "GET", path, &raw, world_dir)
+fn post_submit(
+    rt: &TestRuntime,
+    req: &ChainTransferSubmitRequest,
+    dir: &Path,
+) -> (u16, ChainTransferSubmitResponse) {
+    let body = serde_json::to_string(req).expect("json");
+    send_http(rt, "POST", "/v1/chain/transfer/submit", Some(&body), dir)
 }
 
-fn http_post_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
-    runtime: &Arc<Mutex<NodeRuntime>>,
-    path: &str,
-    payload: &B,
-    world_dir: &Path,
-) -> (u16, T) {
-    let body = serde_json::to_string(payload).expect("json");
-    let raw = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len(),
-    );
-    send_http(runtime, "POST", path, &raw, world_dir)
+fn get_ok<T: DeserializeOwned>(rt: &TestRuntime, target: &str, dir: &Path) -> T {
+    let (code, resp) = send_http(rt, "GET", target, None, dir);
+    assert_eq!(code, 200, "GET {target}");
+    resp
+}
+
+fn fetch_receipt(rt: &TestRuntime, tx_hash: &str, dir: &Path) -> ChainTxReceipt {
+    let url = format!("/v1/chain/transfer/receipt?tx_hash={tx_hash}");
+    get_ok::<ChainTxReceiptResponse>(rt, &url, dir)
+        .receipt
+        .expect("receipt")
+}
+
+fn fetch_status(rt: &TestRuntime, tx_hash: &str, dir: &Path) -> ChainTransferRecord {
+    let url = format!("/v1/chain/transfer/status?tx_hash={tx_hash}");
+    let resp: ChainTransferStatusResponse = get_ok(rt, &url, dir);
+    assert!(resp.ok);
+    resp.status.expect("status record")
+}
+
+fn wait_confirmed_receipt(rt: &TestRuntime, tx_hash: &str, dir: &Path) -> ChainTxReceipt {
+    let url = format!("/v1/chain/transfer/receipt?tx_hash={tx_hash}");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if let Some(r) = get_ok::<ChainTxReceiptResponse>(rt, &url, dir).receipt
+            && r.status == TransferLifecycleStatus::Confirmed
+        {
+            return r;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    panic!("receipt {tx_hash} should confirm before timeout");
 }
 
 #[test]
 fn offline_tx_hash_oc1_bech32_submit_and_persistent_receipt_survive_cold_restart() {
     let _guard = lock_receipt_test_state();
     let temp = TempWorldDirGuard::new("restart_e2e");
-    let (pk_a, sk_a, acct_a, oc1_a) = signer_from_seed(61);
-    let (_, _, acct_b, oc1_b) = signer_from_seed(62);
-    seed_hardened_world(temp.path(), &acct_a, &acct_b);
+    let actors = TestActors::seeded(61, 62, temp.path(), 50_000_000_000, None);
 
-    let config = NodeConfig::new("node-receipt-test", "oasis7-main", NodeRole::Sequencer)
+    let cfg = NodeConfig::new("node-receipt-test", "oasis7-main", NodeRole::Sequencer)
         .expect("config")
         .with_tick_interval(Duration::from_millis(10))
         .expect("tick");
-    let mut node = NodeRuntime::new(config)
+    let hook = WorldSteppingExecutionHook {
+        world_dir: temp.path().to_path_buf(),
+    };
+    let mut node = NodeRuntime::new(cfg)
         .with_bound_chain_id("oasis7-main")
-        .with_execution_hook(NoopExecutionHook);
+        .with_execution_hook(hook);
     node.start().expect("start node");
-    let runtime = Arc::new(Mutex::new(node));
+    let rt = Arc::new(Mutex::new(node));
 
-    // Client signs canonical identity and submits using oc1... Bech32 display addresses!
-    let canonical_req =
-        build_signed_v2_request(&acct_a, &acct_b, &pk_a, &sk_a, 25_000_000, 1, Some(250_000));
+    let canonical_req = actors.sign_v2(25_000_000, 1, 2_000_000, Some(250_000));
     let mut oc1_wire_req = canonical_req.clone();
-    oc1_wire_req.from_account_id = oc1_a.clone();
-    oc1_wire_req.to_account_id = oc1_b.clone();
+    oc1_wire_req.from_account_id.clone_from(&actors.oc1_a);
+    oc1_wire_req.to_account_id.clone_from(&actors.oc1_b);
 
-    // Offline CBOR and tx_hash precomputed before contacting node
     let offline_cbor = encode_transfer_submit_envelope_cbor(&oc1_wire_req).expect("offline cbor");
     let server_cbor = build_transfer_submit_action_payload(&canonical_req).expect("server cbor");
     assert_eq!(offline_cbor, server_cbor);
-    let offline_tx_hash = compute_transfer_submit_tx_hash(&oc1_wire_req).expect("offline tx_hash");
+    let h = compute_transfer_submit_tx_hash(&oc1_wire_req).expect("offline tx_hash");
 
-    let (status_code, submit_resp): (u16, ChainTransferSubmitResponse) = http_post_json(
-        &runtime,
-        "/v1/chain/transfer/submit",
-        &oc1_wire_req,
-        temp.path(),
-    );
-    assert_eq!(status_code, 200);
+    let (code, submit_resp) = post_submit(&rt, &oc1_wire_req, temp.path());
+    assert_eq!(code, 200);
     assert!(submit_resp.ok, "{submit_resp:?}");
-    assert_eq!(
-        submit_resp.tx_hash.as_deref(),
-        Some(offline_tx_hash.as_str())
-    );
-    assert_eq!(
-        submit_resp.action_id,
-        Some(derive_deterministic_transfer_action_id(&offline_cbor))
-    );
+    assert_eq!(submit_resp.tx_hash.as_deref(), Some(h.as_str()));
+    let expected_aid = derive_deterministic_transfer_action_id(&offline_cbor);
+    assert_eq!(submit_resp.action_id, Some(expected_aid));
 
-    // Poll /v1/chain/transfer/receipt?tx_hash=<offline_tx_hash> until confirmed
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let mut confirmed_receipt = None;
-    while Instant::now() < deadline {
-        let (code, resp): (u16, ChainTxReceiptResponse) = http_get(
-            &runtime,
-            &format!("/v1/chain/transfer/receipt?tx_hash={offline_tx_hash}"),
-            temp.path(),
-        );
-        assert_eq!(code, 200);
-        if let Some(r) = resp.receipt
-            && r.status == TransferLifecycleStatus::Confirmed
-        {
-            confirmed_receipt = Some(r);
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(40));
-    }
-    let receipt = confirmed_receipt.expect("receipt should confirm");
-    assert_eq!(receipt.tx_hash, offline_tx_hash);
+    let receipt = wait_confirmed_receipt(&rt, &h, temp.path());
+    assert_eq!(receipt.tx_hash, h);
     assert!(receipt.block_height.expect("block_height") >= 1);
     assert_eq!(receipt.tx_index, Some(0));
-    // base_fee (1_000_000) + priority_tip (250_000) = 1_250_000; 30% of base_fee burned = 300_000
     assert_eq!(receipt.fee_charged, 1_250_000);
     assert_eq!(receipt.events.len(), 2);
     assert_eq!(receipt.events[0].event_type, "main_token.transfer");
     assert_eq!(receipt.events[1].event_type, "main_token.fee_settled");
-    assert_eq!(
-        receipt.events[1]
-            .attributes
-            .get("burn_amount")
-            .map(String::as_str),
-        Some("300000")
-    );
-    assert_eq!(
-        receipt.events[1]
-            .attributes
-            .get("treasury_amount")
-            .map(String::as_str),
-        Some("950000")
-    );
+    assert_eq!(receipt.events[1].attributes["burn_amount"], "300000");
+    assert_eq!(receipt.events[1].attributes["treasury_amount"], "950000");
 
-    // Accounts endpoint exposes oc1... display_address, and Explorer P0/P1 accept oc1... filters
-    let (_, accounts_resp): (u16, ChainTransferAccountsResponse) =
-        http_get(&runtime, "/v1/chain/transfer/accounts", temp.path());
-    let sender_entry = accounts_resp
+    let accounts_resp: ChainTransferAccountsResponse =
+        get_ok(&rt, "/v1/chain/transfer/accounts", temp.path());
+    let sender = accounts_resp
         .accounts
         .iter()
-        .find(|a| a.account_id == acct_a)
+        .find(|a| a.account_id == actors.acct_a)
         .expect("sender entry");
     assert_eq!(
-        sender_entry.display_address.as_deref(),
-        Some(oc1_a.as_str())
+        sender.display_address.as_deref(),
+        Some(actors.oc1_a.as_str())
     );
 
-    let (_, addr_resp): (u16, ExplorerAddressResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/address?account_id={oc1_a}"),
-        temp.path(),
-    );
+    let addr_url = format!("/v1/chain/explorer/address?account_id={}", actors.oc1_a);
+    let addr_resp: ExplorerAddressResponse = get_ok(&rt, &addr_url, temp.path());
     assert!(addr_resp.ok);
-    assert_eq!(addr_resp.account_id.as_deref(), Some(acct_a.as_str()));
-
-    let (_, search_resp): (u16, ExplorerSearchResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/search?q={oc1_a}"),
-        temp.path(),
+    assert_eq!(
+        addr_resp.account_id.as_deref(),
+        Some(actors.acct_a.as_str())
     );
+
+    let search_url = format!("/v1/chain/explorer/search?q={}", actors.oc1_a);
+    let search_resp: ExplorerSearchResponse = get_ok(&rt, &search_url, temp.path());
     assert!(search_resp.ok);
-    assert!(search_resp.items.iter().any(|h| h.key == offline_tx_hash));
+    assert!(search_resp.items.iter().any(|item| item.key == h));
 
-    // Stop node and simulate a FULL cold process restart (wipe TransferTracker + in-memory stores)
-    runtime.lock().expect("lock").stop().expect("stop");
-    with_transfer_tracker(|tracker| {
-        tracker.by_action_id.clear();
-        tracker.action_order.clear();
-        tracker.tx_hash_by_action_id.clear();
-    });
-    crate::explorer_p0_api::reset_store_for_tests();
-    super::simulate_cold_restart_for_tests(temp.path());
-
-    let restarted_runtime = Arc::new(Mutex::new(
-        NodeRuntime::new(
-            NodeConfig::new("node-receipt-test", "oasis7-main", NodeRole::Sequencer)
-                .expect("config"),
-        )
-        .with_bound_chain_id("oasis7-main"),
-    ));
-
-    // Querying by tx_hash after cold restart still returns the exact block_height, status, and fee_charged!
-    let (code_after, receipt_after): (u16, ChainTxReceiptResponse) = http_get(
-        &restarted_runtime,
-        &format!("/v1/chain/transfer/receipt?tx_hash={offline_tx_hash}"),
-        temp.path(),
-    );
-    assert_eq!(code_after, 200);
-    assert_eq!(receipt_after.receipt, Some(receipt.clone()));
-
-    let (status_http_code, status_after): (u16, ChainTransferStatusResponse) = http_get(
-        &restarted_runtime,
-        &format!("/v1/chain/transfer/status?tx_hash={offline_tx_hash}"),
-        temp.path(),
-    );
-    assert_eq!(status_http_code, 200);
-    assert!(status_after.ok);
-    let rec_after = status_after.status.expect("persisted transfer record");
-    assert_eq!(rec_after.tx_hash.as_deref(), Some(offline_tx_hash.as_str()));
+    rt.lock().expect("lock").stop().expect("stop");
+    let restarted = simulate_restart(temp.path());
+    assert_eq!(fetch_receipt(&restarted, &h, temp.path()), receipt);
+    let rec_after = fetch_status(&restarted, &h, temp.path());
+    assert_eq!(rec_after.tx_hash.as_deref(), Some(h.as_str()));
     assert_eq!(rec_after.block_height, receipt.block_height);
     assert_eq!(rec_after.tx_index, Some(0));
     assert_eq!(rec_after.fee_charged, Some(1_250_000));
@@ -386,222 +519,160 @@ fn offline_tx_hash_oc1_bech32_submit_and_persistent_receipt_survive_cold_restart
 fn persistent_receipt_index_retains_over_500_transactions_across_eviction_and_restart() {
     let _guard = lock_receipt_test_state();
     let temp = TempWorldDirGuard::new("over_500_txs");
-    let (pk_a, sk_a, acct_a, _) = signer_from_seed(71);
-    let (_, _, acct_b, _) = signer_from_seed(72);
-    seed_hardened_world(temp.path(), &acct_a, &acct_b);
+    let actors = TestActors::seeded(71, 72, temp.path(), 50_000_000_000, None);
 
     crate::explorer_p0_api::configure_persistence_root(temp.path());
     super::configure_persistence_root(temp.path());
 
-    let total_txs = 525usize;
-    let mut expected_hashes = Vec::with_capacity(total_txs);
-    let mut actions = Vec::with_capacity(total_txs);
+    let reqs = (1..=525u64)
+        .map(|n| actors.sign_v2(10_000_000 + u128::from(n), n, 2_000_000, Some(50_000)))
+        .collect::<Vec<_>>();
+    let (expected_hashes, batch) = make_batch(88, 0, 1_800_000_000_000, &reqs);
+    execute_batch_into_world_dir(temp.path(), &batch);
+    assert_eq!(sync_batches_into_tracker(vec![batch], temp.path()), 500);
 
-    for i in 0..total_txs {
-        let nonce = (i + 1) as u64;
-        let req = build_signed_v2_request(
-            &acct_a,
-            &acct_b,
-            &pk_a,
-            &sk_a,
-            10_000_000 + nonce as u128,
-            nonce,
-            Some(50_000),
-        );
-        let offline_hash = compute_transfer_submit_tx_hash(&req).expect("offline hash");
-        let cbor = build_transfer_submit_action_payload(&req).expect("cbor");
-        let action_id = derive_deterministic_transfer_action_id(&cbor);
-        expected_hashes.push(offline_hash);
-        actions.push(NodeCommittedAction {
-            action_id,
-            payload_cbor: cbor,
-        });
-    }
+    let rt = simulate_restart(temp.path());
 
-    let batch = NodeCommittedActionBatch {
-        height: 88,
-        slot: 88,
-        epoch: 0,
-        block_hash: "block-hash-88".to_string(),
-        action_root: "action-root-88".to_string(),
-        committed_at_unix_ms: 1_800_000_000_000,
-        actions,
-    };
-
-    with_transfer_tracker(|tracker| {
-        crate::transfer_submit_api::tracker::sync_tracker_from_batches_with_dir(
-            vec![batch],
-            tracker,
-            Some(temp.path()),
-        )
-        .expect("ingest 525 txs");
-        // Hot in-memory TransferTracker capped at 500
-        assert_eq!(tracker.by_action_id.len(), 500);
-    });
-
-    // Simulate cold restart so only persistent disk index remains
-    with_transfer_tracker(|tracker| {
-        tracker.by_action_id.clear();
-        tracker.action_order.clear();
-        tracker.tx_hash_by_action_id.clear();
-    });
-    super::simulate_cold_restart_for_tests(temp.path());
-
-    let runtime = Arc::new(Mutex::new(
-        NodeRuntime::new(
-            NodeConfig::new("node-receipt-525", "oasis7-main", NodeRole::Sequencer)
-                .expect("config"),
-        )
-        .with_bound_chain_id("oasis7-main"),
-    ));
-
-    // Verify oldest evicted txs (0, 1, 24) and latest tx (524) are ALL preserved with exact tx_index & fee!
-    for probe_idx in [0usize, 1, 24, 250, 524] {
-        let hash = &expected_hashes[probe_idx];
-        let (code, resp): (u16, ChainTxReceiptResponse) = http_get(
-            &runtime,
-            &format!("/v1/chain/transfer/receipt?tx_hash={hash}"),
-            temp.path(),
-        );
-        assert_eq!(code, 200);
-        let r = resp.receipt.expect("persisted receipt beyond 500");
+    for idx in [0usize, 1, 24, 250, 524] {
+        let hash = &expected_hashes[idx];
+        let r = fetch_receipt(&rt, hash, temp.path());
         assert_eq!(r.tx_hash, *hash);
         assert_eq!(r.block_height, Some(88));
         assert_eq!(r.block_hash.as_deref(), Some("block-hash-88"));
-        assert_eq!(r.tx_index, Some(probe_idx as u32));
+        assert_eq!(r.tx_index, Some(idx as u32));
         assert_eq!(r.status, TransferLifecycleStatus::Confirmed);
         assert_eq!(r.fee_charged, 1_050_000);
-        assert_eq!(r.nonce, Some((probe_idx + 1) as u64));
-
-        // Status fallback endpoint also serves evicted record #0 by tx_hash
-        let (s_code, s_resp): (u16, ChainTransferStatusResponse) = http_get(
-            &runtime,
-            &format!("/v1/chain/transfer/status?tx_hash={hash}"),
-            temp.path(),
-        );
-        assert_eq!(s_code, 200);
-        assert!(s_resp.ok);
+        assert_eq!(r.nonce, Some((idx + 1) as u64));
         assert_eq!(
-            s_resp.status.expect("status record").tx_index,
-            Some(probe_idx as u32)
+            fetch_status(&rt, hash, temp.path()).tx_index,
+            Some(idx as u32)
         );
     }
 }
 
 #[test]
-fn tampered_oc1_bech32_and_malformed_tx_hash_are_deterministically_rejected_across_rpc_routes() {
+fn execution_rejection_and_historical_fee_epoch_outcomes_are_recorded_faithfully() {
+    let _guard = lock_receipt_test_state();
+    let temp = TempWorldDirGuard::new("exec_outcome_and_epoch_fee");
+    let actors = TestActors::seeded(91, 92, temp.path(), 35_000_000, Some(5_000_000));
+
+    let req_ok = actors.sign_v2(18_000_000, 1, 2_000_000, None);
+    let req_rej = actors.sign_v2(18_000_000, 2, 2_000_000, None);
+    let (b1_hashes, mut batch_1) = make_batch(1, 0, 1_800_000_001_000, &[req_ok, req_rej]);
+    let raw_act = |aid: u64, act: Action| NodeCommittedAction {
+        action_id: aid,
+        payload_cbor: encode_consensus_action_payload(
+            &ConsensusActionPayloadEnvelope::from_runtime_action(act),
+        )
+        .expect("cbor"),
+    };
+    let obs = Action::QueryObservation {
+        agent_id: "ghost".into(),
+    };
+    let intent = Action::WorldServiceIntent {
+        request: serde_json::json!({"op": "noop"}),
+    };
+    batch_1
+        .actions
+        .splice(0..0, [raw_act(9001, obs), raw_act(9002, intent)]);
+    execute_batch_into_world_dir(temp.path(), &batch_1);
+
+    let req_b2 = actors.sign_v2(1_000_000, 2, 6_000_000, None);
+    let (b2_hashes, batch_2) = make_batch(2, 1, 1_800_000_002_000, &[req_b2]);
+    execute_batch_into_world_dir(temp.path(), &batch_2);
+
+    sync_batches_into_tracker(vec![batch_1, batch_2], temp.path());
+    let runtime = make_readonly_runtime("node-outcome");
+
+    let rec1 = fetch_receipt(&runtime, &b1_hashes[0], temp.path());
+    assert_eq!(rec1.status, TransferLifecycleStatus::Confirmed);
+    assert_eq!(rec1.fee_charged, 1_000_000);
+    assert_eq!(rec1.tx_index, Some(2));
+
+    let rec_rej = fetch_receipt(&runtime, &b1_hashes[1], temp.path());
+    assert_eq!(rec_rej.status, TransferLifecycleStatus::Failed);
+    assert_eq!(rec_rej.fee_charged, 0);
+    assert_eq!(rec_rej.tx_index, Some(3));
+    assert_eq!(rec_rej.events[0].event_type, "tx.rejected");
+
+    let st_rec = fetch_status(&runtime, &b1_hashes[1], temp.path());
+    assert_eq!(st_rec.status, TransferLifecycleStatus::Failed);
+    assert_eq!(st_rec.fee_charged, Some(0));
+
+    let rec2 = fetch_receipt(&runtime, &b2_hashes[0], temp.path());
+    assert_eq!(rec2.status, TransferLifecycleStatus::Confirmed);
+    assert_eq!(rec2.fee_charged, 5_000_000);
+}
+
+fn assert_invalid_request_get(rt: &TestRuntime, target: &str, dir: &Path) {
+    let (code, body): (u16, serde_json::Value) = send_http(rt, "GET", target, None, dir);
+    assert_eq!(code, 400, "expected 400 for {target}");
+    assert_eq!(body["ok"], serde_json::Value::Bool(false), "{target}");
+    assert_eq!(
+        body["error_code"].as_str(),
+        Some("invalid_request"),
+        "{target}"
+    );
+}
+
+#[test]
+fn tampered_oc1_bech32_malformed_tx_hash_and_unreadable_index_preserve_safety() {
     let _guard = lock_receipt_test_state();
     let temp = TempWorldDirGuard::new("tampered_oc1");
-    let (pk_a, sk_a, acct_a, oc1_a) = signer_from_seed(81);
-    let (_, _, acct_b, oc1_b) = signer_from_seed(82);
-    seed_hardened_world(temp.path(), &acct_a, &acct_b);
+    let actors = TestActors::seeded(81, 82, temp.path(), 50_000_000_000, None);
+    let runtime = make_readonly_runtime("node-tamper");
 
-    let runtime = Arc::new(Mutex::new(
-        NodeRuntime::new(
-            NodeConfig::new("node-tamper", "oasis7-main", NodeRole::Sequencer).expect("config"),
-        )
-        .with_bound_chain_id("oasis7-main"),
-    ));
-
-    // Mutate 1 character in recipient oc1... address
-    let mut bad_bytes = oc1_b.clone().into_bytes();
+    let mut bad_bytes = actors.oc1_b.clone().into_bytes();
     bad_bytes[15] = if bad_bytes[15] == b'q' { b'p' } else { b'q' };
     let tampered_oc1 = String::from_utf8(bad_bytes).expect("ascii");
 
-    let mut submit_req =
-        build_signed_v2_request(&acct_a, &acct_b, &pk_a, &sk_a, 15_000_000, 1, None);
-    submit_req.from_account_id = oc1_a;
+    let mut submit_req = actors.sign_v2(15_000_000, 1, 2_000_000, None);
+    submit_req.from_account_id = actors.oc1_a.clone();
     submit_req.to_account_id = tampered_oc1.clone();
-    let (sub_code, sub_resp): (u16, ChainTransferSubmitResponse) = http_post_json(
-        &runtime,
-        "/v1/chain/transfer/submit",
-        &submit_req,
-        temp.path(),
-    );
+    let (sub_code, sub_resp) = post_submit(&runtime, &submit_req, temp.path());
     assert_eq!(sub_code, 400);
     assert!(!sub_resp.ok);
     assert_eq!(sub_resp.error_code.as_deref(), Some("invalid_request"));
 
-    // Query filters with tampered oc1 must also return 400 invalid_request
-    let (hist_code, hist_resp): (u16, ChainTransferHistoryResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/transfer/history?account_id={tampered_oc1}"),
-        temp.path(),
-    );
-    assert_eq!(hist_code, 400);
-    assert!(!hist_resp.ok);
+    for target in [
+        format!("/v1/chain/transfer/history?account_id={tampered_oc1}"),
+        format!("/v1/chain/explorer/txs?account_id={tampered_oc1}"),
+        format!("/v1/chain/explorer/address?account_id={tampered_oc1}"),
+        format!("/v1/chain/explorer/search?q={tampered_oc1}"),
+        format!("/v1/chain/explorer/assets?account_id={tampered_oc1}"),
+        "/v1/chain/transfer/receipt?tx_hash=0x1234".to_string(),
+    ] {
+        assert_invalid_request_get(&runtime, &target, temp.path());
+    }
 
-    let (txs_code, txs_resp): (u16, ExplorerTxsResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/txs?account_id={tampered_oc1}"),
-        temp.path(),
-    );
-    assert_eq!(txs_code, 400);
-    assert!(!txs_resp.ok);
-
-    let (addr_code, addr_resp): (u16, ExplorerAddressResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/address?account_id={tampered_oc1}"),
-        temp.path(),
-    );
-    assert_eq!(addr_code, 400);
-    assert!(!addr_resp.ok);
-
-    let (srch_code, srch_resp): (u16, ExplorerSearchResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/search?q={tampered_oc1}"),
-        temp.path(),
-    );
-    assert_eq!(srch_code, 400);
-    assert!(!srch_resp.ok);
-
-    let (ok_assets_code, ok_assets_resp): (u16, ExplorerAssetsResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/assets?account_id={oc1_b}"),
-        temp.path(),
-    );
-    assert_eq!(ok_assets_code, 200);
-    assert!(ok_assets_resp.ok);
-    assert_eq!(ok_assets_resp.holders.len(), 1);
-    assert_eq!(ok_assets_resp.holders[0].account_id, acct_b);
-
-    let (bad_assets_code, bad_assets_resp): (u16, ExplorerAssetsResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/assets?account_id={tampered_oc1}"),
-        temp.path(),
-    );
-    assert_eq!(bad_assets_code, 400);
-    assert!(!bad_assets_resp.ok);
-
-    // Malformed tx_hash returns 400 invalid_request; unknown valid 64-hex tx_hash returns 200 not_found
-    let (bad_rc, bad_r): (u16, ChainTxReceiptResponse) = http_get(
-        &runtime,
-        "/v1/chain/transfer/receipt?tx_hash=0x1234",
-        temp.path(),
-    );
-    assert_eq!(bad_rc, 400);
-    assert_eq!(bad_r.error_code.as_deref(), Some("invalid_request"));
+    let assets_url = format!("/v1/chain/explorer/assets?account_id={}", actors.oc1_b);
+    let ok_assets: ExplorerAssetsResponse = get_ok(&runtime, &assets_url, temp.path());
+    assert_eq!(ok_assets.holders.len(), 1);
+    assert_eq!(ok_assets.holders[0].account_id, actors.acct_b);
 
     let missing_hash = format!("0x{}", "ff".repeat(32));
-    let (miss_rc, miss_r): (u16, ChainTxReceiptResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/transfer/receipt?tx_hash={missing_hash}"),
-        temp.path(),
-    );
-    assert_eq!(miss_rc, 200);
-    assert!(!miss_r.ok);
+    let miss_url = format!("/v1/chain/transfer/receipt?tx_hash={missing_hash}");
+    let miss_r: ChainTxReceiptResponse = get_ok(&runtime, &miss_url, temp.path());
     assert_eq!(miss_r.error_code.as_deref(), Some("not_found"));
 
-    // Explorer tx endpoint also resolves by deterministic tx_hash when absent
-    let (exp_rc, exp_r): (u16, ExplorerTxResponse) = http_get(
-        &runtime,
-        &format!("/v1/chain/explorer/tx?tx_hash={missing_hash}"),
-        temp.path(),
-    );
-    assert_eq!(exp_rc, 200);
+    let exp_url = format!("/v1/chain/explorer/tx?tx_hash={missing_hash}");
+    let exp_r: ExplorerTxResponse = get_ok(&runtime, &exp_url, temp.path());
     assert!(!exp_r.ok);
 
-    // Atomic persistence failure leaves zero .tmp files
+    for raw_existing in [
+        &br#"{"version":99,"entries":[{"sentinel":"do-not-clobber"}]}"#[..],
+        &b"{malformed-json-do-not-clobber"[..],
+    ] {
+        let dir = TempWorldDirGuard::new("preserve_existing_index");
+        let path = dir.path().join(TX_RECEIPT_INDEX_FILE);
+        std::fs::write(&path, raw_existing).expect("write existing index");
+        super::simulate_cold_restart_for_tests(dir.path());
+        let valid_req = actors.sign_v2(1_000_000, 1, 2_000_000, None);
+        let valid_hash = compute_transfer_submit_tx_hash(&valid_req).expect("hash");
+        super::record_transfer_accepted(valid_hash, 42, &valid_req, 1_800_000_000_000);
+        assert_eq!(std::fs::read(&path).expect("preserved"), raw_existing);
+    }
+
     let collision_dir = temp.path().join(TX_RECEIPT_INDEX_FILE);
     std::fs::create_dir_all(&collision_dir).expect("create colliding dir");
     let colliding = TxReceiptStore {
