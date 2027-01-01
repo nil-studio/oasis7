@@ -13,6 +13,36 @@ pub struct MainTokenTxFeeQuote {
     pub treasury_amount: u128,
 }
 
+// dark: #11202 — Fee-grant priority deduction breakdown before falling back to transferable liquid_balance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FeeGrantPriorityDeduction {
+    pub from_fee_grant: u128,
+    pub from_liquid: u128,
+    pub next_fee_grant_balance: u128,
+    pub next_liquid_balance: u128,
+}
+
+// dark: #11202 — Deduct protocol transaction fee from restricted_fee_grant_balance first, then liquid_balance.
+pub fn deduct_fee_from_grant_then_liquid(
+    fee_grant_balance: u128,
+    liquid_balance: u128,
+    required_fee: u128,
+) -> Result<FeeGrantPriorityDeduction, String> {
+    let from_fee_grant = fee_grant_balance.min(required_fee);
+    let from_liquid = required_fee.saturating_sub(from_fee_grant);
+    if liquid_balance < from_liquid {
+        return Err(format!(
+            "insufficient fee balance (restricted_fee_grant_balance + liquid_balance): required_fee={required_fee} restricted_fee_grant_balance={fee_grant_balance} liquid_balance={liquid_balance}"
+        ));
+    }
+    Ok(FeeGrantPriorityDeduction {
+        from_fee_grant,
+        from_liquid,
+        next_fee_grant_balance: fee_grant_balance.saturating_sub(from_fee_grant),
+        next_liquid_balance: liquid_balance.saturating_sub(from_liquid),
+    })
+}
+
 pub fn compute_main_token_base_fee_burn_amount(
     base_fee: u128,
     gas_base_fee_burn_bps: u32,
@@ -147,6 +177,34 @@ mod tests {
             large_quote.burn_amount + large_quote.treasury_amount,
             large_quote.required_fee
         );
+    }
+
+    #[test]
+    fn deduct_fee_from_grant_then_liquid_prioritizes_fee_grant_before_liquid() {
+        let grant_only = deduct_fee_from_grant_then_liquid(100_000_000, 0, 1_000_000).unwrap();
+        assert_eq!(
+            grant_only,
+            FeeGrantPriorityDeduction {
+                from_fee_grant: 1_000_000,
+                from_liquid: 0,
+                next_fee_grant_balance: 99_000_000,
+                next_liquid_balance: 0,
+            }
+        );
+
+        let hybrid = deduct_fee_from_grant_then_liquid(400_000, 2_000_000, 1_000_000).unwrap();
+        assert_eq!(
+            hybrid,
+            FeeGrantPriorityDeduction {
+                from_fee_grant: 400_000,
+                from_liquid: 600_000,
+                next_fee_grant_balance: 0,
+                next_liquid_balance: 1_400_000,
+            }
+        );
+
+        let err = deduct_fee_from_grant_then_liquid(400_000, 599_999, 1_000_000).unwrap_err();
+        assert!(err.contains("insufficient fee balance"), "{err}");
     }
 
     #[test]

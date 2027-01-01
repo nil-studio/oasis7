@@ -82,6 +82,8 @@ pub mod session_delegation {
     };
 }
 #[cfg(not(target_arch = "wasm32"))]
+pub mod starter_sybil_attestation;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod task_terminal_v2;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod types {

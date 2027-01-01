@@ -29,6 +29,7 @@ fn config_projection_is_shared_and_preserves_original_domains() {
         },
         tx_base_fee: Some(13),
         min_account_existential_deposit: Some(14),
+        ..MainTokenConfig::default()
     };
     let update = MainTokenScheduledPolicyUpdate {
         proposal_id: u64::MAX,

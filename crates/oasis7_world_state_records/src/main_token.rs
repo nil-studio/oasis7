@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::main_token_account::*;
 pub use super::main_token_fee::*;
+pub use super::starter_sybil_attestation::*;
 
 const DEFAULT_MAIN_TOKEN_SYMBOL: &str = "OC";
 const DEFAULT_MAIN_TOKEN_DECIMALS: u8 = 9;
@@ -405,9 +406,17 @@ pub fn is_allowed_main_token_protocol_byte(byte: u8) -> bool {
 
 pub fn is_reserved_main_token_controller_nonce_key(account_id: &str) -> bool {
     let trimmed = account_id.trim();
-    trimmed
-        .get(..MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX))
+    [
+        MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX,
+        MAIN_TOKEN_SYBIL_ATTESTATION_NONCE_KEY_PREFIX,
+        MAIN_TOKEN_LIVEOPS_EPOCH_AUTO_GRANT_KEY_PREFIX,
+    ]
+    .into_iter()
+    .any(|reserved| {
+        trimmed
+            .get(..reserved.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(reserved))
+    })
 }
 
 pub fn main_token_controller_nonce_key(controller_account_id: &str) -> Result<String, String> {
@@ -594,7 +603,15 @@ mod tests {
         assert!(is_reserved_main_token_controller_nonce_key(
             "mtctrl:msig.ecosystem.v1"
         ));
+        assert!(is_reserved_main_token_controller_nonce_key(
+            "mtsyb:starter:oc:pk:1111"
+        ));
+        assert!(is_reserved_main_token_controller_nonce_key(
+            "mtliveops:epoch:lo:0"
+        ));
         assert!(main_token_controller_nonce_key("mtctrl:nested").is_err());
+        assert!(main_token_controller_nonce_key("mtsyb:nested").is_err());
+        assert!(main_token_controller_nonce_key("mtliveops:nested").is_err());
         assert!(validate_next_main_token_controller_nonce(None, 0, "msig.genesis.v1").is_err());
         assert_eq!(
             validate_next_main_token_controller_nonce(None, 1, "msig.genesis.v1"),

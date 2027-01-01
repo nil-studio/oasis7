@@ -161,6 +161,7 @@ fn serialize_transfer_request(request: &ChainTransferSubmitRequest) -> Vec<u8> {
     clippy::field_reassign_with_default,
     reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
 )]
+#[allow(clippy::needless_update)]
 fn seed_world_for_explorer_p1(temp_dir: &Path) {
     let mut state = WorldState::default();
     state.main_token_config = MainTokenConfig {
@@ -181,6 +182,7 @@ fn seed_world_for_explorer_p1(temp_dir: &Path) {
             liquid_balance: 1200,
             vested_balance: 300,
             restricted_starter_claim_balance: 125,
+            ..Default::default()
         },
     );
     state
@@ -197,6 +199,7 @@ fn seed_world_for_explorer_p1(temp_dir: &Path) {
             liquid_balance: 1200,
             vested_balance: 300,
             restricted_starter_claim_balance: 125,
+            ..Default::default()
         },
     );
     state
