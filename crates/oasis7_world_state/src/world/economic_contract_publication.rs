@@ -8,7 +8,9 @@ use super::super::{
     AgentCell, DomainEvent, EconomicContractFulfillmentKind, EconomicContractState,
     EconomicContractStatus, MaterialLedgerId, WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::serialize_sparse_map;
+use super::economy_data_publication::{
+    invalid_resource_balance as invalid, serialize_sparse_map, serialize_world_materials,
+};
 
 #[path = "economic_contract_exchange.rs"]
 pub mod exchange;
@@ -412,9 +414,7 @@ impl PreparedEconomicContractEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.materials)
     }
     pub fn serialize_contracts<S: SerializeStruct>(
         &self,
@@ -494,11 +494,6 @@ impl serde::Serialize for ResourceProjection<'_> {
     }
 }
 
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
-    }
-}
 fn contract<'a>(state: &'a WorldState, id: &str) -> Result<&'a EconomicContractState, WorldError> {
     state
         .economic_contracts

@@ -8,7 +8,7 @@ use super::super::{
     GovernanceProposalStatus, GovernanceVoteBallotState, GovernanceVoteState, MetaProgressState,
     WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::serialize_sparse_map;
+use super::economy_data_publication::{invalid_resource_balance as invalid, serialize_sparse_map};
 use super::governance_vote_transition::{
     HotVoteReplay, VoteReplayError, VoteReplayInput, plan_vote_replay,
 };
@@ -507,11 +507,6 @@ fn touch(state: &WorldState, updates: &mut BTreeMap<String, AgentCell>, id: &str
     } else if let Some(mut cell) = state.agents.get(id).cloned() {
         cell.last_active = now;
         updates.insert(id.into(), cell);
-    }
-}
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
     }
 }
 

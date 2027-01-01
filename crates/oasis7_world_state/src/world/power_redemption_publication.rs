@@ -9,7 +9,9 @@ use super::super::{
     DomainEvent, MaterialLedgerId, NodeAssetBalance, ProtocolPowerReserve, WorldError, WorldState,
     WorldTime,
 };
-use super::economy_data_publication::serialize_sparse_map;
+use super::economy_data_publication::{
+    invalid_resource_balance as invalid, serialize_sparse_map, serialize_world_materials,
+};
 
 #[derive(Debug)]
 pub struct PreparedPowerRedemptionEvent {
@@ -206,9 +208,7 @@ impl PreparedPowerRedemptionEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.world_materials)?;
-        let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+        serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_node_balances<S: SerializeStruct>(
         &self,
@@ -255,12 +255,6 @@ impl PreparedPowerRedemptionEvent {
             &state.node_redeem_nonces,
             &updates,
         )
-    }
-}
-
-fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
     }
 }
 
