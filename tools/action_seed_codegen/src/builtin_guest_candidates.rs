@@ -345,6 +345,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
+        "industrial.order_recovery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs",
+    ),
+    (
+        "industrial.order_visibility",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules.rs",
+    ),
+    (
+        "logistics.legacy_supply_recovery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
