@@ -29,7 +29,11 @@ const FRONTIER: &str = "gameplay.frontier_window";
 const CARDS: &str = "agent.veteran_doctrine";
 const CORRIDOR: &str = "logistics.corridor_settlement";
 
-pub(super) const IDS: [&str; 21] = [
+const ACTIVATE: &str = "logistics.corridor_activation";
+const RESEARCH: &str = "industrial.duo_research";
+const STORM: &str = "gameplay.storm_mutual_aid";
+
+pub(super) const IDS: [&str; 24] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -51,6 +55,9 @@ pub(super) const IDS: [&str; 21] = [
     FRONTIER,
     CARDS,
     CORRIDOR,
+    ACTIVATE,
+    RESEARCH,
+    STORM,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -90,7 +97,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     frontier_expiry(&mut invoke);
     card_limits(&mut invoke);
     corridor_holds(&mut invoke);
-    assert_eq!(calls, 82);
+    research_budget(&mut invoke);
+    storm_rounding(&mut invoke);
+    assert_eq!(calls, 93);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -521,6 +530,31 @@ fn card_limits(call: &mut impl FnMut(&str, Value) -> Value) {
 }
 
 fn corridor_holds(call: &mut impl FnMut(&str, Value) -> Value) {
+    let envelope = call(ACTIVATE, json!({"kind":"envelope","json_bytes":4096}));
+    assert_eq!(envelope["kind"], "read_schedule");
+    let plan = call(
+        ACTIVATE,
+        json!({
+            "kind":"schedule","count":2,"grace":2,"now":2,
+            "rows":[
+                {"index":0,"opens":3,"due":6,"quantity":6,"price":5,"collateral":2},
+                {"index":1,"opens":8,"due":11,"quantity":6,"price":5,"collateral":2},
+                null,null
+            ]
+        }),
+    );
+    assert_eq!(plan["kind"], "activate");
+    let funding = call(
+        ACTIVATE,
+        json!({
+            "kind":"funding","price":plan["price"],"collateral":plan["collateral"],
+            "operational":3,"closure":2,"receiver_data":65,"provider_data":24
+        }),
+    );
+    assert_eq!(funding["kind"], "escrow");
+    assert_eq!(funding["receiver_debit"], 65);
+    assert_eq!(funding["provider_debit"], 24);
+    let first = &plan["holds"][0];
     let window = |operation, tick| {
         json!({
             "kind":"window","operation":operation,"tick":tick,"grace":2,
@@ -542,7 +576,7 @@ fn corridor_holds(call: &mut impl FnMut(&str, Value) -> Value) {
         CORRIDOR,
         json!({
             "kind":"payment","units":price["units"],"unit_price":5,"unit_collateral":2,
-            "tick":7,"held":{"price":30,"collateral":12,"delivered":0,"last":null}
+            "tick":7,"held":{"price":first[0],"collateral":first[1],"delivered":0,"last":null}
         }),
     );
     assert_eq!(delivery["kind"], "deliver");
@@ -563,4 +597,58 @@ fn corridor_holds(call: &mut impl FnMut(&str, Value) -> Value) {
     assert_eq!(delivery["released"], 10);
     assert_eq!(tail["compensated"], 2);
     assert_eq!(tail["released"], 0);
+}
+
+fn research_budget(call: &mut impl FnMut(&str, Value) -> Value) {
+    let activation = call(RESEARCH, json!({"kind":"payer","balance":[58710,456]}));
+    assert_eq!(activation["kind"], "activated");
+    let step = call(
+        RESEARCH,
+        json!({"kind":"spend","op":"begin","operational":activation["operational"]}),
+    );
+    assert_eq!(step["kind"], "apply");
+    assert_eq!(step["update"], "in_progress");
+    assert_eq!(step["operational"]["transitions"], 23);
+    assert_eq!(step["operational"]["balance"], json!([23690, 184]));
+    assert_eq!(activation["closure"]["balance"], json!([32960, 256]));
+}
+
+fn storm_rounding(call: &mut impl FnMut(&str, Value) -> Value) {
+    let plan = call(STORM, json!({"kind":"allocate","pot":"100","total":"180"}));
+    assert_eq!(plan["kind"], "prorate");
+    let mut distributed = json!("0");
+    let mut ranks = Vec::new();
+    // Keep the native scan order. Merge private ranks before assigning dust.
+    for ordinal in 0..3 {
+        let share = call(
+            STORM,
+            json!({
+                "kind":"share","pot":"100","total":"180","amount":"60",
+                "ordinal":ordinal,"distributed":distributed
+            }),
+        );
+        assert_eq!(share["kind"], "floor");
+        assert_eq!(share["amount"], "33");
+        distributed = share["distributed"].clone();
+        ranks.push((
+            share["rank"][0].as_str().unwrap().to_owned(),
+            share["rank"][1].as_u64().unwrap(),
+            share["amount"].as_str().unwrap().to_owned(),
+        ));
+    }
+    ranks.reverse();
+    ranks.sort_unstable();
+    assert_eq!(ranks[0].1, 0);
+    let dust = call(
+        STORM,
+        json!({"kind":"dust","pot":"100","distributed":distributed,"host32":false}),
+    );
+    assert_eq!(dust["kind"], "increment_first");
+    let bonus = call(
+        STORM,
+        json!({"kind":"bonus","left":dust["count"],"prior":ranks[0].2}),
+    );
+    assert_eq!(bonus["kind"], "update");
+    assert_eq!(bonus["amount"], "34");
+    assert_eq!(bonus["left"], 0);
 }
