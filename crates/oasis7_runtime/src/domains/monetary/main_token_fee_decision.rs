@@ -77,9 +77,7 @@ pub(crate) struct FeeEvent {
 }
 
 fn parse(s: &str) -> Option<u128> {
-    if s.len() > 39
-        || (s.len() > 1 && s.starts_with('0'))
-        || !s.bytes().all(|b| b.is_ascii_digit())
+    if s.len() > 39 || (s.len() > 1 && s.starts_with('0')) || !s.bytes().all(|b| b.is_ascii_digit())
     {
         return None;
     }
