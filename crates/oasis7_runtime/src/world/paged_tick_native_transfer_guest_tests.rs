@@ -50,7 +50,8 @@ fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
             )
             .unwrap();
             let control =
-                IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAX).unwrap();
+                IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAX)
+                    .unwrap();
             let stopped = AtomicBool::new(false);
             let mut worker = raw_worker(&installed.file, &stopped);
             worker.limits.max_request_bytes = MAX as u64;
@@ -74,7 +75,10 @@ fn sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result() {
             assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
         }
         assert_eq!(owner.roots(), &before);
-        assert_eq!(owner.state().world.current_state_root_hash().unwrap(), retained);
+        assert_eq!(
+            owner.state().world.current_state_root_hash().unwrap(),
+            retained
+        );
     }
     assert_eq!(memory.used(), baseline);
     drop(installed);
