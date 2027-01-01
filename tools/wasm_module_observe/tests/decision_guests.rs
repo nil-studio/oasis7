@@ -596,6 +596,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/remedy_package_rings.rs"]
     mod remedy_package_rings;
     register(remedy_package_rings::cases());
+    #[path = "decision_guests/handoff_weight_wake.rs"]
+    mod handoff_weight_wake;
+    register(handoff_weight_wake::cases());
     #[path = "decision_guests/offer_assembler_loss.rs"]
     mod offer_assembler_loss;
     register(offer_assembler_loss::cases());
