@@ -256,6 +256,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
             }
         }]
     ]));
+    #[path = "decision_guests/submission_request_maintenance.rs"]
+    mod submission_request_maintenance;
+    register(submission_request_maintenance::cases());
     #[path = "decision_guests/estate_depot_settlement.rs"]
     mod estate_depot_settlement;
     register(estate_depot_settlement::cases());
