@@ -597,6 +597,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/logistics_helpers.rs",
     ),
     (
+        "industrial.substitution_candidate",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution/evaluation.rs",
+    ),
+    (
+        "industrial.substitution_confirmation",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution.rs",
+    ),
+    (
+        "industrial.substitution_execution",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/recipe_substitution/execution.rs",
+    ),
+    (
         "industrial.recipe_compatibility",
         "0.1.0",
         "industrial_work",
