@@ -348,13 +348,8 @@ fn parent_cache_storage_tamper_case() {
         .find(|shard| shard.contains("-height-"))
         .expect("committed height 3 must publish a formal-prefix pin shard")
         .clone();
-    let bogus_ref = "0".repeat(64);
     store
-        .replace_pin_scope_shard(
-            scope,
-            &target_shard,
-            &std::collections::BTreeSet::from([bogus_ref]),
-        )
+        .replace_pin_scope_shard(scope, &target_shard, &std::collections::BTreeSet::new())
         .unwrap();
 
     assert!(
