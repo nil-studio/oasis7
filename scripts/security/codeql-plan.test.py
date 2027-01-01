@@ -598,6 +598,7 @@ class PlannerTests(unittest.TestCase):
                      'vendor/snow-0.10.0/tests/vectors/cacophony.txt',
                      'vendor/snow-0.10.0/tests/vectors/snow.txt',
                      'vendor/snow-0.10.0/tests/vectors/snow-extended.txt',
+                     'vendor/eventsource-stream-0.2.3/Cargo.toml.orig',
                      'vendor/if-watch-3.2.2/Cargo.toml.orig',
                      'vendor/libp2p-quic-0.15.0/.gitignore',
                      'vendor/libp2p-quic-0.15.0/LICENSE'):
@@ -675,6 +676,8 @@ class PlannerTests(unittest.TestCase):
                      'vendor/rustls-0.23.46/upstream-source-sha256.json',
                      'vendor/h2-0.4.15/local-patch-sha256.json',
                      'vendor/h2-0.4.15/upstream-source-sha256.json',
+                     'vendor/eventsource-stream-0.2.3/local-patch-sha256.json',
+                     'vendor/eventsource-stream-0.2.3/upstream-source-sha256.json',
                      'vendor/if-watch-3.2.2/upstream-source-sha256.json',
                      'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
                      'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json'):
@@ -1417,7 +1420,7 @@ class PlannerTests(unittest.TestCase):
 
     def test_rust_budget_is_only_default_maintenance(self):
         for event, profile, expected in [('pull_request', 'default', 45),
-                ('schedule', 'default', 90), ('workflow_dispatch', 'default', 90),
+                ('schedule', 'default', 120), ('workflow_dispatch', 'default', 120),
                 ('schedule', 'extended', 45)]:
             with self.subTest(event=event, profile=profile):
                 result = self.run_plan(event=event, profile=profile, full=True)

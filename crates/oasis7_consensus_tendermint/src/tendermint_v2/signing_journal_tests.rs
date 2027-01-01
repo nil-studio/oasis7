@@ -113,21 +113,20 @@ impl Fixture {
         }
     }
 
-    fn certificate(&self) -> BftCommitCertificateV2 {
+    fn sign_proposal_for_block(&self, block: BftBlockV2, round: u64) -> BftProposalV2 {
         let proposer_id = self
             .schedule
-            .expected_proposer_for_round(0)
-            .expect("round zero proposer");
+            .expected_proposer_for_round(round)
+            .expect("deterministic round proposer");
         let proposer_key = self
             .keys
             .iter()
             .find(|(id, _)| id == &proposer_id)
             .expect("proposer key");
-        let block = self.block();
         let header = BftProposalHeaderV2::sign(
             block.scope.clone(),
             block.height,
-            0,
+            round,
             self.set.set_hash().to_string(),
             self.schedule.policy_hash().to_string(),
             proposer_id,
@@ -135,12 +134,16 @@ impl Fixture {
             None,
             &proposer_key.1,
         )
-        .expect("signed header");
-        let proposal = BftProposalV2 {
+        .expect("signed proposal header");
+        BftProposalV2 {
             header,
             block,
             valid_round_evidence: None,
-        };
+        }
+    }
+
+    fn certificate(&self) -> BftCommitCertificateV2 {
+        let proposal = self.sign_proposal_for_block(self.block(), 0);
         let value = BftVoteValueV2::Block {
             block_id: proposal.header.block_id.clone(),
         };
@@ -173,32 +176,28 @@ impl Fixture {
         let mut block = self.block();
         block.actions_cbor = vec![0x80, marker];
         block.action_root = format!("{marker:02x}").repeat(32);
-        let proposer_id = self
-            .schedule
-            .expected_proposer_for_round(round)
-            .expect("deterministic round proposer");
-        let proposer_key = self
-            .keys
-            .iter()
-            .find(|(id, _)| id == &proposer_id)
-            .expect("proposer key");
-        let header = BftProposalHeaderV2::sign(
-            block.scope.clone(),
-            block.height,
-            round,
-            self.set.set_hash().to_string(),
-            self.schedule.policy_hash().to_string(),
-            proposer_id,
-            block.block_id().expect("block id"),
-            None,
-            &proposer_key.1,
-        )
-        .expect("signed proposal header");
-        BftProposalV2 {
-            header,
-            block,
-            valid_round_evidence: None,
-        }
+        self.sign_proposal_for_block(block, round)
+    }
+
+    fn verify_transition(
+        &self,
+        old: &BftSigningJournalV2,
+        next: &BftSigningJournalV2,
+    ) -> BftHeightProposerScheduleV2 {
+        verify_bft_signing_journal_transition_v2(old, next, &self.set, &self.schedule, TIMEOUTS)
+            .expect("valid V2 signing journal transition")
+    }
+
+    fn replay(&self, journal: &BftSigningJournalV2) -> BftConsensusMachineV2 {
+        replay_bft_signing_journal_v2(journal, &self.set, &self.schedule, TIMEOUTS)
+            .expect("valid V2 signing journal replay")
+    }
+
+    fn assert_replay_err(&self, journal: &BftSigningJournalV2, context: &str) {
+        assert_signing_journal_v2_err(
+            &replay_bft_signing_journal_v2(journal, &self.set, &self.schedule, TIMEOUTS),
+            context,
+        );
     }
 }
 
@@ -216,14 +215,7 @@ fn journal_retains_only_authenticated_proposal_equivocation_evidence() {
         local: false,
         now_ms: 101,
     });
-    verify_bft_signing_journal_transition_v2(
-        &started,
-        &accepted,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("the first signed proposal is a legal remote event");
+    fixture.verify_transition(&started, &accepted);
 
     let mut equivocation = accepted.clone();
     equivocation
@@ -233,17 +225,8 @@ fn journal_retains_only_authenticated_proposal_equivocation_evidence() {
             second: Box::new(conflicting.header.clone()),
             now_ms: 102,
         });
-    verify_bft_signing_journal_transition_v2(
-        &accepted,
-        &equivocation,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("the authenticated pair appends as evidence without accepting a second proposal");
-    let restored =
-        replay_bft_signing_journal_v2(&equivocation, &fixture.set, &fixture.schedule, TIMEOUTS)
-            .expect("durable equivocation evidence replays");
+    fixture.verify_transition(&accepted, &equivocation);
+    let restored = fixture.replay(&equivocation);
     assert_eq!(restored.proposal_equivocation_evidence().count(), 1);
     assert_eq!(
         restored.proposal_for_round(0).unwrap().header,
@@ -257,10 +240,7 @@ fn journal_retains_only_authenticated_proposal_equivocation_evidence() {
     {
         second.signature_hex = "00".into();
     }
-    assert_signing_journal_v2_err(
-        &replay_bft_signing_journal_v2(&bad_signature, &fixture.set, &fixture.schedule, TIMEOUTS),
-        "a durable evidence event cannot smuggle an unsigned header",
-    );
+    fixture.assert_replay_err(&bad_signature, "unsigned header");
 
     let mut unanchored = started.clone();
     unanchored
@@ -270,10 +250,7 @@ fn journal_retains_only_authenticated_proposal_equivocation_evidence() {
             second: Box::new(conflicting.header.clone()),
             now_ms: 101,
         });
-    assert_signing_journal_v2_err(
-        &replay_bft_signing_journal_v2(&unanchored, &fixture.set, &fixture.schedule, TIMEOUTS),
-        "replay_bft_signing_journal_v2(&unanchored, &fixture.set, &fixture.schedu",
-    );
+    fixture.assert_replay_err(&unanchored, "unanchored evidence");
 }
 
 #[test]
@@ -333,9 +310,7 @@ fn pruned_proposal_body_keeps_a_bounded_header_anchor_for_late_equivocation_repl
             now_ms += 1;
         }
     }
-    let mut machine =
-        replay_bft_signing_journal_v2(&journal, &fixture.set, &fixture.schedule, TIMEOUTS)
-            .expect("replay accepted proposal and bounded future-round quorum history");
+    let mut machine = fixture.replay(&journal);
     assert_eq!(machine.round(), 65);
     assert!(
         machine.proposal_for_round(0).is_none(),
@@ -362,17 +337,8 @@ fn pruned_proposal_body_keeps_a_bounded_header_anchor_for_late_equivocation_repl
             second: Box::new(conflicting.header.clone()),
             now_ms: conflict_time,
         });
-    verify_bft_signing_journal_transition_v2(
-        &journal,
-        &durable,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("retain late conflict as one bounded evidence-only event");
-    let reopened =
-        replay_bft_signing_journal_v2(&durable, &fixture.set, &fixture.schedule, TIMEOUTS)
-            .expect("replay the accepted header anchor and late evidence");
+    fixture.verify_transition(&journal, &durable);
+    let reopened = fixture.replay(&durable);
     assert!(reopened.proposal_for_round(0).is_none());
     assert_eq!(
         reopened.proposal_equivocation_evidence().next(),
@@ -403,9 +369,7 @@ fn journal_equivocation_evidence_preserves_pending_vote_across_reopen() {
         local: false,
         now_ms: 101,
     });
-    let machine =
-        replay_bft_signing_journal_v2(&accepted, &fixture.set, &fixture.schedule, TIMEOUTS)
-            .expect("the first proposal creates the deterministic prevote intent");
+    let machine = fixture.replay(&accepted);
     let pending_vote = machine
         .vote_intent(
             local_id.clone(),
@@ -417,25 +381,11 @@ fn journal_equivocation_evidence_preserves_pending_vote_across_reopen() {
         )
         .expect("derive local prevote intent")
         .expect("local active validator can vote");
-    verify_bft_signing_journal_transition_v2(
-        &started,
-        &accepted,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("persist the first signed proposal");
+    fixture.verify_transition(&started, &accepted);
 
     let mut reserved = accepted.clone();
     reserved.pending_vote_intent = Some(pending_vote.clone());
-    verify_bft_signing_journal_transition_v2(
-        &accepted,
-        &reserved,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("reserve the exact prevote intent emitted by replay");
+    fixture.verify_transition(&accepted, &reserved);
 
     let mut with_evidence = reserved.clone();
     with_evidence
@@ -445,22 +395,13 @@ fn journal_equivocation_evidence_preserves_pending_vote_across_reopen() {
             second: Box::new(conflicting.header.clone()),
             now_ms: 102,
         });
-    verify_bft_signing_journal_transition_v2(
-        &reserved,
-        &with_evidence,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("authenticated evidence may append without consuming a pending vote intent");
+    fixture.verify_transition(&reserved, &with_evidence);
 
     let bytes = oasis7_cas::to_canonical_cbor(&with_evidence)
         .expect("encode durable journal after evidence append");
     let reopened: BftSigningJournalV2 =
         serde_cbor::from_slice(&bytes).expect("reopen canonical protected journal bytes");
-    let restored =
-        replay_bft_signing_journal_v2(&reopened, &fixture.set, &fixture.schedule, TIMEOUTS)
-            .expect("reopened journal preserves protocol state and evidence");
+    let restored = fixture.replay(&reopened);
     assert_eq!(reopened.pending_vote_intent(), Some(&pending_vote));
     assert_eq!(restored.proposal_equivocation_evidence().count(), 1);
     assert_eq!(restored.proposal_for_round(0).unwrap().header, first.header);
@@ -494,14 +435,7 @@ fn v2_journal_replays_exact_timer_and_reserved_local_proposal() {
 
     let mut started = empty.clone();
     started.height_started_at_ms = Some(100);
-    verify_bft_signing_journal_transition_v2(
-        &empty,
-        &started,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("first timer is an allowed transition");
+    fixture.verify_transition(&empty, &started);
     let machine =
         BftConsensusMachineV2::new(fixture.schedule.clone(), proposer_id.clone(), 100, TIMEOUTS)
             .unwrap();
@@ -510,14 +444,7 @@ fn v2_journal_replays_exact_timer_and_reserved_local_proposal() {
         .unwrap();
     let mut reserved = started.clone();
     reserved.pending_proposal_intent = Some(intent.clone());
-    verify_bft_signing_journal_transition_v2(
-        &started,
-        &reserved,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("deterministic proposal intent is reservable");
+    fixture.verify_transition(&started, &reserved);
 
     let signed = machine
         .sign_proposal_intent(&intent, &proposer_key.1)
@@ -533,17 +460,13 @@ fn v2_journal_replays_exact_timer_and_reserved_local_proposal() {
     .unwrap();
     assert!(complete.pending_proposal_intent().is_none());
     assert_eq!(complete.events().len(), 1);
-    replay_bft_signing_journal_v2(&complete, &fixture.set, &fixture.schedule, TIMEOUTS)
-        .expect("completed local proposal replays");
+    fixture.replay(&complete);
 
     let mut tampered = complete.clone();
     if let BftSigningJournalEventV2::Proposal { proposal, .. } = &mut tampered.events[0] {
         proposal.header.signature_hex = "00".into();
     }
-    assert_signing_journal_v2_err(
-        &replay_bft_signing_journal_v2(&tampered, &fixture.set, &fixture.schedule, TIMEOUTS),
-        "replay_bft_signing_journal_v2(&tampered, &fixture.set, &fixture.schedule",
-    );
+    fixture.assert_replay_err(&tampered, "tampered proposal signature");
 }
 
 #[test]
@@ -572,10 +495,7 @@ fn v2_journal_accepts_inactive_local_identity_for_read_only_replay() {
 
     let mut old_schema = journal;
     old_schema.schema_version = 1;
-    assert_signing_journal_v2_err(
-        &replay_bft_signing_journal_v2(&old_schema, &fixture.set, &fixture.schedule, TIMEOUTS),
-        "replay_bft_signing_journal_v2(&old_schema, &fixture.set, &fixture.schedu",
-    );
+    fixture.assert_replay_err(&old_schema, "old schema version");
 }
 
 #[test]
@@ -586,26 +506,12 @@ fn v2_journal_advances_only_after_exact_verified_qc() {
     let empty = fixture.journal(local_id, local_key);
     let mut started = empty.clone();
     started.height_started_at_ms = Some(100);
-    verify_bft_signing_journal_transition_v2(
-        &empty,
-        &started,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .unwrap();
+    fixture.verify_transition(&empty, &started);
 
     let certificate = fixture.certificate();
     let mut pending = started.clone();
     pending.pending_commit = Some(certificate.clone());
-    verify_bft_signing_journal_transition_v2(
-        &started,
-        &pending,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("only a complete, valid QC may be reserved");
+    fixture.verify_transition(&started, &pending);
     let token = verify_commit_certificate_token_v2(&fixture.schedule, &certificate).unwrap();
     let next = BftSigningJournalV2::for_schedule(
         token.next_height_schedule(),
@@ -613,14 +519,7 @@ fn v2_journal_advances_only_after_exact_verified_qc() {
         hex::encode(local_key.verifying_key().to_bytes()),
     )
     .unwrap();
-    let successor = verify_bft_signing_journal_transition_v2(
-        &pending,
-        &next,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("exact QC advances schedule and journal by one height");
+    let successor = fixture.verify_transition(&pending, &next);
     assert_eq!(successor.height(), 2);
     assert_eq!(successor.parent_commit_ref(), token.block_id());
     replay_bft_signing_journal_v2(&next, &fixture.set, &successor, TIMEOUTS)
@@ -648,26 +547,12 @@ fn reserved_qc_derives_successor_without_requiring_old_identity_in_new_set() {
     let empty = fixture.journal(local_id, local_key);
     let mut started = empty.clone();
     started.height_started_at_ms = Some(100);
-    verify_bft_signing_journal_transition_v2(
-        &empty,
-        &started,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("height start is journaled before a commit reservation");
+    fixture.verify_transition(&empty, &started);
 
     let certificate = fixture.certificate();
     let mut pending = started.clone();
     pending.pending_commit = Some(certificate.clone());
-    verify_bft_signing_journal_transition_v2(
-        &started,
-        &pending,
-        &fixture.set,
-        &fixture.schedule,
-        TIMEOUTS,
-    )
-    .expect("the certificate is durably reserved by this exact journal");
+    fixture.verify_transition(&started, &pending);
 
     let successor = verify_reserved_bft_commit_transition_v2(
         &pending,

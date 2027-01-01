@@ -2,12 +2,7 @@ use super::*;
 
 #[test]
 fn mixed_value_quorums_arm_prevote_and_precommit_timeouts() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, _) = proposer(&set);
-    let mut machine =
-        BftConsensusMachineV1::new(set.clone(), local_id.clone(), 1, None, 100, TEST_TIMEOUTS)
-            .expect("machine");
+    let (keys, set, local_id, mut machine, _) = round_zero_setup(100);
 
     machine
         .on_timeout(110, local_id.as_str())
@@ -23,14 +18,7 @@ fn mixed_value_quorums_arm_prevote_and_precommit_timeouts() {
     ] {
         let actions = machine
             .receive_vote(
-                vote(
-                    &set,
-                    &keys[index],
-                    &format!("v{index}"),
-                    0,
-                    BftVotePhaseV1::Prevote,
-                    value,
-                ),
+                indexed_vote(&set, &keys, index, 0, BftVotePhaseV1::Prevote, value),
                 111 + index as i64,
             )
             .expect("mixed prevote");
@@ -64,14 +52,7 @@ fn mixed_value_quorums_arm_prevote_and_precommit_timeouts() {
     ] {
         let actions = machine
             .receive_vote(
-                vote(
-                    &set,
-                    &keys[index],
-                    &format!("v{index}"),
-                    0,
-                    BftVotePhaseV1::Precommit,
-                    value,
-                ),
+                indexed_vote(&set, &keys, index, 0, BftVotePhaseV1::Precommit, value),
                 124 + index as i64,
             )
             .expect("mixed precommit");
@@ -100,12 +81,7 @@ fn mixed_value_quorums_arm_prevote_and_precommit_timeouts() {
 
 #[test]
 fn equivocator_cannot_supply_two_units_of_any_value_quorum_power() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, _) = proposer(&set);
-    let mut machine =
-        BftConsensusMachineV1::new(set.clone(), local_id.clone(), 1, None, 100, TEST_TIMEOUTS)
-            .expect("machine");
+    let (keys, set, local_id, mut machine, _) = round_zero_setup(100);
     machine
         .on_timeout(110, local_id.as_str())
         .expect("propose timeout enters prevote");
@@ -115,10 +91,10 @@ fn equivocator_cannot_supply_two_units_of_any_value_quorum_power() {
 
     machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[0],
-                "v0",
+                &keys,
+                0,
                 0,
                 BftVotePhaseV1::Prevote,
                 BftVoteValueV1::Nil,
@@ -128,10 +104,10 @@ fn equivocator_cannot_supply_two_units_of_any_value_quorum_power() {
         .expect("equivocator first value");
     machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[0],
-                "v0",
+                &keys,
+                0,
                 0,
                 BftVotePhaseV1::Prevote,
                 block_value.clone(),
@@ -141,14 +117,7 @@ fn equivocator_cannot_supply_two_units_of_any_value_quorum_power() {
         .expect("equivocator conflicting value");
     machine
         .receive_vote(
-            vote(
-                &set,
-                &keys[1],
-                "v1",
-                0,
-                BftVotePhaseV1::Prevote,
-                block_value.clone(),
-            ),
+            indexed_vote(&set, &keys, 1, 0, BftVotePhaseV1::Prevote, block_value),
             113,
         )
         .expect("second unique validator");
@@ -161,10 +130,10 @@ fn equivocator_cannot_supply_two_units_of_any_value_quorum_power() {
 
     machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[2],
-                "v2",
+                &keys,
+                2,
                 0,
                 BftVotePhaseV1::Prevote,
                 BftVoteValueV1::Nil,
@@ -182,26 +151,17 @@ fn equivocator_cannot_supply_two_units_of_any_value_quorum_power() {
 
 #[test]
 fn prevote_timeout_arms_when_phase_enters_with_buffered_quorum() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine =
-        BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 100, TEST_TIMEOUTS)
-            .expect("machine");
+    let (keys, set, _, mut machine, proposal) = round_zero_setup(100);
     let unrelated = BftVoteValueV1::Block {
         block_id: "99".repeat(32),
     };
-    for (index, key) in keys
-        .iter()
-        .enumerate()
-        .take(set.quorum_voting_power() as usize)
-    {
+    for index in 0..(set.quorum_voting_power() as usize) {
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Prevote,
                     unrelated.clone(),
@@ -212,14 +172,6 @@ fn prevote_timeout_arms_when_phase_enters_with_buffered_quorum() {
     }
     assert_eq!(machine.step(), BftStepV1::Propose);
     assert_eq!(machine.step_deadline_ms(), Some(110));
-
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
     machine
         .receive_proposal(proposal, true, 105)
         .expect("enter prevote and replay buffered tally");

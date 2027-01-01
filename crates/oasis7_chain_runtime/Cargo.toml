@@ -38,6 +38,7 @@ oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
 oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
 oasis7_chain_live_services = { path = "../oasis7_chain_live_services" }
 oasis7_chain_execution_bridge = { path = "../oasis7_chain_execution_bridge", default-features = false }
+oasis7_chain_node_lifecycle = { path = "../oasis7_chain_node_lifecycle", default-features = false }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
 oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
@@ -75,15 +76,15 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [features]
 default = ["wasmtime", "node-libp2p"]
-node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_net", "oasis7_chain_execution_bridge/node-libp2p"]
+node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_net", "oasis7_chain_execution_bridge/node-libp2p", "oasis7_chain_node_lifecycle/node-libp2p"]
 # Preserve the historical umbrella's effective feature closure through its
 # native owners. Keep the normal/dev umbrella edges until the actual H1/H2
 # Chain consumers and their recovery tests have been cut over separately.
-wasmtime = ["oasis7_world_service/wasmtime", "oasis7_chain_execution_bridge/wasmtime"]
+wasmtime = ["oasis7_world_service/wasmtime", "oasis7_chain_execution_bridge/wasmtime", "oasis7_chain_node_lifecycle/wasmtime"]
 # Also turn on the native L4 Host's original required/full test tiers.
 # Unlike the old umbrella, these are explicit and must not be lost on cutover.
-test_tier_required = ["oasis7_simulator/test_tier_required", "oasis7_chain_execution_bridge/test_tier_required"]
-test_tier_full = ["test_tier_required", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full", "oasis7_chain_execution_bridge/test_tier_full"]
+test_tier_required = ["oasis7_simulator/test_tier_required", "oasis7_chain_execution_bridge/test_tier_required", "oasis7_chain_node_lifecycle/test_tier_required"]
+test_tier_full = ["test_tier_required", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full", "oasis7_chain_execution_bridge/test_tier_full", "oasis7_chain_node_lifecycle/test_tier_full"]
 ci_formal_required_features = [
     "dep:ci_formal_host_bitflags",
     "dep:ci_formal_host_indexmap",

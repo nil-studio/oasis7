@@ -94,7 +94,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual([row['unit'] for row in rows], expected)
                 self.assertEqual(outputs['profile'], 'extended' if schedule.startswith('43') else 'default')
                 for row in rows:
-                    expected_budget = (45 if schedule.startswith('43') else 90) if row['language'] == 'rust' else 12
+                    expected_budget = (45 if schedule.startswith('43') else 120) if row['language'] == 'rust' else 12
                     self.assertEqual(row['timeout_minutes'], expected_budget)
         outputs, _ = self.plan(kind='workflow_dispatch')
         self.assertEqual(len(json.loads(outputs['matrix'])['include']), 4)
@@ -134,7 +134,7 @@ class WorkflowTests(unittest.TestCase):
         import email.utils
         from io import BytesIO
         started = datetime.datetime(2026, 11, 9, tzinfo=datetime.timezone.utc)
-        for age, expected in [(0, 75), (1200, 59), (4738, 1), (4800, None), (-60, None)]:
+        for age, expected in [(0, 105), (1200, 89), (6538, 1), (6600, None), (-60, None)]:
             with self.subTest(age=age), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory)
                 job = dict(name='CodeQL / rust-repo / default', status='in_progress', id=42,
@@ -160,9 +160,9 @@ class WorkflowTests(unittest.TestCase):
                         self.assertEqual(receipt['source_sha'], SHA)
                         self.assertEqual(receipt['mode'], 'rust-default-production')
                         self.assertEqual(receipt['analysis_allocated_at'], 20000)
-                        self.assertEqual(receipt['fixed_job_deadline'], 20000 + 5400 - age - 2)
+                        self.assertEqual(receipt['fixed_job_deadline'], 20000 + 7200 - age - 2)
                         self.assertIn('600', (folder / 'summary').read_text())
-                        self.assertLessEqual(expected * 60 + 600, 5400 - age - 2)
+                        self.assertLessEqual(expected * 60 + 600, 7200 - age - 2)
                 self.assertIn('/runs/23/attempts/2/jobs', request.call_args.args[0].full_url)
         analyze = WORKFLOW.split('      - id: analyze\n', 1)[1].split('      - id: upload\n', 1)[0]
         self.assertIn('fromJSON(steps.rust_prepare.outputs.analysis_minutes)', analyze)

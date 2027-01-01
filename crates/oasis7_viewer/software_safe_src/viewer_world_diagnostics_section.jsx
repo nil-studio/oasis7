@@ -111,7 +111,7 @@ function formatRecentEventTitle(event, isZh) {
     return `${zhKind} · ${summary}`;
   }
   if (summary) return summary;
-  if (rawKind) return isZh ? `${EVENT_KIND_ZH[rawKind] || rawKind} (${rawKind})` : rawKind.replace(/_/g, " ");
+  if (rawKind) return isZh ? (EVENT_KIND_ZH[rawKind] || rawKind) : rawKind.replace(/_/g, " ");
   return isZh ? "运行时事件" : "unknown";
 }
 
@@ -126,6 +126,8 @@ const RUNTIME_STATUS_ZH = {
   disconnected: "未连接",
 };
 
+const DEFAULT_VISIBLE_RECENT_EVENTS = 8;
+
 function readableAgentLabel(state, agentId, isZh, emptyFallback = null) {
   if (!agentId) return emptyFallback ?? (isZh ? "未绑定" : "none");
   if (!isZh) return agentId;
@@ -136,6 +138,8 @@ function readableAgentLabel(state, agentId, isZh, emptyFallback = null) {
 export function WorldDiagnosticsSection(props) {
   const [confirmLogout, setConfirmLogout] = createSignal(false);
   const [logoutBusy, setLogoutBusy] = createSignal(false);
+  const [eventFilter, setEventFilter] = createSignal("");
+  const [showAllEvents, setShowAllEvents] = createSignal(false);
   const state = core.state;
   const locale = () => props.locale();
   const isZh = () => core.isLocaleZh(locale());
@@ -160,6 +164,32 @@ export function WorldDiagnosticsSection(props) {
   const feedbackStageLabel = (stage) => {
     const raw = stage || "idle";
     return isZh() ? FEEDBACK_STAGE_ZH[raw] || raw : raw;
+  };
+  const filteredRecentEvents = () => {
+    const query = eventFilter().trim().toLowerCase();
+    const events = Array.isArray(state.recentEvents) ? state.recentEvents : [];
+    if (!query) return events;
+    return events.filter((event) => {
+      const title = formatRecentEventTitle(event, isZh()).toLowerCase();
+      const idStr = String(event?.id ?? event?.event_id ?? "").toLowerCase();
+      const tickStr = String(event?.time ?? event?.tick ?? "").toLowerCase();
+      let payloadStr = "";
+      try {
+        payloadStr = JSON.stringify(event?.kind ?? "").toLowerCase();
+      } catch {
+        payloadStr = "";
+      }
+      return (
+        title.includes(query)
+        || idStr.includes(query)
+        || tickStr.includes(query)
+        || payloadStr.includes(query)
+      );
+    });
+  };
+  const visibleRecentEvents = () => {
+    const list = filteredRecentEvents();
+    return showAllEvents() ? list : list.slice(0, DEFAULT_VISIBLE_RECENT_EVENTS);
   };
 
   return (
@@ -262,7 +292,7 @@ export function WorldDiagnosticsSection(props) {
         <HostedLoginForm locale={locale()} />
       </Show>
       <Show when={state.auth.recoveryErrorCode || state.auth.recoveryErrorMessage}>
-        <div class="badge-row">
+        <div class="badge-row" role="alert" data-testid="diagnostics-recovery-error">
           <Badge class="badge badge--warn">
             {isZh() ? `恢复错误：${state.auth.recoveryErrorCode || "-"}` : `recoveryError=${state.auth.recoveryErrorCode || "-"}`}
           </Badge>
@@ -283,31 +313,44 @@ export function WorldDiagnosticsSection(props) {
           )}
         </EmptyState>
       </Show>
-      <Show when={state.hostedAdmission}>
-        {(admission) => (
-          <div class="badge-row">
-            <Badge>{isZh() ? `活跃席位 ${admission().active_player_sessions}/${admission().max_player_sessions}` : `activeSlots=${admission().active_player_sessions}/${admission().max_player_sessions}`}</Badge>
-            <Badge>
-              {isZh()
-                ? `有效席位 ${admission().effective_player_sessions == null ? "-" : `${admission().effective_player_sessions}/${admission().max_player_sessions}`}`
-                : `effectiveSlots=${admission().effective_player_sessions == null ? "-" : `${admission().effective_player_sessions}/${admission().max_player_sessions}`}`}
-            </Badge>
-            <Badge>{isZh() ? `已绑定运行时 ${admission().runtime_bound_player_sessions ?? "-"}` : `runtimeBound=${admission().runtime_bound_player_sessions ?? "-"}`}</Badge>
-            <Badge>{isZh() ? `仅运行时 ${admission().runtime_only_player_sessions ?? "-"}` : `runtimeOnly=${admission().runtime_only_player_sessions ?? "-"}`}</Badge>
-            <Badge>{isZh() ? `探测状态：${admission().runtime_probe_status || "-"}` : `runtimeProbe=${admission().runtime_probe_status || "-"}`}</Badge>
-            <Badge>{isZh() ? `剩余签发额度 ${admission().remaining_issue_budget}` : `issueBudget=${admission().remaining_issue_budget}`}</Badge>
-            <Badge>{isZh() ? `租约 TTL ${admission().slot_lease_ttl_ms}ms` : `leaseTTL=${admission().slot_lease_ttl_ms}`}</Badge>
-            <Badge>{isZh() ? `累计签发 ${admission().issued_players_total}` : `issued=${admission().issued_players_total}`}</Badge>
-            <Badge>{isZh() ? `累计释放 ${admission().released_players_total}` : `released=${admission().released_players_total}`}</Badge>
-          </div>
-        )}
-      </Show>
       <Show when={state.hostedAdmission?.runtime_probe_error}>
-        <div class="badge-row">
+        <div class="badge-row" role="alert" data-testid="diagnostics-admission-probe-error">
           <Badge class="badge badge--warn">
             {isZh() ? `探测异常：${state.hostedAdmission.runtime_probe_error}` : `runtimeProbeError=${state.hostedAdmission.runtime_probe_error}`}
           </Badge>
         </div>
+      </Show>
+      <Show when={state.hostedAdmission}>
+        {(admission) => (
+          <details
+            class="diagnostic diagnostics-telemetry-disclosure"
+            data-testid="diagnostics-admission-telemetry"
+            open={Boolean(admission()?.runtime_probe_error) ? true : undefined}
+          >
+            <summary>
+              <span>{tr(locale(), "托管席位准入遥测", "Hosted Slot Admission")}</span>
+              <Badge class="badge badge--diagnostic">
+                {isZh()
+                  ? `活跃席位 ${admission().active_player_sessions}/${admission().max_player_sessions}`
+                  : `activeSlots=${admission().active_player_sessions}/${admission().max_player_sessions}`}
+              </Badge>
+            </summary>
+            <div class="badge-row diagnostics-telemetry-disclosure__badges">
+              <Badge>
+                {isZh()
+                  ? `有效席位 ${admission().effective_player_sessions == null ? "-" : `${admission().effective_player_sessions}/${admission().max_player_sessions}`}`
+                  : `effectiveSlots=${admission().effective_player_sessions == null ? "-" : `${admission().effective_player_sessions}/${admission().max_player_sessions}`}`}
+              </Badge>
+              <Badge>{isZh() ? `已绑定运行时 ${admission().runtime_bound_player_sessions ?? "-"}` : `runtimeBound=${admission().runtime_bound_player_sessions ?? "-"}`}</Badge>
+              <Badge>{isZh() ? `仅运行时 ${admission().runtime_only_player_sessions ?? "-"}` : `runtimeOnly=${admission().runtime_only_player_sessions ?? "-"}`}</Badge>
+              <Badge>{isZh() ? `探测状态：${admission().runtime_probe_status || "-"}` : `runtimeProbe=${admission().runtime_probe_status || "-"}`}</Badge>
+              <Badge>{isZh() ? `剩余签发额度 ${admission().remaining_issue_budget}` : `issueBudget=${admission().remaining_issue_budget}`}</Badge>
+              <Badge>{isZh() ? `租约 TTL ${admission().slot_lease_ttl_ms}ms` : `leaseTTL=${admission().slot_lease_ttl_ms}`}</Badge>
+              <Badge>{isZh() ? `累计签发 ${admission().issued_players_total}` : `issued=${admission().issued_players_total}`}</Badge>
+              <Badge>{isZh() ? `累计释放 ${admission().released_players_total}` : `released=${admission().released_players_total}`}</Badge>
+            </div>
+          </details>
+        )}
       </Show>
       <div>
         <div class="diagnostics-recent-events__head">
@@ -316,23 +359,61 @@ export function WorldDiagnosticsSection(props) {
             {tr(locale(), `共 ${state.recentEvents.length} 条`, `${state.recentEvents.length} events`)}
           </Badge>
         </div>
+        <Show when={state.recentEvents.length > 3}>
+          <div class="field">
+            <input
+              type="search"
+              data-testid="diagnostics-events-filter"
+              aria-label={tr(locale(), "筛选最近事件", "Filter recent events")}
+              placeholder={tr(locale(), "按事件类型、编号或 Tick 筛选…", "Filter by event kind, id, or tick…")}
+              value={eventFilter()}
+              onInput={(event) => {
+                setEventFilter(event.currentTarget.value);
+                setShowAllEvents(false);
+              }}
+            />
+          </div>
+        </Show>
         <div class="event-list">
-          <Show when={state.recentEvents.length > 0} fallback={<EmptyState>{tr(locale(), "等待实时事件…", "Waiting for live events…")}</EmptyState>}>
-            <For each={state.recentEvents}>
-              {(event) => (
-                <EventCard
-                  class="event-card diagnostics-recent-event-card"
-                  title={formatRecentEventTitle(event, isZh())}
-                  badge={event.id != null ? `#${Number(event.id || 0)}` : (event.event_id ? String(event.event_id) : "#0")}
-                  meta={isZh() ? `世界 Tick ${Number(event.time ?? event.tick ?? 0)}` : `time=${Number(event.time ?? event.tick ?? 0)}`}
-                >
-                  <details class="diagnostic recent-event__payload-disclosure" data-testid="recent-event-payload-disclosure">
-                    <summary>{tr(locale(), "查看原始事件载荷", "View raw event payload")}</summary>
-                    <JsonBlock value={event.kind} />
-                  </details>
-                </EventCard>
-              )}
-            </For>
+          <Show
+            when={state.recentEvents.length > 0}
+            fallback={<EmptyState>{tr(locale(), "等待实时事件…", "Waiting for live events…")}</EmptyState>}
+          >
+            <Show
+              when={filteredRecentEvents().length > 0}
+              fallback={<EmptyState>{tr(locale(), "没有匹配的事件。", "No matching events.")}</EmptyState>}
+            >
+              <For each={visibleRecentEvents()}>
+                {(event) => (
+                  <EventCard
+                    class="event-card diagnostics-recent-event-card"
+                    title={formatRecentEventTitle(event, isZh())}
+                    badge={event.id != null ? `#${Number(event.id || 0)}` : (event.event_id ? String(event.event_id) : "#0")}
+                    meta={isZh() ? `世界 Tick ${Number(event.time ?? event.tick ?? 0)}` : `time=${Number(event.time ?? event.tick ?? 0)}`}
+                  >
+                    <details class="diagnostic recent-event__payload-disclosure" data-testid="recent-event-payload-disclosure">
+                      <summary>{tr(locale(), "查看原始事件载荷", "View raw event payload")}</summary>
+                      <JsonBlock value={event.kind} />
+                    </details>
+                  </EventCard>
+                )}
+              </For>
+              <Show when={filteredRecentEvents().length > DEFAULT_VISIBLE_RECENT_EVENTS}>
+                <div class="toolbar">
+                  <button
+                    type="button"
+                    class="secondary"
+                    data-testid="diagnostics-events-toggle-all"
+                    aria-expanded={showAllEvents() ? "true" : "false"}
+                    onClick={() => setShowAllEvents((v) => !v)}
+                  >
+                    {showAllEvents()
+                      ? tr(locale(), `收起至前 ${DEFAULT_VISIBLE_RECENT_EVENTS} 条`, `Show latest ${DEFAULT_VISIBLE_RECENT_EVENTS}`)
+                      : tr(locale(), `展开全部 (${filteredRecentEvents().length})`, `Show all (${filteredRecentEvents().length})`)}
+                  </button>
+                </div>
+              </Show>
+            </Show>
           </Show>
         </div>
       </div>

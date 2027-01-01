@@ -50,15 +50,7 @@ fn validator_set(keys: &[SigningKey]) -> BftValidatorSetV1 {
 }
 
 fn proposer(set: &BftValidatorSetV1) -> (String, SigningKey) {
-    let mut priority = BftProposerPriorityV1::new(set).expect("priority");
-    let selected = priority.next_proposer(set).expect("proposer");
-    let index = selected
-        .validator_id
-        .strip_prefix('v')
-        .expect("test validator id")
-        .parse::<usize>()
-        .expect("test validator index");
-    (selected.validator_id, keys()[index].clone())
+    proposer_at(set, 0)
 }
 
 fn proposer_at(set: &BftValidatorSetV1, round: u64) -> (String, SigningKey) {
@@ -141,6 +133,54 @@ fn vote(
     .expect("signed vote")
 }
 
+fn indexed_vote(
+    set: &BftValidatorSetV1,
+    keys: &[SigningKey],
+    index: usize,
+    round: u64,
+    phase: BftVotePhaseV1,
+    value: BftVoteValueV1,
+) -> BftVoteV1 {
+    vote(set, &keys[index], &format!("v{index}"), round, phase, value)
+}
+
+fn find_vote_intent(
+    actions: Vec<BftConsensusActionV1>,
+    phase: BftVotePhaseV1,
+) -> Option<BftVoteIntentV1> {
+    actions.into_iter().find_map(|action| match action {
+        BftConsensusActionV1::SignVote(intent) if intent.phase == phase => Some(intent),
+        _ => None,
+    })
+}
+
+fn round_zero_setup(
+    now_ms: i64,
+) -> (
+    Vec<SigningKey>,
+    BftValidatorSetV1,
+    String,
+    BftConsensusMachineV1,
+    BftProposalV1,
+) {
+    let keys = keys();
+    let set = validator_set(&keys);
+    let (local_id, local_key) = proposer(&set);
+    let machine = BftConsensusMachineV1::new(
+        set.clone(),
+        local_id.clone(),
+        1,
+        None,
+        now_ms,
+        TEST_TIMEOUTS,
+    )
+    .expect("machine");
+    let proposal = machine
+        .make_proposal(block(scope()), &local_id, &local_key)
+        .expect("proposal");
+    (keys, set, local_id, machine, proposal)
+}
+
 fn decide_round_zero(
     machine: &mut BftConsensusMachineV1,
     set: &BftValidatorSetV1,
@@ -155,15 +195,8 @@ fn decide_round_zero(
     let actions = machine
         .receive_proposal(proposal.clone(), true, 1)
         .expect("valid proposal");
-    let prevote_intent = actions
-        .into_iter()
-        .find_map(|action| match action {
-            BftConsensusActionV1::SignVote(intent) if intent.phase == BftVotePhaseV1::Prevote => {
-                Some(intent)
-            }
-            _ => None,
-        })
-        .expect("local prevote intent");
+    let prevote_intent =
+        find_vote_intent(actions, BftVotePhaseV1::Prevote).expect("local prevote intent");
     machine
         .record_local_vote(
             prevote_intent
@@ -176,33 +209,18 @@ fn decide_round_zero(
         block_id: proposal.header.block_id.clone(),
     };
     let mut precommit_intent = None;
-    for (index, key) in keys.iter().enumerate() {
+    for index in 0..keys.len() {
         if index == local_index {
             continue;
         }
         let actions = machine
             .receive_vote(
-                vote(
-                    set,
-                    key,
-                    &format!("v{index}"),
-                    0,
-                    BftVotePhaseV1::Prevote,
-                    value.clone(),
-                ),
+                indexed_vote(set, keys, index, 0, BftVotePhaseV1::Prevote, value.clone()),
                 3,
             )
             .expect("record external prevote");
-        precommit_intent = precommit_intent.or_else(|| {
-            actions.into_iter().find_map(|action| match action {
-                BftConsensusActionV1::SignVote(intent)
-                    if intent.phase == BftVotePhaseV1::Precommit =>
-                {
-                    Some(intent)
-                }
-                _ => None,
-            })
-        });
+        precommit_intent =
+            precommit_intent.or_else(|| find_vote_intent(actions, BftVotePhaseV1::Precommit));
         if precommit_intent.is_some() {
             break;
         }
@@ -216,16 +234,16 @@ fn decide_round_zero(
             4,
         )
         .expect("record local precommit");
-    for (index, key) in keys.iter().enumerate() {
+    for index in 0..keys.len() {
         if index == local_index {
             continue;
         }
         let actions = machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     set,
-                    key,
-                    &format!("v{index}"),
+                    keys,
+                    index,
                     0,
                     BftVotePhaseV1::Precommit,
                     value.clone(),
@@ -245,23 +263,11 @@ fn decide_round_zero(
 
 #[test]
 fn q_minus_one_votes_do_not_commit_and_q_votes_emit_one_certificate() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let expected_local_id = local_id.clone();
-    let mut machine = BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 0, TEST_TIMEOUTS)
-        .expect("machine");
+    let (keys, set, expected_local_id, mut machine, proposal) = round_zero_setup(0);
     assert_eq!(
         machine.current_proposer_id(),
         Some(expected_local_id.as_str())
     );
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
 
     let actions = machine
         .receive_proposal(proposal.clone(), false, 1)
@@ -280,30 +286,19 @@ fn q_minus_one_votes_do_not_commit_and_q_votes_emit_one_certificate() {
 
 #[test]
 fn old_round_complete_certificate_remains_valid_after_round_advance() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine = BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 0, TEST_TIMEOUTS)
-        .expect("machine");
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
+    let (keys, set, _, mut machine, proposal) = round_zero_setup(0);
     let certificate = decide_round_zero(&mut machine, &set, &keys, &proposal);
 
-    for (index, key) in keys.iter().enumerate() {
+    for index in 0..keys.len() {
         if machine.round() == 1 {
             break;
         }
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     1,
                     BftVotePhaseV1::Prevote,
                     BftVoteValueV1::Nil,
@@ -362,41 +357,33 @@ fn late_round_zero_commit_keeps_next_height_schedule_independent_of_local_round(
 
 #[test]
 fn duplicate_votes_do_not_increase_power_and_equivocation_cannot_double_count() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine = BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 0, TEST_TIMEOUTS)
-        .expect("machine");
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
+    let (keys, set, local_id, mut machine, proposal) = round_zero_setup(0);
     machine
         .receive_proposal(proposal.clone(), true, 1)
         .expect("proposal");
-    let local_id = machine.current_proposer_id().expect("proposer").to_string();
     let local_index = local_id[1..].parse::<usize>().expect("local index");
+    let peer_index = (local_index + 1) % keys.len();
+    let next_index = (local_index + 2) % keys.len();
     let block_value = BftVoteValueV1::Block {
         block_id: proposal.header.block_id.clone(),
     };
-    let local_prevote = vote(
-        &set,
-        &keys[local_index],
-        &local_id,
-        0,
-        BftVotePhaseV1::Prevote,
-        block_value.clone(),
-    );
     machine
-        .record_local_vote(local_prevote, 2)
+        .record_local_vote(
+            indexed_vote(
+                &set,
+                &keys,
+                local_index,
+                0,
+                BftVotePhaseV1::Prevote,
+                block_value.clone(),
+            ),
+            2,
+        )
         .expect("local vote");
-    let external = vote(
+    let external = indexed_vote(
         &set,
-        &keys[(local_index + 1) % 4],
-        &format!("v{}", (local_index + 1) % 4),
+        &keys,
+        peer_index,
         0,
         BftVotePhaseV1::Prevote,
         block_value.clone(),
@@ -405,13 +392,13 @@ fn duplicate_votes_do_not_increase_power_and_equivocation_cannot_double_count() 
         .receive_vote(external.clone(), 3)
         .expect("external vote");
     machine
-        .receive_vote(external.clone(), 4)
+        .receive_vote(external, 4)
         .expect("duplicate vote is idempotent");
     assert_eq!(machine.equivocation_evidence().len(), 0);
-    let conflicting = vote(
+    let conflicting = indexed_vote(
         &set,
-        &keys[(local_index + 1) % 4],
-        &format!("v{}", (local_index + 1) % 4),
+        &keys,
+        peer_index,
         0,
         BftVotePhaseV1::Prevote,
         BftVoteValueV1::Nil,
@@ -420,13 +407,12 @@ fn duplicate_votes_do_not_increase_power_and_equivocation_cannot_double_count() 
         .receive_vote(conflicting, 5)
         .expect("equivocation is evidence, not an engine failure");
     assert_eq!(machine.equivocation_evidence().len(), 1);
-    let next_index = (local_index + 2) % keys.len();
     let actions = machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[next_index],
-                &format!("v{next_index}"),
+                &keys,
+                next_index,
                 0,
                 BftVotePhaseV1::Prevote,
                 block_value.clone(),
@@ -452,22 +438,10 @@ fn duplicate_votes_do_not_increase_power_and_equivocation_cannot_double_count() 
 
 #[test]
 fn nil_first_equivocator_can_supply_one_block_vote_without_double_weight() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine = BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 0, TEST_TIMEOUTS)
-        .expect("machine");
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
+    let (keys, set, local_id, mut machine, proposal) = round_zero_setup(0);
     machine
         .receive_proposal(proposal.clone(), true, 1)
         .expect("proposal");
-    let local_id = machine.current_proposer_id().expect("proposer").to_string();
     let local_index = local_id[1..].parse::<usize>().expect("local index");
     let first_index = (local_index + 1) % keys.len();
     let second_index = (local_index + 2) % keys.len();
@@ -476,10 +450,10 @@ fn nil_first_equivocator_can_supply_one_block_vote_without_double_weight() {
     };
     machine
         .record_local_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[local_index],
-                &local_id,
+                &keys,
+                local_index,
                 0,
                 BftVotePhaseV1::Prevote,
                 block_value.clone(),
@@ -489,10 +463,10 @@ fn nil_first_equivocator_can_supply_one_block_vote_without_double_weight() {
         .expect("local block vote");
     machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[first_index],
-                &format!("v{first_index}"),
+                &keys,
+                first_index,
                 0,
                 BftVotePhaseV1::Prevote,
                 BftVoteValueV1::Nil,
@@ -502,10 +476,10 @@ fn nil_first_equivocator_can_supply_one_block_vote_without_double_weight() {
         .expect("nil first vote");
     machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[first_index],
-                &format!("v{first_index}"),
+                &keys,
+                first_index,
                 0,
                 BftVotePhaseV1::Prevote,
                 block_value.clone(),
@@ -516,10 +490,10 @@ fn nil_first_equivocator_can_supply_one_block_vote_without_double_weight() {
     assert_eq!(machine.equivocation_evidence().len(), 1);
     let actions = machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[second_index],
-                &format!("v{second_index}"),
+                &keys,
+                second_index,
                 0,
                 BftVotePhaseV1::Prevote,
                 block_value.clone(),
@@ -539,18 +513,7 @@ fn nil_first_equivocator_can_supply_one_block_vote_without_double_weight() {
 
 #[test]
 fn late_equivocation_does_not_retract_a_complete_commit_certificate() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine = BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 0, TEST_TIMEOUTS)
-        .expect("machine");
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
+    let (keys, set, _, mut machine, proposal) = round_zero_setup(0);
     let certificate = decide_round_zero(&mut machine, &set, &keys, &proposal);
     let equivocal_vote = certificate.precommits.first().expect("QC has votes");
     let index = equivocal_vote.validator_id[1..]
@@ -558,10 +521,10 @@ fn late_equivocation_does_not_retract_a_complete_commit_certificate() {
         .expect("validator index");
     let actions = machine
         .receive_vote(
-            vote(
+            indexed_vote(
                 &set,
-                &keys[index],
-                &equivocal_vote.validator_id,
+                &keys,
+                index,
                 0,
                 BftVotePhaseV1::Precommit,
                 BftVoteValueV1::Nil,
@@ -580,29 +543,17 @@ fn late_equivocation_does_not_retract_a_complete_commit_certificate() {
 
 #[test]
 fn buffered_quorums_are_replayed_when_their_proposal_arrives_late() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine = BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 0, TEST_TIMEOUTS)
-        .expect("machine");
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
+    let (keys, set, _, mut machine, proposal) = round_zero_setup(0);
     let block_value = BftVoteValueV1::Block {
         block_id: proposal.header.block_id.clone(),
     };
-    let signer_count = set.quorum_voting_power() as usize;
-    for (index, key) in keys.iter().enumerate().take(signer_count) {
+    for index in 0..(set.quorum_voting_power() as usize) {
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Prevote,
                     block_value.clone(),
@@ -612,10 +563,10 @@ fn buffered_quorums_are_replayed_when_their_proposal_arrives_late() {
             .expect("buffer prevote before proposal");
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    &keys[index],
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Precommit,
                     block_value.clone(),
@@ -649,33 +600,17 @@ fn buffered_quorums_are_replayed_when_their_proposal_arrives_late() {
 
 #[test]
 fn precommit_timeout_waits_for_precommit_quorum_until_phase_entry() {
-    let keys = keys();
-    let set = validator_set(&keys);
-    let (local_id, local_key) = proposer(&set);
-    let mut machine =
-        BftConsensusMachineV1::new(set.clone(), local_id, 1, None, 100, TEST_TIMEOUTS)
-            .expect("machine");
-    let proposal = machine
-        .make_proposal(
-            block(scope()),
-            machine.current_proposer_id().expect("proposer"),
-            &local_key,
-        )
-        .expect("proposal");
+    let (keys, set, _, mut machine, proposal) = round_zero_setup(100);
     let block_value = BftVoteValueV1::Block {
         block_id: proposal.header.block_id.clone(),
     };
-    for (index, key) in keys
-        .iter()
-        .enumerate()
-        .take(set.quorum_voting_power() as usize)
-    {
+    for index in 0..(set.quorum_voting_power() as usize) {
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Precommit,
                     BftVoteValueV1::Nil,
@@ -690,17 +625,13 @@ fn precommit_timeout_waits_for_precommit_quorum_until_phase_entry() {
     assert_eq!(machine.step(), BftStepV1::Prevote);
     assert_eq!(machine.step_deadline_ms(), None);
 
-    for (index, key) in keys
-        .iter()
-        .enumerate()
-        .take(set.quorum_voting_power() as usize)
-    {
+    for index in 0..(set.quorum_voting_power() as usize) {
         machine
             .receive_vote(
-                vote(
+                indexed_vote(
                     &set,
-                    key,
-                    &format!("v{index}"),
+                    &keys,
+                    index,
                     0,
                     BftVotePhaseV1::Prevote,
                     block_value.clone(),

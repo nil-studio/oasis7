@@ -94,6 +94,7 @@ VENDOR_RUST_METADATA_INPUTS = {
     'vendor/snow-0.10.0/tests/vectors/cacophony.txt',
     'vendor/snow-0.10.0/tests/vectors/snow.txt',
     'vendor/snow-0.10.0/tests/vectors/snow-extended.txt',
+    'vendor/eventsource-stream-0.2.3/Cargo.toml.orig',
     'vendor/if-watch-3.2.2/Cargo.toml.orig',
     'vendor/libp2p-quic-0.15.0/.gitignore',
     'vendor/libp2p-quic-0.15.0/LICENSE',
@@ -105,6 +106,8 @@ VENDOR_PROVENANCE_INPUTS = {
     'vendor/rustls-0.23.46/local-patch-sha256.json',
     'vendor/rustls-0.23.46/upstream-source-sha256.json',
     'vendor/snow-0.10.0/upstream-source-sha256.json',
+    'vendor/eventsource-stream-0.2.3/local-patch-sha256.json',
+    'vendor/eventsource-stream-0.2.3/upstream-source-sha256.json',
     'vendor/if-watch-3.2.2/upstream-source-sha256.json',
     'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
     'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
@@ -802,7 +805,7 @@ def plan(args):
             matrix.append(dict(unit=unit, language=language, category=f'oasis7/{unit}/{args.profile}',
                                slot=(index + args.pr_number) % args.max_slots, build_mode='none',
                                queries='' if args.profile == 'default' else 'security-extended',
-                               timeout_minutes=90 if language == 'rust' and args.profile == 'default' and args.event != 'pull_request'
+                               timeout_minutes=120 if language == 'rust' and args.profile == 'default' and args.event != 'pull_request'
                                else (45 if language == 'rust' else 12)))
     return dict(schema='oasis7-codeql-plan/v1', status='disabled' if not enabled or (candidates and not selected) else ('selected' if selected else 'not_applicable'),
                 profile=args.profile, maintenance_scope=scope, identity=ids, policy=dict(path=str(args.policy), sha256=hashlib.sha256(raw).hexdigest()),
