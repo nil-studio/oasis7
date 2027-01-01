@@ -4,6 +4,7 @@ import { accountErrorNotice, createPasskeyAccountClient, mountPasskeyAccount } f
 export function PasskeyAccountSurface(props) {
   let containerRef;
   let root;
+  let probingStatusRef;
   let surface;
   let alive = true;
   let probeSeq = 0;
@@ -20,7 +21,7 @@ export function PasskeyAccountSurface(props) {
     const unavailable = [401, 404, 503].includes(failure.status);
     return unavailable
       ? (isZh() ? `账号服务暂时不可用（Identity v2，HTTP ${failure.status}）` : `Identity v2 is unavailable (HTTP ${failure.status})`)
-      : accountErrorNotice(failure, "能力检查", locale);
+      : accountErrorNotice(failure, isZh() ? "能力检查" : "Capability check", locale);
   };
   createEffect(() => {
     const nextLocale = activeLocale();
@@ -30,16 +31,26 @@ export function PasskeyAccountSurface(props) {
     queueMicrotask(() => {
       const dialog = containerRef?.closest('[role="dialog"]');
       const active = typeof document !== "undefined" ? document.activeElement : null;
-      if (alive && dialog && !containerRef?.closest("[hidden]") && (!active || active === document.body || active === dialog)) {
-        (containerRef.querySelector('input:not([disabled]),button:not([disabled])')
-          || dialog.querySelector('input:not([disabled]),button:not([disabled])'))?.focus();
+      const shouldTransferFocus = !active
+        || active === document.body
+        || active === dialog
+        || active === probingStatusRef;
+      if (alive && !containerRef?.closest("[hidden]") && shouldTransferFocus) {
+        const target = containerRef?.querySelector('input:not([disabled]),button:not([disabled])')
+          || dialog?.querySelector('input:not([disabled]),button:not([disabled])');
+        target?.focus();
       }
     });
   }
-  async function probeCapabilities() {
+  async function probeCapabilities(preserveFocusOnRetry = false) {
     const seq = ++probeSeq;
     setFailureState(null);
     setProbing(true);
+    if (preserveFocusOnRetry) {
+      queueMicrotask(() => {
+        if (alive && probing()) probingStatusRef?.focus();
+      });
+    }
     props.onAccountState?.({ signedIn: false, phase: "probing" });
     try {
       const initialCapabilities = await client.capabilities();
@@ -72,20 +83,26 @@ export function PasskeyAccountSurface(props) {
     }
   }
   onMount(() => {
-    void probeCapabilities();
+    void probeCapabilities(false);
   });
   onCleanup(() => { alive = false; ++probeSeq; surface?.dispose(); });
-  return <div ref={containerRef} class="stack">
+  return <div ref={containerRef} class="stack" aria-busy={probing() ? "true" : undefined}>
     <Show when={!useLegacyFallback()} fallback={typeof props.legacyForm === "function" ? props.legacyForm() : props.legacyForm}>
       <div ref={root} class="stack hosted-passkey-account" />
       <Show when={probing() && !failureState()}>
-        <div role="status" class="empty" data-testid="hosted-auth-probing-status">
+        <div
+          ref={probingStatusRef}
+          role="status"
+          tabIndex={-1}
+          class="empty"
+          data-testid="hosted-auth-probing-status"
+        >
           {isZh() ? "正在检查当前登录状态与可用账号入口，请稍候…" : "Checking current sign-in status and available account entry…"}
         </div>
       </Show>
       <Show when={error()}>
-        <div role="status" class="empty">{error()}</div>
-        <button type="button" onClick={() => { void probeCapabilities(); }}>
+        <div role="alert" class="empty" data-testid="hosted-auth-probe-error">{error()}</div>
+        <button type="button" onClick={() => { void probeCapabilities(true); }}>
           {isZh() ? "重试连接账号服务" : "Retry account service"}
         </button>
       </Show>
