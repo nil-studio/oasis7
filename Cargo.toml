@@ -106,7 +106,7 @@ members = [
     "tools/wasm_build_suite",
     "tools/wasm_module_observe",
 ]
-exclude = ["vendor/h2-0.4.15", "vendor/ring-0.17.14", "vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder", "tools/oasis7-ci"]
+exclude = ["vendor/eventsource-stream-0.2.3", "vendor/h2-0.4.15", "vendor/ring-0.17.14", "vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder", "tools/oasis7-ci"]
 resolver = "2"
 
 # Shared values are opt-in; package versions and publication policy stay local.
@@ -161,6 +161,8 @@ lto = false
 codegen-units = 16
 
 [patch.crates-io]
+# eventsource-stream has not yet released upstream PR #10 fixing UTF-8 BOM slice panic (RUSTSEC-2026-0733).
+eventsource-stream = { path = "vendor/eventsource-stream-0.2.3" }
 if-watch = { path = "vendor/if-watch-3.2.2" }
 # Snow has not yet released a Dalek 5.1-compatible resolver (RUSTSEC-2026-0620).
 snow = { path = "vendor/snow-0.10.0" }

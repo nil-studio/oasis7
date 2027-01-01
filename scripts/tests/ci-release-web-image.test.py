@@ -58,6 +58,38 @@ class SourceCompatibility(unittest.TestCase):
         (self.root / "product.txt").write_text("new product\n")
         self.assertTrue(M.compatible(self.root, self.base, self.commit()))
 
+    def test_leaf_oasis7_ci_stage_decoupling_preserves_compatibility_while_target_mutation_rejects(self):
+        df = self.root / "docker/ci-base/Dockerfile"
+        df.write_text(
+            "ARG UBUNTU_BASE=ubuntu:24.04\n"
+            "FROM ${UBUNTU_BASE} AS runtime\n"
+            "COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n"
+            "RUN apt-get update && apt-get install -y curl\n"
+            "FROM runtime AS rust-viewer\n"
+            "RUN echo viewer-ready\n"
+            "FROM rust-viewer AS rust-release-web\n"
+            "RUN apt-get install -y xvfb\n"
+        )
+        before_decouple = self.commit()
+        df.write_text(
+            "ARG UBUNTU_BASE=ubuntu:24.04\n"
+            "FROM ${UBUNTU_BASE} AS runtime-base\n"
+            "RUN apt-get update && apt-get install -y curl\n"
+            "FROM runtime-base AS runtime\n"
+            "COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n"
+            "FROM runtime-base AS rust-viewer-base\n"
+            "RUN echo viewer-ready\n"
+            "FROM rust-viewer-base AS rust-viewer\n"
+            "COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n"
+            "FROM rust-viewer-base AS rust-release-web\n"
+            "RUN apt-get install -y xvfb\n"
+            "COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n"
+        )
+        after_decouple = self.commit()
+        self.assertTrue(M.compatible(self.root, before_decouple, after_decouple))
+        df.write_text(df.read_text().replace("xvfb", "xvfb x11-apps"))
+        self.assertFalse(M.compatible(self.root, before_decouple, self.commit()))
+
     def test_each_tool_change_and_missing_source_reject(self):
         for name in M.TOOL_INPUTS:
             with self.subTest(name=name):
