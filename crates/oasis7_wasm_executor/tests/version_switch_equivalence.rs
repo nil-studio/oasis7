@@ -281,15 +281,33 @@ mod wasmtime_equivalence {
                 let (replay_metered, replay_u) = execute_with_usage(&replay_exec, &req).unwrap();
                 assert_eq!(live_metered, native_out);
                 assert_eq!(replay_metered, native_out);
-                assert_eq!(live_u, replay_u);
-                assert!(live_u.fuel_used > 0 && live_u.fuel_used < live_u.fuel_limit);
+                assert_eq!(live_u.fuel_limit, replay_u.fuel_limit);
+                assert_eq!(live_u.output_bytes, replay_u.output_bytes);
+                assert_eq!(live_u.output_bytes, 342);
+                assert_eq!(
+                    replay_u.fuel_used.checked_sub(live_u.fuel_used),
+                    Some(361),
+                    "expected deterministic 361-fuel active-data memory_init_cow delta on {entrypoint}"
+                );
+                if entrypoint == "multi" {
+                    assert_eq!(live_u.fuel_used, 4_351);
+                    assert_eq!(replay_u.fuel_used, 4_712);
+                }
 
                 if tick == 1 && entrypoint == "multi" {
                     verify_disk_cache_persistence_and_fingerprint_isolation(
                         &cache_dir,
                         &req,
                         &native_out,
+                        replay_u,
                         live_u,
+                    );
+                    let mut tight_req = req.clone();
+                    tight_req.limits.max_gas = 4_500;
+                    assert_eq!(live_exec.call(&tight_req).unwrap(), native_out);
+                    assert_eq!(
+                        replay_exec.call(&tight_req).unwrap_err().code,
+                        ModuleCallErrorCode::OutOfFuel
                     );
                 }
 
@@ -313,7 +331,7 @@ mod wasmtime_equivalence {
                     .unwrap();
                 let (prep_out, prep_u) = execute_with_usage(&prepared_exec, &req).unwrap();
                 assert_eq!(prep_out, native_out);
-                assert_eq!(prep_u, live_u);
+                assert_eq!(prep_u, replay_u);
 
                 #[cfg(all(
                     target_os = "linux",
@@ -322,11 +340,11 @@ mod wasmtime_equivalence {
                 crate::guest_wat::verify_linux_sealed_worker_and_replay_precheck(
                     &req,
                     &native_out,
-                    live_u,
+                    replay_u,
                 );
 
                 if entrypoint == "multi" {
-                    multi_usage = Some(live_u);
+                    multi_usage = Some(replay_u);
                 }
             }
 

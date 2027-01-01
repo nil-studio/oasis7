@@ -29,7 +29,8 @@ pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
     cache_dir: &std::path::Path,
     request: &ModuleCallRequest,
     expected_out: &ModuleOutput,
-    expected_usage: WasmExecutionUsageV1,
+    expected_replay_usage: WasmExecutionUsageV1,
+    expected_cow_usage: WasmExecutionUsageV1,
 ) {
     let _ = std::fs::remove_dir_all(cache_dir);
     let replay_cfg = WasmExecutorConfig {
@@ -44,7 +45,7 @@ pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
     let (out1, u1) = execute_with_usage(&cold, request).unwrap();
     let after_cold = cold.metrics_snapshot();
     assert_eq!(&out1, expected_out);
-    assert_eq!(u1, expected_usage);
+    assert_eq!(u1, expected_replay_usage);
     assert!(after_cold.compile_misses > before_cold.compile_misses);
 
     // 2. Restarted deterministic-replay executor loads persisted artifact via DiskHit.
@@ -53,7 +54,7 @@ pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
     let (out2, u2) = execute_with_usage(&restarted, request).unwrap();
     let after_hit = restarted.metrics_snapshot();
     assert_eq!(&out2, expected_out);
-    assert_eq!(u2, expected_usage);
+    assert_eq!(u2, expected_replay_usage);
     assert!(after_hit.disk_cache_hits > before_hit.disk_cache_hits);
 
     // 3. Executor with a distinct fingerprinted configuration sharing the same root
@@ -68,7 +69,7 @@ pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
     let (out_live, u_live) = execute_with_usage(&isolated_exec, request).unwrap();
     let snap_live = isolated_exec.metrics_snapshot();
     assert_eq!(&out_live, expected_out);
-    assert_eq!(u_live, expected_usage);
+    assert_eq!(u_live, expected_cow_usage);
     assert_eq!(snap_live.disk_cache_hits, 0);
     assert_eq!(snap_live.compile_misses, 1);
 
@@ -96,7 +97,7 @@ pub(crate) fn verify_disk_cache_persistence_and_fingerprint_isolation(
     let (out3, u3) = execute_with_usage(&recovered, request).unwrap();
     let after_corrupt = recovered.metrics_snapshot();
     assert_eq!(&out3, expected_out);
-    assert_eq!(u3, expected_usage);
+    assert_eq!(u3, expected_replay_usage);
     assert_eq!(
         after_corrupt.disk_cache_hits,
         before_corrupt.disk_cache_hits
