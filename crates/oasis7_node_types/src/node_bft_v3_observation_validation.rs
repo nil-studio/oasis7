@@ -147,28 +147,49 @@ mod tests {
     fn wrong_independent_pin_or_lease_cannot_be_reused() {
         let mut p = pins();
         p.operator_instance_id = "restarted-worker".into();
-        assert!(validate_bft_node_observation_v1(&observation(), &p).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&observation(), &p),
+            Err("wire-3 diagnostic independent identity mismatch")
+        );
         let mut o = observation();
         o.observed_lease_generation = 0;
-        assert!(validate_bft_node_observation_v1(&o, &pins()).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&o, &pins()),
+            Err("wire-3 diagnostic window, lease or digest invalid")
+        );
         o = observation();
         o.binding_digest = h(90);
-        assert!(validate_bft_node_observation_v1(&o, &pins()).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&o, &pins()),
+            Err("wire-3 diagnostic independent identity mismatch")
+        );
     }
 
     #[test]
     fn rejects_window_overrun_wrong_applied_cut_and_malformed_digest() {
         let mut o = observation();
         o.committed_window_heights = 65;
-        assert!(validate_bft_node_observation_v1(&o, &pins()).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&o, &pins()),
+            Err("wire-3 diagnostic window, lease or digest invalid")
+        );
         o = observation();
         o.last_applied_height = Some(12);
-        assert!(validate_bft_node_observation_v1(&o, &pins()).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&o, &pins()),
+            Err("wire-3 diagnostic applied cut inconsistent")
+        );
         o = observation();
         o.last_applied_header_id = None;
-        assert!(validate_bft_node_observation_v1(&o, &pins()).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&o, &pins()),
+            Err("wire-3 diagnostic applied cut inconsistent")
+        );
         o = observation();
         o.active_set_hash = "Z".repeat(64);
-        assert!(validate_bft_node_observation_v1(&o, &pins()).is_err());
+        assert_eq!(
+            validate_bft_node_observation_v1(&o, &pins()),
+            Err("wire-3 diagnostic window, lease or digest invalid")
+        );
     }
 }

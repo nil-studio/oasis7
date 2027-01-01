@@ -20,8 +20,14 @@ fn rfc8032_identity_signature_and_strict_verification() {
     assert_eq!(signature.to_bytes(), expected);
     let verifying = VerifyingKey::from_bytes(&public).unwrap();
     verifying.verify_strict(b"", &signature).unwrap();
-    assert!(verifying.verify_strict(b"changed", &signature).is_err());
+    let msg_err = verifying
+        .verify_strict(b"changed", &signature)
+        .expect_err("tampered payload must fail strict Ed25519 verification");
+    assert!(msg_err.to_string().contains("signature error"));
     let mut damaged = expected;
     damaged[0] ^= 1;
-    assert!(verifying.verify_strict(b"", &damaged.into()).is_err());
+    let sig_err = verifying
+        .verify_strict(b"", &damaged.into())
+        .expect_err("tampered signature byte must fail strict Ed25519 verification");
+    assert!(sig_err.to_string().contains("signature error"));
 }

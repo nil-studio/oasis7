@@ -595,7 +595,10 @@ fn event_fact_metadata_and_summary_can_use_recovery_only_admission() {
     let (source, pages) = event_sources(&s, &history, id);
     // No Ordinary allocation is possible in this independent consumer pool.
     let memory = MemoryBudget::new(1 << 20, 1 << 20).unwrap();
-    assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
+    assert!(matches!(
+        memory.reserve(1, MemoryClass::Ordinary),
+        Err(oasis7_proto::memory_budget::MemoryLimitExceeded { .. })
+    ));
     let metadata = memory.reserve(64 << 10, MemoryClass::Recovery).unwrap();
     let mut objects = Objects {
         memory: memory.clone(),

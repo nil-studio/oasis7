@@ -21,7 +21,10 @@ fn prepaid_fact_promotion_refines_without_new_admission() {
         Err(CoreError::Cancelled)
     ));
     let prepared = prepare_candidate_fact_promotion_v1(&checked, &f.s.memory, || false).unwrap();
-    assert!(finish_prepared_fact_promotion_v1(prepared, &f.s.commit).is_err());
+    assert!(matches!(
+        finish_prepared_fact_promotion_v1(prepared, &f.s.commit),
+        Err(CoreError::Invalid("candidate fact accepted head"))
+    ));
     assert_eq!(f.s.memory.used(), baseline);
     let head = formal::verify_formal_qualified(&f.proof, &f.s.authority, None, None).unwrap();
     let prepared = prepare_candidate_fact_promotion_v1(&checked, &f.s.memory, || false).unwrap();
@@ -33,7 +36,10 @@ fn prepaid_fact_promotion_refines_without_new_admission() {
             held.push(r);
         }
     }
-    assert!(prepare_candidate_fact_promotion_v1(&checked, &f.s.memory, || false).is_err());
+    assert!(matches!(
+        prepare_candidate_fact_promotion_v1(&checked, &f.s.memory, || false),
+        Err(CoreError::Execution(ExecutionError::Memory(_)) | CoreError::ResourceLimited(_))
+    ));
     let accepted = finish_prepared_fact_promotion_v1(prepared, &head).unwrap();
     assert_eq!(accepted.head_record_id(), checked.candidate_record_id());
     drop(held);

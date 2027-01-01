@@ -218,31 +218,33 @@ mod tests {
             previous_record: Some([2; 32]),
             payload: Some(StateRootV1::empty(StateNamespaceV1::Business).unwrap()),
         };
-        assert!(
-            wrong
-                .canonical_bytes_with_work(&memory, &mut |_, _| Ok(()))
-                .is_err()
-        );
+        assert!(matches!(
+            wrong.canonical_bytes_with_work(&memory, &mut |_, _| Ok(())),
+            Err(ExecutionError::Invalid(_))
+        ));
         let value = RetentionLedgerManifestV1 {
             payload: None,
             ..wrong
         };
-        assert!(
-            value
-                .validate_binding_v1([1; 32], None, &mut |_, _| Ok(()))
-                .is_err()
-        );
+        assert!(matches!(
+            value.validate_binding_v1([1; 32], None, &mut |_, _| Ok(())),
+            Err(ExecutionError::Invalid(
+                "retention descriptor roots/previous record"
+            ))
+        ));
         let mut bytes = value
             .canonical_bytes_with_work(&memory, &mut |_, _| Ok(()))
             .unwrap()
             .to_vec();
         bytes.push(0);
-        assert!(RetentionLedgerManifestV1::decode_with_work(&bytes, &mut |_, _| Ok(())).is_err());
-        assert!(
-            value
-                .canonical_bytes_with_work(&memory, &mut |_, _| Err(ExecutionError::Aborted))
-                .is_err()
-        );
+        assert!(matches!(
+            RetentionLedgerManifestV1::decode_with_work(&bytes, &mut |_, _| Ok(())),
+            Err(ExecutionError::Invalid(_))
+        ));
+        assert!(matches!(
+            value.canonical_bytes_with_work(&memory, &mut |_, _| Err(ExecutionError::Aborted)),
+            Err(ExecutionError::Aborted)
+        ));
     }
     #[test]
     fn old_and_retention_profile_predicates_are_exact() {
