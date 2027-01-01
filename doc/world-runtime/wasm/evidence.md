@@ -13,9 +13,10 @@
 | `wasm-1` ABI 编解码与 optional/default 兼容 | `crates/oasis7_wasm_abi`、[wasm-interface.md](wasm-interface.md) | `env -u RUSTC_WRAPPER cargo test -p oasis7_wasm_abi`；逐项核对现有兼容回归，执行器 feature 开启不自动证明全部 ABI 合同 |
 | fuel fallback、epoch interruption、memory growth、输出限制和权限失败 | `crates/oasis7_wasm_executor/src/lib.rs` | 执行器的 out-of-fuel、interrupt、memory-growth 与 invalid-output 回归 |
 | SHA-256 artifact 校验与 compiled-cache compatibility domain | `crates/oasis7_wasm_executor`、runtime module persistence | serialized cache round-trip、corruption-as-miss 与 hash-mismatch rejection 回归 |
+| 锁定 Wasmtime 版本的非空业务等价、三种同步 ABI（`multi`/`packed`/`sret`）、计量/费用、bulk 越界+低 fuel 分类边界与持久 journal 恢复 | `crates/oasis7_wasm_executor/tests/version_switch_equivalence.rs`、[wasm-executor.design.md §10.1](wasm-executor.design.md#wasmtime-49-coordinated-release) | `env -u RUSTC_WRAPPER cargo test -p oasis7_wasm_executor --test version_switch_equivalence` 与 `--features wasmtime --test version_switch_equivalence`；仅证明受测宿主上的执行器与恢复等价，不替代跨 OS 生产主机回读或停机协调切换 |
 
 资源计费的世界规则、实际扣减和审计事件由 runtime authority 定义；这里仅证明
-executor 对 manifest limits/capabilities 的安全执行边界。
+executor 对 manifest limits/capabilities 的安全执行边界，并严格区分可复现构建、非空执行/恢复等价与生产部署精确回读三层证据。
 
 ## 构建、identity 与发布证据
 
