@@ -123,7 +123,7 @@ impl FormalBftHeaderExecutionV3 {
         Ok(executed)
     }
 
-    pub(crate) fn with_candidate_reader(
+    fn with_candidate_reader(
         &self,
         reader: Arc<formal_dependencies::RecordingBusinessIndexReaderV1>,
     ) -> Result<Self, String> {
