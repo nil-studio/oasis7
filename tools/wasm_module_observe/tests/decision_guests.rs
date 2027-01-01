@@ -325,6 +325,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/settlement_and_issuance.rs"]
     mod settlement_and_issuance;
     register(settlement_and_issuance::cases());
+    #[path = "decision_guests/lots_and_outcrop.rs"]
+    mod lots_and_outcrop;
+    register(lots_and_outcrop::cases());
     #[path = "decision_guests/trade_task_threat.rs"]
     mod trade_task_threat;
     register(trade_task_threat::cases());
