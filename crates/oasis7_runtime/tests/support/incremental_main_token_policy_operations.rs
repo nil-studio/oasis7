@@ -151,6 +151,8 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
                     (Cell::Config(Config::MaxSupply), P::Unit, P::U128(u128::MAX)),
                     (Cell::Config(Config::Decimals), P::U64(255), P::U64(0)),
                     (Cell::Config(Config::Symbol), P::Text(" Ω "), P::Text("")),
+                    (Cell::Config(Config::TxBaseFee), P::U128(13), P::Unit),
+                    (Cell::Config(Config::TxBaseFee), P::Unit, P::U128(1_000_000)),
                 ],
             ),
             (
@@ -158,6 +160,11 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
                 vec![
                     (Cell::NextConfig(Config::MaxSupply), P::Unit, P::U128(0)),
                     (Cell::Column(C::ProposalId), P::U64(19), P::U64(0)),
+                    (
+                        Cell::NextConfig(Config::MinAccountExistentialDeposit),
+                        P::Unit,
+                        P::U128(10_000_000),
+                    ),
                 ],
             ),
             (
@@ -301,7 +308,7 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
                 &mut overlay,
                 &mut write,
                 &mut MainTokenPolicyWorkV1 {
-                    cells_remaining: 64,
+                    cells_remaining: 68,
                     max_pending_node_bytes: 2 << 20,
                 },
                 &guard,
@@ -458,9 +465,21 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
                 "",
             ),
             (
+                K::Config,
+                Cell::Config(Config::TxBaseFee),
+                V::Unsigned128(1_000_000),
+                "",
+            ),
+            (
                 K::Scheduled(9),
                 Cell::NextConfig(Config::MaxSupply),
                 V::Unsigned128(0),
+                "",
+            ),
+            (
+                K::Scheduled(9),
+                Cell::NextConfig(Config::MinAccountExistentialDeposit),
+                V::Unsigned128(10_000_000),
                 "",
             ),
             (

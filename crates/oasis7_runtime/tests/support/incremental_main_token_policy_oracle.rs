@@ -76,6 +76,8 @@ fn is_u128_policy_column(name: Option<&str>) -> bool {
         Some(
             "initial_supply"
                 | "max_supply"
+                | "tx_base_fee"
+                | "min_account_existential_deposit"
                 | "allocated_amount"
                 | "claimed_amount"
                 | "issued_amount"
@@ -134,11 +136,15 @@ fn literal_original_keys_and_every_primitive_match_raw_member_frames() {
                 .is_none()
         );
     };
-    add(
-        "main_token_config",
-        unit(),
-        serde_json::to_value(&original.main_token_config).unwrap(),
-    );
+    let normalize_optional_config = |value: &mut serde_json::Value| {
+        let obj = value.as_object_mut().unwrap();
+        obj.entry("tx_base_fee").or_insert(serde_json::Value::Null);
+        obj.entry("min_account_existential_deposit")
+            .or_insert(serde_json::Value::Null);
+    };
+    let mut cfg_json = serde_json::to_value(&original.main_token_config).unwrap();
+    normalize_optional_config(&mut cfg_json);
+    add("main_token_config", unit(), cfg_json);
     for (id, v) in &original.main_token_genesis_buckets {
         add(
             "main_token_genesis_buckets",
@@ -165,10 +171,12 @@ fn literal_original_keys_and_every_primitive_match_raw_member_frames() {
         add("restricted_starter_claim_grants", original_text(id), value);
     }
     for (id, v) in &original.main_token_scheduled_policy_updates {
+        let mut value = serde_json::to_value(v).unwrap();
+        normalize_optional_config(value.get_mut("next_config").unwrap());
         add(
             "main_token_scheduled_policy_updates",
             original_u64(*id),
-            serde_json::to_value(v).unwrap(),
+            value,
         );
     }
     let state = store

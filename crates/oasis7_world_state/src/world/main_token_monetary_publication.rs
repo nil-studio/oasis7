@@ -18,7 +18,6 @@ pub struct PreparedMainTokenMonetaryEvent {
     event: DomainEvent,
     supply: Option<MainTokenSupplyState>,
     balances: BTreeMap<String, MainTokenAccountBalance>,
-    // dark: #11200
     pruned_account: Option<String>,
     replace_balances: bool,
     genesis_buckets: BTreeMap<String, MainTokenGenesisAllocationBucketState>,
@@ -61,7 +60,6 @@ pub struct MonetaryRead<'a> {
 pub struct MonetaryDelta {
     pub supply: Option<MainTokenSupplyState>,
     pub accounts: BTreeMap<String, MainTokenAccountBalance>,
-    // dark: #11200
     pub pruned_account: Option<String>,
     pub treasury: BTreeMap<String, u128>,
     pub edits: MonetaryEdits,

@@ -27,7 +27,8 @@ fn config_projection_is_shared_and_preserves_original_domains() {
             slash_burn_bps: 11,
             module_fee_burn_bps: 12,
         },
-        ..MainTokenConfig::default()
+        tx_base_fee: Some(13),
+        min_account_existential_deposit: Some(14),
     };
     let update = MainTokenScheduledPolicyUpdate {
         proposal_id: u64::MAX,
@@ -77,6 +78,8 @@ fn config_projection_is_shared_and_preserves_original_domains() {
         ("gas_base_fee_burn_bps", "10"),
         ("slash_burn_bps", "11"),
         ("module_fee_burn_bps", "12"),
+        ("tx_base_fee", "13"),
+        ("min_account_existential_deposit", "14"),
     ]
     .map(|(k, v)| (k, v.to_owned()));
     assert_eq!(global, expected);
@@ -89,5 +92,18 @@ fn config_projection_is_shared_and_preserves_original_domains() {
     assert!(MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::Unit));
     assert!(MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::U128(0)));
     assert!(!MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::U64(0)));
+    assert!(MainTokenConfigColumnV1::TxBaseFee.accepts(MemberPayloadRefV1::Unit));
+    assert!(MainTokenConfigColumnV1::TxBaseFee.accepts(MemberPayloadRefV1::U128(1_000_000)));
+    assert!(!MainTokenConfigColumnV1::TxBaseFee.accepts(MemberPayloadRefV1::U64(0)));
+    assert!(
+        MainTokenConfigColumnV1::MinAccountExistentialDeposit.accepts(MemberPayloadRefV1::Unit)
+    );
+    assert!(
+        MainTokenConfigColumnV1::MinAccountExistentialDeposit
+            .accepts(MemberPayloadRefV1::U128(10_000_000))
+    );
+    assert!(
+        !MainTokenConfigColumnV1::MinAccountExistentialDeposit.accepts(MemberPayloadRefV1::U64(0))
+    );
     assert!(!MainTokenPolicyColumnV1::Status.accepts(MemberPayloadRefV1::Text("Issued")));
 }
