@@ -387,6 +387,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/world/data_permission_admission.rs",
     ),
     (
+        "starter.oc_claim",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime_kernel/src/world/starter_claim_admission.rs",
+    ),
+    (
+        "agent.body_attributes",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime_kernel/src/world/body/body_validation.rs",
+    ),
+    (
+        "starter.grant_admission",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs",
+    ),
+    (
         "agent.interface_expansion",
         "0.1.0",
         "agent_body",
