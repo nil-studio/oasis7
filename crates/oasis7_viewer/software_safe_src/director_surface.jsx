@@ -164,10 +164,17 @@ export function DirectorEntryCard(props) {
     return props.controller?.getState?.() || { mode: "player", status: "idle" };
   };
   const isPending = () => state().status === "pending";
+  const isTransientStatus = () => Boolean((state().status && state().status !== "idle") || state().reason);
   return (
     <div class="director-entry-card" data-director-status={state().status || "idle"}>
       <div class="panel__title">{text(locale(), "Director 可见性", "Director Visibility")}</div>
-      <div class="feedback-detail" role="status" aria-live="polite">{directorRecoveryText(locale(), state())}</div>
+      <div
+        class="feedback-detail"
+        role={isTransientStatus() ? "status" : undefined}
+        aria-live={isTransientStatus() ? "polite" : undefined}
+      >
+        {directorRecoveryText(locale(), state())}
+      </div>
       <div class="toolbar">
         <button
           id="viewer-director-entry"

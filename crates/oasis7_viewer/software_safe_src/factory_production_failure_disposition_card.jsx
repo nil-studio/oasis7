@@ -33,9 +33,10 @@ function formatInputs(inputs, locale, localeText) {
   if (!Array.isArray(inputs) || inputs.length === 0) {
     return localeText(locale, "未记录", "None recorded");
   }
+  const isZh = String(locale || "en").toLowerCase().startsWith("zh");
   return inputs.map((input) => {
     const kind = input?.kind
-      ? formatFailureToken(input.kind, locale)
+      ? (isZh ? formatFailureToken(input.kind, locale) : String(input.kind))
       : localeText(locale, "未知物料", "Unknown material");
     return input?.amount == null ? kind : `${kind} × ${input.amount}`;
   }).join(", ");
@@ -75,6 +76,9 @@ export function FactoryProductionFailureDispositionCard(props) {
       <div
         class="event-card event-card--factory-failure"
         data-testid="viewer-factory-production-failure-disposition"
+        role="status"
+        aria-live="polite"
+        aria-atomic="false"
       >
         <div class="event-card__title">
           <span>{text("生产结果未通过验证", "Production result failed validation")}</span>
@@ -90,8 +94,6 @@ export function FactoryProductionFailureDispositionCard(props) {
         <div
           class="feedback-summary"
           data-testid="factory-failure-blocker-summary"
-          role="status"
-          aria-live="polite"
         >
           {`${text("阻塞", "Blocker")}: ${
             disposition().blockerKind

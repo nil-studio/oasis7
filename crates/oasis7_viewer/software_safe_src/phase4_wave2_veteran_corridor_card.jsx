@@ -159,15 +159,16 @@ export function Phase4Wave2VeteranCorridorCard(props) {
                   </button>
                   <Show when={downloadUrl()}>
                     {(u) => (
-                      <a
-                        class="badge badge--good"
-                        role="status"
-                        href={u()}
-                        download="oasis7-chronicle-card.svg"
-                        data-testid="phase4-wave2-chronicle-download"
-                      >
-                        {zh() ? "已生成 · 保存本地明信片" : "Ready · Save Local Postcard"}
-                      </a>
+                      <span role="status" data-testid="phase4-wave2-chronicle-status">
+                        <a
+                          class="badge badge--good"
+                          href={u()}
+                          download="oasis7-chronicle-card.svg"
+                          data-testid="phase4-wave2-chronicle-download"
+                        >
+                          {zh() ? "已生成 · 保存本地明信片" : "Ready · Save Local Postcard"}
+                        </a>
+                      </span>
                     )}
                   </Show>
                 </div>

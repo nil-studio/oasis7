@@ -137,7 +137,7 @@ describe("Round-7 Slice UX-19 Stage, Auth Gate, Director & Tactical Card Converg
     expect(retryErr).toHaveTextContent("Identity v2 is unavailable (HTTP 503)");
   });
 
-  it("V27: formats DirectorSurface English badges naturally without raw epoch/key=value tokens, drops static 3-row list, and sets aria-busy + polite status on DirectorEntryCard", () => {
+  it("V27: formats DirectorSurface English badges naturally without raw epoch/key=value tokens, drops static 3-row list, and only emits role=status on DirectorEntryCard during transient states", () => {
     const controller = {
       subscribe: () => () => {},
       getState: () => ({
@@ -176,6 +176,14 @@ describe("Round-7 Slice UX-19 Stage, Auth Gate, Director & Tactical Card Converg
     expect(panel.textContent).not.toContain("server_validated");
     expect(panel.textContent).not.toContain("expires=");
     expect(panel.querySelector(".director-density-list")).toBeNull();
+
+    cleanup();
+    const idleController = {
+      subscribe: () => () => {},
+      getState: () => ({ mode: "player", status: "idle" }),
+    };
+    const idleEntry = render(() => <DirectorEntryCard locale="en" controller={idleController} />);
+    expect(idleEntry.container.querySelector('[role="status"]')).toBeNull();
 
     cleanup();
     const pendingController = {
@@ -245,7 +253,7 @@ describe("Round-7 Slice UX-19 Stage, Auth Gate, Director & Tactical Card Converg
     expect(err).toHaveTextContent("Chronicle postcard export failed");
   });
 
-  it("V30: scopes FactoryProductionFailureDispositionCard live region to blocker summary, links disabled button via aria-describedby, and prevents in-flight double clicks", async () => {
+  it("V30: sets aria-atomic=false on FactoryProductionFailureDispositionCard polite status container, links disabled button via aria-describedby, and prevents in-flight double clicks", async () => {
     render(() => (
       <FactoryProductionFailureDispositionCard
         locale="zh"
@@ -267,8 +275,9 @@ describe("Round-7 Slice UX-19 Stage, Auth Gate, Director & Tactical Card Converg
       />
     ));
     const root = screen.getByTestId("viewer-factory-production-failure-disposition");
-    expect(root).not.toHaveAttribute("aria-live");
-    expect(screen.getByTestId("factory-failure-blocker-summary")).toHaveAttribute("aria-live", "polite");
+    expect(root).toHaveAttribute("role", "status");
+    expect(root).toHaveAttribute("aria-live", "polite");
+    expect(root).toHaveAttribute("aria-atomic", "false");
     expect(root.textContent).toContain("已回滚");
     expect(root.textContent).toContain("供电不足");
     expect(root.textContent).toContain("铁矿石 × 4");
