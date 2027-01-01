@@ -29,8 +29,12 @@ pub(super) fn frozen_transfer_guest() -> (World, String, &'static [u8]) {
 
 #[test]
 fn frozen_transfer_wasm_matches_native_fifo() {
+    frozen_transfer_fifo();
+}
+
+pub(crate) fn frozen_transfer_fifo() -> (World, Vec<crate::WorldEvent>) {
     let (world, hash, bytes) = frozen_transfer_guest();
-    compare_fifo(world, Some((&hash, bytes)));
+    compare_fifo(world, Some((&hash, bytes)))
 }
 
 // tier_full(wasm_fixture): Load the materialized M1 artifact in addition to the fast historical binary.
@@ -150,7 +154,10 @@ fn assert_pair<'a>(
     expected
 }
 
-fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
+fn compare_fifo(
+    mut guest: World,
+    prepared: Option<(&str, &[u8])>,
+) -> (World, Vec<crate::WorldEvent>) {
     use ResourceKind::{Data, Electricity};
     use RuleVerdict::{Deny, Modify};
 
@@ -201,6 +208,9 @@ fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
     let same = submit_pair(&mut guest, &mut native, "sender", Data, 1);
     let zero = submit_pair(&mut guest, &mut native, "buyer", Electricity, 0);
     let missing = submit_pair(&mut guest, &mut native, "missing", Electricity, 1);
+    let source = guest.clone();
+    let start = guest.journal().events.len();
+    let last_id = missing.id;
     guest.step_with_modules(&mut sandbox).unwrap();
     native.step().unwrap();
 
@@ -254,4 +264,14 @@ fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
             assert_eq!(world.agent_resource_balance("buyer", kind).unwrap(), to);
         }
     }
+    let events = &guest.journal().events[start..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(last_id)))
+        .unwrap();
+    assert!(matches!(
+        &events[end].body,
+        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+    ));
+    (source, events[..=end].to_vec())
 }
