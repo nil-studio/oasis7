@@ -7,7 +7,7 @@ use crate::world::{
         tests::{quota, work},
     },
     paid_rule_budget_scope::{
-        PaidControlBacking,
+        PaidControlBacking, PaidRuleBudgetError,
         runtime_adapter::{PaidRuleFailureKind, PaidSerialRuleRunner},
         terminal::TerminalBudget,
     },
@@ -34,6 +34,15 @@ impl CancellationPort for Running {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::world) enum FailurePoint {
+    Reserve,
+    Dispatch,
+    Append,
+    Events,
+    Finish,
+}
+
 fn shadow(
     world: &World,
     worker: &RawCommandWorker<'_>,
@@ -41,7 +50,7 @@ fn shadow(
     batch_size: usize,
     call_rate: u32,
     prefix: Option<StageLogicalLedger>,
-    failure: Option<PaidRuleFailureKind>,
+    failure: Option<(PaidRuleFailureKind, FailurePoint)>,
 ) -> LogicalBudgetArithmetic {
     let mut adapter = TransitLossDomainAdapter::new(world, world.state.time);
     let frozen = adapter.freeze(&binding(), &src_desc(), 3, 3).unwrap();
@@ -94,7 +103,7 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking, T>(
         &mut dyn CancellationPort,
     ) -> Result<T, PortError>,
     prefix: Option<StageLogicalLedger>,
-    failure: Option<PaidRuleFailureKind>,
+    failure: Option<(PaidRuleFailureKind, FailurePoint)>,
 ) -> (LogicalBudgetArithmetic, Option<T>) {
     let FrozenBatchCase {
         binding,
@@ -153,7 +162,7 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking, T>(
     let mut scope = stage.into_paid_scope(backing).unwrap();
     let mut runner = PaidSerialRuleRunner::new(worker, work()).unwrap();
     let mut verified = 0usize;
-    let mut at_terminal = false;
+    let mut point = FailurePoint::Reserve;
     let mut expected = before.used();
     let result = runner.stage_with_scope(&mut scope, worker.cancelled, |runner, budget| {
         let columns = ranges.map(|(min, max)| TerminalColumn { min, max });
@@ -181,6 +190,7 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking, T>(
                 rows: (end - first) as u64,
             };
             let inputs = [0, 1, 2].map(|c| &frozen.column(c).unwrap()[first..end]);
+            point = FailurePoint::Dispatch;
             let retained = staging
                 .with_budget(|paid| runner.run_node(paid, &site, batch, &inputs, &mut Running))?;
             // Observe each paid prefix before a later failure revokes it.
@@ -200,23 +210,41 @@ pub(in crate::world) fn paid_batches<B: PaidControlBacking, T>(
             expected.output_bytes += usage.output_bytes;
             verified += 1;
             let rows: &FrozenRows = retained.borrow();
+            point = FailurePoint::Append;
             staging.append(0, batch, &[rows.column(0).unwrap()], &mut Running)?;
         }
         // Transit has exactly one original completion per frozen job.
         // Never charge per batch or include subscriber-generated events.
-        at_terminal = true;
+        point = FailurePoint::Events;
         staging.with_budget(|paid| paid.charge_row_events(frozen.row_count(), cfg.max_rows))?;
         expected.original_events += frozen.row_count() as u64;
+        point = FailurePoint::Finish;
         finish(staging, &mut Running)
     });
 
     let batches = frozen.row_count().div_ceil(batch_size);
     let ledger = scope.into_ledger();
     assert_eq!(ledger.outstanding(), LogicalUsage::default());
-    if let Some(kind) = failure {
+    if let Some((kind, expected_point)) = failure {
         // A poisoned runner must not expose any of the provisional receipts.
-        assert_eq!(result.err().expect("expected paid failure").kind, kind);
-        assert_eq!(verified, if at_terminal { batches } else { 1 });
+        let error = result.err().expect("expected paid failure");
+        let prefix = match expected_point {
+            FailurePoint::Dispatch => 1,
+            FailurePoint::Events | FailurePoint::Finish => batches,
+            _ => panic!("unexpected failure fixture"),
+        };
+        let budget = match &error.budget {
+            PaidRuleBudgetError::Control(_) => PaidRuleFailureKind::Control,
+            PaidRuleBudgetError::Logical(port) => PaidRuleFailureKind::Logical(*port),
+        };
+        assert_eq!(
+            (error.kind, point, verified),
+            (kind, expected_point, prefix),
+            "budget {budget:?}, delivery audit {}, worker failure audit {}",
+            error.delivery_audit.is_some(),
+            error.failure_audit.is_some(),
+        );
+        drop(error);
         assert!(runner.is_poisoned());
         assert!(runner.receipts().is_empty());
         assert!(runner.into_receipts().is_empty());
@@ -248,10 +276,10 @@ pub(in crate::world) fn run_tail(
     worker: &RawCommandWorker<'_>,
     memory: &MemoryBudget,
     ledger: StageLogicalLedger,
-    expect_limit: bool,
+    shortfall: Option<FailurePoint>,
 ) -> LogicalBudgetArithmetic {
     let baseline = memory.used();
-    let failure = expect_limit.then_some(PaidRuleFailureKind::Logical(PortError::Limit));
+    let failure = shortfall.map(|point| (PaidRuleFailureKind::Logical(PortError::Limit), point));
     let result = shadow(world, worker, memory, 2, 2, Some(ledger), failure);
     assert_eq!(memory.used(), baseline);
     result
@@ -278,7 +306,10 @@ fn sealed_worker_single_split_and_failed_tail_preserve_shadow_boundaries() {
     let world = sample_due_world();
     let before = world.prepare_due_material_transits_at(10);
     for (size, rate) in [(3, 2), (2, 1), (2, 2)] {
-        let failure = (rate == 1).then_some(PaidRuleFailureKind::CallRateExceeded);
+        let failure = (rate == 1).then_some((
+            PaidRuleFailureKind::CallRateExceeded,
+            FailurePoint::Dispatch,
+        ));
         shadow(&world, &worker, &memory, size, rate, None, failure);
         assert_eq!(memory.used(), baseline);
         let after = world.prepare_due_material_transits_at(10);

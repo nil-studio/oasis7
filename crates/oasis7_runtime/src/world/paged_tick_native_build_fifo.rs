@@ -563,5 +563,14 @@ mod epochs;
 #[path = "paged_tick_native_build_fifo_tests.rs"]
 mod tests;
 
+#[cfg(all(
+    test,
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "paged_tick_native_transfer_guest_tests.rs"]
+mod transfer_guest_tests;
+
 #[path = "paged_tick_stage_s1_queue.rs"]
 pub(in super::super) mod queue;

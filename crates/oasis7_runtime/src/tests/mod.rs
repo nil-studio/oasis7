@@ -281,6 +281,20 @@ mod reward_asset;
 #[cfg(feature = "test_tier_full")]
 mod reward_asset_settlement_action;
 mod rules;
+// tier_full(wasm_fixture): expose the materialized M1 fixture to the sealed worker test.
+#[cfg(all(
+    feature = "test_tier_full",
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) use rules::builtin_transfer_fifo;
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) use rules::frozen_transfer_fifo;
 #[cfg(feature = "test_tier_full")]
 mod storage_footprint_fixture;
 mod world_state_projection;

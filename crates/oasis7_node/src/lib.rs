@@ -518,10 +518,12 @@ impl NodeRuntime {
         let max_committed_action_batches = self.config.max_committed_action_batches.max(1);
         let max_committed_action_batch_bytes = self.config.max_committed_action_batch_bytes;
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (started_tx, started_rx) = mpsc::sync_channel::<()>(1);
 
         let worker = self
             .runtime_worker_spawner(thread::Builder::new().name(worker_name))
             .spawn(move || {
+                let _ = started_tx.send(());
                 loop {
                     let wait_duration =
                         engine.next_tick_wait_duration(now_unix_ms(), tick_interval);
@@ -688,6 +690,7 @@ impl NodeRuntime {
                     reason: err.to_string(),
                 }
             })?;
+        let _ = started_rx.recv();
 
         self.stop_tx = Some(stop_tx);
         self.worker = Some(worker);

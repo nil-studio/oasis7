@@ -105,6 +105,24 @@ fn rows(text: &str, label: &str) -> BTreeMap<String, Vec<String>> {
 // Promotion removes the candidate row in the same change as registration.
 const CANDIDATES: &[(&str, &str, &str, &str)] = &[
     (
+        "power.generation_settlement",
+        "0.1.0",
+        "power",
+        "crates/oasis7_world_state/src/state/mining_power_progression.rs",
+    ),
+    (
+        "agent.safe_move_candidates",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/safe_alternative.rs",
+    ),
+    (
+        "module.release_review",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_request_support.rs",
+    ),
+    (
         "market.order_admission",
         "0.1.0",
         "module_market",
@@ -129,6 +147,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
     ),
     (
+        "starter.offer_admission",
+        "0.1.0",
+        "starter_claims",
+        "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "industrial.assembler_feasibility",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/starter_industrial.rs",
+    ),
+    (
+        "logistics.spatial_loss",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
         "logistics.tariff_settlement",
         "0.1.0",
         "logistics",
@@ -139,6 +175,42 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "currency",
         "crates/oasis7_runtime/src/world/event_processing/monetary_policy.rs",
+    ),
+    (
+        "industrial.lot_admission",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs",
+    ),
+    (
+        "industrial.lot_release",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs",
+    ),
+    (
+        "gameplay.storm_outcrop",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/spatial_storm_upside.rs",
+    ),
+    (
+        "module.release_submission",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_request_support.rs",
+    ),
+    (
+        "emergency.supply_request",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy.rs",
+    ),
+    (
+        "emergency.supply_maintenance",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
         "market.matching",
@@ -157,6 +229,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "currency",
         "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+    ),
+    (
+        "emergency.supply_publication",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy.rs",
+    ),
+    (
+        "emergency.supply_visibility",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_read.rs",
+    ),
+    (
+        "industrial.order_confirmation",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial.rs",
     ),
     (
         "emergency.supply_review",
@@ -249,6 +339,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_agent_api/src/recipe_substitution.rs",
     ),
     (
+        "organization.availability_interval",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_continuity_availability_commands.rs",
+    ),
+    (
+        "organization.activity_close",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_activity_close.rs",
+    ),
+    (
+        "organization.alliance_protection",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_alliance_protection.rs",
+    ),
+    (
         "organization.alliance_admission",
         "0.1.0",
         "organizations",
@@ -285,6 +393,60 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/domains/monetary/restricted_claim_grants.rs",
     ),
     (
+        "logistics.drone_service",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
+        "industrial.order_progress",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial.rs",
+    ),
+    (
+        "industrial.job_completion",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_completion.rs",
+    ),
+    (
+        "module.release_application",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_support.rs",
+    ),
+    (
+        "industrial.order_delivery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/industrial.rs",
+    ),
+    (
+        "industrial.job_termination",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_terminate.rs",
+    ),
+    (
+        "module.release_attestation",
+        "0.1.0",
+        "module_lifecycle",
+        "crates/oasis7_runtime/src/world/module_actions/release_request_support.rs",
+    ),
+    (
+        "emergency.supply_authorization",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy.rs",
+    ),
+    (
+        "emergency.supply_freeze",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
+    ),
+    (
         "industrial.production_priority",
         "0.1.0",
         "industrial_work",
@@ -313,6 +475,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "agent_body",
         "crates/oasis7_runtime/src/world/body/body_expansion.rs",
+    ),
+    (
+        "industrial.root_admission",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs",
+    ),
+    (
+        "industrial.job_start",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/world_rules/industrial_work_start.rs",
+    ),
+    (
+        "emergency.supply_delivery",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_settlement.rs",
     ),
     (
         "agent.claim_due",
@@ -379,6 +559,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "industrial_work",
         "crates/oasis7_world_state/src/state/mining_power_progression.rs",
+    ),
+    (
+        "organization.estate_settlement",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs",
+    ),
+    (
+        "agent.micro_depot",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
+        "economic.contract_settlement",
+        "0.1.0",
+        "contracts",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/institutions/economic_contract_settlement.rs",
     ),
     (
         "organization.notice",
@@ -457,6 +655,24 @@ const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "starter_claims",
         "crates/oasis7_world_state/src/world_rules/ordinary_starter.rs",
+    ),
+    (
+        "currency.policy_schedule",
+        "0.1.0",
+        "currency",
+        "crates/oasis7_runtime/src/world/event_processing/monetary_policy.rs",
+    ),
+    (
+        "emergency.supply_evidence",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_policy_types.rs",
+    ),
+    (
+        "industrial.release_profile_admission",
+        "0.1.0",
+        "profiles",
+        "crates/oasis7_runtime/src/world/module_actions/release_support.rs",
     ),
     (
         "logistics.dispatch",

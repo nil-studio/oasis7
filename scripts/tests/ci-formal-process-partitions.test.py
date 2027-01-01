@@ -426,6 +426,55 @@ class TargetedArtifactPartitions(unittest.TestCase):
         binary['ignored_tests'] = [tail]
         self.assertEqual(expand([dict(batch, count=1)], {'lib': binary}), [other])
 
+    def test_paid_tail_and_upgrade_replay_run_once_in_isolation(self):
+        tick = 'world::paged_actions::commands::authorization::tick::'
+        prefix = (tick + 'factory_wear_cutover::tests::paid_tail::'
+                  'private_paid_tail_rejects_one_missing_')
+        call, event = prefix + 'call_after_pause', prefix + 'original_event_after_pause'
+        direct = prefix + 'original_event_without_pause'
+        replay = (tick + 'rule_plan::factory_wear_shadow::tests::'
+                  'governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallback_hold')
+        isolated = [call, event, direct, replay]
+        self.assertTrue(set(isolated).isdisjoint(artifacts.SLOW_RUNTIME_CASES))
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=isolated + [direct + '_neighbor'], ignored_tests=[])
+        batch = dict(binary='lib', batch=True, count=5)
+        singles = [dict(binary='lib', name=name, ignored=False, exclusive=True)
+                   for name in isolated]
+        expand = artifacts.expand_ordinary_batches
+        self.assertCountEqual(expand([batch], {'lib': binary}), [
+            dict(batch, skip_exact=sorted(isolated), count=1), *singles,
+        ])
+        binary['tests'] = isolated
+        self.assertCountEqual(expand([dict(batch, count=4)], {'lib': binary}), singles)
+        skip = dict(batch, count=2, skip_exact=[event, replay])
+        self.assertCountEqual(expand([skip], {'lib': binary}), [singles[0], singles[2]])
+        binary['ignored_tests'] = [call, direct]
+        self.assertCountEqual(expand([dict(batch, count=2)], {'lib': binary}),
+                              [singles[1], singles[3]])
+
+    def test_transfer_and_wear_cutover_keep_ordinary_limits_and_exact_coverage(self):
+        tick = 'world::paged_actions::commands::authorization::tick::'
+        isolated = [
+            tick + 'factory_wear_cutover::tests::governed_cutover_executes_world_and_'
+                   'paged_tick_and_rolls_back_to_v0_while_failing_closed',
+            tick + 'factory_depreciation::native_build_fifo::transfer_guest_tests::'
+                   'sealed_paged_transfer_matches_frozen_hot_fifo_through_last_result',
+        ]
+        self.assertTrue(set(isolated).isdisjoint(artifacts.SLOW_RUNTIME_CASES))
+        for present in [[], isolated[:1], isolated[1:], isolated]:
+            with self.subTest(present=present):
+                names = ['neighbor', *present]
+                binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                              tests=names, ignored_tests=[])
+                batch = dict(binary='lib', batch=True, count=len(names))
+                entries = artifacts.expand_ordinary_batches([batch], {'lib': binary})
+                exact = [dict(binary='lib', name=name, ignored=False, exclusive=True)
+                         for name in present]
+                self.assertCountEqual([e for e in entries if not e.get('batch')], exact)
+                self.assertCountEqual(self.coverage({'binaries': {'lib': binary}}, entries),
+                                      [('lib', name) for name in names])
+
     def test_sealed_expiry_runs_once_in_isolation_with_ordinary_limits(self):
         name = ('world::paged_actions::commands::authorization::tick::economic_contracts::'
                 'expiry::tests::sealed_worker_expiries_publish_and_replay_after_a_failed_scan')

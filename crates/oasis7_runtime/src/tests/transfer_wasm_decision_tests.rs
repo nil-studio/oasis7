@@ -29,15 +29,27 @@ pub(super) fn frozen_transfer_guest() -> (World, String, &'static [u8]) {
 
 #[test]
 fn frozen_transfer_wasm_matches_native_fifo() {
+    frozen_transfer_fifo();
+}
+
+type Prefix = (World, Vec<crate::WorldEvent>);
+
+pub(crate) fn frozen_transfer_fifo() -> [Prefix; 2] {
     let (world, hash, bytes) = frozen_transfer_guest();
-    compare_fifo(world, Some((&hash, bytes)));
+    compare_fifo(world, Some((&hash, bytes)))
 }
 
 // tier_full(wasm_fixture): Load the materialized M1 artifact in addition to the fast historical binary.
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn builtin_transfer_wasm_matches_native_fifo() {
-    compare_fifo(bootstrapped_m1_transfer_rule_world(), None);
+    builtin_transfer_fifo();
+}
+
+// tier_full(wasm_fixture): load the current built guest instead of the historical bytes.
+#[cfg(feature = "test_tier_full")]
+pub(crate) fn builtin_transfer_fifo() -> [Prefix; 2] {
+    compare_fifo(bootstrapped_m1_transfer_rule_world(), None)
 }
 
 struct Pair {
@@ -150,7 +162,7 @@ fn assert_pair<'a>(
     expected
 }
 
-fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
+fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) -> [Prefix; 2] {
     use ResourceKind::{Data, Electricity};
     use RuleVerdict::{Deny, Modify};
 
@@ -201,6 +213,9 @@ fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
     let same = submit_pair(&mut guest, &mut native, "sender", Data, 1);
     let zero = submit_pair(&mut guest, &mut native, "buyer", Electricity, 0);
     let missing = submit_pair(&mut guest, &mut native, "missing", Electricity, 1);
+    let source = guest.clone();
+    let direct = native.clone();
+    let last_id = missing.id;
     guest.step_with_modules(&mut sandbox).unwrap();
     native.step().unwrap();
 
@@ -254,4 +269,40 @@ fn compare_fifo(mut guest: World, prepared: Option<(&str, &[u8])>) {
             assert_eq!(world.agent_resource_balance("buyer", kind).unwrap(), to);
         }
     }
+    let ordinary = prefix(source, &guest, last_id);
+    // Direct Emit still shares the movement subscription. Keep the
+    // module-free native oracle for terminal outcomes only.
+    let mut direct_hot = direct.clone();
+    direct_hot.step_with_modules(&mut sandbox).unwrap();
+    let independent = prefix(direct, &direct_hot, last_id);
+    // Direct Emit is an input. No guest decision or rewrite authorizes it.
+    for event in &independent.1 {
+        if let (
+            Some(CausedBy::Action(id)),
+            WorldEventBody::Domain(
+                DomainEvent::ResourceTransferred { .. } | DomainEvent::ActionRejected { .. },
+            ),
+        ) = (&event.caused_by, &event.body)
+        {
+            assert_eq!(terminal(&direct_hot, *id), terminal(&native, *id));
+        }
+        assert!(!matches!(
+            &event.body,
+            WorldEventBody::RuleDecisionRecorded(_) | WorldEventBody::ActionOverridden(_)
+        ));
+    }
+    [ordinary, independent]
+}
+
+fn prefix(source: World, result: &World, last_id: ActionId) -> Prefix {
+    let events = &result.journal().events[source.journal().events.len()..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(last_id)))
+        .unwrap();
+    assert!(matches!(
+        &events[end].body,
+        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+    ));
+    (source, events[..=end].to_vec())
 }

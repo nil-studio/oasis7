@@ -29,8 +29,6 @@ pub(super) fn failure(error: PlanCandidateError) -> Failure {
 
 #[derive(Clone, Copy)]
 pub(in crate::world) struct Release<'a> {
-    pub base: &'a World,
-    pub view: ModuleReadView<'a>,
     pub instance: &'a str,
     pub manifest_hash: &'a [u8; 32],
     pub identity: &'a ModuleArtifactIdentity,
@@ -43,11 +41,12 @@ impl Release<'_> {
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
         pin: Admission<'_>,
         template: &ModuleCallRequest,
+        base: &World,
+        view: ModuleReadView<'_>,
     ) -> Result<(), PlanCandidateError> {
-        let view = self.view;
         let width = 6 * 256 + 2 * 64 + size_of::<oasis7_wasm_abi::ModuleLimits>();
         ctx.charge_work(16, 2 * width as u64)?;
-        if !view.has_base(self.base)
+        if !view.has_base(base)
             || !(1..=256).contains(&self.instance.len())
             || self.instance.trim().is_empty()
             || view.active_version(pin.module, ctx)? != Some(pin.version)
@@ -104,8 +103,7 @@ impl Release<'_> {
                 }
             }
         }
-        self.base
-            .check_rule_artifact_identity(manifest, self.identity, ctx)
+        base.check_rule_artifact_identity(manifest, self.identity, ctx)
     }
 }
 

@@ -33,14 +33,8 @@ impl Fixture {
         }
     }
 
-    pub(in crate::world) fn release<'a>(
-        &'a self,
-        base: &'a World,
-        view: ModuleReadView<'a>,
-    ) -> Release<'a> {
+    pub(in crate::world) fn release(&self) -> Release<'_> {
         Release {
-            base,
-            view,
             instance: INSTANCE,
             manifest_hash: &self.manifest_hash,
             identity: &self.identity,
@@ -139,14 +133,10 @@ pub(in crate::world) fn install<D: SystemDecision>(
     }
 }
 
-#[test]
-fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
-    use crate::domains::institutions::economic_contract_expiry::Candidate;
-    type Row = Candidate<'static>;
-
+pub(in crate::world) fn template<D: SystemDecision>() -> ModuleCallRequest {
     let bytes = b"isolated decision";
-    let mut req = ModuleCallRequest {
-        module_id: Row::MODULE.into(),
+    ModuleCallRequest {
+        module_id: D::MODULE.into(),
         wasm_hash: sha256_hex(bytes),
         trace_id: "trace".into(),
         entrypoint: "call".into(),
@@ -158,7 +148,16 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
         },
         input: Vec::new(),
         wasm_bytes: bytes.as_slice().into(),
-    };
+    }
+}
+
+#[test]
+fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
+    use crate::domains::institutions::economic_contract_expiry::Candidate;
+    type Row = Candidate<'static>;
+
+    let mut req = template::<Row>();
+    let len = req.wasm_bytes.len();
     let mut world = World::new();
     let fx = install::<Row>(&mut world, &mut req);
     let verify = |base: &World, current: &World| {
@@ -166,8 +165,9 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
         let mut io = quota();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
         let baseline = memory.used();
-        let release = fx.release(base, ModuleReadView::base(current));
-        let result = ctx.contribute(|ctx| release.verify(ctx, fx.pin::<Row>(bytes.len()), &req));
+        let view = ModuleReadView::base(current);
+        let pin = fx.pin::<Row>(len);
+        let result = ctx.contribute(|ctx| fx.release().verify(ctx, pin, &req, base, view));
         assert_eq!(memory.used(), baseline);
         match result {
             Ok(()) => Ok(()),
@@ -188,8 +188,9 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
         let held = memory
             .reserve(limit - baseline, MemoryClass::Ordinary)
             .unwrap();
-        let release = fx.release(&world, ModuleReadView::base(&world));
-        let err = release.verify(&mut ctx, fx.pin::<Row>(bytes.len()), &req);
+        let view = ModuleReadView::base(&world);
+        let pin = fx.pin::<Row>(len);
+        let err = fx.release().verify(&mut ctx, pin, &req, &world, view);
         assert!(matches!(
             err.map_err(failure),
             Err(Failure::Budget(PaidRuleBudgetError::Control(_)))
@@ -217,7 +218,7 @@ fn signed_release_rejects_stale_frozen_or_unrelated_views_without_rows() {
     record.manifest.name.push('x');
     assert_eq!(check(&stale), Err(NodeManifestError::ManifestHash));
     let mut stale = world.clone();
-    let mut changed = bytes.to_vec();
+    let mut changed = req.wasm_bytes.to_vec();
     changed[0] ^= 1;
     stale
         .module_artifact_bytes
