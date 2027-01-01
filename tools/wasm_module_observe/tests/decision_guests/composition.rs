@@ -12,8 +12,11 @@ const CONFIRM: &str = "industrial.substitution_confirmation";
 const GRANT: &str = "starter.grant_policy";
 const ISSUE: &str = "starter.grant_admission";
 
-pub(super) const IDS: [&str; 9] = [
-    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE,
+const SUPPLY: &str = "gameplay.checkpoint_supply";
+const WAR: &str = "gameplay.war_quote";
+
+pub(super) const IDS: [&str; 11] = [
+    QUOTE, TRANSFER, FUND, OPEN, CENSUS, CANDIDATE, CONFIRM, GRANT, ISSUE, SUPPLY, WAR,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -45,7 +48,8 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     dormancy(&mut invoke);
     risk(&mut invoke);
     grants(&mut invoke);
-    assert_eq!(calls, 25);
+    checkpoint_quotes(&mut invoke);
+    assert_eq!(calls, 33);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -156,5 +160,44 @@ fn grants(call: &mut impl FnMut(&str, Value) -> Value) {
             });
             assert_eq!(call(ISSUE, issue)["kind"], expected);
         }
+    }
+}
+
+fn checkpoint_quotes(call: &mut impl FnMut(&str, Value) -> Value) {
+    for (attack, windows, wins) in [(64, 3, false), (68, 4, true)] {
+        let terms = call(
+            SUPPLY,
+            json!({"kind":"quote","participants":4,"intensity":1}),
+        );
+        assert_eq!(terms["kind"], "scan_routes");
+        let mut preview = call(
+            SUPPLY,
+            json!({
+                "kind":"runway","attack":attack,"defense":45,
+                "loss":terms["loss"],"upkeep":terms["upkeep"]
+            }),
+        );
+        assert_eq!(preview["kind"], "preview");
+        assert_eq!(preview["attacker_windows"], windows);
+        assert_eq!(preview["defender_windows"], 3);
+        assert_eq!(preview["attacker_wins"], wins);
+        preview.as_object_mut().unwrap().remove("kind");
+        let mut action = json!({
+            "kind":"finish","intensity":1,"attackers":{"members":2,"reputation":0},
+            "defenders":{"members":2,"reputation":0},"now":9,"latest":null,
+            "pending":false,"affordable":true,"runway":preview
+        });
+        let result = call(WAR, action.clone());
+        assert_eq!(result["kind"], "projection");
+        assert_eq!(result["path"], "checkpoint_logistics_v1");
+        assert_eq!(result["attacker_wins"], wins);
+        let advice = if wins {
+            "declare_war"
+        } else {
+            "stage_checkpoint_supply"
+        };
+        assert_eq!(result["recommended"], advice);
+        action["runway"]["attacker_wins"] = json!(!wins);
+        assert_eq!(call(WAR, action)["kind"], "inconsistent_runway");
     }
 }
