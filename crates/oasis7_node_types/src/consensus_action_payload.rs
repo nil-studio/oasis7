@@ -1,7 +1,7 @@
 //! Pure consensus action CBOR payload envelopes, main-token Ed25519/threshold signing verification,
 //! gameplay origin checks, cleanup v2 catalog decoding, and governance ingress validation.
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -848,8 +848,11 @@ fn verify_local_main_token_action_signature(
     let signature_bytes = decode_hex_array::<64>(signature_hex, "main token auth signature")?;
     let verifying_key = VerifyingKey::from_bytes(&public_key_bytes)
         .map_err(|err| format!("parse main token auth public key failed: {err}"))?;
+    if verifying_key.is_weak() {
+        return Err("main token auth public key is weak".to_string());
+    }
     verifying_key
-        .verify(signing_payload, &Signature::from_bytes(&signature_bytes))
+        .verify_strict(signing_payload, &Signature::from_bytes(&signature_bytes))
         .map_err(|err| format!("verify main token auth signature failed: {err}"))
 }
 
