@@ -62,7 +62,7 @@
 
 ## 覆盖规则（ROUND-005 统一）
 - 纳入规则：纳入 `doc/p2p/**` 下所有 `*.prd.md` 及其同名 `*.design.md`；任务映射保留在 GitHub。
-- 当前补充阅读面：`*.runbook.md` 与仍被当前模块 PRD / 项目态直接引用的 supporting spec，可在“当前补充阅读面”区定向列出，但不并入下方三件套长表。
+- 当前补充阅读面：`*.runbook.md` 与仍被当前模块 PRD / 任务记录直接引用的 supporting spec，可在“当前补充阅读面”区定向列出，但不并入下方 PRD/design 长表。
 - 排除规则：不纳入 非 PRD 配对文档（如 `*.release.md` 补充材料）。
 - 历史入口：根目录旧 PRD 跳转文件已删除；旧版本从 Git history 与 GitHub task evidence 追溯，不作为当前入口。
 - 当前规格入口为本目录 `prd.md`；任务状态与执行证据读对应 GitHub Issue / Project。
@@ -127,5 +127,5 @@
 - Redeemable power asset 专业权威：审计加固（`PRD-P2P-MIG-096-001`）与签名治理（`PRD-P2P-MIG-097-001`）已合并进 `node-redeemable-power-asset.{prd,design}.md`，原 ID 由继任专题 PRD-ID 保留，任务历史写入 GitHub，源文件已删除；历史 AHA release companion 保留并重定向到当前权威。
 - DistFS distributed resilience：`distfs-distributed-resilience` 是异构 provider 兼容/选择、无单机完整依赖、分布覆盖、自愈控制/轮询与 NodeRuntime 接线的唯一主入口。NodeRuntime 接线仍受“依赖齐备才运行、缺依赖跳过、单轮失败不阻断 tick”约束，不能被误述为全局自治恢复或 readiness 结论。
 - DistFS production hardening：`distfs-production-hardening` 是 Phase 1-9 的唯一当前专业权威；历史 phase 文件名只保留为 audit/review provenance 和 Git history，后续删除必须保留该身份而不得改写为重复的当前路径。
-- DistFS feedback ledger and replication：`distfs-feedback-ledger-and-replication` 是公开 feedback 的 append-only 账本、签名/nonce、announce/fetch 复制和 NodeRuntime 有界接线的唯一当前专业 authority。三个 2026-03 feedback 源三件套已删除；其追溯仅保留在 Git 与 `.pm` task evidence，且不构成 current entry、consensus/finality 或 readiness 依据。
+- DistFS feedback ledger and replication：`distfs-feedback-ledger-and-replication` 是公开 feedback 的 append-only 账本、签名/nonce、announce/fetch 复制和 NodeRuntime 有界接线的唯一当前专业 authority。三个 2026-03 feedback 源三件套已删除；其追溯仅保留在 Git 与 GitHub task evidence（历史 `.pm` 运行态已退役），且不构成 current entry、consensus/finality 或 readiness 依据。
 - DistFS 基础接口与 builtin artifact：早期 builtin storage/API、标准 FileStore、runtime path-index、observer/bootstrap 与 net runtime-bridge 六组完成态三件套已语义合并并删除。FileStore/current blob 回收由 `distfs-production-hardening` 承接；builtin artifact hydrate/hash/loader 由 `doc/world-runtime/wasm/wasm-deterministic-build-pipeline.*` 承接；dormant path-index 与空 `runtime_bridge` compatibility feature 的负向边界由 `doc/p2p/{prd,design}.md` 承接。历史过程只从 Git 与 GitHub task evidence 追溯。
