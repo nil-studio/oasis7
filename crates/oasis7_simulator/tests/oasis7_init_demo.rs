@@ -55,48 +55,56 @@ fn oasis7_init_demo_runs_summary_only() {
     }
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 fn assert_builtin_summary(scenario: &str) {
     let summary = successful_stdout(run_init_demo(&["--summary-only", scenario]));
     assert_summary(&summary, scenario);
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_llm_bootstrap_summary() {
     assert_builtin_summary("llm_bootstrap");
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_asteroid_fragment_summary() {
     assert_builtin_summary("asteroid_fragment_bootstrap");
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_asteroid_fragment_detail_summary() {
     assert_builtin_summary("asteroid_fragment_detail_bootstrap");
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_asteroid_fragment_twin_summary() {
     assert_builtin_summary("asteroid_fragment_twin_region_bootstrap");
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_asteroid_fragment_triad_summary() {
     assert_builtin_summary("asteroid_fragment_triad_region_bootstrap");
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_triad_summary() {
     assert_builtin_summary("triad_region_bootstrap");
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_from_scenario_file() {
@@ -112,6 +120,7 @@ fn oasis7_init_demo_runs_from_scenario_file() {
     }
 }
 
+// tier_full(subprocess): spawns oasis7_init_demo child binary for scenario summary verification
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn oasis7_init_demo_runs_with_invalid_scenario_file_and_rejects_it() {

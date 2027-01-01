@@ -990,6 +990,7 @@ impl AsyncAgentRunner {
     }
 }
 
+// tier_full(slow): multi-step async runner continuation and rejected wait state suite
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "rejected_wait_tests.rs"]
 mod rejected_wait_tests;
