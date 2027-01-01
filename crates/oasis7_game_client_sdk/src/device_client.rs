@@ -964,20 +964,14 @@ mod tests;
 
 #[path = "device_client_outcome.rs"]
 mod outcomes;
-
 #[path = "device_client_poll.rs"]
 mod polling;
-
 use polling::failure_tag;
-
-#[path = "device_client_quote_retry.rs"]
-mod quote_retry;
-
-#[path = "device_client_prepare_retry.rs"]
-mod prepare_retry;
-
 #[path = "device_client_context_read_retry.rs"]
 mod context_read_retry;
-
+#[path = "device_client_prepare_retry.rs"]
+mod prepare_retry;
+#[path = "device_client_quote_retry.rs"]
+mod quote_retry;
 #[path = "device_client_stale_rejection.rs"]
 mod stale_rejection;

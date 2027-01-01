@@ -153,13 +153,25 @@ pub fn is_supply_chain_progression_recipe_id(recipe_id: &str) -> bool {
     lookup_def(recipe_id).is_some()
 }
 
-/// Canonical `(facility_tag, stage_gate, bottleneck_inputs)` metadata for supply-chain
+/// Static facility, stage-gate, and input metadata for one supply-chain progression recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SupplyChainProgressionRecipeMetadata {
+    pub facility_tag: &'static str,
+    pub stage_gate: &'static str,
+    pub inputs: &'static [(&'static str, i64)],
+}
+
+/// Canonical facility, stage-gate, and bottleneck-input metadata for supply-chain
 /// progression recipes.
 pub fn supply_chain_progression_recipe_metadata(
     recipe_id: &str,
-) -> Option<(&'static str, &'static str, &'static [(&'static str, i64)])> {
+) -> Option<SupplyChainProgressionRecipeMetadata> {
     let def = lookup_def(recipe_id)?;
-    Some((def.facility_tag, def.stage_gate, def.inputs))
+    Some(SupplyChainProgressionRecipeMetadata {
+        facility_tag: def.facility_tag,
+        stage_gate: def.stage_gate,
+        inputs: def.inputs,
+    })
 }
 
 /// Canonical base duration (`1` tick) for supply-chain progression recipes.

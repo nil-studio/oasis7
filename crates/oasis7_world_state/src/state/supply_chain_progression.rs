@@ -124,14 +124,17 @@ pub fn default_progression_supply_chain_recipe_profiles() -> Vec<RecipeProfileV1
     SUPPLY_CHAIN_PROGRESSION_RECIPE_IDS
         .iter()
         .filter_map(|&recipe_id| {
-            let (facility_tag, stage_gate, inputs) =
-                supply_chain_progression_recipe_metadata(recipe_id)?;
+            let meta = supply_chain_progression_recipe_metadata(recipe_id)?;
             Some(RecipeProfileV1 {
                 substitution_rules: Vec::new(),
                 recipe_id: recipe_id.to_string(),
-                bottleneck_tags: inputs.iter().map(|(kind, _)| (*kind).to_string()).collect(),
-                stage_gate: stage_gate.to_string(),
-                preferred_factory_tags: vec![facility_tag.to_string()],
+                bottleneck_tags: meta
+                    .inputs
+                    .iter()
+                    .map(|(kind, _)| (*kind).to_string())
+                    .collect(),
+                stage_gate: meta.stage_gate.to_string(),
+                preferred_factory_tags: vec![meta.facility_tag.to_string()],
             })
         })
         .collect()
