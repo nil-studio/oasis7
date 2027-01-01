@@ -56,7 +56,7 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     checkpoint_quotes(&mut invoke);
     discovery_capacity(&mut invoke);
     mobilization(&mut invoke);
-    assert_eq!(calls, 49);
+    assert_eq!(calls, 52);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
@@ -210,14 +210,6 @@ fn checkpoint_quotes(call: &mut impl FnMut(&str, Value) -> Value) {
 }
 
 fn discovery_capacity(call: &mut impl FnMut(&str, Value) -> Value) {
-    let settled = call(
-        CONTAINER,
-        json!({
-            "kind":"settled","amount":2,"explicit":true,"input":1,
-            "output":1,"material":"iron_ore"
-        }),
-    );
-    assert_eq!(settled["kind"], "track");
     let stack = call(
         CONTAINER,
         json!({"kind":"stack","planned":false,"amount":1,"blank":false}),
@@ -228,13 +220,32 @@ fn discovery_capacity(call: &mut impl FnMut(&str, Value) -> Value) {
         json!({"kind":"add","prior":0,"units":stack["units"]}),
     );
     assert_eq!(reserved["kind"], "store");
+    let settled = call(
+        CONTAINER,
+        json!({
+            "kind":"settled","amount":2,"explicit":true,"input":1,
+            "output":1,"material":"iron_ore"
+        }),
+    );
+    assert_eq!(settled["kind"], "track");
+    let blocked = call(
+        REVEAL,
+        json!({"kind":"room","occupied":false,"distinct":1,"slots":1}),
+    );
+    assert_eq!(blocked["kind"], "hold_all");
     let mut extra = json!(0);
     for (delivered, held) in [(2, 4), (0, 6)] {
+        let occupied = settled["kind"] == "track";
+        let room = call(
+            REVEAL,
+            json!({"kind":"room","occupied":occupied,"distinct":1,"slots":1}),
+        );
+        assert_eq!(room["kind"], "read_capacity");
         let split = call(
             REVEAL,
             json!({
                 "kind":"split","amount":6,"balance":2,"reserved":reserved["total"],
-                "extra":extra,"occupied":settled["kind"] == "track",
+                "extra":extra,"occupied":occupied,
                 "distinct":1,"slots":1,"capacity":5
             }),
         );

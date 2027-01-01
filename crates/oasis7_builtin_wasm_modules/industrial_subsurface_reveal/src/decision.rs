@@ -15,7 +15,10 @@
 //! never with unused capacity keys. Read World with its legacy fallback.
 //!
 //! Walk bonuses in their stored order, using exact, untrimmed material keys.
-//! Skip nonpositive rows before reading a balance. Apply each split to private
+//! Skip nonpositive rows before reading a balance. After balance, reservation
+//! and extra, ask Room. HoldAll appends the original stack without a capacity
+//! lookup. Only ReadCapacity permits a lookup and Split, with explicit null
+//! for an unbounded kind. Apply each split to private
 //! scratch before the next row. Keep both output lists in order. Only the
 //! host checks credit overflow, conservation, buffer insertion, sensor wear,
 //! identity and one-shot atomic publication. Abort on any failed paid read.
@@ -91,6 +94,11 @@ pub enum Input {
     Bonus {
         amount: i64,
     },
+    Room {
+        occupied: bool,
+        distinct: u64,
+        slots: u8,
+    },
     Split {
         amount: i64,
         balance: i64,
@@ -133,6 +141,8 @@ pub enum Decision {
     ReadRegistry,
     ReadSlot,
     ReadBalance,
+    HoldAll,
+    ReadCapacity,
     StoreCycles {
         settled: u32,
     },
@@ -161,6 +171,10 @@ pub enum Decision {
         trigger: Trigger,
         tick: u64,
     },
+}
+
+fn full(occupied: bool, distinct: u64, slots: u8) -> bool {
+    !occupied && distinct >= u64::from(slots)
 }
 
 pub fn decide(input: Input) -> Decision {
@@ -252,6 +266,12 @@ pub fn decide(input: Input) -> Decision {
         I::Container { configured: true } => ScanReservations,
         I::Bonus { amount } if amount <= 0 => Next,
         I::Bonus { .. } => ReadBalance,
+        I::Room {
+            occupied,
+            distinct,
+            slots,
+        } if full(occupied, distinct, slots) => HoldAll,
+        I::Room { .. } => ReadCapacity,
         I::Split {
             amount,
             balance,
@@ -269,7 +289,7 @@ pub fn decide(input: Input) -> Decision {
             let used = (balance.max(0) as u64)
                 .saturating_add(reserved)
                 .saturating_add(extra);
-            let delivered = if !occupied && distinct >= u64::from(slots) {
+            let delivered = if full(occupied, distinct, slots) {
                 0
             } else {
                 capacity.map_or(units, |cap| cap.saturating_sub(used).min(units))
@@ -420,6 +440,22 @@ mod tests {
         assert_eq!(decide(Input::Container { configured: false }), DeliverOriginal);
         assert_eq!(decide(Input::Bonus { amount: 0 }), Next);
         assert_eq!(decide(Input::Bonus { amount: 1 }), ReadBalance);
+    }
+
+    #[test]
+    fn full_slots_skip_the_capacity_key_only_for_new_kinds() {
+        let room = |occupied, distinct, slots| {
+            decide(Input::Room {
+                occupied,
+                distinct,
+                slots,
+            })
+        };
+        assert_eq!(room(false, 0, 0), HoldAll);
+        assert_eq!(room(false, 1, 1), HoldAll);
+        assert_eq!(room(false, u64::MAX, 1), HoldAll);
+        assert_eq!(room(false, 0, 1), ReadCapacity);
+        assert_eq!(room(true, 1, 1), ReadCapacity);
     }
 
     fn split(occupied: bool, distinct: u64, extra: u64, capacity: Option<u64>) -> Decision {
