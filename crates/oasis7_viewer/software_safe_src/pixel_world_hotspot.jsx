@@ -35,7 +35,7 @@ export function pixelWorldHotspotKindLabel(locale, kind) {
   return tr(locale, "信息", "Info");
 }
 
-export function pixelWorldHotspotAccessibleLabel(locale, hotspot) {
+function pixelWorldHotspotAccessibleLabel(locale, hotspot) {
   const kindLabel = pixelWorldHotspotKindLabel(locale, hotspot?.kind);
   const label = String(hotspot?.label || hotspot?.id || "").trim();
   return tr(

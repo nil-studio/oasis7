@@ -47,7 +47,7 @@ export function hasActiveStrategicQuoteState(state) {
   );
 }
 
-export function ScheduleRecipeQuoteGameplayPanel(props) {
+function ScheduleRecipeQuoteGameplayPanel(props) {
   return <ScheduleRecipeQuotePanel quote={props.core.state.scheduleRecipeQuote} requestState={props.core.state.scheduleRecipeQuoteRequest} requestScheduleRecipeQuote={props.core.requestScheduleRecipeQuote} locale={props.locale} tr={props.tr} />;
 }
 function TransferMaterialQuoteGameplayPanel(props) {

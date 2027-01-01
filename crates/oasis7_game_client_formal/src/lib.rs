@@ -1,5 +1,5 @@
 //! Formal read proof clients, checkpoint trust verification, and World Service HTTP transport.
-pub use oasis7_client_api::world_service as authority;
+pub(crate) use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::*;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{io::Read, sync::OnceLock, time::Duration};
@@ -670,7 +670,6 @@ mod formal_bft_read_v3;
 mod formal_bft_read_v4;
 pub use formal_bft_read_v2::{
     FormalBftReadClientConfigV2, FormalBftReadClientV2, FormalBftReadVerifierV2,
-    VerifiedFormalBftReadPageV2,
 };
 pub use formal_bft_read_v3::{
     FormalBftReadClientConfigV3, FormalBftReadClientV3, FormalBftReadVerifierV3,
@@ -678,7 +677,7 @@ pub use formal_bft_read_v3::{
 };
 pub use formal_bft_read_v4::{
     FormalBftHeaderReadClientConfigV4, FormalBftHeaderReadClientV4, FormalBftHeaderReadVerifierV4,
-    FormalBftOriginalSuccessorCutPinV1, VerifiedFormalBftHeaderReadPageV4,
+    VerifiedFormalBftHeaderReadPageV4,
 };
 pub mod checkpoint_trust;
 pub mod formal_read;

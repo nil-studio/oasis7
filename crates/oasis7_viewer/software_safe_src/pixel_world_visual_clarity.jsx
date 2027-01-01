@@ -44,12 +44,12 @@ function colorToCss(color, alpha = 0.36) {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 function clampRatio(value) { return Math.min(1, Math.max(0, Number(value) || 0)); }
-export function toWorldPercentStyle(pos, worldBounds, fallbackStyle) {
+function toWorldPercentStyle(pos, worldBounds, fallbackStyle) {
   if (!pos || !worldBounds) return fallbackStyle;
   const point = worldPercentPoint(pos, worldBounds, 8, 10);
   return { left: `${point.x.toFixed(1)}%`, top: `${point.y.toFixed(1)}%` };
 }
-export function agentMarkerStyle(agent, index, worldBounds, cameraState = null, stageSize = undefined) {
+function agentMarkerStyle(agent, index, worldBounds, cameraState = null, stageSize = undefined) {
   const offset = agentMarkerOffset(index);
   if (cameraState && agent?.pos && worldBounds) {
     const projected = projectWorldEntityPoint(agent.pos, worldBounds, cameraState, stageSize, offset);
@@ -59,7 +59,7 @@ export function agentMarkerStyle(agent, index, worldBounds, cameraState = null, 
   const [x, y] = offset;
   return { ...base, transform: `translate(${x}px, ${y}px)` };
 }
-export function moduleMarkerStyle(module, index, worldBounds, cameraState = null, stageSize = undefined) {
+function moduleMarkerStyle(module, index, worldBounds, cameraState = null, stageSize = undefined) {
   const offset = moduleMarkerOffset(index);
   if (cameraState && module?.pos && worldBounds) {
     const projected = projectWorldEntityPoint(module.pos, worldBounds, cameraState, stageSize, offset);

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import { tr } from "./viewer_i18n.js";
 import { FacilityConduitMiniDiagram, StationSchematicMiniDiagram } from "./command_schematic_telemetry.jsx";

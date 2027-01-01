@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { isHostedTestLoginOptedIn } from "./viewer_hosted_test_login_policy.js";
 
-export function shouldShowHostedTestLogin() {
+function shouldShowHostedTestLogin() {
   return isHostedTestLoginOptedIn(window.location);
 }
 

@@ -264,7 +264,7 @@ export async function runAsyncActionChaosMatrix(createSubject) {
   }
 }
 
-export function collectDomNonFiniteLeaks(rootNode) {
+function collectDomNonFiniteLeaks(rootNode) {
   if (!rootNode) return [];
   const leaks = [];
   const textContent = String(rootNode.textContent || "");
