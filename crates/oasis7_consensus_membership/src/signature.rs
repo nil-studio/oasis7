@@ -1,10 +1,9 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Serialize;
 use sha2::Sha256;
 
 use super::distributed::{ActionEnvelope, WorldHeadAnnounce};
-use super::ed25519_signer_policy::parse_ed25519_public_key_bytes;
 use super::error::WorldError;
 
 pub const ED25519_SIGNATURE_V1_PREFIX: &str = "ed25519:v1:";
@@ -183,7 +182,7 @@ impl Ed25519SignatureSigner {
 fn verify_signature_value<T: Serialize>(value: &T, signature: &str) -> Result<String, WorldError> {
     let payload = to_canonical_cbor(value)?;
     let (public_key_hex, signature_hex) = parse_signature(signature)?;
-    let public_key_bytes = parse_ed25519_public_key_bytes(public_key_hex, "ed25519 public key")?;
+    let public_key_bytes = decode_hex_array::<32>(public_key_hex, "ed25519 public key")?;
     let signature_bytes = decode_hex_array::<64>(signature_hex, "ed25519 signature")?;
     let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
         WorldError::DistributedValidationFailed {
@@ -197,7 +196,7 @@ fn verify_signature_value<T: Serialize>(value: &T, signature: &str) -> Result<St
     }
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
-        .verify(payload.as_slice(), &signature)
+        .verify_strict(payload.as_slice(), &signature)
         .map_err(|_| WorldError::DistributedValidationFailed {
             reason: "signature verification failed".to_string(),
         })?;
@@ -412,6 +411,70 @@ mod tests {
             head_err,
             WorldError::DistributedValidationFailed { ref reason }
                 if reason == "ed25519 public key is weak"
+        ));
+    }
+
+    #[test]
+    fn ed25519_action_and_head_verifiers_enforce_strict_sig_and_canonical_wire_key() {
+        let signing_key = SigningKey::from_bytes(&[29_u8; 32]);
+        let priv_hex = hex::encode([29_u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let signer = Ed25519SignatureSigner::new(&priv_hex, &pub_hex).expect("valid signer");
+
+        let mut action = demo_action();
+        action.signature = signer.sign_action(&action).expect("sign action");
+        assert_eq!(
+            Ed25519SignatureSigner::verify_action(&action).expect("canonical action sig"),
+            pub_hex
+        );
+
+        let valid_sig_hex = action
+            .signature
+            .strip_prefix(ED25519_SIGNATURE_V1_PREFIX)
+            .and_then(|s| s.split_once(':'))
+            .map(|(_, sig)| sig.to_string())
+            .expect("wire signature parts");
+        let valid_sig_hex = valid_sig_hex.as_str();
+        let mut small_order_r_sig = decode_hex_array::<64>(valid_sig_hex, "sig").expect("64 bytes");
+        small_order_r_sig[..32].fill(0);
+        small_order_r_sig[0] = 1;
+        action.signature = format!(
+            "{ED25519_SIGNATURE_V1_PREFIX}{pub_hex}:{}",
+            hex::encode(small_order_r_sig)
+        );
+        let strict_err = Ed25519SignatureSigner::verify_action(&action)
+            .expect_err("small-order R signature must fail strict verification");
+        assert!(matches!(
+            strict_err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason == "signature verification failed"
+        ));
+
+        for non_canonical_pk in [format!(" {pub_hex} "), format!("{pub_hex}\n")] {
+            action.signature =
+                format!("{ED25519_SIGNATURE_V1_PREFIX}{non_canonical_pk}:{valid_sig_hex}");
+            let pk_err = Ed25519SignatureSigner::verify_action(&action)
+                .expect_err("non-canonical wire public key must fail closed");
+            assert!(matches!(
+                pk_err,
+                WorldError::DistributedValidationFailed { ref reason }
+                    if reason == "ed25519 public key must be valid hex"
+            ));
+        }
+
+        let mut head = demo_head();
+        head.signature = signer.sign_head(&head).expect("sign head");
+        assert_eq!(
+            Ed25519SignatureSigner::verify_head(&head).expect("canonical head sig"),
+            pub_hex
+        );
+        head.signature = format!("{ED25519_SIGNATURE_V1_PREFIX} {pub_hex}:{valid_sig_hex}");
+        let head_pk_err = Ed25519SignatureSigner::verify_head(&head)
+            .expect_err("padded wire public key on head must fail closed");
+        assert!(matches!(
+            head_pk_err,
+            WorldError::DistributedValidationFailed { ref reason }
+                if reason == "ed25519 public key must be valid hex"
         ));
     }
 }

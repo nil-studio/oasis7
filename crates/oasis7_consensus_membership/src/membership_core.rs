@@ -12,7 +12,7 @@ pub(super) use crate::membership_logic;
 pub(super) use crate::signature::ED25519_SIGNATURE_V1_PREFIX;
 pub(super) use crate::tiered_file_log;
 pub(crate) use crate::util::to_canonical_cbor;
-pub(super) use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+pub(super) use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub(super) use hmac::{Hmac, KeyInit, Mac};
 pub(super) use oasis7_cas::LocalCasStore;
 pub(super) use serde::{Deserialize, Serialize};
@@ -228,7 +228,7 @@ impl MembershipDirectorySigner {
                 let verifying_key = signing_key.verifying_key();
                 let signature = Signature::from_bytes(&signature_bytes);
                 verifying_key
-                    .verify(payload.as_slice(), &signature)
+                    .verify_strict(payload.as_slice(), &signature)
                     .map_err(|_| WorldError::DistributedValidationFailed {
                         reason: format!(
                             "membership snapshot signature mismatch for requester {}",
@@ -331,7 +331,7 @@ impl MembershipDirectorySigner {
                 let verifying_key = signing_key.verifying_key();
                 let signature = Signature::from_bytes(&signature_bytes);
                 verifying_key
-                    .verify(payload.as_slice(), &signature)
+                    .verify_strict(payload.as_slice(), &signature)
                     .map_err(|_| WorldError::DistributedValidationFailed {
                         reason: format!(
                             "membership revocation signature mismatch for requester {}",

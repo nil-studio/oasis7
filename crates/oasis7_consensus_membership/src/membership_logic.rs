@@ -15,7 +15,9 @@ use super::{
     MembershipRevocationSyncPolicy, MembershipSnapshotRestorePolicy,
 };
 
-fn extract_ed25519_signer_public_key(signature: &str) -> Result<Option<String>, WorldError> {
+pub(crate) fn extract_ed25519_signer_public_key(
+    signature: &str,
+) -> Result<Option<String>, WorldError> {
     if !signature.starts_with(ED25519_SIGNATURE_V1_PREFIX) {
         return Ok(None);
     }
@@ -30,6 +32,12 @@ fn extract_ed25519_signer_public_key(signature: &str) -> Result<Option<String>, 
     if public_key_hex.is_empty() || signature_hex.is_empty() {
         return Err(WorldError::DistributedValidationFailed {
             reason: "membership signature must include signer public key and signature hex"
+                .to_string(),
+        });
+    }
+    if public_key_hex != public_key_hex.trim() || public_key_hex.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "membership signature signer public key must not contain whitespace or control characters"
                 .to_string(),
         });
     }

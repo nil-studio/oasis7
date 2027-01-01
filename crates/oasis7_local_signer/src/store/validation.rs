@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 use super::{AuditRecord, RECORDS_DIR, Reservation, ResultManifest};
@@ -89,7 +89,7 @@ pub(super) fn verify_response_signature(
         return Err(SignerError::RecoveryRequired);
     }
     verifying
-        .verify(payload, &signature)
+        .verify_strict(payload, &signature)
         .map_err(|_| SignerError::RecoveryRequired)
 }
 
