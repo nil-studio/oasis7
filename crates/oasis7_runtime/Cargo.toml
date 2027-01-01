@@ -104,6 +104,7 @@ test_tier_full = ["test_tier_required"]
 test-support = []
 
 [dev-dependencies]
+oasis7_test_support = { path = "../oasis7_test_support" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental", features = ["test-support"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

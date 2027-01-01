@@ -26,6 +26,14 @@ use crate::{ModuleChangeSet, ModuleRegistry, ProposalId};
 
 pub(crate) mod instance_admission;
 pub(crate) mod market_admission;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #11608
+#[allow(dead_code)]
+pub(crate) mod market_book_decision;
 // dark: #11608
 #[allow(dead_code)]
 pub(crate) mod market_decision;

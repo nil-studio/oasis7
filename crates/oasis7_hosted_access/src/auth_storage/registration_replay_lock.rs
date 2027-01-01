@@ -379,13 +379,8 @@ mod tests {
     #[test]
     fn slow_owner_publication_never_returns_two_concurrent_guards() {
         let _test_guard = TEST_LOCK.lock().expect("lock replay-lock tests");
-        let root = std::env::temp_dir().join(format!(
-            "oasis7-registration-partial-lock-{}-{}",
-            std::process::id(),
-            new_lock_token()
-        ));
+        let root = oasis7_test_support::TestTempDir::new("oasis7-registration-partial-lock");
         let ledger = root.join("ledger.json");
-        fs::create_dir_all(&root).expect("create slow publication root");
         PAUSE_NEXT_OWNER_PUBLICATION.store(true, Ordering::SeqCst);
         OWNER_PUBLICATION_PAUSED.store(false, Ordering::SeqCst);
         RELEASE_OWNER_PUBLICATION.store(false, Ordering::SeqCst);
@@ -434,17 +429,12 @@ mod tests {
         drop(second_guard);
         first.join().unwrap();
         second.join().unwrap();
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn parent_sync_failure_removes_owner_lock_and_allows_retry() {
         let _test_guard = TEST_LOCK.lock().expect("lock replay-lock tests");
-        let root = std::env::temp_dir().join(format!(
-            "oasis7-registration-sync-failure-lock-{}-{}",
-            std::process::id(),
-            new_lock_token()
-        ));
+        let root = oasis7_test_support::TestTempDir::new("oasis7-registration-sync-failure-lock");
         let ledger = root.join("ledger.json");
         let lock_dir = replay_lock_dir(&ledger);
         FAIL_NEXT_LOCK_PARENT_SYNC.store(true, Ordering::SeqCst);
@@ -463,17 +453,12 @@ mod tests {
             .expect("retry must acquire after failed publication cleanup");
         drop(retry);
         assert!(!lock_dir.exists());
-        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     fn dead_process_lock_is_reclaimed() {
         let _test_guard = TEST_LOCK.lock().expect("lock replay-lock tests");
-        let root = std::env::temp_dir().join(format!(
-            "oasis7-registration-stale-lock-{}-{}",
-            std::process::id(),
-            new_lock_token()
-        ));
+        let root = oasis7_test_support::TestTempDir::new("oasis7-registration-stale-lock");
         let ledger = root.join("ledger.json");
         let lock_dir = replay_lock_dir(&ledger);
         fs::create_dir_all(&lock_dir).expect("create stale lock");
@@ -491,7 +476,6 @@ mod tests {
             .expect("dead process lock must be reclaimed");
         drop(guard);
         assert!(!lock_dir.exists());
-        let _ = fs::remove_dir_all(root);
     }
 }
 

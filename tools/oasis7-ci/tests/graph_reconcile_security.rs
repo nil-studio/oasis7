@@ -1,44 +1,14 @@
+use super::TempDir;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use oasis7_ci::graph_reconcile::{
     ViolationKind, reconcile_against_baseline, verify_workspace_graph,
 };
 use oasis7_ci::graph_reconcile_model::{normalize_workspace_packages, parse_baseline_graph_toml};
 
-static SEC_SEQ: AtomicU64 = AtomicU64::new(1);
-
-struct TempDir {
-    path: PathBuf,
-}
-
 impl TempDir {
-    fn new(prefix: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let seq = SEC_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "oasis7-ci-graph-sec-{prefix}-{}-{nanos}-{seq}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        Self { path: dir }
-    }
-
-    fn write(&self, rel: &str, content: &str) -> PathBuf {
-        let target = self.path.join(rel);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("create parent dirs");
-        }
-        fs::write(&target, content).expect("write temp file");
-        target
-    }
-
     fn write_pkg(
         &self,
         loc: (&str, &str),
@@ -71,12 +41,6 @@ impl TempDir {
             to_arr(lanes_csv),
         );
         self.write(&format!("{sub}/packages/{name}/Cargo.toml"), &body)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
     }
 }
 

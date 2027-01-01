@@ -1,30 +1,24 @@
 use super::*;
+use oasis7_test_support::TestTempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-static NEXT_SCRATCH: AtomicUsize = AtomicUsize::new(0);
-
-struct Scratch(PathBuf);
+struct Scratch {
+    canonical: PathBuf,
+    _temp: TestTempDir,
+}
 
 impl Scratch {
     fn new() -> Self {
-        let id = NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "oasis7-local-signer-candidate-{}-{id}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).expect("create scratch directory");
-        Self(fs::canonicalize(path).expect("canonical scratch path"))
+        let temp = TestTempDir::new("oasis7-local-signer-candidate");
+        let canonical = fs::canonicalize(temp.path()).expect("canonical scratch path");
+        Self {
+            canonical,
+            _temp: temp,
+        }
     }
 
     fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        &self.canonical
     }
 }
 
