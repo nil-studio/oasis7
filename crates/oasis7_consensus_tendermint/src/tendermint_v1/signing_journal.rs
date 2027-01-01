@@ -1,5 +1,10 @@
 use std::collections::HashSet;
-use std::io::{self, Write};
+
+use crate::signing_journal_common::{
+    complete_reserved_journal_decision, ensure_journal_reservation_slot_open,
+    ensure_no_pending_signer_decision, hash_bounded_journal, record_monotonic_unique_journal_event,
+    validate_journal_replay_header, validate_replayed_timeout_advance,
+};
 
 use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BftCommitCertificateV1, BftProposalV1, BftScopeV1,
@@ -163,26 +168,18 @@ fn replay_journal(
     timeouts: BftTimeoutsV1,
 ) -> Result<JournalReplay, String> {
     validate_static_binding(journal, set, schedule)?;
-    timeouts.validate()?;
-    hash_bounded(journal, &[])?;
-    let start_ms = journal.height_started_at_ms.unwrap_or(0);
-    if start_ms < 0 {
-        return Err("BFT signing journal timer origin cannot be negative".into());
-    }
-    if journal.height_started_at_ms.is_none()
-        && (!journal.events.is_empty()
-            || journal.pending_proposal_intent.is_some()
-            || journal.pending_vote_intent.is_some()
-            || journal.pending_commit.is_some())
-    {
-        return Err("BFT signing journal has height state without a durable timer origin".into());
-    }
-    let pending_count = usize::from(journal.pending_proposal_intent.is_some())
-        + usize::from(journal.pending_vote_intent.is_some())
-        + usize::from(journal.pending_commit.is_some());
-    if pending_count > 1 {
-        return Err("BFT signing journal contains conflicting pending decisions".into());
-    }
+    let start_ms = validate_journal_replay_header(
+        journal,
+        BFT_MAX_SIGNING_JOURNAL_BYTES_V1,
+        journal.events.len(),
+        usize::MAX,
+        "BFT V1 journal event count exceeds bound",
+        journal.height_started_at_ms,
+        journal.pending_proposal_intent.is_some(),
+        journal.pending_vote_intent.is_some(),
+        journal.pending_commit.is_some(),
+        timeouts,
+    )?;
 
     let mut machine = BftConsensusMachineV1::new(
         set.clone(),
@@ -197,19 +194,15 @@ fn replay_journal(
     let mut seen_events = HashSet::<[u8; 32]>::new();
 
     for (index, event) in journal.events.iter().enumerate() {
-        let now_ms = event.event_time_ms();
-        if now_ms < 0 || previous_time.is_some_and(|previous| now_ms < previous) {
-            return Err(format!(
-                "BFT signing journal event {index} has a non-monotonic timestamp"
-            ));
-        }
-        previous_time = Some(now_ms);
-        let (event_digest, _) = hash_bounded(event, BFT_SIGNING_JOURNAL_EVENT_DOMAIN_V1)?;
-        if !seen_events.insert(*event_digest.as_bytes()) {
-            return Err(
-                "BFT signing journal repeats an event instead of recording one transition".into(),
-            );
-        }
+        record_monotonic_unique_journal_event(
+            &mut seen_events,
+            &mut previous_time,
+            index,
+            event.event_time_ms(),
+            event,
+            BFT_SIGNING_JOURNAL_EVENT_DOMAIN_V1,
+            BFT_MAX_SIGNING_JOURNAL_BYTES_V1,
+        )?;
 
         let actions = match event {
             BftSigningJournalEventV1::Proposal {
@@ -254,23 +247,17 @@ fn replay_journal(
                     machine.receive_vote(vote.as_ref().clone(), *now_ms)?
                 }
             }
-            BftSigningJournalEventV1::Timeout { now_ms } => {
-                let old_round = machine.round();
-                let old_step = machine.step();
-                if machine
-                    .step_deadline_ms()
-                    .is_none_or(|deadline| *now_ms < deadline)
-                {
-                    return Err("BFT timeout journal event precedes the replayed deadline".into());
-                }
-                let actions = machine.on_timeout(*now_ms, journal.local_validator_id.as_str())?;
-                if machine.round() == old_round && machine.step() == old_step {
-                    return Err(
-                        "BFT timeout journal event does not advance the protocol state".into(),
-                    );
-                }
-                actions
-            }
+            BftSigningJournalEventV1::Timeout { now_ms } => validate_replayed_timeout_advance(
+                machine.step_deadline_ms(),
+                *now_ms,
+                machine.round(),
+                machine.step(),
+                || {
+                    let actions =
+                        machine.on_timeout(*now_ms, journal.local_validator_id.as_str())?;
+                    Ok((actions, machine.round(), machine.step()))
+                },
+            )?,
         };
         for action in actions {
             match action {
@@ -362,14 +349,12 @@ pub fn verify_bft_signing_journal_transition_v1(
     if expected.pending_proposal_intent.is_none()
         && let Some(intent) = next.pending_proposal_intent.as_ref()
     {
-        if old.height_started_at_ms.is_none()
-            || old.pending_vote_intent.is_some()
-            || old.pending_commit.is_some()
-        {
-            return Err(
-                "proposal reservation requires a started height and an empty signer slot".into(),
-            );
-        }
+        ensure_journal_reservation_slot_open(
+            old.height_started_at_ms,
+            old.pending_vote_intent.is_some(),
+            old.pending_commit.is_some(),
+            "proposal reservation requires a started height and an empty signer slot",
+        )?;
         expected.pending_proposal_intent = Some(intent.clone());
         if &expected == next {
             let exact =
@@ -384,14 +369,12 @@ pub fn verify_bft_signing_journal_transition_v1(
     if expected.pending_vote_intent.is_none()
         && let Some(intent) = next.pending_vote_intent.as_ref()
     {
-        if old.height_started_at_ms.is_none()
-            || old.pending_proposal_intent.is_some()
-            || old.pending_commit.is_some()
-        {
-            return Err(
-                "vote reservation requires a started height and an empty signer slot".into(),
-            );
-        }
+        ensure_journal_reservation_slot_open(
+            old.height_started_at_ms,
+            old.pending_proposal_intent.is_some(),
+            old.pending_commit.is_some(),
+            "vote reservation requires a started height and an empty signer slot",
+        )?;
         expected.pending_vote_intent = Some(intent.clone());
         if &expected == next {
             let exact = machine
@@ -416,14 +399,12 @@ pub fn verify_bft_signing_journal_transition_v1(
     if expected.pending_commit.is_none()
         && let Some(certificate) = next.pending_commit.as_ref()
     {
-        if old.height_started_at_ms.is_none()
-            || old.pending_proposal_intent.is_some()
-            || old.pending_vote_intent.is_some()
-        {
-            return Err(
-                "commit reservation requires a started height and an empty signer slot".into(),
-            );
-        }
+        ensure_journal_reservation_slot_open(
+            old.height_started_at_ms,
+            old.pending_proposal_intent.is_some(),
+            old.pending_vote_intent.is_some(),
+            "commit reservation requires a started height and an empty signer slot",
+        )?;
         expected.pending_commit = Some(certificate.clone());
         if &expected == next {
             let token = verify_commit_certificate_token_v1(set, schedule, certificate)?;
@@ -473,16 +454,11 @@ pub fn verify_bft_signing_journal_transition_v1(
             }
             BftSigningJournalEventV1::Proposal { local: false, .. }
             | BftSigningJournalEventV1::Vote { local: false, .. }
-            | BftSigningJournalEventV1::Timeout { .. } => {
-                if old.pending_proposal_intent.is_some()
-                    || old.pending_vote_intent.is_some()
-                    || old.pending_commit.is_some()
-                {
-                    return Err(
-                        "external BFT event cannot overtake a pending signer decision".into(),
-                    );
-                }
-            }
+            | BftSigningJournalEventV1::Timeout { .. } => ensure_no_pending_signer_decision(
+                old.pending_proposal_intent.is_some(),
+                old.pending_vote_intent.is_some(),
+                old.pending_commit.is_some(),
+            )?,
         }
         if &expected == next {
             replay_bft_signing_journal_v1(next, set, schedule, timeouts)?;
@@ -502,22 +478,28 @@ pub fn complete_reserved_bft_proposal_v1(
     timeouts: BftTimeoutsV1,
 ) -> Result<BftSigningJournalV1, String> {
     replay_bft_signing_journal_v1(current, set, schedule, timeouts)?;
-    let intent = current
-        .pending_proposal_intent
-        .as_ref()
-        .ok_or_else(|| "no BFT proposal signing intent is pending".to_string())?;
-    if !proposal_matches_intent(&proposal, intent) {
-        return Err("signed BFT proposal does not match its pending intent".into());
-    }
-    let mut next = current.clone();
-    next.events.push(BftSigningJournalEventV1::Proposal {
-        proposal: Box::new(proposal),
-        local: true,
-        now_ms,
-    });
-    next.pending_proposal_intent = None;
-    verify_bft_signing_journal_transition_v1(current, &next, set, schedule, timeouts)?;
-    Ok(next)
+    complete_reserved_journal_decision(
+        current,
+        current.pending_proposal_intent.as_ref(),
+        (
+            "no BFT proposal signing intent is pending",
+            "signed BFT proposal does not match its pending intent",
+        ),
+        proposal_matches_intent,
+        proposal,
+        |next, proposal| {
+            next.events.push(BftSigningJournalEventV1::Proposal {
+                proposal: Box::new(proposal),
+                local: true,
+                now_ms,
+            });
+            next.pending_proposal_intent = None;
+        },
+        |next| {
+            verify_bft_signing_journal_transition_v1(current, next, set, schedule, timeouts)
+                .map(|_| ())
+        },
+    )
 }
 
 pub fn complete_reserved_bft_vote_v1(
@@ -529,22 +511,28 @@ pub fn complete_reserved_bft_vote_v1(
     timeouts: BftTimeoutsV1,
 ) -> Result<BftSigningJournalV1, String> {
     replay_bft_signing_journal_v1(current, set, schedule, timeouts)?;
-    let intent = current
-        .pending_vote_intent
-        .as_ref()
-        .ok_or_else(|| "no BFT vote signing intent is pending".to_string())?;
-    if vote_intent_from_vote(&vote) != *intent {
-        return Err("signed BFT vote does not match its pending intent".into());
-    }
-    let mut next = current.clone();
-    next.events.push(BftSigningJournalEventV1::Vote {
-        vote: Box::new(vote),
-        local: true,
-        now_ms,
-    });
-    next.pending_vote_intent = None;
-    verify_bft_signing_journal_transition_v1(current, &next, set, schedule, timeouts)?;
-    Ok(next)
+    complete_reserved_journal_decision(
+        current,
+        current.pending_vote_intent.as_ref(),
+        (
+            "no BFT vote signing intent is pending",
+            "signed BFT vote does not match its pending intent",
+        ),
+        |vote, intent| vote_intent_from_vote(vote) == *intent,
+        vote,
+        |next, vote| {
+            next.events.push(BftSigningJournalEventV1::Vote {
+                vote: Box::new(vote),
+                local: true,
+                now_ms,
+            });
+            next.pending_vote_intent = None;
+        },
+        |next| {
+            verify_bft_signing_journal_transition_v1(current, next, set, schedule, timeouts)
+                .map(|_| ())
+        },
+    )
 }
 
 fn validate_static_binding(
@@ -598,51 +586,7 @@ fn proposal_matches_intent(proposal: &BftProposalV1, intent: &BftProposalIntentV
 }
 
 fn hash_bounded<T: Serialize>(value: &T, domain: &[u8]) -> Result<(blake3::Hash, usize), String> {
-    let mut writer = BoundedHasher::new(BFT_MAX_SIGNING_JOURNAL_BYTES_V1);
-    writer.hasher.update(domain);
-    let mut serializer =
-        serde_cbor::ser::Serializer::new(serde_cbor::ser::IoWrite::new(&mut writer));
-    value
-        .serialize(&mut serializer)
-        .map_err(|error| format!("hash bounded BFT signing journal: {error}"))?;
-    Ok((writer.hasher.finalize(), writer.bytes_written))
-}
-
-struct BoundedHasher {
-    hasher: blake3::Hasher,
-    bytes_written: usize,
-    limit: usize,
-}
-
-impl BoundedHasher {
-    fn new(limit: usize) -> Self {
-        Self {
-            hasher: blake3::Hasher::new(),
-            bytes_written: 0,
-            limit,
-        }
-    }
-}
-
-impl Write for BoundedHasher {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let next_len = self
-            .bytes_written
-            .checked_add(buffer.len())
-            .ok_or_else(|| io::Error::other("BFT signing journal size overflow"))?;
-        if next_len > self.limit {
-            return Err(io::Error::other(
-                "BFT signing journal exceeds its byte bound",
-            ));
-        }
-        self.hasher.update(buffer);
-        self.bytes_written = next_len;
-        Ok(buffer.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    hash_bounded_journal(value, domain, BFT_MAX_SIGNING_JOURNAL_BYTES_V1)
 }
 
 #[cfg(test)]

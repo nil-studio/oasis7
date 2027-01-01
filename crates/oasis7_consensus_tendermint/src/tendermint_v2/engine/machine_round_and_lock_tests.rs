@@ -2,6 +2,28 @@ use oasis7_bft_protocol::v2::{BftVotePhaseV2, BftVoteValueV2};
 
 use super::*;
 
+fn cast_mixed_quorum_votes(
+    machine: &mut BftConsensusMachineV2,
+    schedule: &BftHeightProposerScheduleV2,
+    keys: &[(String, SigningKey)],
+    phase: BftVotePhaseV2,
+    markers: [Option<&str>; 3],
+    base_ms: i64,
+) {
+    for (index, marker) in markers.into_iter().enumerate() {
+        let value = marker.map_or(BftVoteValueV2::Nil, |hex_byte| BftVoteValueV2::Block {
+            block_id: hex_byte.repeat(32),
+        });
+        let (validator_id, key) = &keys[index];
+        machine
+            .receive_vote(
+                fixture_vote(schedule, validator_id, key, 0, phase, value),
+                base_ms + index as i64,
+            )
+            .unwrap();
+    }
+}
+
 #[test]
 fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
     let (scope, keys, set, schedule) = machine_fixture("lock-boundary");
@@ -13,46 +35,24 @@ fn a_locked_value_only_yields_to_a_valid_round_at_or_after_the_lock() {
     // Time out the empty proposal step, then collect a quorum of distinct
     // prevote and precommit values to arm Algorithm 1's phase timers.
     machine.on_timeout(200, &local_id).unwrap();
-    for (index, marker) in [None, Some("aa"), Some("bb")].into_iter().enumerate() {
-        let value = marker.map_or(BftVoteValueV2::Nil, |hex_byte| BftVoteValueV2::Block {
-            block_id: hex_byte.repeat(32),
-        });
-        let (validator_id, key) = &keys[index];
-        machine
-            .receive_vote(
-                fixture_vote(
-                    &schedule,
-                    validator_id,
-                    key,
-                    0,
-                    BftVotePhaseV2::Prevote,
-                    value,
-                ),
-                201 + index as i64,
-            )
-            .unwrap();
-    }
+    cast_mixed_quorum_votes(
+        &mut machine,
+        &schedule,
+        &keys,
+        BftVotePhaseV2::Prevote,
+        [None, Some("aa"), Some("bb")],
+        201,
+    );
     let prevote_deadline = machine.step_deadline_ms().unwrap();
     machine.on_timeout(prevote_deadline, &local_id).unwrap();
-    for (index, marker) in [None, Some("cc"), Some("dd")].into_iter().enumerate() {
-        let value = marker.map_or(BftVoteValueV2::Nil, |hex_byte| BftVoteValueV2::Block {
-            block_id: hex_byte.repeat(32),
-        });
-        let (validator_id, key) = &keys[index];
-        machine
-            .receive_vote(
-                fixture_vote(
-                    &schedule,
-                    validator_id,
-                    key,
-                    0,
-                    BftVotePhaseV2::Precommit,
-                    value,
-                ),
-                310 + index as i64,
-            )
-            .unwrap();
-    }
+    cast_mixed_quorum_votes(
+        &mut machine,
+        &schedule,
+        &keys,
+        BftVotePhaseV2::Precommit,
+        [None, Some("cc"), Some("dd")],
+        310,
+    );
     let precommit_deadline = machine.step_deadline_ms().unwrap();
     machine.on_timeout(precommit_deadline, &local_id).unwrap();
     assert_eq!(machine.round(), 1);
@@ -255,25 +255,14 @@ fn quorum_of_any_prevote_value_arms_timeout_when_entering_prevote() {
     let (scope, keys, set, schedule) = machine_fixture("any-vote-timeout");
     let mut machine =
         BftConsensusMachineV2::new(schedule.clone(), "observer", 100, TIMEOUTS).unwrap();
-    for (index, marker) in [None, Some("aa"), Some("bb")].into_iter().enumerate() {
-        let value = marker.map_or(BftVoteValueV2::Nil, |hex_byte| BftVoteValueV2::Block {
-            block_id: hex_byte.repeat(32),
-        });
-        let (validator_id, key) = &keys[index];
-        machine
-            .receive_vote(
-                fixture_vote(
-                    &schedule,
-                    validator_id,
-                    key,
-                    0,
-                    BftVotePhaseV2::Prevote,
-                    value,
-                ),
-                110 + index as i64,
-            )
-            .unwrap();
-    }
+    cast_mixed_quorum_votes(
+        &mut machine,
+        &schedule,
+        &keys,
+        BftVotePhaseV2::Prevote,
+        [None, Some("aa"), Some("bb")],
+        110,
+    );
     assert_eq!(machine.step(), BftStepV2::Propose);
     assert_eq!(machine.step_deadline_ms(), Some(200));
 
