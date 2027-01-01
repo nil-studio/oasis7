@@ -11,6 +11,40 @@ const WIDTH: u64 = 256;
 const FIXED: usize = size_of::<Evidence<'static>>() + size_of::<ModuleLimits>();
 const BYTES: u64 = 2 * FIXED as u64 + 96 * WIDTH;
 
+// Minimum remaining capacity on the continuing page. This check cannot
+// transfer IO rights or refund work. The memory is already held separately.
+// A failed final check invalidates the entire private candidate.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(in crate::world) struct CommitControl {
+    visits: u64,
+    work_bytes: u64,
+    nodes: u64,
+    read_bytes: u64,
+    write_bytes: u64,
+    operations: u64,
+}
+
+impl CommitControl {
+    pub(in crate::world) fn verify(
+        self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+        stop: &AtomicBool,
+    ) -> Result<(), Failure> {
+        check(stop)?;
+        let floor = ControlBudgetFloor {
+            visits: self.visits,
+            work_bytes: self.work_bytes,
+            ordinary_bytes: 0,
+            nodes: self.nodes,
+            read_bytes: self.read_bytes,
+            write_bytes: self.write_bytes,
+            operations: self.operations,
+        };
+        ctx.with_protected_work(floor, |view| view.check())?;
+        check(stop)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Meter<'a> {
     version: u32,
@@ -24,6 +58,7 @@ struct Meter<'a> {
     key_bytes: usize,
     commit: LogicalUsage,
     commit_memory: usize,
+    commit_control: CommitControl,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -84,6 +119,7 @@ pub(in crate::world) struct Protected<'a> {
     pub work: CanonicalCborWorkV1,
     pub ledger: LogicalBudgetArithmetic,
     pub commit_memory: MemoryReservation,
+    pub commit_control: CommitControl,
 }
 
 impl<'a> Evidence<'a> {
@@ -111,13 +147,14 @@ impl<'a> Evidence<'a> {
             ctx.charge_work(1, meter.commit_memory as u64)?;
             PaidControlBacking::reserve_ordinary(ctx, meter.commit_memory)
         })?;
-        check(stop)?;
+        meter.commit_control.verify(ctx, stop)?;
         Ok(Protected {
             admission,
             release,
             work,
             ledger,
             commit_memory,
+            commit_control: meter.commit_control,
         })
     }
 
@@ -143,6 +180,7 @@ impl<'a> Evidence<'a> {
             || route.rolled_back
             || route.meter.commit == LogicalUsage::default()
             || route.meter.commit_memory == 0
+            || route.meter.commit_control == CommitControl::default()
             || !route.post_fifo
             || route.stage != "decision_v1"
             || route.module != D::MODULE

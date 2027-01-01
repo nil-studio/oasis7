@@ -20,12 +20,10 @@ use super::agent_claim_monetary_replay::{ClaimMonetaryRead, prepare_agent_claim_
 use super::agent_claim_nonterminal_replay::{
     ClaimUpkeepRead, ClaimUpkeepReplayError, prepare_claim_upkeep_replay,
 };
-use super::economy_data_publication::serialize_sparse_map;
-
-#[inline]
-fn into_u128<T: Into<u128>>(v: T) -> u128 {
-    v.into()
-}
+use super::economy_data_publication::{
+    into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
+    serialize_sparse_map, serialize_world_materials,
+};
 
 #[derive(Debug)]
 pub struct PreparedAgentClaimEconomic {
@@ -458,9 +456,7 @@ impl PreparedAgentClaimEconomic {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("materials", &self.materials)?;
-        let u = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &u)
+        serialize_world_materials(out, state, &self.materials)
     }
     pub fn serialize_claims<S: SerializeStruct>(
         &self,
@@ -533,12 +529,7 @@ impl PreparedAgentClaimEconomic {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
-            out,
-            "main_token_treasury_balances",
-            &state.main_token_treasury_balances,
-            &self.treasury,
-        )
+        serialize_main_token_treasury(out, state, &self.treasury)
     }
 }
 /// Validate the raw delivered principal after the monetary checks.
@@ -632,9 +623,6 @@ pub fn materialize_acquired_agent_claim(
     })
 }
 
-fn invalid(r: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid { reason: r.into() }
-}
 fn value(s: &WorldState, u: &BTreeMap<String, u128>, k: &str) -> u128 {
     u.get(k)
         .copied()

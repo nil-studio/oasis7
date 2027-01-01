@@ -26,7 +26,10 @@ impl Drop for BuildDir {
     }
 }
 
-fn check_artifact(id: &str, manifest: &Path, dir: &Path, case: &Case) {
+#[path = "decision_guests/composition.rs"]
+mod composition;
+
+fn check_artifact(id: &str, manifest: &Path, dir: &Path, case: &Case) -> ModuleCallRequest {
     let mut build = BuildRequest::with_defaults(id, manifest);
     build.out_dir = dir.join("out");
     let result = run_build(&build).unwrap();
@@ -81,6 +84,8 @@ fn check_artifact(id: &str, manifest: &Path, dir: &Path, case: &Case) {
     request.input = encode_canonical_cbor(&envelope).unwrap();
     let fault = executor.call(&request).unwrap_err();
     assert_eq!(fault.code, ModuleCallErrorCode::Trap, "{id}");
+    request.input.clear();
+    request
 }
 
 // Isolate both nested Cargo and builder metadata from the workspace target.
@@ -602,6 +607,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/bond_remedy_progression.rs"]
     mod bond_remedy_progression;
     register(bond_remedy_progression::cases());
+    #[path = "decision_guests/movement_book_quote.rs"]
+    mod movement_book_quote;
+    register(movement_book_quote::cases());
     #[path = "decision_guests/power_movement_review.rs"]
     mod power_movement_review;
     register(power_movement_review::cases());
@@ -658,6 +666,7 @@ fn run_guests(dir: &Path) {
     let discovered: Vec<_> = ids.iter().map(|(id, _)| id).collect();
     let expected: Vec<_> = cases.keys().collect();
     assert_eq!(discovered, expected, "decision guest coverage changed");
+    let mut linked = BTreeMap::new();
     for (id, manifest) in ids {
         let tests = Command::new(env!("CARGO"))
             .args(["test", "--locked", "--lib", "--manifest-path"])
@@ -665,7 +674,11 @@ fn run_guests(dir: &Path) {
             .status()
             .unwrap();
         assert!(tests.success(), "{id}: guest tests failed");
-        check_artifact(&id, &manifest, dir, &cases[&id]);
+        let request = check_artifact(&id, &manifest, dir, &cases[&id]);
+        if composition::IDS.contains(&id.as_str()) {
+            linked.insert(id, request);
+        }
     }
+    composition::check(linked);
     fs::write(dir.join("complete"), b"ok").unwrap();
 }

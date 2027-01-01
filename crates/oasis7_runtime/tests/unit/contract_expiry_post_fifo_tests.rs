@@ -72,28 +72,9 @@ enum Tail {
     Native,
 }
 
-fn replay_tail(mut replay: crate::World, published: &crate::World) {
-    let start = replay.journal.events.len();
-    let suffix = &published.journal.events[start..];
-    assert_eq!(suffix.len(), 2);
-    replay.journal.events.extend_from_slice(suffix);
-    replay.replay_from(start).unwrap();
-    assert_eq!(replay.journal.events, published.journal.events);
-    assert_eq!(replay.next_event_id, published.next_event_id);
-    assert_eq!(replay.next_event_id_era, published.next_event_id_era);
-    assert_eq!(
-        replay.state.economic_contracts,
-        published.state.economic_contracts
-    );
-    assert_eq!(
-        replay.state.reputation_scores,
-        published.state.reputation_scores
-    );
-    assert_eq!(
-        replay.current_state_root_hash().unwrap(),
-        published.current_state_root_hash().unwrap()
-    );
-}
+#[path = "contract_expiry_replay_check.rs"]
+mod replay_check;
+use replay_check::replay_tail;
 
 #[cfg(all(
     target_os = "linux",
@@ -476,6 +457,35 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 assert_eq!(memory.used(), baseline);
                 assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
             }
+
+            // An empty candidate still crosses the publication boundary.
+            // Unlike the pre-finish stop above, this invalidates both owners.
+            let delivery = paid::Delivery {
+                evidence: evidence(&fixture, MAX),
+                request: &req,
+                worker: raw_worker(file.unwrap(), &stop),
+            };
+            let ledger = LogicalBudgetArithmetic::new(commit_bound());
+            let mut probe = PaidProbe::new(memory, None, &req);
+            probe.cancel_after_publication = true;
+            let result = frame.stage_paid_expiries(MAX, ledger, delivery, &mut probe);
+            let expected = oasis7_wasm_orchestrator::PortError::Cancelled;
+            assert!(matches!(
+                result,
+                Err(paid::Error::AfterPublication(Failure::Budget(
+                    PaidRuleBudgetError::Logical(code)
+                ))) if code == expected
+            ));
+            drop(result);
+            assert_eq!(probe.attempts, 0);
+            assert_eq!(memory.used(), baseline);
+            stop.store(false, std::sync::atomic::Ordering::Release);
+            control.with_io(|tx, _, _, ctx| {
+                use oasis7_world_state::control_page_cbor::ControlPageError;
+                assert!(ctx.is_poisoned());
+                let retry = tx.contribute(|_| Ok::<_, ControlPageError>(()));
+                assert!(retry.is_err());
+            });
         },
     );
 }
@@ -489,6 +499,7 @@ type HotResult<T> = std::result::Result<T, WorldError>;
 pub(in super::super::super) struct PaidProbe<'a> {
     memory: &'a MemoryBudget,
     pub(super) cancel_before_finish: bool,
+    pub(super) cancel_after_publication: bool,
     cut: Option<usize>,
     attempts: usize,
     selected: usize,
@@ -508,6 +519,7 @@ impl<'a> PaidProbe<'a> {
         Self {
             memory,
             cancel_before_finish: false,
+            cancel_after_publication: false,
             cut,
             attempts: 0,
             selected: 0,

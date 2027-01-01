@@ -16,7 +16,7 @@ pub(super) const BUSINESS_INDEX_MAX_NODE_BYTES: usize = BUSINESS_INDEX_MAX_LEAF_
 pub(super) const MAX_RETAINED_INDEX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const MAX_RETAINED_INDEX_NODES: usize = 4096;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct RecordedNodes {
     nodes: BTreeMap<String, Vec<u8>>,
     total_bytes: usize,
@@ -71,6 +71,22 @@ impl RecordingBusinessIndexReaderV1 {
         Ok(Arc::new(Self {
             external,
             strict_overlay,
+            recorded: Mutex::new(recorded),
+        }))
+    }
+
+    /// Fork an independent recorder initialized with an exact clone of the
+    /// current recorded overlay and accessed set, so subsequent candidate
+    /// previews cannot contaminate the clean parent snapshot.
+    pub(super) fn fork_snapshot(&self) -> Result<Arc<Self>, String> {
+        let recorded = self
+            .recorded
+            .lock()
+            .map_err(|_| "formal BFT dependency recorder lock poisoned".to_owned())?
+            .clone();
+        Ok(Arc::new(Self {
+            external: self.external.clone(),
+            strict_overlay: self.strict_overlay,
             recorded: Mutex::new(recorded),
         }))
     }

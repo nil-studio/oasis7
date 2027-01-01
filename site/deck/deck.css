@@ -704,6 +704,10 @@ body::selection {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .stack-layer:nth-child(n) {
+    transform: none;
+  }
+
   .decision-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
