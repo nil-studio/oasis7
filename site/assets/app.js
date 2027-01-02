@@ -285,7 +285,9 @@
       button.setAttribute("data-doc-code-copy", "true");
       button.setAttribute("aria-label", buttonIdleAria);
       button.textContent = copyLabel;
+      let resetTimer = 0;
       const markResult = (ok) => {
+        if (resetTimer) window.clearTimeout(resetTimer);
         if (ok) {
           button.textContent = copiedLabel;
           button.setAttribute("aria-label", `${copiedLabel} (${blockLabel})`);
@@ -299,8 +301,8 @@
           button.setAttribute("data-copy-error", "true");
           liveNode.textContent = failedLabel;
         }
-        window.setTimeout(() => {
-          button.textContent = copyLabel;
+        resetTimer = window.setTimeout(() => {
+          resetTimer = 0; button.textContent = copyLabel;
           button.setAttribute("aria-label", buttonIdleAria);
           button.removeAttribute("data-copied");
           button.removeAttribute("data-copy-error");
@@ -667,6 +669,8 @@
     menu.querySelectorAll("a").forEach((link) => {
       link.addEventListener("click", () => setMenuOpen(false));
     });
+    const onMenuFocusOut = (e) => { const n = e && e.relatedTarget; if (n instanceof Node && menu.getAttribute("data-open") === "true" && !menu.contains(n) && !toggle.contains(n)) setMenuOpen(false); };
+    menu.addEventListener("focusout", onMenuFocusOut); toggle.addEventListener("focusout", onMenuFocusOut);
     document.addEventListener("click", (event) => {
       const target = event.target;
       if (target instanceof Node && menu.getAttribute("data-open") === "true" && !menu.contains(target) && !toggle.contains(target)) {
@@ -714,6 +718,8 @@
         setLangOpen(false);
       }
     });
+    const onLangFocusOut = (e) => { const n = e && e.relatedTarget; if (n instanceof Node && langPopover.getAttribute("data-open") === "true" && !langPopover.contains(n) && !langToggle.contains(n)) setLangOpen(false); };
+    langPopover.addEventListener("focusout", onLangFocusOut); langToggle.addEventListener("focusout", onLangFocusOut);
     langPopover.querySelectorAll("a").forEach((link) => {
       link.addEventListener("click", () => setLangOpen(false));
     });
