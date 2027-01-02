@@ -55,6 +55,9 @@ mod development_runtime;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/devlocal_participant_cli.rs"]
 mod devlocal_participant_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/governed_participant_cli.rs"]
+mod governed_participant_cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", not(test)))]
 pub(crate) use oasis7_chain_execution_bridge::execution_bridge;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
