@@ -778,7 +778,7 @@ fn unpolled_commit_recovery_dirty_retry_and_mismatched_key_rejection() {
     assert_eq!(r1.tx_index, Some(0));
 
     let req2 = actors.sign_v2(14_000_000, 2, 2_000_000, None);
-    let (b2_hashes, batch2) = make_batch(99, 0, 1_800_000_010_000, &[req2.clone()]);
+    let (b2_hashes, batch2) = make_batch(99, 0, 1_800_000_010_000, std::slice::from_ref(&req2));
     let h2 = b2_hashes[0].clone();
     let aid2 = batch2.actions[0].action_id;
     assert_ne!(aid1, aid2);
