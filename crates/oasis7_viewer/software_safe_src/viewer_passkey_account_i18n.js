@@ -1,4 +1,4 @@
-export function isEnglishAccountLocale(locale) {
+function isEnglishAccountLocale(locale) {
   return String(locale || "").trim().toLowerCase().startsWith("en");
 }
 
