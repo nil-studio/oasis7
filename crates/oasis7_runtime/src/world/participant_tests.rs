@@ -547,6 +547,76 @@ fn cached_service_receipt_rechecks_the_supplied_participant_registry() {
     validate(world.capability_revocation_state()).unwrap();
 }
 
+#[test]
+fn expired_admission_surfaces_owner_mismatch_and_allows_receipt_owner_lookup() {
+    let mut world = fixture();
+    world
+        .install_private_participant_fixture_policy(policy())
+        .unwrap();
+    let (owner, admission) = request("returning-account", "register-op");
+    world
+        .apply_participant_registration(&owner, &admission, "main", 0)
+        .unwrap();
+
+    // Build a mismatched owner original signed under the initial valid admission window.
+    let wrong_key = hex::encode([99; 32]);
+    let wrong_pub = sign_read_request("test", (), &wrong_key)
+        .unwrap()
+        .subject_public_key;
+    let mut wrong_req = owner.request.clone();
+    wrong_req.client_operation_id = "other-device-op".into();
+    wrong_req.owner_public_key = wrong_pub.clone();
+    let mut wrong_adm = admission.request.clone();
+    wrong_adm.owner_public_key = wrong_pub;
+    wrong_adm.business_digest = business_digest(&wrong_req).unwrap();
+    let wrong_owner =
+        sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, wrong_req, &wrong_key).unwrap();
+    let wrong_admission = sign_read_request(
+        GAME_PARTICIPANT_ADMISSION_DOMAIN,
+        wrong_adm,
+        &hex::encode([71; 32]),
+    )
+    .unwrap();
+
+    // Advance world time well past max_grant_ticks (16) and >256 ticks.
+    world.state.time = 300;
+    world
+        .bind_cognition_runtime("world", "main", 0, None, "pending", 0)
+        .unwrap();
+
+    // Settled receipt owner lookup remains authorized for the legitimate current owner,
+    // while live admission still rejects the expired tick window.
+    assert!(validate_receipt_owner(&world, &owner, &admission, "main", 0).is_ok());
+    assert_eq!(
+        validate_admission(&world, &owner, &admission, "main", 0).unwrap_err(),
+        "participant admission policy, identity, history or tick mismatch"
+    );
+
+    // Mismatched owner surfaces deterministic current-owner mismatch even after tick expiry.
+    assert_eq!(
+        validate_receipt_owner(&world, &wrong_owner, &wrong_admission, "main", 0).unwrap_err(),
+        "participant current owner mismatch"
+    );
+    assert_eq!(
+        validate_admission(&world, &wrong_owner, &wrong_admission, "main", 0).unwrap_err(),
+        "participant current owner mismatch"
+    );
+
+    // Forged/unlisted policy generation still fails policy validation rather than probing bindings.
+    let mut unlisted_adm = wrong_admission.request.clone();
+    unlisted_adm.policy_generation = DecimalU64(99);
+    let unlisted_admission = sign_read_request(
+        GAME_PARTICIPANT_ADMISSION_DOMAIN,
+        unlisted_adm,
+        &hex::encode([71; 32]),
+    )
+    .unwrap();
+    assert_eq!(
+        validate_receipt_owner(&world, &wrong_owner, &unlisted_admission, "main", 0).unwrap_err(),
+        "participant admission policy, identity, history or tick mismatch"
+    );
+}
+
 #[path = "participant_control_tests.rs"]
 mod participant_control_tests;
 
