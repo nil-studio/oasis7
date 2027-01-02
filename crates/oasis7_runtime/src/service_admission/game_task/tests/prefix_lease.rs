@@ -820,3 +820,110 @@ fn task_failure_outcome_fails_closed_on_lineage_drift_future_tick_and_same_tick_
         reject_unchanged(&mut world, &private, outcome);
     }
 }
+
+#[test]
+fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
+    let (mut world, private, context, cognition) = prepared_task_cognition_commit();
+    let subject = sign_read_request("key", (), &private)
+        .unwrap()
+        .subject_public_key;
+    let source = world.current_agent_owner("agent").unwrap();
+    world
+        .install_test_native_delegation_grant(
+            oasis7_agent_api::world_quote::AgentDelegationGrantV1 {
+                grant_id: "post-prefix-native-grant".into(),
+                source_id: source.source_id,
+                issuer_id: source.player_id.clone(),
+                owner_id: source.player_id,
+                organization_id: None,
+                agent_id: "agent".into(),
+                object_id: "agent".into(),
+                action_kinds: vec!["MoveAgent".into()],
+                revision: 1,
+                period_id: "native-context".into(),
+                valid_from_tick: 0,
+                valid_until_tick: 1_000,
+                limit_units: 10,
+                resource_kind: "electricity".into(),
+                revoked: false,
+            },
+        )
+        .unwrap();
+    advance_to(&mut world, world.state().time + 1);
+
+    // Private read capture and Cognition commit must still fail closed on grant root drift.
+    assert_eq!(
+        validate_task_context_capture(&world, &context, &subject).unwrap_err(),
+        "native task authority definition changed"
+    );
+    let before_cognition = world.snapshot();
+    let cognition_err = world
+        .commit_authenticated_cognition_disposition_staged(
+            sign_read_request("cognition", cognition, &private).unwrap(),
+            &[],
+        )
+        .unwrap_err();
+    assert_eq!(cognition_err, "native task action authority root changed");
+    assert_eq!(world.snapshot(), before_cognition);
+
+    // Premature context_expired before valid_until_tick and late executor_aborted after expiry still fail closed.
+    let current_base = world.current_cognition_base_binding().unwrap();
+    let premature_expired = task_failure_intent(&context, current_base.clone(), "context_expired");
+    assert_eq!(
+        world
+            .apply_authenticated_scheduler(
+                sign_read_request("scheduler", premature_expired, &private).unwrap(),
+            )
+            .unwrap_err(),
+        "task context has not expired"
+    );
+    let mut late_world = world.clone();
+    advance_to(&mut late_world, context.valid_until_tick.0 + 1);
+    let late_abort = task_failure_intent(
+        &context,
+        late_world.current_cognition_base_binding().unwrap(),
+        "executor_aborted",
+    );
+    assert_eq!(
+        late_world
+            .apply_authenticated_scheduler(
+                sign_read_request("scheduler", late_abort, &private).unwrap(),
+            )
+            .unwrap_err(),
+        "task context expired or exceeds canonical grant expiry"
+    );
+
+    // Unexpired executor_aborted succeeds immediately and unlocks the next prefix under the new grant root.
+    let abort = task_failure_intent(&context, current_base, "executor_aborted");
+    world
+        .apply_authenticated_scheduler(sign_read_request("scheduler", abort, &private).unwrap())
+        .expect("unexpired executor_aborted must close open context after native grant drift");
+
+    let refreshed_authority = world
+        .canonical_native_task_authority(&context.fence)
+        .unwrap();
+    assert_ne!(
+        Some(&refreshed_authority.native_authorization_root),
+        context.native_authorization_root.as_ref()
+    );
+    let mut next_context = context.clone();
+    next_context.native_authorization_root = Some(refreshed_authority.native_authorization_root);
+    next_context.agent_turn_id = "turn-after-grant-drift".into();
+    next_context.decision_request_id = "decision-after-grant-drift".into();
+    next_context.valid_until_tick = DecimalU64(refreshed_authority.valid_until_tick);
+    let next_prefix = SchedulerIntentV1 {
+        agent_id: next_context.fence.agent_id.clone(),
+        request_id: next_context.decision_request_id.clone(),
+        delegation_generation: 1,
+        task_prefix_binding_revision: 1,
+        captured_base_binding: world.current_cognition_base_binding().unwrap(),
+        operation: SchedulerOperationV1::TaskProviderPrefix {
+            context: next_context,
+        },
+    };
+    world
+        .apply_authenticated_scheduler(
+            sign_read_request("scheduler", next_prefix, &private).unwrap(),
+        )
+        .expect("fresh prefix under updated native_authorization_root must commit immediately");
+}
