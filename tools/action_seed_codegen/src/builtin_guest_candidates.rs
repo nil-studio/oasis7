@@ -381,6 +381,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/agent_intent.rs",
     ),
     (
+        "agent.cognition_provision",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/world/cognition_economy_provisioning.rs",
+    ),
+    (
+        "agent.cognition_reserve",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime_kernel/src/world/cognition_economy.rs",
+    ),
+    (
+        "agent.wake_revalidation",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/cognition_gpd.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
