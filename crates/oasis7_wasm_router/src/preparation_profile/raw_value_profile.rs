@@ -66,6 +66,11 @@ fn mul<E>(a: usize, b: usize) -> Result<usize, ProfileError<E>> {
 fn as_u64<E>(n: usize) -> Result<u64, ProfileError<E>> {
     u64::try_from(n).map_err(|_| ProfileError::Overflow)
 }
+fn next_depth<A: de::Error>(depth: usize) -> Result<usize, A> {
+    depth
+        .checked_add(1)
+        .ok_or_else(|| A::custom("raw profile arithmetic"))
+}
 
 /// The pinned from_str Deserializer reuses one Vec<u8> scratch for escaped
 /// strings. Let K be the longest escaped string's raw interior length. At each
@@ -124,7 +129,7 @@ fn profile_scratch_source<E, F>(
 where
     F: FnMut(u64, u64, usize) -> Result<(), E>,
 {
-    let len = u64::try_from(text.len()).map_err(|_| ProfileError::Overflow)?;
+    let len = as_u64::<E>(text.len())?;
     charge(len, len, depth).map_err(ProfileError::Control)?;
     let mut in_string = false;
     let mut escaped = false;
@@ -140,15 +145,11 @@ where
                 escaped = false;
                 has_escape = false;
                 string_bytes = 0;
-                if number_run != 0 {
-                    maximum_number = maximum_number.max(number_run);
-                    number_run = 0;
-                }
+                maximum_number = maximum_number.max(std::mem::take(&mut number_run));
             } else if matches!(byte, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E') {
                 number_run = add(number_run, 1)?;
             } else if number_run != 0 {
-                maximum_number = maximum_number.max(number_run);
-                number_run = 0;
+                maximum_number = maximum_number.max(std::mem::take(&mut number_run));
             }
             continue;
         }
@@ -175,10 +176,9 @@ where
     if in_string && has_escape {
         maximum = maximum.max(string_bytes);
     }
-    maximum_number = maximum_number.max(number_run);
     Ok(ScratchSource {
         escaped_string_bytes: maximum,
-        number_token_bytes: maximum_number,
+        number_token_bytes: maximum_number.max(number_run),
     })
 }
 
@@ -192,10 +192,7 @@ where
 {
     let raw_value = probe_private_token::<E, F, S, G>(RAW_VALUE_TOKEN, charge, reserve_scratch)?;
     if !raw_value {
-        return Ok(RawValueFeatures {
-            raw_value,
-            ..RawValueFeatures::default()
-        });
+        return Ok(RawValueFeatures::default());
     }
     let arbitrary_precision =
         probe_private_token::<E, F, S, G>(NUMBER_TOKEN, charge, reserve_scratch)?;
@@ -231,8 +228,6 @@ where
     S: FnMut(usize) -> Result<G, E>,
 {
     charge(32, as_u64::<E>(token.len())?, 0).map_err(ProfileError::Control)?;
-    // In the feature-off branch KeyClassifier clones exactly this key before
-    // the deliberately failing value deserializer. Feature-on stops before it.
     let _guard = reserve_scratch(token.len()).map_err(ProfileError::Control)?;
     let activated = Cell::new(None);
     let result = JsonValue::deserialize(de::value::MapAccessDeserializer::new(FeatureMap {
@@ -241,10 +236,7 @@ where
         activated: &activated,
     }));
     drop(result);
-    match activated.get() {
-        Some(value) => Ok(value),
-        None => Err(ProfileError::RawFeatureProbe),
-    }
+    activated.get().ok_or(ProfileError::RawFeatureProbe)
 }
 
 struct FeatureMap<'a> {
@@ -361,13 +353,29 @@ where
     F: FnMut(u64, u64, usize) -> Result<(), E>,
     S: FnMut(usize) -> Result<G, E>,
 {
+    fn record_control(&self, error: E) {
+        let mut first = self.control.borrow_mut();
+        if first.is_none() {
+            *first = Some(error);
+        }
+    }
+
+    fn take_pending_error(&self) -> Result<(), ProfileError<E>> {
+        if let Some(error) = self.control.borrow_mut().take() {
+            return Err(ProfileError::Control(error));
+        }
+        if self.overflow.get() {
+            return Err(ProfileError::Overflow);
+        }
+        if self.map_layout.get() {
+            return Err(ProfileError::MapLayout);
+        }
+        Ok(())
+    }
+
     fn charge(&self, visits: u64, bytes: u64, depth: usize) -> Result<(), serde_json::Error> {
-        let result = (self.charge.borrow_mut())(visits, bytes, depth);
-        if let Err(error) = result {
-            let mut first = self.control.borrow_mut();
-            if first.is_none() {
-                *first = Some(error);
-            }
+        if let Err(error) = (self.charge.borrow_mut())(visits, bytes, depth) {
+            self.record_control(error);
             return Err(de::Error::custom("raw profile control"));
         }
         Ok(())
@@ -464,19 +472,7 @@ where
         self.add_scalar::<A>()
     }
     fn visit_str<A: de::Error>(self, text: &str) -> Result<(), A> {
-        self.state
-            .charge(1, text.len() as u64, self.depth)
-            .map_err(|_| A::custom("raw profile control"))?;
-        self.state
-            .add_shape::<E>(|shape| {
-                shape.value_nodes = shape.value_nodes.checked_add(1)?;
-                shape.parse_heap = shape.parse_heap.checked_add(text.len())?;
-                shape.clone_heap = shape.clone_heap.checked_add(text.len())?;
-                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
-                shape.future_work_bytes = shape.future_work_bytes.checked_add(text.len() as u64)?;
-                Some(())
-            })
-            .map_err(|_| A::custom("raw profile arithmetic"))
+        self.add_text_node::<A>(text.len())
     }
     fn visit_seq<A: SeqAccess<'de>>(self, mut access: A) -> Result<(), A::Error> {
         let mut len = 0usize;
@@ -487,20 +483,16 @@ where
         };
         let mut peak_so_far = 0usize;
         let element_size = size_of::<JsonValue>();
+        let child_depth = next_depth::<A::Error>(self.depth)?;
         loop {
             let Some(()) = access.next_element_seed(ValueSeed {
                 state: self.state,
-                depth: self
-                    .depth
-                    .checked_add(1)
-                    .ok_or_else(|| A::Error::custom("raw profile arithmetic"))?,
+                depth: child_depth,
             })?
             else {
                 break;
             };
-            len = len
-                .checked_add(1)
-                .ok_or_else(|| A::Error::custom("raw profile arithmetic"))?;
+            len = next_depth::<A::Error>(len)?;
             let profile = vec_profile::<JsonValue, E>(len, VecMode::ResultCollect)
                 .map_err(|_| A::Error::custom("raw profile arithmetic"))?;
             let added = profile.peak_bytes.saturating_sub(peak_so_far);
@@ -526,14 +518,7 @@ where
                 })
                 .map_err(|_| A::Error::custom("raw profile arithmetic"))?;
         }
-        self.state
-            .add_shape::<E>(|shape| {
-                shape.value_nodes = shape.value_nodes.checked_add(1)?;
-                shape.clone_extra_visits = shape.clone_extra_visits.checked_add(len)?;
-                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
-                Some(())
-            })
-            .map_err(|_| A::Error::custom("raw profile arithmetic"))
+        self.add_container_visits::<A::Error>(len)
     }
     fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<(), A::Error> {
         let Some(first) = access.next_key_seed(KeySeed {
@@ -541,14 +526,7 @@ where
             depth: self.depth,
         })?
         else {
-            return self
-                .state
-                .add_shape::<E>(|shape| {
-                    shape.value_nodes = shape.value_nodes.checked_add(1)?;
-                    shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
-                    Some(())
-                })
-                .map_err(|_| A::Error::custom("raw profile arithmetic"));
+            return self.add_scalar::<A::Error>();
         };
         if first.raw && self.state.features.raw_value {
             let raw = access.next_value_seed(RawTextSeed {
@@ -566,20 +544,15 @@ where
                 state: self.state,
                 depth: self.depth,
             })?;
-            return self.add_number::<A::Error>(number.len);
+            return self.add_text_node::<A::Error>(number.len);
         }
-        let mut entries = 0usize;
+        let child_depth = next_depth::<A::Error>(self.depth)?;
+        let mut entries = 1usize;
         let mut previous_map_bytes = 0usize;
         access.next_value_seed(ValueSeed {
             state: self.state,
-            depth: self
-                .depth
-                .checked_add(1)
-                .ok_or_else(|| A::Error::custom("raw profile arithmetic"))?,
+            depth: child_depth,
         })?;
-        entries = entries
-            .checked_add(1)
-            .ok_or_else(|| A::Error::custom("raw profile arithmetic"))?;
         self.add_map::<A::Error>(entries, first.len, &mut previous_map_bytes)?;
         loop {
             let Some((key, ())) = access.next_entry_seed(
@@ -589,28 +562,16 @@ where
                 },
                 ValueSeed {
                     state: self.state,
-                    depth: self
-                        .depth
-                        .checked_add(1)
-                        .ok_or_else(|| A::Error::custom("raw profile arithmetic"))?,
+                    depth: child_depth,
                 },
             )?
             else {
                 break;
             };
-            entries = entries
-                .checked_add(1)
-                .ok_or_else(|| A::Error::custom("raw profile arithmetic"))?;
+            entries = next_depth::<A::Error>(entries)?;
             self.add_map::<A::Error>(entries, key.len, &mut previous_map_bytes)?;
         }
-        self.state
-            .add_shape::<E>(|shape| {
-                shape.value_nodes = shape.value_nodes.checked_add(1)?;
-                shape.clone_extra_visits = shape.clone_extra_visits.checked_add(entries)?;
-                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
-                Some(())
-            })
-            .map_err(|_| A::Error::custom("raw profile arithmetic"))
+        self.add_container_visits::<A::Error>(entries)
     }
 }
 
@@ -620,10 +581,31 @@ where
     S: FnMut(usize) -> Result<G, E>,
 {
     fn add_scalar<A: de::Error>(self) -> Result<(), A> {
+        self.add_container_visits::<A>(0)
+    }
+
+    fn add_container_visits<A: de::Error>(self, extra_visits: usize) -> Result<(), A> {
         self.state
             .add_shape::<E>(|shape| {
                 shape.value_nodes = shape.value_nodes.checked_add(1)?;
+                shape.clone_extra_visits = shape.clone_extra_visits.checked_add(extra_visits)?;
                 shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
+                Some(())
+            })
+            .map_err(|_| A::custom("raw profile arithmetic"))
+    }
+
+    fn add_text_node<A: de::Error>(self, len: usize) -> Result<(), A> {
+        self.state
+            .charge(1, len as u64, self.depth)
+            .map_err(|_| A::custom("raw profile control"))?;
+        self.state
+            .add_shape::<E>(|shape| {
+                shape.value_nodes = shape.value_nodes.checked_add(1)?;
+                shape.parse_heap = shape.parse_heap.checked_add(len)?;
+                shape.clone_heap = shape.clone_heap.checked_add(len)?;
+                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
+                shape.future_work_bytes = shape.future_work_bytes.checked_add(len as u64)?;
                 Some(())
             })
             .map_err(|_| A::custom("raw profile arithmetic"))
@@ -645,13 +627,7 @@ where
         };
         *previous_map_bytes = map_total;
         self.state
-            .charge(
-                1,
-                key_len as u64,
-                self.depth
-                    .checked_add(1)
-                    .ok_or_else(|| A::custom("raw profile arithmetic"))?,
-            )
+            .charge(1, key_len as u64, next_depth::<A>(self.depth)?)
             .map_err(|_| A::custom("raw profile control"))?;
         self.state
             .add_shape::<E>(|shape| {
@@ -668,22 +644,6 @@ where
                     .future_work_bytes
                     .checked_add(u64::try_from(map_heap).ok()?)?
                     .checked_add(u64::try_from(key_len).ok()?)?;
-                Some(())
-            })
-            .map_err(|_| A::custom("raw profile arithmetic"))
-    }
-
-    fn add_number<A: de::Error>(self, len: usize) -> Result<(), A> {
-        self.state
-            .charge(1, len as u64, self.depth)
-            .map_err(|_| A::custom("raw profile control"))?;
-        self.state
-            .add_shape::<E>(|shape| {
-                shape.value_nodes = shape.value_nodes.checked_add(1)?;
-                shape.parse_heap = shape.parse_heap.checked_add(len)?;
-                shape.clone_heap = shape.clone_heap.checked_add(len)?;
-                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
-                shape.future_work_bytes = shape.future_work_bytes.checked_add(len as u64)?;
                 Some(())
             })
             .map_err(|_| A::custom("raw profile arithmetic"))
@@ -711,13 +671,7 @@ where
         D: de::Deserializer<'de>,
     {
         self.state
-            .charge(
-                1,
-                0,
-                self.depth
-                    .checked_add(1)
-                    .ok_or_else(|| D::Error::custom("raw profile arithmetic"))?,
-            )
+            .charge(1, 0, next_depth::<D::Error>(self.depth)?)
             .map_err(|_| D::Error::custom("raw profile control"))?;
         deserializer.deserialize_str(KeyVisitor)
     }
@@ -755,13 +709,7 @@ where
         D: de::Deserializer<'de>,
     {
         self.state
-            .charge(
-                1,
-                0,
-                self.depth
-                    .checked_add(1)
-                    .ok_or_else(|| D::Error::custom("raw profile arithmetic"))?,
-            )
+            .charge(1, 0, next_depth::<D::Error>(self.depth)?)
             .map_err(|_| D::Error::custom("raw profile control"))?;
         deserializer.deserialize_str(RawTextVisitor {
             state: self.state,
@@ -786,10 +734,7 @@ where
         let valid = match parse_document(self.state, text, self.depth) {
             Ok(valid) => valid,
             Err(ProfileError::Control(error)) => {
-                let mut first = self.state.control.borrow_mut();
-                if first.is_none() {
-                    *first = Some(error);
-                }
+                self.state.record_control(error);
                 return Err(A::custom("raw profile nested control"));
             }
             Err(ProfileError::Overflow) => {
@@ -887,15 +832,7 @@ where
         marker: std::marker::PhantomData,
     };
     let parsed = parse_document(&state, text, depth)?;
-    if let Some(error) = state.control.into_inner() {
-        return Err(ProfileError::Control(error));
-    }
-    if state.overflow.get() {
-        return Err(ProfileError::Overflow);
-    }
-    if state.map_layout.get() {
-        return Err(ProfileError::MapLayout);
-    }
+    state.take_pending_error()?;
     let mut shape = state.shape.into_inner();
     if parsed {
         shape.future_work_visits = shape
@@ -912,14 +849,16 @@ where
             .checked_add(as_u64::<E>(shape.clone_heap)?)
             .ok_or(ProfileError::Overflow)?;
     }
-    let metrics = RawValueMetrics {
-        parse_heap: shape.parse_heap,
-        clone_heap: shape.clone_heap,
-        raw_scratch_peak: state.scratch_peak.get(),
-        future_work_visits: shape.future_work_visits,
-        future_work_bytes: shape.future_work_bytes,
-    };
-    Ok((parsed, metrics))
+    Ok((
+        parsed,
+        RawValueMetrics {
+            parse_heap: shape.parse_heap,
+            clone_heap: shape.clone_heap,
+            raw_scratch_peak: state.scratch_peak.get(),
+            future_work_visits: shape.future_work_visits,
+            future_work_bytes: shape.future_work_bytes,
+        },
+    ))
 }
 
 fn parse_document<E, F, S, G>(
@@ -941,20 +880,11 @@ where
         let mut charge = state.charge.borrow_mut();
         profile_scratch_source::<E, _>(text, depth, &mut **charge)?
     };
-    // 1.0.157 validates BoxedFromString's RawValue before parsing its Value.
-    // ignore_raw_value uses an independent Vec<u8> frame stack with no depth
-    // limit. At most text.len() frames are pushed; max(8, 3L) covers old/new
-    // RawVec buffers, including inputs rejected later at Value depth 128.
-    // Keep this conservative sum inside the nested parser lifetime guard.
     let validation_scratch = mul::<E>(text.len(), 3)?.max(8);
     let scratch_bytes = add(
         parser_scratch_bytes::<E>(scratch_source, state.features.arbitrary_precision)?,
         validation_scratch,
     )?;
-    // Separate future work for validation, including its escaped ASCII-token
-    // probe. Each object probes once and each probe consumes a disjoint key
-    // prefix; 16L + 1 covers the scan, probe and frame-stack writes. This is
-    // future original-parser work, not payment for this profiling traversal.
     let validation_visits = text_len
         .checked_mul(16)
         .and_then(|value| value.checked_add(1))
@@ -972,20 +902,11 @@ where
         Err(error) => Err(error),
     };
     let valid = result.is_ok();
-    // Drop the error, parser-owned scratch and only then its reservation.
     drop(result);
     drop(parser);
     state.release_scratch(scratch_bytes);
     drop(guard);
-    if let Some(error) = state.control.borrow_mut().take() {
-        return Err(ProfileError::Control(error));
-    }
-    if state.overflow.get() {
-        return Err(ProfileError::Overflow);
-    }
-    if state.map_layout.get() {
-        return Err(ProfileError::MapLayout);
-    }
+    state.take_pending_error()?;
     let mut shape = state.shape.borrow_mut();
     shape.future_work_visits = shape
         .future_work_visits
