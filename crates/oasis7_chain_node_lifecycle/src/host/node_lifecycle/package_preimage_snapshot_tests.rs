@@ -23,8 +23,12 @@ impl Fixture {
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
-        let _ = fs::set_permissions(self.image(), fs::Permissions::from_mode(0o644));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+            let _ = fs::set_permissions(self.image(), fs::Permissions::from_mode(0o644));
+        }
         let _ = fs::remove_dir_all(&self.0);
     }
 }
