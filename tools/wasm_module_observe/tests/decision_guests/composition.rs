@@ -54,18 +54,43 @@ const ADMISSION: &str = "agent.continuation_admission";
 const DISPATCH: &str = "agent.provider_dispatch";
 const RESUME: &str = "agent.wake_resume";
 
+const BACKFILL: &str = "industrial.slag_backfill";
+const CLEAR: &str = "industrial.byproduct_clearance";
+const HANDOFF: &str = "logistics.material_handoff";
+const RECONCILE: &str = "agent.policy_reconciliation";
+const SETTLE: &str = "agent.policy_settlement";
+
+const BUFFER: &str = "industrial.output_buffer";
+const OCCUPANCY: &str = "industrial.output_occupancy";
+const ORDER: &str = "industrial.order_confirmation";
+const SENSOR: &str = "agent.sensor_freshness";
+const SERVICE: &str = "industrial.factory_service";
+const SLOTS: &str = "industrial.recipe_slots";
+
 #[path = "admission_flow.rs"]
 mod admission_flow;
 #[path = "bound_lease_flow.rs"]
 mod bound_lease_flow;
+#[path = "buffer_flow.rs"]
+mod buffer_flow;
 #[path = "cognition_flow.rs"]
 mod cognition_flow;
+#[path = "industrial_flow.rs"]
+mod industrial_flow;
+#[path = "occupancy_flow.rs"]
+mod occupancy_flow;
+#[path = "paged_slots_flow.rs"]
+mod paged_slots_flow;
+#[path = "policy_flow.rs"]
+mod policy_flow;
 #[path = "resume_flow.rs"]
 mod resume_flow;
+#[path = "slots_sensor_flow.rs"]
+mod slots_sensor_flow;
 #[path = "wake_flow.rs"]
 mod wake_flow;
 
-pub(super) const IDS: [&str; 40] = [
+pub(super) const IDS: [&str; 51] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -106,6 +131,17 @@ pub(super) const IDS: [&str; 40] = [
     DISPATCH,
     ADMISSION,
     RESUME,
+    BACKFILL,
+    CLEAR,
+    HANDOFF,
+    RECONCILE,
+    SETTLE,
+    BUFFER,
+    OCCUPANCY,
+    ORDER,
+    SENSOR,
+    SERVICE,
+    SLOTS,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -154,7 +190,13 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     wake_flow::check(&mut invoke);
     admission_flow::check(&mut invoke);
     resume_flow::check(&mut invoke);
-    assert_eq!(calls, 389);
+    industrial_flow::check(&mut invoke);
+    policy_flow::check(&mut invoke);
+    buffer_flow::check(&mut invoke);
+    occupancy_flow::check(&mut invoke);
+    paged_slots_flow::check(&mut invoke);
+    slots_sensor_flow::check(&mut invoke);
+    assert_eq!(calls, 691);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
