@@ -64,6 +64,7 @@ fn build_signed_claim_request(
         public_key,
         signature: proof.signature.expect("claim signature"),
         max_fee: None,
+        sybil_attestation: None,
     }
 }
 

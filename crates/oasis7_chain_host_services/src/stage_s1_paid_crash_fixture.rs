@@ -32,11 +32,11 @@ pub(super) fn initial_world(with_prior_settlement: bool) -> Box<World> {
         );
     }
     let master = SigningKey::from_bytes(&[72; 32]);
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: BUILDER.into(),
-        player_id: PLAYER.into(),
-        public_key: Some(hex::encode(master.verifying_key().to_bytes())),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        BUILDER.into(),
+        PLAYER.into(),
+        Some(hex::encode(master.verifying_key().to_bytes())),
+    ));
     world.step().unwrap();
     world
         .install_capability_agent_identity(BUILDER, PLAYER, 1)

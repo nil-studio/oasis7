@@ -2,7 +2,7 @@
 //! open, never from a mutable chain snapshot or the most recent Viewer state.
 use ed25519_dalek::VerifyingKey;
 use oasis7_client_api::world_service::WorldIdentity;
-use oasis7_runtime::{Action, ChainResourceDerivationContext, World};
+use oasis7_runtime::{ChainResourceDerivationContext, World};
 use oasis7_runtime_world_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
 };
@@ -40,11 +40,11 @@ pub(super) fn prepare(
     }
     let (mut world, config) = bootstrap_formal_release_runtime_world()?;
     let public = hex::encode(owner);
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: BUILDER.into(),
-        player_id: PLAYER.into(),
-        public_key: Some(public.clone()),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        BUILDER.into(),
+        PLAYER.into(),
+        Some(public.clone()),
+    ));
     world
         .step()
         .map_err(|e| format!("local starter claim: {e:?}"))?;

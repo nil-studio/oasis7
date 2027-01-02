@@ -13,7 +13,7 @@ use oasis7_proto::{
     orthogonal_intent::{SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation, world_wire_id},
     viewer::GameplayActionRequest,
 };
-use oasis7_runtime::{Action, ChainResourceDerivationContext, DomainEvent, WorldEventBody};
+use oasis7_runtime::{ChainResourceDerivationContext, DomainEvent, WorldEventBody};
 use oasis7_runtime_world_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
 };

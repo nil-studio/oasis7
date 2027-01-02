@@ -175,6 +175,11 @@ fn provider_preview_actual_module_commit_agent_read_and_immutable_rerun() {
         pinned
             .world
             .main_token_liquid_balance(&format!("oc:pk:{pinned_owner_pk}"))
+            .saturating_add(
+                pinned
+                    .world
+                    .main_token_restricted_fee_grant_balance(&format!("oc:pk:{pinned_owner_pk}")),
+            )
             > 0
     );
     let authority: oasis7_runtime::ProviderBackedBootstrapAuthorityV1 =
@@ -329,8 +334,12 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
         .unwrap()
         .public_key
         .unwrap();
-    let initial_liquid =
-        into_u128(w.main_token_liquid_balance(&format!("oc:pk:{initial_owner_pk}")));
+    let initial_liquid = into_u128(
+        w.main_token_liquid_balance(&format!("oc:pk:{initial_owner_pk}"))
+            .saturating_add(
+                w.main_token_restricted_fee_grant_balance(&format!("oc:pk:{initial_owner_pk}")),
+            ),
+    );
     let initial_eco = into_u128(w.main_token_treasury_balance(ECO));
     assert_eq!(initial_liquid, claim_amt);
     assert_eq!(initial_eco, slots * claim_amt);
@@ -349,13 +358,18 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
     w.step().unwrap();
     let vk = ed25519_dalek::SigningKey::from_bytes(&[77_u8; 32]).verifying_key();
     let joiner_pk = hex::encode(vk.to_bytes());
-    w.submit_action(Action::ClaimStarterOc {
-        agent_id: "joiner-1".into(),
-        player_id: "owner-1".into(),
-        public_key: Some(joiner_pk.clone()),
-    });
+    w.submit_action(oasis7_client_api::claim_starter_oc_action(
+        "joiner-1".into(),
+        "owner-1".into(),
+        Some(joiner_pk.clone()),
+    ));
     w.step().unwrap();
-    let joiner_liquid = into_u128(w.main_token_liquid_balance(&format!("oc:pk:{joiner_pk}")));
+    let joiner_liquid = into_u128(
+        w.main_token_liquid_balance(&format!("oc:pk:{joiner_pk}"))
+            .saturating_add(
+                w.main_token_restricted_fee_grant_balance(&format!("oc:pk:{joiner_pk}")),
+            ),
+    );
     let next_eco = into_u128(w.main_token_treasury_balance(ECO));
     assert_eq!(joiner_liquid, claim_amt);
     assert_eq!(next_eco, (slots - 1) * claim_amt);

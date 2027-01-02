@@ -140,11 +140,11 @@ fn fixture_with_controller_preload(
         });
     }
     world.step().unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent-a".into(),
-        player_id: "owner-a".into(),
-        public_key: Some(public.clone()),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        "agent-a".into(),
+        "owner-a".into(),
+        Some(public.clone()),
+    ));
     world.step().unwrap();
     assert!(world.state().starter_oc_claims.contains_key("agent-a"));
     world

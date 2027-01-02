@@ -346,11 +346,11 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent-a".into(),
-        player_id: "owner-a".into(),
-        public_key: Some(public),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        "agent-a".into(),
+        "owner-a".into(),
+        Some(public),
+    ));
     world.step().unwrap();
     world
         .install_capability_agent_identity("agent-a", "owner-a", 1)

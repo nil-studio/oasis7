@@ -1,6 +1,9 @@
 //! Shared `Action` construction helpers for main-token monetary and agent-claim requests.
 
-use oasis7_agent_api::world_action::Action;
+pub use oasis7_agent_api::world_action::{
+    Action, StarterSybilAttestationV1, claim_starter_oc_action,
+    claim_starter_oc_action_with_attestation,
+};
 
 /// Optional envelope metadata fields for `Action::TransferMainToken`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -161,6 +164,31 @@ pub fn build_claim_agent_signed_action_with_fee(
     public_key: String,
     signature: String,
     max_fee: Option<u128>,
+) -> Action {
+    build_claim_agent_signed_action_with_fee_and_attestation(
+        claimer_agent_id,
+        target_agent_id,
+        owner_account_id,
+        chain_id,
+        nonce,
+        public_key,
+        signature,
+        max_fee,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_claim_agent_signed_action_with_fee_and_attestation(
+    claimer_agent_id: impl Into<String>,
+    target_agent_id: impl Into<String>,
+    owner_account_id: String,
+    chain_id: String,
+    nonce: u64,
+    public_key: String,
+    signature: String,
+    max_fee: Option<u128>,
+    _sybil_attestation: Option<StarterSybilAttestationV1>,
 ) -> Action {
     Action::ClaimAgent {
         claimer_agent_id: claimer_agent_id.into(),

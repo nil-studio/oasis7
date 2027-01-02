@@ -582,6 +582,7 @@ fn build_transfer_accounts_response(
                 restricted_starter_claim_balance: into_u128(
                     balance.restricted_starter_claim_balance,
                 ),
+                restricted_fee_grant_balance: into_u128(balance.restricted_fee_grant_balance),
                 last_transfer_nonce: last_nonce,
                 next_nonce_hint,
             }
@@ -608,6 +609,7 @@ fn build_transfer_accounts_response(
                 restricted_starter_claim_balance: into_u128(
                     balance.restricted_starter_claim_balance,
                 ),
+                restricted_fee_grant_balance: into_u128(balance.restricted_fee_grant_balance),
                 last_transfer_nonce: last_nonce,
                 next_nonce_hint: last_nonce.unwrap_or(0).saturating_add(1),
             });

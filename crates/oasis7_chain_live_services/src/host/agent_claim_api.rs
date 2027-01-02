@@ -37,6 +37,8 @@ pub struct ChainAgentClaimSubmitRequest {
         with = "oasis7_client_api::decimal_u128_wire::option"
     )]
     pub max_fee: Option<u128>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sybil_attestation: Option<oasis7_client_api::StarterSybilAttestationV1>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -263,16 +265,19 @@ fn build_signed_claim_action(request: ChainAgentClaimSubmitRequest) -> Result<Ac
     }
     let public_key = normalize_required_claim_field(&request.public_key, "public_key")?;
     let signature = normalize_required_claim_field(&request.signature, "signature")?;
-    Ok(oasis7_client_api::build_claim_agent_signed_action_with_fee(
-        claimer_agent_id,
-        target_agent_id,
-        owner_account_id,
-        chain_id,
-        request.nonce,
-        public_key,
-        signature,
-        request.max_fee,
-    ))
+    Ok(
+        oasis7_client_api::build_claim_agent_signed_action_with_fee_and_attestation(
+            claimer_agent_id,
+            target_agent_id,
+            owner_account_id,
+            chain_id,
+            request.nonce,
+            public_key,
+            signature,
+            request.max_fee,
+            request.sybil_attestation,
+        ),
+    )
 }
 
 fn build_signed_release_action(
