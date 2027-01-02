@@ -137,14 +137,7 @@ mod tests {
             })
             .expect("set finality epoch");
         world
-            .bind_cognition_runtime(
-                &identity.world_id,
-                "main",
-                0,
-                None,
-                format!("blake3:{}", "f".repeat(64)),
-                0,
-            )
+            .bind_cognition_runtime(&identity.world_id, "main", 0, None, "pending", 0)
             .expect("bind cognition");
         let h = world.state().time;
         let m_hash = world.current_manifest_hash().expect("manifest hash");
