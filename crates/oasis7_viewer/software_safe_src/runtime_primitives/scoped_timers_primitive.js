@@ -1,3 +1,4 @@
+// @ts-check
 export function createScopedTimerRegistry({
   setTimeoutImpl = (...args) => globalThis.setTimeout(...args),
   clearTimeoutImpl = (...args) => globalThis.clearTimeout(...args),

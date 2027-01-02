@@ -1,3 +1,4 @@
+// @ts-check
 import { BrowserGameStorageError, openRetryableIndexedDB } from "../browser_game_identity.js";
 
 export { BrowserGameStorageError, openRetryableIndexedDB };

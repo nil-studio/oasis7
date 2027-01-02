@@ -1,3 +1,4 @@
+// @ts-check
 export function isOpenViewerSocket(socket) {
   const openState = globalThis.WebSocket?.OPEN ?? 1;
   return Boolean(socket && socket.readyState === openState);

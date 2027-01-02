@@ -1,3 +1,4 @@
+// @ts-check
 import { createSignal } from "solid-js";
 
 export const KEYED_ACTION_STATES = Object.freeze({

@@ -1,3 +1,4 @@
+import * as viewerSelectorsNamespace from "./viewer_state_selectors.js";
 import { describe, expect, it } from "vitest";
 import {
   KEYED_ACTION_STATES,
@@ -259,5 +260,16 @@ describe("L2 domain_models: viewer_state_selectors & explicit intents", () => {
     expect(updatePromptDraftIntent({ dirty: true }, emptyCore)).toBeNull();
     expect(updateStrongAuthApprovalCodeIntent("x", emptyCore)).toBe("");
     expect(syncHostedAccountSignInIntent({ signedIn: true }, emptyCore)).toBeNull();
+  });
+
+  it("exposes only the explicit audited L2->L3 surface and withholds test-only/internal legacy_core injectors", () => {
+    expect(typeof viewerSelectorsNamespace.selectViewerState).toBe("function");
+    expect(typeof viewerSelectorsNamespace.sendGameplayAction).toBe("function");
+    expect("injectPowerSaleQuoteForTest" in viewerSelectorsNamespace).toBe(false);
+    expect("disposeViewerTransportForTest" in viewerSelectorsNamespace).toBe(false);
+    expect("expirePendingAgentChatOverallTimeoutForTest" in viewerSelectorsNamespace).toBe(false);
+    expect("injectSnapshot" in viewerSelectorsNamespace).toBe(false);
+    expect("registerPlayerSessionForTest" in viewerSelectorsNamespace).toBe(false);
+    expect("handleControlCompletionAck" in viewerSelectorsNamespace).toBe(false);
   });
 });

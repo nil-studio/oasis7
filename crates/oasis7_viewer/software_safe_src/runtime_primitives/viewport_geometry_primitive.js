@@ -1,3 +1,4 @@
+// @ts-check
 export function hasPositiveViewportBox(box, minPx = 1) {
   const width = Number(box?.width);
   const height = Number(box?.height);

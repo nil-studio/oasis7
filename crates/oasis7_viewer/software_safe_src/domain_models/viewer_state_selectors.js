@@ -1,36 +1,145 @@
+// @ts-check
 import * as legacyCore from "../legacy_core.js";
 import { createScopedTimerRegistry } from "../runtime_primitives/scoped_timers_primitive.js";
 
-// Re-export legacy_core capabilities through the L2 domain facade so L3 (.jsx)
-// views never couple directly to `./legacy_core.js` while Vitest mocks on
-// `./legacy_core.js` continue to intercept cleanly.
-export * from "../legacy_core.js";
+/**
+ * Explicit L2 -> L3 surface contract from `legacy_core.js`.
+ * Wildcard `export * from "../legacy_core.js"` is prohibited by
+ * `viewer-layer-boundary-audit.mjs` (`l2-wildcard-legacy-core-reexport`) so
+ * internal mutations, test-only fault/quote injectors (`*ForTest`, `inject*`),
+ * and control-plane plumbing never leak across the L2 domain facade into L3 JSX.
+ */
+export {
+  acceptScopeSnapshot,
+  applySelection,
+  buildAuthSurfaceModel,
+  buildGameplaySummary,
+  buildHostedActionMatrixView,
+  buildHostedRecoveryHint,
+  buildTargetSyncProgress,
+  buildWorldScaleSurface,
+  clearSelection,
+  clone,
+  connectionBadgeClass,
+  describePromptVersionState,
+  describeSemanticFeedback,
+  disableLegacyHostedSession,
+  entityCollections,
+  focus,
+  focusModuleFromEvent,
+  formatPhysicalDistanceCm,
+  formatWorldPositionCm,
+  getSelectedSearch,
+  getState,
+  hostedActionPolicy,
+  initializeSoftwareSafeCore,
+  invalidateHostedAccountSession,
+  isAgentChatInFlight,
+  isAgentVisibleToCurrentSession,
+  isLocaleZh,
+  joinHostedAccountWorld,
+  logoutHostedPlayerSession,
+  modelLists,
+  readWorldViewTransportStatistics,
+  refreshPromptControlBinding,
+  reloadWorldFeedFromAuthoritativeSnapshot,
+  reportFatalError,
+  requestFragmentRefillPreview,
+  requestGovernanceVoteQuote,
+  requestMarketQuoteDecision,
+  requestPowerSaleQuote,
+  requestPowerSurvivalQuote,
+  requestProductValidationQuote,
+  requestRefineQuote,
+  requestRender,
+  requestScheduleRecipeQuote,
+  requestScopeSnapshot,
+  requestTransferMaterialQuote,
+  requestWarDeclarationQuote,
+  requestWorldFeed,
+  requestWorldView,
+  resourceSummary,
+  select,
+  selectedAgentBindingInfo,
+  selectedAgentExecutionDebugContext,
+  selectedAgentId,
+  sendAgencyControl,
+  sendAgentChat,
+  sendControl,
+  sendGameplayAction,
+  sendPromptControl,
+  setPromptOverridesVisible,
+  setRenderHook,
+  setSelectedSearch,
+  setViewerLocale,
+  snapshotSemanticFeedback,
+  startHostedTestLogin,
+  state,
+  subscribeRenderHook,
+  summarizeEventTitle,
+  syncAgentInteractionDrafts,
+  togglePromptOverridesVisible,
+  toggleViewerLocale,
+  updatePixelWorldRuntimeMeta,
+} from "../legacy_core.js";
 
+/**
+ * @typedef {Record<string, any>} ViewerCoreContainer
+ */
+
+/**
+ * @param {ViewerCoreContainer | null | undefined} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 function resolveStateContainer(coreOverride = legacyCore) {
   const candidate = coreOverride && typeof coreOverride === "object" ? coreOverride : legacyCore;
   return candidate?.state && typeof candidate.state === "object" ? candidate.state : null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectViewerState(coreOverride = legacyCore) {
   return resolveStateContainer(coreOverride);
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectViewerSnapshot(coreOverride = legacyCore) {
   return resolveStateContainer(coreOverride)?.snapshot || null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectPlayerGameplay(coreOverride = legacyCore) {
   return selectViewerSnapshot(coreOverride)?.player_gameplay || null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectViewerAuth(coreOverride = legacyCore) {
   return resolveStateContainer(coreOverride)?.auth || null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectHostedLoginState(coreOverride = legacyCore) {
   return resolveStateContainer(coreOverride)?.hostedLogin || null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {{ kind: string | null, id: string | null, object: any }}
+ */
 export function selectSelectedTarget(coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   if (!st) return { kind: null, id: null, object: null };
@@ -41,6 +150,10 @@ export function selectSelectedTarget(coreOverride = legacyCore) {
   };
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any>}
+ */
 export function selectChatDraft(coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   return st?.chatDraft && typeof st.chatDraft === "object"
@@ -48,6 +161,10 @@ export function selectChatDraft(coreOverride = legacyCore) {
     : { message: "", dirty: false, riskPosture: null, candidateGuardrails: null };
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any>}
+ */
 export function selectPromptDraft(coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   return st?.promptDraft && typeof st.promptDraft === "object"
@@ -61,19 +178,36 @@ export function selectPromptDraft(coreOverride = legacyCore) {
       };
 }
 
+/**
+ * @param {string | null | undefined} agentId
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectAgentPromptProfile(agentId, coreOverride = legacyCore) {
   if (!agentId) return null;
   return selectViewerSnapshot(coreOverride)?.model?.agent_prompt_profiles?.[agentId] || null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {number | string | null}
+ */
 export function selectAuthorityEpoch(coreOverride = legacyCore) {
   return resolveStateContainer(coreOverride)?.viewerProtocol?.authorityEpoch ?? null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function selectSafeAlternativeState(coreOverride = legacyCore) {
   return resolveStateContainer(coreOverride)?.safeAlternative || null;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {{ goal: string, waypoints: string, arrival: string }}
+ */
 export function selectSafeAlternativeDraft(coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   if (!st) return { goal: "", waypoints: "", arrival: "" };
@@ -86,6 +220,10 @@ export function selectSafeAlternativeDraft(coreOverride = legacyCore) {
 /**
  * Explicit L2 intent dispatchers replacing ad-hoc `core.state.* = ...` property
  * mutations inside L3 (`.jsx`) view components.
+ *
+ * @param {Record<string, any>} [patch]
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
  */
 export function updateChatDraftIntent(patch = {}, coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
@@ -114,6 +252,11 @@ export function updateChatDraftIntent(patch = {}, coreOverride = legacyCore) {
   return st.chatDraft;
 }
 
+/**
+ * @param {Record<string, any>} [patch]
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function updatePromptDraftIntent(patch = {}, coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   if (!st || !patch || typeof patch !== "object") return null;
@@ -148,6 +291,11 @@ export function updatePromptDraftIntent(patch = {}, coreOverride = legacyCore) {
   return st.promptDraft;
 }
 
+/**
+ * @param {string | number | null | undefined} approvalCode
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {string}
+ */
 export function updateStrongAuthApprovalCodeIntent(approvalCode, coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   if (!st) return "";
@@ -158,6 +306,11 @@ export function updateStrongAuthApprovalCodeIntent(approvalCode, coreOverride = 
   return st.strongAuth.approvalCode;
 }
 
+/**
+ * @param {{ signedIn?: boolean, accountId?: string | null } | null | undefined} accountState
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {Record<string, any> | null}
+ */
 export function syncHostedAccountSignInIntent(accountState, coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   if (!st?.hostedLogin || typeof st.hostedLogin !== "object") return null;
@@ -166,12 +319,20 @@ export function syncHostedAccountSignInIntent(accountState, coreOverride = legac
   return st.hostedLogin;
 }
 
+/**
+ * @param {ViewerCoreContainer} [coreOverride]
+ */
 export function clearLastAgencyControlResponseIntent(coreOverride = legacyCore) {
   const st = resolveStateContainer(coreOverride);
   if (!st) return;
   st.lastAgencyControlResponse = null;
 }
 
+/**
+ * @param {{ goal?: string, waypoints?: string, arrival?: string }} [patch]
+ * @param {ViewerCoreContainer} [coreOverride]
+ * @returns {{ goal: string, waypoints: string, arrival: string }}
+ */
 export function updateSafeAlternativeDraftIntent(patch = {}, coreOverride = legacyCore) {
   const draft = selectSafeAlternativeDraft(coreOverride);
   if (!patch || typeof patch !== "object") return draft;
@@ -183,6 +344,9 @@ export function updateSafeAlternativeDraftIntent(patch = {}, coreOverride = lega
 
 const uiFocusHandoffTimers = createScopedTimerRegistry();
 
+/**
+ * @returns {boolean}
+ */
 export function cancelChatComposerFocusHandoffIntent() {
   return uiFocusHandoffTimers.clearNamed("focusChatComposer");
 }
@@ -192,6 +356,9 @@ export function cancelChatComposerFocusHandoffIntent() {
  * the L2 domain coordinator so unmounting the originating inspector card
  * (`site_beacon` / `spatial_crisis` -> `agent`) does not cancel the handoff,
  * while abandoning focus if selection moves away from the target agent before firing.
+ *
+ * @param {{ agentId?: string | null, delayMs?: number, selector?: string }} [options]
+ * @param {ViewerCoreContainer} [coreOverride]
  */
 export function scheduleChatComposerFocusHandoffIntent(
   {
@@ -206,6 +373,7 @@ export function scheduleChatComposerFocusHandoffIntent(
     if (st?.selectedKind && st.selectedKind !== "agent") return;
     if (agentId && st?.selectedId && st.selectedId !== agentId) return;
     if (typeof document === "undefined") return;
-    document.querySelector(selector)?.focus?.();
+    const target = /** @type {HTMLElement | null} */ (document.querySelector(selector));
+    target?.focus?.();
   }, delayMs);
 }

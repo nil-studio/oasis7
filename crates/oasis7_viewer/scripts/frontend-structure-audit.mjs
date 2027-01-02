@@ -4,6 +4,7 @@ import { auditViewerA11yDirectory } from "./viewer-a11y-contract-audit.mjs";
 import { auditViewerI18nDirectory } from "./viewer-i18n-audit.mjs";
 import { auditViewerModuleGraphAndBindings, auditViewerSoftLineRatchet } from "./viewer-module-binding-audit.mjs";
 import { auditViewerLayerBoundaries } from "./viewer-layer-boundary-audit.mjs";
+import { auditViewerCrossLanguageContracts } from "./viewer-cross-language-contract-audit.mjs";
 
 const viewerRoot = resolve(new URL("..", import.meta.url).pathname);
 const repoRoot = resolve(viewerRoot, "..", "..");
@@ -268,6 +269,7 @@ const layerBoundaryAudit = await auditViewerLayerBoundaries({ repoRoot });
 const a11yFailures = await auditViewerA11yDirectory(sourceDir, repoRoot);
 const moduleBindingFailures = await auditViewerModuleGraphAndBindings(sourceDir, repoRoot);
 const generatedRuntimeFailures = await validateGeneratedRuntimeContracts();
+const crossLanguageContractFailures = await auditViewerCrossLanguageContracts({ repoRoot });
 const failures = [
   ...moduleBindingFailures,
   ...lineAudit.failures,
@@ -276,6 +278,7 @@ const failures = [
   ...layerBoundaryAudit.failures,
   ...a11yFailures,
   ...generatedRuntimeFailures,
+  ...crossLanguageContractFailures,
 ];
 
 if (failures.length > 0) {
