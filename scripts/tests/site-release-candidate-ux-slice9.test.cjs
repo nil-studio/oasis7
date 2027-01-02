@@ -8,7 +8,7 @@ const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 
 // S13: Pitch Deck skip-link, <main id="deck-main" class="reveal" tabindex="-1">, mobile group/live counter, 44px & vertical overflow guard
 for (const [rel, skipText, groupLabel] of [
-  ['site/deck/index.html', '跳到幻灯片正文', '移动端 slide 导航'],
+  ['site/deck/index.html', '跳到幻灯片正文', '移动端幻灯片导航'],
   ['site/deck/en/index.html', 'Skip to slides', 'Mobile slide navigation'],
 ]) {
   const html = read(rel);
