@@ -149,6 +149,15 @@ impl Service<'_> {
                     signed,
                 )
             }
+            WorldServicePayloadV1::GameParticipantRegister { owner, admission } => {
+                oasis7_runtime::service_admission::participant::validate_receipt_owner(
+                    &pinned.world,
+                    owner,
+                    admission,
+                    &pinned.commit.binding.branch_id,
+                    pinned.commit.binding.reorg_generation,
+                )
+            }
             _ => self.check_payload(pinned, payload),
         }
     }

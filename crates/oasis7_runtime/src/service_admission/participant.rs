@@ -21,9 +21,45 @@ pub fn validate_admission(
     )
 }
 
-/// The same admission checks against the registry already proposed by the
-/// original event batch. All other immutable inputs remain the real World.
-pub(crate) fn validate_admission_with_registry(
+/// Historical lookup and replay check: authenticates a previously issued
+/// registration original against current or historical authorized policies and
+/// verifies current canonical owner authority when the account is bound.
+pub fn validate_receipt_owner(
+    world: &World,
+    owner: &SignedReadRequest<GameParticipantRegisterV1>,
+    admission: &SignedReadRequest<GameParticipantAdmissionV1>,
+    current_branch: &str,
+    current_reorg: u64,
+) -> Result<(), String> {
+    validate_receipt_owner_with_registry(
+        world,
+        world.capability_revocation_state(),
+        owner,
+        admission,
+        current_branch,
+        current_reorg,
+    )
+}
+
+fn authorized_policy_matches(
+    rev: &crate::capability_authorization::CapabilityRevocationState,
+    mut predicate: impl FnMut(&ParticipantEntryPolicyV1) -> bool,
+) -> bool {
+    let registry = &rev.participants;
+    registry.policy.iter().any(&mut predicate)
+        || registry
+            .policy_history
+            .iter()
+            .map(|entry| &entry.policy)
+            .any(&mut predicate)
+        || registry
+            .devlocal_policy_history
+            .iter()
+            .map(|entry| &entry.request.policy)
+            .any(&mut predicate)
+}
+
+pub(crate) fn validate_receipt_owner_with_registry(
     world: &World,
     registry: &crate::capability_authorization::CapabilityRevocationState,
     owner: &SignedReadRequest<GameParticipantRegisterV1>,
@@ -54,13 +90,29 @@ pub(crate) fn validate_admission_with_registry(
         .as_ref()
         .ok_or("participant policy unavailable")?;
     let a = &admission.request;
-    let tick = world.state().time;
     let binding = world
         .current_cognition_runtime_binding()
         .map_err(|e| format!("{e:?}"))?;
     if !namespace_was_authorized_in_state(registry, &r.identity_namespace) {
         return Err("participant request namespace epoch unavailable".into());
     }
+    let business = business_digest(r)?;
+    let policy_matched = authorized_policy_matches(registry, |candidate| {
+        candidate.registry_complete
+            && candidate.api_rev == 1
+            && candidate
+                .identity_namespace
+                .same_authority(&r.identity_namespace)
+            && candidate.world_id == r.world_id
+            && candidate.genesis_digest == r.genesis_digest
+            && admission.subject_public_key == candidate.issuer_public_key
+            && a.policy_generation.0 == candidate.generation
+            && a.identity_namespace == candidate.identity_namespace
+            && a.valid_until_tick
+                .0
+                .checked_sub(a.valid_from_tick.0)
+                .is_some_and(|n| n <= candidate.max_grant_ticks)
+    });
     if !policy.registry_complete
         || policy.api_rev != 1
         || !policy
@@ -68,27 +120,19 @@ pub(crate) fn validate_admission_with_registry(
             .same_authority(&r.identity_namespace)
         || policy.world_id != r.world_id
         || policy.genesis_digest != r.genesis_digest
-        || admission.subject_public_key != policy.issuer_public_key
         || a.api_rev != 1
-        || a.policy_generation.0 != policy.generation
-        || a.identity_namespace != policy.identity_namespace
+        || !policy_matched
         || a.account_id != r.account_id
         || a.world_id != r.world_id
         || a.genesis_digest != r.genesis_digest
         || a.owner_public_key != r.owner_public_key
-        || a.business_digest != business_digest(r)?
+        || a.business_digest != business
         || a.branch_id != current_branch
         || a.reorg_epoch.0 != current_reorg
         || binding.world_id != r.world_id
         || binding.branch_id != current_branch
         || binding.reorg_epoch != current_reorg
         || world.chain_resource_manifest().genesis_ref.as_ref() != Some(&r.genesis_digest)
-        || a.valid_from_tick.0 > tick
-        || a.valid_until_tick.0 < tick
-        || a.valid_until_tick
-            .0
-            .checked_sub(a.valid_from_tick.0)
-            .is_none_or(|n| n > policy.max_grant_ticks)
     {
         return Err("participant admission policy, identity, history or tick mismatch".into());
     }
@@ -108,6 +152,46 @@ pub(crate) fn validate_admission_with_registry(
         {
             return Err("participant current owner mismatch".into());
         }
+    }
+    Ok(())
+}
+
+/// The same admission checks against the registry already proposed by the
+/// original event batch. All other immutable inputs remain the real World.
+pub(crate) fn validate_admission_with_registry(
+    world: &World,
+    registry: &crate::capability_authorization::CapabilityRevocationState,
+    owner: &SignedReadRequest<GameParticipantRegisterV1>,
+    admission: &SignedReadRequest<GameParticipantAdmissionV1>,
+    current_branch: &str,
+    current_reorg: u64,
+) -> Result<(), String> {
+    validate_receipt_owner_with_registry(
+        world,
+        registry,
+        owner,
+        admission,
+        current_branch,
+        current_reorg,
+    )?;
+    let policy = registry
+        .participants
+        .policy
+        .as_ref()
+        .ok_or("participant policy unavailable")?;
+    let a = &admission.request;
+    let tick = world.state().time;
+    if admission.subject_public_key != policy.issuer_public_key
+        || a.policy_generation.0 != policy.generation
+        || a.identity_namespace != policy.identity_namespace
+        || a.valid_from_tick.0 > tick
+        || a.valid_until_tick.0 < tick
+        || a.valid_until_tick
+            .0
+            .checked_sub(a.valid_from_tick.0)
+            .is_none_or(|n| n > policy.max_grant_ticks)
+    {
+        return Err("participant admission policy, identity, history or tick mismatch".into());
     }
     Ok(())
 }

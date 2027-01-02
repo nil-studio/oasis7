@@ -401,6 +401,81 @@ fn participant_real_http_execution_two_accounts_lost_response_closed_policy_rest
             settled(&a, &root, &identity, "account-a", "register-a", &key_a),
             receipt_a
         );
+        // Looking up the exact original generation-1 registration payload after
+        // policy rotation to generation 2 must still return the committed receipt.
+        let historical_settled = a
+            .lookup(
+                LookupIntentRequest {
+                    contract_version: 1,
+                    key: first.correlation.key.clone(),
+                },
+                first.signed_payload.clone(),
+            )
+            .unwrap();
+        assert!(
+            matches!(historical_settled.outcome, IntentOutcome::Committed { ref receipt, .. } if serde_json::from_value::<GameParticipantReceiptV1>(receipt.clone()).unwrap() == receipt_a)
+        );
+        // A cached stale (expired tick + generation 1) registration original from a
+        // mismatched owner key must return HTTP 403 participant_owner_mismatch on /lookup.
+        {
+            let wrong_pub = sign_read_request("fixture", (), &key_b)
+                .unwrap()
+                .subject_public_key;
+            let stale_r = GameParticipantRegisterV1 {
+                api_rev: 1,
+                client_operation_id: "stale-other-device".into(),
+                identity_namespace: namespace(),
+                account_id: "account-a".into(),
+                world_id: identity.world_id.clone(),
+                genesis_digest: identity.genesis_digest.clone(),
+                owner_public_key: wrong_pub.clone(),
+                owner_key_version: DecimalU64(1),
+            };
+            let stale_adm = GameParticipantAdmissionV1 {
+                api_rev: 1,
+                business_digest: business_digest(&stale_r).unwrap(),
+                identity_namespace: namespace(),
+                account_id: "account-a".into(),
+                world_id: stale_r.world_id.clone(),
+                genesis_digest: stale_r.genesis_digest.clone(),
+                owner_public_key: wrong_pub,
+                branch_id: "main".into(),
+                reorg_epoch: DecimalU64(0),
+                policy_generation: DecimalU64(1),
+                valid_from_tick: DecimalU64(0),
+                valid_until_tick: DecimalU64(0),
+            };
+            let stale_payload = WorldServicePayloadV1::GameParticipantRegister {
+                owner: sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, stale_r, &key_b)
+                    .unwrap(),
+                admission: sign_read_request(
+                    GAME_PARTICIPANT_ADMISSION_DOMAIN,
+                    stale_adm,
+                    &hex::encode([71; 32]),
+                )
+                .unwrap(),
+            };
+            let stale_corr = derive_correlation(identity.clone(), &stale_payload).unwrap();
+            let stale_lookup = serde_json::json!({
+                "request": { "contract_version": 1, "key": stale_corr.key },
+                "original": stale_payload,
+            });
+            let resp = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap()
+                .post(format!(
+                    "{endpoint}{}",
+                    oasis7_client_api::world_service::LOOKUP_PATH
+                ))
+                .json(&stale_lookup)
+                .send()
+                .unwrap();
+            assert_eq!(resp.status().as_u16(), 403);
+            let body: serde_json::Value = resp.json().unwrap();
+            assert_eq!(body["error"], "participant_owner_mismatch");
+        }
         let closed_unknown = payload(&root, &identity, "account-c", "register-c", &key_a);
         let closed_key = derive_correlation(identity.clone(), &closed_unknown)
             .unwrap()

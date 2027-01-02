@@ -82,9 +82,24 @@ pub(super) fn validate_lookup_payload(
     world: &World,
     payload: &WorldServicePayloadV1,
 ) -> Result<(), String> {
-    if let WorldServicePayloadV1::GameNativeDelegation(signed) = payload {
-        oasis7_runtime::service_admission::native_delegation::validate_receipt_owner(world, signed)
-    } else {
-        authenticate_payload(world, payload)
+    match payload {
+        WorldServicePayloadV1::GameNativeDelegation(signed) => {
+            oasis7_runtime::service_admission::native_delegation::validate_receipt_owner(
+                world, signed,
+            )
+        }
+        WorldServicePayloadV1::GameParticipantRegister { owner, admission } => {
+            let binding = world
+                .current_cognition_runtime_binding()
+                .map_err(|e| format!("{e:?}"))?;
+            oasis7_runtime::service_admission::participant::validate_receipt_owner(
+                world,
+                owner,
+                admission,
+                &binding.branch_id,
+                binding.reorg_epoch,
+            )
+        }
+        _ => authenticate_payload(world, payload),
     }
 }
