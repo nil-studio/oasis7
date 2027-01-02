@@ -417,6 +417,30 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/cognition_gpd.rs",
     ),
     (
+        "industrial.byproduct_clearance",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/capability_backpressure_output.rs",
+    ),
+    (
+        "industrial.slag_backfill",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/capability_backpressure_output.rs",
+    ),
+    (
+        "agent.policy_settlement",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_world_state_control/src/standing_policy_lifecycle.rs",
+    ),
+    (
+        "agent.policy_reconciliation",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/standing_policy_runtime.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
