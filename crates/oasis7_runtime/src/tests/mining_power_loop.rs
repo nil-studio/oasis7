@@ -560,15 +560,12 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
         FACTORY_KIND_MINER_MK1,
         RECIPE_MINER_EXTRACT_IRON_ORE,
     );
-    if cfg!(any(feature = "wasmtime", feature = "readonly-quote-wasm")) {
-        let quote = result.expect("Miner MK1 3-tier liquidity quote");
+    if let Some(quote) = super::checked_liquidity(result) {
         assert_eq!(quote.throughput_quantum_k, 2);
-        for (preset, batches) in [(BatchPreset::Small, 1), (BatchPreset::Balanced, 2)] {
+        for (preset, batches) in [(BatchPreset::Small, 1_u32), (BatchPreset::Balanced, 2)] {
             assert_eq!(quote.preset(preset).batches, batches);
             assert!(quote.preset(preset).rejection.is_none());
         }
-    } else {
-        assert!(result.is_err());
     }
 
     run_recipe_to_completion(

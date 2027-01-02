@@ -137,11 +137,7 @@ fn unavailable_quote_engine_is_not_an_absent_preset() {
     let world = starter_smelter_world(106, 2);
     let snapshot = world.snapshot();
     let result = world.optional_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE);
-    assert!(matches!(
-        result,
-        Err(crate::WorldError::DistributedValidationFailed { reason })
-            if reason == "recipe_quote_decision_unavailable"
-    ));
+    assert!(super::checked_liquidity(result).is_none());
     assert_eq!(world.snapshot(), snapshot);
 }
 
@@ -568,17 +564,14 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
     });
     world.step().expect("maintain 0 -> 25_000 ppm");
     assert_eq!(world.state.factories[SMELTER_ID].durability_ppm, 25_000);
-    let check_quote = |w: &World, tier, slots, surcharge| {
+    let check_quote = |w: &World, tier: FactoryDurabilityTier, slots: u16, surcharge: i64| {
         let result = w.builtin_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE);
-        if cfg!(any(feature = "wasmtime", feature = "readonly-quote-wasm")) {
-            let quote = result.unwrap();
+        if let Some(quote) = super::checked_liquidity(result) {
             assert_eq!(quote.durability_tier, tier);
             assert_eq!(quote.effective_concurrent_job_slots, slots);
             let small = quote.preset(BatchPreset::Small);
             assert!(small.rejection.is_none());
             assert_eq!(small.durability_power_surcharge, surcharge);
-        } else {
-            assert!(result.is_err());
         }
     };
     check_quote(&world, FactoryDurabilityTier::CriticalWear, 1, 4);
