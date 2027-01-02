@@ -261,6 +261,7 @@ fn builtin_guest_owners_cover_sources_and_versioned_artifacts() {
     }
     check_owners(&declared, &owners).unwrap();
     let versions = check_candidates(&root, &mapping);
+    super::super::body_action_ownership_tests::check_guest_sources(&root, &versions);
     let load = |set: &str, stem: &str| {
         release(
             set,

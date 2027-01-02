@@ -14,7 +14,9 @@ struct Owner {
     kind: &'static str,
     reducer: &'static str,
     command: &'static str,
-    operations: &'static [&'static str],
+    method: &'static str,
+    // Primary decision only. A source may serve more than one operation.
+    operations: &'static [(&'static str, &'static str, &'static str)],
 }
 
 const OWNERS: &[Owner] = &[
@@ -24,7 +26,12 @@ const OWNERS: &[Owner] = &[
         kind: "m4.site_escrow_beacon.v1",
         reducer: "spatial_beacon_conflict_runtime",
         command: "SiteBeaconCommandV1",
-        operations: &["PostSiteBeacon", "FulfillSiteBeacon", "CancelSiteBeacon"],
+        method: "apply_site_beacon_body_action",
+        operations: &[
+            ("PostSiteBeacon", "logistics.beacon_trade", "0.1.0"),
+            ("FulfillSiteBeacon", "logistics.beacon_trade", "0.1.0"),
+            ("CancelSiteBeacon", "logistics.beacon_release", "0.1.0"),
+        ],
     },
     Owner {
         source: "world_action/capability_backpressure.rs",
@@ -32,12 +39,25 @@ const OWNERS: &[Owner] = &[
         kind: "m4.capability_backpressure.v1",
         reducer: "module_actions::capability_backpressure_runtime",
         command: "CapabilityBackpressureCommandV1",
+        method: "try_apply_capability_backpressure_body_action",
         operations: &[
-            "CommissionCapability",
-            "ConfigureFactoryOutputContainer",
-            "ClearByproductToSink",
-            "BackfillSlagSubgrade",
-            "DeployMicroDepotWithFactoryCore",
+            ("CommissionCapability", "agent.capability_mount", "0.1.0"),
+            (
+                "ConfigureFactoryOutputContainer",
+                "industrial.container_configuration",
+                "0.1.0",
+            ),
+            (
+                "ClearByproductToSink",
+                "industrial.byproduct_clearance",
+                "0.1.0",
+            ),
+            ("BackfillSlagSubgrade", "industrial.slag_backfill", "0.1.0"),
+            (
+                "DeployMicroDepotWithFactoryCore",
+                "agent.micro_depot",
+                "0.1.0",
+            ),
         ],
     },
 ];
@@ -82,7 +102,7 @@ fn check_operations(owner: &Owner, command: &ItemEnum) -> Result<(), String> {
     if tag.as_deref() != Some("op") || casing.as_deref() != Some("snake_case") {
         return Err(format!("{}: changed operation encoding", command.ident));
     }
-    let mut pending: BTreeSet<_> = owner.operations.iter().copied().collect();
+    let mut pending: BTreeSet<_> = owner.operations.iter().map(|row| row.0).collect();
     if pending.len() != owner.operations.len() {
         return Err(format!("{}: duplicate operation owner", owner.kind));
     }
@@ -250,4 +270,92 @@ fn reserved_body_inventory_rejects_command_drift() {
             .unwrap_err()
             .contains("unreviewed operation")
     );
+}
+
+// Check only the named native review target. No claim about execution or
+// activation follows from finding a method in a source file.
+fn check_handler(owner: &Owner, text: &str) -> Result<(), String> {
+    let file = parse_rust_file(text).map_err(|e| format!("{}: {e}", owner.reducer))?;
+    let mut found = 0;
+    for item in file.items {
+        let syn::Item::Impl(block) = item else {
+            continue;
+        };
+        let syn::Type::Path(ty) = &*block.self_ty else {
+            continue;
+        };
+        if block.trait_.is_some() || !ty.path.is_ident("World") {
+            continue;
+        }
+        for entry in block.items {
+            if let syn::ImplItem::Fn(method) = entry
+                && method.sig.ident == owner.method
+                && method.sig.receiver().is_some()
+            {
+                found += 1;
+            }
+        }
+    }
+    if found != 1 {
+        return Err(format!(
+            "{}: expected one {}::World::{}, found {found}",
+            owner.kind, owner.reducer, owner.method
+        ));
+    }
+    Ok(())
+}
+
+fn check_versions(owner: &Owner, versions: &BTreeMap<String, String>) -> Result<(), String> {
+    for &(op, id, expected) in owner.operations {
+        let actual = versions.get(id).map(String::as_str);
+        if actual != Some(expected) {
+            return Err(format!(
+                "{}.{}: expected {id}@{expected}, got {actual:?}",
+                owner.kind, op
+            ));
+        }
+    }
+    Ok(())
+}
+
+// Called with verified package versions. A planned directory with a review
+// owner but no actual guest source must not satisfy an operation.
+pub(super) fn check_guest_sources(root: &Path, versions: &BTreeMap<String, String>) {
+    let world = root.join("crates/oasis7_runtime/src/world");
+    for owner in OWNERS {
+        let path = world
+            .join(owner.reducer.replace("::", "/"))
+            .with_extension("rs");
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        check_handler(owner, &text).unwrap();
+        check_versions(owner, versions).unwrap();
+    }
+}
+
+#[test]
+fn reserved_body_source_requires_a_real_version_for_each_operation() {
+    let owner = &OWNERS[0];
+    let mut versions = BTreeMap::from([("logistics.beacon_trade".into(), "0.1.0".into())]);
+    let missing = check_versions(owner, &versions).unwrap_err();
+    assert!(missing.contains("CancelSiteBeacon"));
+    let id = "logistics.beacon_release";
+    versions.insert(id.into(), "0.2.0".into());
+    assert!(check_versions(owner, &versions).unwrap_err().contains(id));
+    versions.insert(id.into(), "0.1.0".into());
+    check_versions(owner, &versions).unwrap();
+}
+
+#[test]
+fn reserved_body_handler_rejects_unrelated_or_duplicate_methods() {
+    let owner = &OWNERS[0];
+    let other = "impl Other { fn apply_site_beacon_body_action(&self) {} }";
+    let nested = "mod tests { impl World { fn apply_site_beacon_body_action(&self) {} } }";
+    let handler = "impl World { fn apply_site_beacon_body_action(&mut self) {} }";
+    let associated = "impl World { fn apply_site_beacon_body_action() {} }";
+    let foreign = "impl Foo for World { fn apply_site_beacon_body_action(&self) {} }";
+    for text in [other, nested, associated, foreign, &handler.repeat(2)] {
+        assert!(check_handler(owner, text).is_err());
+    }
+    check_handler(owner, handler).unwrap();
 }
