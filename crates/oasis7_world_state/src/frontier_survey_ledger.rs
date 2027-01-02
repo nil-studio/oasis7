@@ -360,6 +360,3 @@ fn semantic_fingerprint<T: Serialize>(value: &T) -> String {
     h.update(&bytes);
     h.finalize().to_hex().to_string()
 }
-
-#[cfg(test)]
-mod tests;

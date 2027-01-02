@@ -1336,6 +1336,33 @@
       {
         "package": "oasis7_world_state",
         "target_kind": "test",
+        "target_name": "gameplay_domain_suites",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 420
+      },
+      {
+        "package": "oasis7_world_state",
+        "target_kind": "test",
+        "target_name": "state_and_governance_suites",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 380
+      },
+      {
+        "package": "oasis7_world_state",
+        "target_kind": "test",
+        "target_name": "world_rules_and_replay_suites",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 360
+      },
+      {
+        "package": "oasis7_world_state",
+        "target_kind": "test",
         "target_name": "pr_fast_reducers",
         "variant": "required",
         "mode": "batch",

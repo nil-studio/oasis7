@@ -172,11 +172,8 @@ pub(crate) fn invalid_state(reason: impl Into<String>) -> WorldError {
     }
 }
 
-pub(crate) fn ledger_material_balance(
-    state: &WorldState,
-    ledger: &MaterialLedgerId,
-    kind: &str,
-) -> i64 {
+#[doc(hidden)]
+pub fn ledger_material_balance(state: &WorldState, ledger: &MaterialLedgerId, kind: &str) -> i64 {
     let row = if ledger == &MaterialLedgerId::World {
         state
             .material_ledgers
@@ -990,5 +987,3 @@ pub fn settle_due_war_in_conflict_registry(
     reg.instances.insert(war_id.to_string(), inst.clone());
     Ok(Some((res, inst)))
 }
-#[cfg(all(test, feature = "test_tier_full"))]
-mod tests;

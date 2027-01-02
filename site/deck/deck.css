@@ -927,13 +927,13 @@ body::selection {
   }
 
   .deck-actions a {
-    font-size: 0.66rem;
+    font-size: 0.75rem;
     line-height: 1.2;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
 
   .deck-status-chip {
-    font-size: 0.62rem;
+    font-size: 0.75rem;
   }
 
   .slide-shell {
@@ -1002,7 +1002,7 @@ body::selection {
   .phase-label,
   .panel-tag,
   .proof-head {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
   }
 
   .footer-note {

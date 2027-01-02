@@ -735,6 +735,3 @@ impl WorldState {
         Ok(SubsurfaceDiscoveryOutcomeV1::Revealed(receipt))
     }
 }
-
-#[cfg(all(test, feature = "test_tier_full"))]
-mod tests;

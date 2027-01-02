@@ -250,10 +250,6 @@ impl Serialize for Ledgers<'_> {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "tick_projection_tests.rs"]
-mod body_projection_tests;
-
 #[cfg(test)]
 mod tests {
     use super::*;

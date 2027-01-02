@@ -587,7 +587,3 @@ impl<'a> AgentClaimTerminalPlan<'a> {
         })
     }
 }
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "agent_claim_terminal_replay_tests.rs"]
-mod tests;

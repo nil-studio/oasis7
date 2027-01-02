@@ -274,7 +274,8 @@ pub fn default_progression_mining_recipe_profiles() -> Vec<RecipeProfileV1> {
     .collect()
 }
 
-fn ledger_balance_for_state(state: &WorldState, ledger: &MaterialLedgerId, kind: &str) -> i64 {
+#[doc(hidden)]
+pub fn ledger_balance_for_state(state: &WorldState, ledger: &MaterialLedgerId, kind: &str) -> i64 {
     let row = if ledger == &MaterialLedgerId::World {
         state
             .material_ledgers
@@ -957,7 +958,3 @@ impl WorldState {
         }
     }
 }
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "mining_power_progression_tests.rs"]
-mod tests;

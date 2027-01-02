@@ -453,6 +453,9 @@
     document.querySelectorAll("[data-story-start]").forEach((link) => {
       link.addEventListener("click", (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (typeof event.preventDefault === "function") {
+          event.preventDefault();
+        }
         loadChapter(defaultButton, { userInitiated: true });
       });
     });

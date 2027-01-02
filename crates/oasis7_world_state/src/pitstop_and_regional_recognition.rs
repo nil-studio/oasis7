@@ -480,6 +480,3 @@ fn hash_domain_tuple(domain: &[u8], parts: &[&[u8]]) -> String {
     }
     hasher.finalize().to_hex().to_string()
 }
-
-#[cfg(test)]
-mod tests;
