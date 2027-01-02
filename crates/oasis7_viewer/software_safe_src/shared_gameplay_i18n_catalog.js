@@ -385,6 +385,62 @@ export const SHARED_GAMEPLAY_I18N_CATALOG = {
     "schedule_miner_extract_carbon_fuel": [
       "排产一型采矿机开采碳燃料",
       "Queue Miner MK1 carbon fuel extraction"
+    ],
+    "schedule_recipe_miner_extract_iron_ore": [
+      "排产一型采矿机开采铁矿石",
+      "Queue Miner MK1 iron ore extraction"
+    ],
+    "schedule_recipe_miner_extract_copper_ore": [
+      "排产一型采矿机开采铜矿石",
+      "Queue Miner MK1 copper ore extraction"
+    ],
+    "schedule_recipe_miner_extract_carbon_fuel": [
+      "排产一型采矿机开采碳燃料",
+      "Queue Miner MK1 carbon fuel extraction"
+    ],
+    "schedule_recipe_miner_extract_silicate_ore": [
+      "排产一型采矿机开采硅矿石",
+      "Queue Miner MK1 silicate ore extraction"
+    ],
+    "schedule_recipe_smelter_structural_frame": [
+      "排产结构框架冶炼批次",
+      "Queue structural frame run"
+    ],
+    "schedule_recipe_smelter_refractory_brick": [
+      "排产耐火砖冶炼批次",
+      "Queue refractory brick run"
+    ],
+    "schedule_recipe_smelter_heat_coil": [
+      "排产加热线圈冶炼批次",
+      "Queue heat coil run"
+    ],
+    "schedule_recipe_smelter_reclaim_slag": [
+      "排产矿渣回炉提铁批次",
+      "Queue slag reclamation run"
+    ],
+    "schedule_recipe_smelter_reclaim_waste_resin": [
+      "排产废树脂再生批次",
+      "Queue waste resin reclamation run"
+    ],
+    "schedule_recipe_smelter_reclaim_assembly_scrap": [
+      "排产装配废料回炉批次",
+      "Queue assembly scrap reclamation run"
+    ],
+    "schedule_recipe_smelter_reclaim_calibration_scrap": [
+      "排产校准废料提铜批次",
+      "Queue calibration scrap reclamation run"
+    ],
+    "schedule_recipe_smelter_reclaim_precision_scrap": [
+      "排产精密废料提铜批次",
+      "Queue precision scrap reclamation run"
+    ],
+    "schedule_recipe_smelter_reclaim_structural_waste": [
+      "排产结构废料再生合金板批次",
+      "Queue structural waste reclamation run"
+    ],
+    "schedule_recipe_assembler_hardware_part": [
+      "排产五金标准件装配批次",
+      "Queue hardware part run"
     ]
   },
   "bridgeActionOverridesByToken": {

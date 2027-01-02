@@ -182,7 +182,7 @@ impl<'a> Source<'a> {
                 }
                 let _plan = meter.reserve(64 << 10)?;
                 meter.charge(4096, checked_sum(&[64 << 10, recipe_id.len()])?)?;
-                if let Some(plan) = crate::builtin_recipe_plan(recipe_id, *batches) {
+                if let Some(plan) = crate::builtin_or_progression_recipe_plan(recipe_id, *batches) {
                     extra = checked_sum(&[extra, measure(&plan, meter.work)?])?;
                     for output in &plan.produce {
                         meter.lookup(state.product_profiles.len(), output.kind.len())?;

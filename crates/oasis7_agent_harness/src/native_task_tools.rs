@@ -117,29 +117,20 @@ impl NativeTaskTool {
             Self::QuoteBuild(v) | Self::Build(v)
                 if !id(&v.site)
                     || !id(&v.factory)
-                    || !(oasis7_agent_api::world_quote::is_builtin_factory_kind(&v.kind)
-                        || oasis7_agent_api::world_quote::is_progression_factory_kind_id(
-                            &v.kind,
-                        )) =>
+                    || !oasis7_game_client_sdk::native_tools::is_quotable_factory_kind(&v.kind) =>
             {
                 Err("invalid build selection".into())
             }
             Self::QuoteSchedule(v) | Self::Schedule(v)
                 if !id(&v.factory)
-                    || !(oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
-                        || oasis7_agent_api::world_quote::is_progression_mining_recipe_id(
-                            &v.recipe,
-                        ))
+                    || !oasis7_game_client_sdk::native_tools::is_quotable_recipe_id(&v.recipe)
                     || v.batches == 0 =>
             {
                 Err("invalid recipe selection".into())
             }
             Self::ScheduleEssential(v)
                 if !id(&v.factory)
-                    || !(oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
-                        || oasis7_agent_api::world_quote::is_progression_mining_recipe_id(
-                            &v.recipe,
-                        ))
+                    || !oasis7_game_client_sdk::native_tools::is_quotable_recipe_id(&v.recipe)
                     || !id(&v.obligation)
                     || v.batches == 0 =>
             {
@@ -466,6 +457,38 @@ mod tests {
             find("schedule_essential").parameters["properties"]["recipe"]["enum"],
             json!(quotable_recipe_ids())
         );
+        for kind in quotable_factory_kind_ids() {
+            for tool in ["quote_build", "build"] {
+                assert!(
+                    NativeTaskTool::parse(
+                        tool,
+                        &json!({"site": "ordinary-starter-site-3", "factory": "ordinary-starter-smelter-2-3", "kind": kind})
+                    )
+                    .is_ok(),
+                    "{tool} must admit quotable factory kind {kind}"
+                );
+            }
+        }
+        for recipe in quotable_recipe_ids() {
+            for tool in ["quote_schedule", "schedule"] {
+                assert!(
+                    NativeTaskTool::parse(
+                        tool,
+                        &json!({"factory": "ordinary-starter-smelter-3", "recipe": recipe, "batches": 1})
+                    )
+                    .is_ok(),
+                    "{tool} must admit quotable recipe {recipe}"
+                );
+            }
+            assert!(
+                NativeTaskTool::parse(
+                    "schedule_essential",
+                    &json!({"factory": "ordinary-starter-smelter-3", "recipe": recipe, "batches": 1, "obligation": "ob-1"})
+                )
+                .is_ok(),
+                "schedule_essential must admit quotable recipe {recipe}"
+            );
+        }
         assert_eq!(
             find("site_beacon").parameters,
             build_tool_parameter_schema(SharedGameplayToolId::SiteBeacon)

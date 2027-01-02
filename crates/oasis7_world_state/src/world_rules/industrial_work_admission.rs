@@ -76,7 +76,7 @@ fn root_manifest(
         .map(|r| &*r.0)
         .or_else(|| state.recipe_profiles.get(recipe_id))
         .ok_or_else(|| invalid("industrial_recipe_profile_missing"))?;
-    let plan = crate::builtin_recipe_plan(recipe_id, *batches)
+    let plan = crate::builtin_or_progression_recipe_plan(recipe_id, *batches)
         .ok_or_else(|| invalid("industrial_recipe_unsupported"))?;
     crate::util::hash_json(&(
         "industrial-root-admission/v1",
@@ -466,7 +466,7 @@ impl PreparedWorldRule {
                 ) {
                     return Err(invalid("industrial_recipe_admission_denied"));
                 }
-                let plan = crate::builtin_recipe_plan(recipe_id, *batches)
+                let plan = crate::builtin_or_progression_recipe_plan(recipe_id, *batches)
                     .ok_or_else(|| invalid("industrial_recipe_unsupported"))?;
                 if authority.world_binding != world
                     || authority.owner_binding_digest != binding

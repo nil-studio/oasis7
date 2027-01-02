@@ -68,8 +68,9 @@ pub fn validate_industrial_completion(
     {
         return Err(invalid("industrial_completion_destination_changed"));
     }
-    let plan = crate::builtin_recipe_plan(&root.pinned_recipe_id, root.accepted_batches)
-        .ok_or_else(|| invalid("industrial_completion_recipe_unavailable"))?;
+    let plan =
+        crate::builtin_or_progression_recipe_plan(&root.pinned_recipe_id, root.accepted_batches)
+            .ok_or_else(|| invalid("industrial_completion_recipe_unavailable"))?;
     if plan.produce != job.produce || plan.byproducts != job.byproducts {
         return Err(invalid("industrial_completion_plan_conflict"));
     }
