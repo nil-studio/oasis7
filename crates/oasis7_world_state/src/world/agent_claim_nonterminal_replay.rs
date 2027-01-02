@@ -425,7 +425,3 @@ pub fn prepare_claim_grace_or_warning<'a>(
         .into()),
     }
 }
-
-#[cfg(test)]
-#[path = "agent_claim_nonterminal_replay_tests.rs"]
-mod tests;

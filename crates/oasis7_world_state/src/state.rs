@@ -81,10 +81,6 @@ pub mod support;
 mod tick_projection;
 mod world_state_deserialize;
 
-#[cfg(test)]
-#[path = "domain_event_mailbox_recipients_tests.rs"]
-mod domain_event_mailbox_recipients_tests;
-
 pub use self::colocated_handoff::{
     BorrowedColocatedHandoffDecision, BorrowedColocatedHandoffScope, ColocatedHandoffDecision,
     ColocatedHandoffDenial, LedgerSpatialEndpoint, classify_material_transfer_handoff_with_work,

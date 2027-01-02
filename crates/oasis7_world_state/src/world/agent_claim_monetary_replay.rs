@@ -448,7 +448,3 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         ecosystem_after,
     })
 }
-
-#[cfg(test)]
-#[path = "agent_claim_monetary_replay_tests.rs"]
-mod tests;

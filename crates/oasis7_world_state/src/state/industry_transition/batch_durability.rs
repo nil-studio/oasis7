@@ -153,7 +153,3 @@ pub fn evaluate_world_downstream_affordability(
         STARTER_FOLLOWUP_TRANSFER_RESERVE_ELECTRICITY,
     )
 }
-
-#[cfg(test)]
-#[path = "batch_durability_tests.rs"]
-mod tests;

@@ -1137,7 +1137,3 @@ impl WorldState {
 
 #[path = "capability_backpressure_output.rs"]
 mod output;
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "capability_backpressure_tests.rs"]
-mod tests;

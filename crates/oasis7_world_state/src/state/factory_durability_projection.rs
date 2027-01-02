@@ -199,10 +199,6 @@ impl Serialize for FactoryDurabilityProjection<'_> {
     }
 }
 
-#[cfg(test)]
-#[path = "factory_durability_projection_tests.rs"]
-mod tests;
-
 impl FactoryDurabilityProjection<'_> {
     fn with_production<T>(
         &self,

@@ -33,6 +33,18 @@ test_tier_full = []
 name = "pr_fast_reducers"
 path = "tests/pr_fast_reducers.rs"
 
+[[test]]
+name = "state_and_governance_suites"
+path = "tests/state_and_governance_suites.rs"
+
+[[test]]
+name = "world_rules_and_replay_suites"
+path = "tests/world_rules_and_replay_suites.rs"
+
+[[test]]
+name = "gameplay_domain_suites"
+path = "tests/gameplay_domain_suites.rs"
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L1"

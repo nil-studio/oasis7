@@ -1057,6 +1057,3 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;

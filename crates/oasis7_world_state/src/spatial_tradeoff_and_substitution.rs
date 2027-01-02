@@ -945,6 +945,3 @@ fn hash_semantic_json<T: Serialize>(value: &T) -> String {
     h.update(&bytes);
     h.finalize().to_hex().to_string()
 }
-
-#[cfg(test)]
-mod tests;

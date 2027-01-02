@@ -22,10 +22,6 @@ pub use oasis7_world_state_owned_graph::world_rules::industrial::{
     meter_tree_iteration,
 };
 
-#[cfg(test)]
-#[path = "industrial_paid_tests.rs"]
-mod paid_tests;
-
 impl AgentIndustrialOrderBlockerContext for WorldState {
     fn industrial_refund_source_is_current(&self, order: &AgentIndustrialOrderV1) -> bool {
         refund_source_is_current(self, order)

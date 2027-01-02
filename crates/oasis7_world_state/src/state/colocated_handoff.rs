@@ -779,7 +779,3 @@ impl WorldState {
         })
     }
 }
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "colocated_handoff_tests.rs"]
-mod tests;
