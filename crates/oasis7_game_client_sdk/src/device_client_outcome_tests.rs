@@ -528,8 +528,7 @@ fn fallback_409_step_reply(
             (200, serde_json::to_vec(&signed).unwrap())
         }
         (2, VIEW_JSON_PATH) => {
-            let req: SignedReadRequest<ReadWorldViewRequest> =
-                serde_json::from_slice(body).unwrap();
+            let req: SignedReadRequest<Value> = serde_json::from_slice(body).unwrap();
             let signed = authority::sign_service_response(
                 VIEW_JSON_PATH,
                 authority::request_digest(VIEW_JSON_PATH, &req).unwrap(),
@@ -577,6 +576,38 @@ fn fallback_409_step_reply(
     }
 }
 
+#[cfg(any(unix, windows))]
+fn fallback_409_view_fixture(
+    delegated_control: &GameTaskControlV1,
+) -> ReadWorldViewResponse<Value> {
+    let (sample_req, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
+    let manifest_hash = format!("blake3:{}", "2".repeat(64));
+    let finality_ref =
+        authority::request_digest("finality", &(0_u64, "pending", Option::<String>::None)).unwrap();
+    view_response.version.commit.binding.governing_manifest_ref = manifest_hash.clone();
+    view_response.version.commit.binding.finality_ref = finality_ref.clone();
+    view_response
+        .continuation
+        .commit
+        .binding
+        .governing_manifest_ref = manifest_hash.clone();
+    view_response.continuation.commit.binding.finality_ref = finality_ref;
+    view_response.view["game_task_control"] = serde_json::to_value(delegated_control).unwrap();
+    view_response.view["runtime_binding"] = json!({
+        "world_id": "world",
+        "branch_id": "main",
+        "finality_epoch": 0,
+        "finality_block_hash": null,
+        "finality_status": "pending",
+        "base_tick": 4,
+        "base_world_hash": format!("blake3:{}", "1".repeat(64)),
+        "reorg_epoch": 0,
+        "runtime_manifest_hash": manifest_hash,
+    });
+    crate::VerifiedTaskWorldView::new(view_response.clone(), &sample_req).unwrap();
+    view_response
+}
+
 #[test]
 #[cfg(any(unix, windows))]
 fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_read_409() {
@@ -610,19 +641,7 @@ fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_r
         .cache_intent(ClientStateKind::Prefix, "ctx", delegated_payload)
         .unwrap();
     let expected_prefix_correlation = prefix.correlation;
-    let (_, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
-    view_response.view["game_task_control"] = serde_json::to_value(delegated_control).unwrap();
-    view_response.view["runtime_binding"] = json!({
-        "world_id": "world",
-        "branch_id": "main",
-        "finality_epoch": 0,
-        "finality_block_hash": null,
-        "finality_status": "pending",
-        "base_tick": 4,
-        "base_world_hash": format!("blake3:{}", "1".repeat(64)),
-        "reorg_epoch": 0,
-        "runtime_manifest_hash": format!("blake3:{}", "2".repeat(64)),
-    });
+    let view_response = fallback_409_view_fixture(&delegated_control);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let service_key = hex::encode([9; 32]);
@@ -647,7 +666,9 @@ fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_r
             stream.write_all(&reply_bytes).unwrap();
         }
     });
-    client.remote = crate::WorldServiceTaskClient::new(crate::tests::config(endpoint)).unwrap();
+    let mut cfg = crate::tests::config(endpoint);
+    cfg.max_response_bytes = 16 * 1024;
+    client.remote = crate::WorldServiceTaskClient::new(cfg).unwrap();
     let result = client.outcome("ctx", "executor_aborted").unwrap();
     assert!(matches!(result.outcome, IntentOutcome::Committed { .. }));
     assert!(
