@@ -57,8 +57,7 @@ pub(super) fn check(base: Checkpoint, action: ActionId, events: &[WorldEvent], r
     *received_amount -= 1;
     *loss_amount += 1;
     let error = World::from_snapshot(snapshot(), changed.clone())
-        .err()
-        .expect("Hot accepted a wrong terminal loss");
+        .expect_err("Hot accepted a wrong terminal loss");
     assert!(matches!(
         error,
         WorldError::ResourceBalanceInvalid { reason }
