@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { AgentClaimChoiceCard } from "./agent_claim_choice_card.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
@@ -12,8 +14,14 @@ import {
 } from "./recovery_option_comparison_panel.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { assertSurfaceInvariants } from "./test_support/surface_invariants.js";
+import { clearGameplayActionPending, markGameplayActionPending } from "./viewer_gameplay_action_helpers.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  clearGameplayActionPending();
+  core.state.lastGameplayActionFeedback = null;
+  core.setRenderHook(null);
+  cleanup();
+});
 
 const viewerRoot = path.resolve(import.meta.dirname, "..");
 
@@ -33,16 +41,32 @@ describe("Round-10 Slice UX-29 (#11938): I43-I48 gameplay backpressure, substitu
     }
   });
 
-  it("I44: exposes role=alert on full output backpressure, links disabled reasons via aria-describedby, and tracks async aria-busy", async () => {
-    let resolveClear;
-    const onAction = vi.fn(() => new Promise((resolve) => { resolveClear = resolve; }));
+  it("I44: exposes role=alert on full output backpressure, links disabled reasons via aria-describedby, and tracks real synchronous gameplay pending/ack lifecycle", async () => {
+    const [rev, setRev] = createSignal(0);
+    core.setRenderHook(() => setRev((n) => n + 1));
+
+    const clearAction = { actionId: "clear_byproduct_to_sink:slag", label: "清运炉渣" };
+    const rackAction = { actionId: "commission_capability_rack", label: "挂载模块机架" };
+    const onAction = vi.fn((action) => {
+      markGameplayActionPending(action, action.label);
+      core.state.lastGameplayActionFeedback = {
+        kind: "gameplay_action",
+        action: action.actionId,
+        stage: "signing",
+      };
+      core.requestRender();
+      return { ok: true, feedback: core.state.lastGameplayActionFeedback };
+    });
+
     const view = render(() => (
       <FactoryCapabilityBackpressureCard
         locale="zh-CN"
+        observeViewerStateRevision={() => rev()}
         view={{ factory_id: "factory.smelter.mk1", is_backpressured: true, base_recipe_slots: 1, effective_concurrent_job_slots: 1 }}
         actions={[
           { actionId: "commission_capability_drone", label: "挂载物流无人机", disabledReason: "缺少模块机架" },
-          { actionId: "clear_byproduct_to_sink:slag", label: "清运炉渣" },
+          rackAction,
+          clearAction,
           { actionId: "build_factory_assembler_mk1_slag_backfill", label: "炉渣回填建厂", disabledReason: "已结算炉渣不足 4" },
         ]}
         onAction={onAction}
@@ -63,13 +87,37 @@ describe("Round-10 Slice UX-29 (#11938): I43-I48 gameplay backpressure, substitu
     expect(backfillReasonId).toBeTruthy();
     expect(document.getElementById(backfillReasonId)).toHaveTextContent("已结算炉渣不足 4");
 
+    const rackBtn = view.getByTestId("capability-action-commission_capability_rack");
     const clearBtn = view.getByTestId("capability-btn-clear-sink");
+    expect(rackBtn).toBeEnabled();
+    expect(clearBtn).toBeEnabled();
+
     fireEvent.click(clearBtn);
+    expect(onAction).toHaveBeenCalledTimes(1);
     expect(clearBtn).toHaveAttribute("aria-busy", "true");
     expect(clearBtn).toBeDisabled();
+    expect(rackBtn).not.toHaveAttribute("aria-busy");
+    expect(rackBtn).toBeDisabled();
 
-    resolveClear();
+    // Remains busy while awaiting authoritative acknowledgement after timer window
+    core.state.lastGameplayActionFeedback = {
+      kind: "gameplay_action",
+      action: clearAction.actionId,
+      stage: "pending",
+    };
+    core.requestRender();
+    expect(clearBtn).toHaveAttribute("aria-busy", "true");
+
+    // Settles when authoritative acknowledgement commits
+    core.state.lastGameplayActionFeedback = {
+      kind: "gameplay_action",
+      action: clearAction.actionId,
+      stage: "committed",
+    };
+    clearGameplayActionPending(clearAction);
     await waitFor(() => expect(clearBtn).not.toHaveAttribute("aria-busy"));
+    expect(clearBtn).toBeEnabled();
+    expect(rackBtn).toBeEnabled();
   });
 
   it("I45 & I46: renders Chinese translations under BCP-47 zh-CN locale and humanizes snake_case tokens in RecipeSubstitutionPanel, FirstChatUnlockPreview, and AgentClaimChoiceCard", () => {
@@ -186,12 +234,12 @@ describe("Round-10 Slice UX-29 (#11938): I43-I48 gameplay backpressure, substitu
         required_authority: "current_agent_owner",
       }],
     };
-    const core = {
+    const mockCore = {
       state: { logicalTime: 10, safeAlternative: { status: "awaiting_confirmation", record, error: "" } },
       safeAlternative: { command, recover: vi.fn(async () => ({})) },
     };
 
-    const view = render(() => <SafeAlternativePanel core={core} locale="en" />);
+    const view = render(() => <SafeAlternativePanel core={mockCore} locale="en" />);
 
     const textarea = view.container.querySelector("textarea");
     fireEvent.input(textarea, { target: { value: "{broken" } });

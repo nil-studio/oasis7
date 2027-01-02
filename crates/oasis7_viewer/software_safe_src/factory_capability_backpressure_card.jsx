@@ -1,4 +1,5 @@
 import { For, Show, createSignal, createUniqueId } from "solid-js";
+import { gameplayActionPendingFor } from "./viewer_gameplay_action_helpers.js";
 
 const idOf = (action) => String(action?.actionId || action?.action_id || "").trim();
 const disOf = (action) => action?.disabledReason ?? action?.disabled_reason ?? null;
@@ -25,6 +26,7 @@ function localizeKindToken(rawKind, isZh) {
 export function FactoryCapabilityBackpressureCard(props) {
   const uid = createUniqueId();
   const [pendingActionId, setPendingActionId] = createSignal("");
+  const [dispatchRevision, setDispatchRevision] = createSignal(0);
   const loc = () => (typeof props.locale === "function" ? props.locale() : props.locale || "zh");
   const isZh = () => String(loc()).toLowerCase().startsWith("zh");
   const tx = (zh, en) => (props.tr ? props.tr(loc(), zh, en) : isZh() ? zh : en);
@@ -46,12 +48,29 @@ export function FactoryCapabilityBackpressureCard(props) {
   const occ = () => v()?.occupancy || [];
   const cmp = () => v()?.clearance_comparisons?.[0] || null;
   const regionLabel = () => tx("终端能力挂载与副产背压出清", "Mounted Capabilities & Byproduct Backpressure");
-  const anyPending = () => Boolean(props.actionPending) || Boolean(pendingActionId());
-  const isActionPending = (a) => Boolean(props.actionPending) || (Boolean(pendingActionId()) && pendingActionId() === (idOf(a) || "__pending__"));
+  const observePending = () => {
+    props.observeViewerStateRevision?.();
+    dispatchRevision();
+  };
+  const isActionPending = (a) => {
+    observePending();
+    return (
+      Boolean(props.actionPending)
+      || Boolean(props.isActionPending?.(a))
+      || gameplayActionPendingFor(a)
+      || (Boolean(pendingActionId()) && pendingActionId() === (idOf(a) || "__pending__"))
+    );
+  };
+  const cardActions = () => [...mounts(), ...clears(), ...backfills()];
+  const anyPending = () => {
+    observePending();
+    return Boolean(props.actionPending) || Boolean(pendingActionId()) || cardActions().some((a) => isActionPending(a));
+  };
   const triggerAction = (a) => {
     if (anyPending() || Boolean(disOf(a))) return;
     const aid = idOf(a) || "__pending__";
     const result = props.onAction?.(a);
+    setDispatchRevision((n) => n + 1);
     if (result && typeof result.then === "function") {
       setPendingActionId(aid);
       Promise.resolve(result).finally(() => {
