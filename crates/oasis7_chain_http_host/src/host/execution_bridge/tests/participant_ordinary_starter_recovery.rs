@@ -352,7 +352,10 @@ fn ordinary_participant_http_factory_build_diagnostics_pinpoint_mismatch_and_rec
                         status: 409,
                         ..
                     }) => {
-                        *captured = executor_client.read_task_context(get).unwrap();
+                        *captured = read_context_with_delivery_retry(get, |original| {
+                            executor_client.read_task_context(original)
+                        })
+                        .unwrap();
                     }
                     Err(error) => panic!("ordinary factory quote: {error}"),
                 }
