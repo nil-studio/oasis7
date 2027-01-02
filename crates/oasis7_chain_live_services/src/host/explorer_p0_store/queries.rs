@@ -1,4 +1,4 @@
-use super::super::explorer_p0_api_support::paginate_iter;
+use super::super::{EXPLORER_ERROR_INVALID_REQUEST, explorer_p0_api_support::paginate_iter};
 use super::*;
 
 impl ExplorerStore {
