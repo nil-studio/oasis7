@@ -103,11 +103,11 @@ fn collect_data_world_dir(
         },
     });
     world.step().expect("register collector");
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: agent_id.to_string(),
-        player_id: player_id.to_string(),
-        public_key: Some(public_key.to_string()),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        agent_id.to_string(),
+        player_id.to_string(),
+        Some(public_key.to_string()),
+    ));
     world.step().expect("persist player collector binding");
     world
         .save_to_dir(path.as_path())

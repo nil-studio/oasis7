@@ -66,6 +66,8 @@ pub struct ExplorerAddressResponse {
     pub vested_balance: u128,
     #[serde(with = "oasis7_client_api::decimal_u128_wire")]
     pub restricted_starter_claim_balance: u128,
+    #[serde(default, with = "oasis7_client_api::decimal_u128_wire")]
+    pub restricted_fee_grant_balance: u128,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_transfer_nonce: Option<u64>,
     pub next_nonce_hint: u64,
@@ -137,6 +139,8 @@ pub struct ExplorerAssetHolderItem {
     pub vested_balance: u128,
     #[serde(with = "oasis7_client_api::decimal_u128_wire")]
     pub restricted_starter_claim_balance: u128,
+    #[serde(default, with = "oasis7_client_api::decimal_u128_wire")]
+    pub restricted_fee_grant_balance: u128,
     #[serde(with = "oasis7_client_api::decimal_u128_wire")]
     pub total_balance: u128,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -256,6 +260,7 @@ fn handle_explorer_address(
                 liquid_balance: 0,
                 vested_balance: 0,
                 restricted_starter_claim_balance: 0,
+                restricted_fee_grant_balance: 0,
                 last_transfer_nonce: None,
                 next_nonce_hint: 1,
                 limit: super::DEFAULT_HISTORY_LIMIT,
@@ -284,6 +289,7 @@ fn handle_explorer_address(
             liquid_balance: 0,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
             last_transfer_nonce: None,
             next_nonce_hint: 1,
             limit,
@@ -308,6 +314,7 @@ fn handle_explorer_address(
                 liquid_balance: 0,
                 vested_balance: 0,
                 restricted_starter_claim_balance: 0,
+                restricted_fee_grant_balance: 0,
                 last_transfer_nonce: None,
                 next_nonce_hint: 1,
                 limit,
@@ -333,6 +340,7 @@ fn handle_explorer_address(
                 liquid_balance: 0,
                 vested_balance: 0,
                 restricted_starter_claim_balance: 0,
+                restricted_fee_grant_balance: 0,
                 last_transfer_nonce: None,
                 next_nonce_hint: 1,
                 limit,
@@ -375,6 +383,7 @@ fn handle_explorer_address(
             liquid_balance: 0,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
             last_transfer_nonce: None,
             next_nonce_hint: 1,
             limit,
@@ -399,6 +408,7 @@ fn handle_explorer_address(
         liquid_balance: into_u128(balance.liquid_balance),
         vested_balance: into_u128(balance.vested_balance),
         restricted_starter_claim_balance: into_u128(balance.restricted_starter_claim_balance),
+        restricted_fee_grant_balance: into_u128(balance.restricted_fee_grant_balance),
         last_transfer_nonce: last_nonce,
         next_nonce_hint: last_nonce.unwrap_or(0).saturating_add(1),
         limit,
@@ -674,6 +684,7 @@ fn handle_explorer_assets(
                 restricted_starter_claim_balance: into_u128(
                     balance.restricted_starter_claim_balance,
                 ),
+                restricted_fee_grant_balance: into_u128(balance.restricted_fee_grant_balance),
                 total_balance: into_u128(balance.liquid_balance)
                     .saturating_add(into_u128(balance.vested_balance)),
                 last_transfer_nonce: last_nonce,

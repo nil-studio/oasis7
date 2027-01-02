@@ -360,6 +360,8 @@ pub struct ChainTransferAccountEntry {
     pub vested_balance: u128,
     #[serde(with = "decimal_u128_wire")]
     pub restricted_starter_claim_balance: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub restricted_fee_grant_balance: u128,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_transfer_nonce: Option<u64>,
     pub next_nonce_hint: u64,

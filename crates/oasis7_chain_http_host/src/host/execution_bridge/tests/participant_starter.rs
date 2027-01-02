@@ -110,6 +110,11 @@ pub(super) fn exercise(
             claimed
                 .world
                 .main_token_liquid_balance(&format!("oc:pk:{claimed_pk}"))
+                .saturating_add(
+                    claimed
+                        .world
+                        .main_token_restricted_fee_grant_balance(&format!("oc:pk:{claimed_pk}")),
+                )
         ),
         amount
     );

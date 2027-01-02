@@ -62,11 +62,11 @@ pub(crate) fn live_fixture_world(world_id: &str, public: &str) -> RuntimeWorld {
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent-a".into(),
-        player_id: "owner-a".into(),
-        public_key: Some(public.into()),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        "agent-a".into(),
+        "owner-a".into(),
+        Some(public.into()),
+    ));
     world.step().unwrap();
     assert!(world.state().starter_oc_claims.contains_key("agent-a"));
     world

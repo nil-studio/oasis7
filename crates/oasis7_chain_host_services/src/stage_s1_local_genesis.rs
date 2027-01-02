@@ -40,11 +40,11 @@ pub(super) fn prepare(
     }
     let (mut world, config) = bootstrap_formal_release_runtime_world()?;
     let public = hex::encode(owner);
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: BUILDER.into(),
-        player_id: PLAYER.into(),
-        public_key: Some(public.clone()),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        BUILDER.into(),
+        PLAYER.into(),
+        Some(public.clone()),
+    ));
     world
         .step()
         .map_err(|e| format!("local starter claim: {e:?}"))?;

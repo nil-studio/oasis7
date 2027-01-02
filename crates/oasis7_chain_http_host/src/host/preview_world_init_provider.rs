@@ -186,11 +186,11 @@ pub(super) fn prepare(
     };
     let owner_public_key = public(&owner);
     let executor_public_key = public(&executor);
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: input.agent_id.clone(),
-        player_id: input.owner_binding.clone(),
-        public_key: Some(owner_public_key.clone()),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        input.agent_id.clone(),
+        input.owner_binding.clone(),
+        Some(owner_public_key.clone()),
+    ));
     world
         .step()
         .map_err(|_| "canonical preview starter claim execution failed")?;
@@ -204,7 +204,9 @@ pub(super) fn prepare(
             .is_none_or(|identity| {
                 identity.owner_binding != input.owner_binding || identity.generation != 1
             })
-        || world.main_token_liquid_balance(&format!("oc:pk:{owner_public_key}")) == 0
+        || (world.main_token_liquid_balance(&format!("oc:pk:{owner_public_key}")) == 0
+            && world.main_token_restricted_fee_grant_balance(&format!("oc:pk:{owner_public_key}"))
+                == 0)
     {
         return Err("preview canonical owner/Agent/funding differs from request".into());
     }

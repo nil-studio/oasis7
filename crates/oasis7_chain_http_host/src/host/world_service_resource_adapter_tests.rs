@@ -71,11 +71,11 @@ fn fixture() -> runtime::World {
         oasis7_client_api::world_service::sign_read_request("key", (), &hex::encode([9; 32]))
             .unwrap()
             .subject_public_key;
-    world.submit_action(runtime::Action::ClaimStarterOc {
-        agent_id: AGENT.into(),
-        player_id: "resource-owner".into(),
-        public_key: Some(public),
-    });
+    world.submit_action(oasis7_client_api::claim_starter_oc_action(
+        AGENT.into(),
+        "resource-owner".into(),
+        Some(public),
+    ));
     world.step().unwrap();
     world
         .bind_cognition_runtime("resource-world", "main", 0, None, "pending", 0)
