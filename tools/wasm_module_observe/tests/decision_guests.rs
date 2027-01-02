@@ -276,6 +276,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/wear_acceptance_mount.rs"]
     mod wear_acceptance_mount;
     register(wear_acceptance_mount::cases());
+    #[path = "decision_guests/delivery_collaboration_chapter.rs"]
+    mod delivery_collaboration_chapter;
+    register(delivery_collaboration_chapter::cases());
     #[path = "decision_guests/submission_request_maintenance.rs"]
     mod submission_request_maintenance;
     register(submission_request_maintenance::cases());
@@ -637,6 +640,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/remedy_package_rings.rs"]
     mod remedy_package_rings;
     register(remedy_package_rings::cases());
+    #[path = "decision_guests/research_closure_blueprint_bounty.rs"]
+    mod research_closure_blueprint_bounty;
+    register(research_closure_blueprint_bounty::cases());
     #[path = "decision_guests/wake_charter_recognition.rs"]
     mod wake_charter_recognition;
     register(wake_charter_recognition::cases());
