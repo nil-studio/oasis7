@@ -37,6 +37,14 @@ impl PreflightWorldView {
         &self.snapshot.state
     }
 
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    pub fn journal(&self) -> &Journal {
+        &self.journal
+    }
+
     pub fn policy_epoch(&self) -> u64 {
         let epoch_len = self
             .snapshot

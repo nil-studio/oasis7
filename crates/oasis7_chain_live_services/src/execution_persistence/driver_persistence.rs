@@ -181,6 +181,7 @@ pub fn persist_execution_world(
         world_dir,
         execution_world,
     );
+    crate::tx_receipt_store::reconcile_persisted_execution_world(world_dir);
     Ok(())
 }
 
@@ -209,5 +210,6 @@ pub fn persist_execution_world_with_chain_resource_context(
         world_dir,
         execution_world,
     );
+    crate::tx_receipt_store::reconcile_persisted_execution_world(world_dir);
     Ok(())
 }
