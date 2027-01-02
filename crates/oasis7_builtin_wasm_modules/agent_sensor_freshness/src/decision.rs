@@ -129,6 +129,7 @@ pub enum Input {
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Decision {
+    InvalidStep,
     WithinBaseRadius,
     ReadClock,
     ReadRegistry {
@@ -164,8 +165,10 @@ pub enum Decision {
 
 fn next(count: u64, matched: bool) -> Decision {
     // A count larger than the number of addressable slots is not a cursor.
-    let count = count.checked_add(u64::from(matched)).expect("slot count");
-    Decision::Next { count }
+    match count.checked_add(u64::from(matched)) {
+        Some(count) => Decision::Next { count },
+        None => Decision::InvalidStep,
+    }
 }
 
 pub fn decide(input: Input) -> Decision {
@@ -264,6 +267,12 @@ mod tests {
             count,
             row,
         })
+    }
+
+    #[test]
+    fn reject_impossible_count_before_a_matching_increment() {
+        let result = visit(u64::MAX, Some(pack(Class::Agent, 1)));
+        assert_eq!(result, InvalidStep);
     }
 
     fn finish(count: u64, assessed_tick: u64, base_ttl_ticks: u64, now: u64) -> Decision {
