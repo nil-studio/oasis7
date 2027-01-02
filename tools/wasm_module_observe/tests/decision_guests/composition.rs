@@ -45,10 +45,19 @@ const LEASE: &str = "agent.cognition_lease_close";
 const REFUND: &str = "agent.cognition_refund";
 const CHAT: &str = "agent.chat_intent_transition";
 
+const PROVISION: &str = "agent.cognition_provision";
+const RESERVE: &str = "agent.cognition_reserve";
+const REVALIDATE: &str = "agent.wake_revalidation";
+const BUDGET: &str = "agent.continuation_budget";
+
+#[path = "bound_lease_flow.rs"]
+mod bound_lease_flow;
 #[path = "cognition_flow.rs"]
 mod cognition_flow;
+#[path = "wake_flow.rs"]
+mod wake_flow;
 
-pub(super) const IDS: [&str; 33] = [
+pub(super) const IDS: [&str; 37] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -82,6 +91,10 @@ pub(super) const IDS: [&str; 33] = [
     LEASE,
     REFUND,
     CHAT,
+    PROVISION,
+    RESERVE,
+    REVALIDATE,
+    BUDGET,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -126,7 +139,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     bounty_funding(&mut invoke);
     delivery_and_recognition(&mut invoke);
     cognition_flow::check(&mut invoke);
-    assert_eq!(calls, 163);
+    bound_lease_flow::check(&mut invoke);
+    wake_flow::check(&mut invoke);
+    assert_eq!(calls, 256);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
