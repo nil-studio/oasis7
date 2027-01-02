@@ -56,11 +56,6 @@
       "max_unannotated_sites": 1,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
     },
-    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_construction.rs": {
-      "category": "wasm_fixture",
-      "max_unannotated_sites": 2,
-      "reason": "Wasm guest module compilation or Wasmtime runtime execution suite"
-    },
     "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/driver_replicated_input.rs": {
       "category": "io",
       "max_unannotated_sites": 1,
@@ -90,11 +85,6 @@
       "category": "io",
       "max_unannotated_sites": 6,
       "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
-    "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/tests/mod.rs": {
-      "category": "wasm_fixture",
-      "max_unannotated_sites": 13,
-      "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
     },
     "crates/oasis7_chain_execution_bridge/src/host/execution_bridge/world_service_cleanup_v2.rs": {
       "category": "slow",
@@ -598,7 +588,7 @@
     },
     "crates/oasis7_runtime/src/world/capability_authorization_command_stage.rs": {
       "category": "slow",
-      "max_unannotated_sites": 2,
+      "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
     "crates/oasis7_runtime/src/world/capability_authorization_event_route.rs": {
