@@ -28,7 +28,7 @@ export function HostedLoginForm(props) {
     onSessionInvalidated={() => core.invalidateHostedAccountSession()} />;
 }
 
-export function shouldShowHostedLoginGate() {
+function shouldShowHostedLoginGate() {
   return !core.state.auth.available
     && isHostedPublicJoinDeploymentMode(core.state.hostedAccess?.deployment_mode);
 }

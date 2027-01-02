@@ -2,19 +2,16 @@
 #[cfg(test)]
 use oasis7_client_api::world_service as authority;
 pub use oasis7_client_api::world_service::*;
-#[cfg(unix)]
-pub use oasis7_client_storage::private_storage;
-pub use oasis7_client_storage::{operation_store, private_key_file};
-pub use oasis7_game_client_formal::{
-    FormalBftHeaderReadClientConfigV4, FormalBftHeaderReadClientV4, FormalBftHeaderReadVerifierV4,
-    FormalBftReadClientConfigV2, FormalBftReadClientConfigV3, FormalBftReadClientV2,
-    FormalBftReadClientV3, FormalBftReadVerifierV2, FormalBftReadVerifierV3,
-    VerifiedFormalBftHeaderReadPageV4, VerifiedFormalBftReadPageV3, WorldServiceClientConfig,
-    WorldServiceClientError, WorldServiceQueryState, WorldServiceTransport, checkpoint_trust,
-    cooldown, formal_read, formal_read_http_client, read_projection, remote_world_service,
+pub use oasis7_client_storage::operation_store;
+pub(crate) use oasis7_client_storage::private_key_file;
+#[cfg(any(unix, windows))]
+pub(crate) use oasis7_game_client_formal::formal_read_http_client;
+pub(crate) use oasis7_game_client_formal::{
+    WorldServiceClientConfig, WorldServiceClientError, WorldServiceQueryState,
+    WorldServiceTransport, formal_read, read_projection, remote_world_service,
     world_service_client,
 };
-pub use oasis7_game_client_formal_verifier::{formal_business, membership, verified_world_view};
+pub(crate) use oasis7_game_client_formal_verifier::verified_world_view;
 pub(crate) use oasis7_game_client_identity::request_deadline;
 #[cfg(unix)]
 pub(crate) use oasis7_game_client_identity::{fresh_submit_timing, identity_client};

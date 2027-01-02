@@ -1,4 +1,4 @@
-export const WORLD_FEED_SCHEMA_VERSION = "world_feed/v1";
+const WORLD_FEED_SCHEMA_VERSION = "world_feed/v1";
 const MAX_U64_DECIMAL = "18446744073709551615";
 
 const FEED_STATUSES = new Set([

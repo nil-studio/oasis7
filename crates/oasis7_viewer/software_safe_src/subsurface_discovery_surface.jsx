@@ -8,7 +8,18 @@ import {
 } from "./outcome_dispatch_model.js";
 import { pixelWorldReadableLocationLabel } from "./pixel_world_identity.js";
 import { syncSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
-import { humanizeStackSummaryForUi } from "./pixel_world_bilingual_labels.js";
+import {
+  formatChineseMaterialLabel,
+  humanizeStackSummaryForUi,
+} from "./pixel_world_bilingual_labels.js";
+
+function humanizeChineseStackSummary(summary) {
+  const str = String(summary || "").trim();
+  if (!str) return "";
+  return str
+    .replace(/\b([a-z][a-z0-9_]+)\s*:\s*(\d+)/gi, (_, slug, qty) => `${formatChineseMaterialLabel(slug)} ×${qty}`)
+    .replace(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?=\s*(?:[+-]?\d|[×x]\s*\d))/gi, (slug) => formatChineseMaterialLabel(slug));
+}
 
 function resolveSiteLabel(locationsMap, siteId, isZh) {
   if (!siteId) return "";
@@ -174,7 +185,7 @@ export function SubsurfaceDiscoverySurface(props) {
           <Show when={charter()}>
             {(c) => (
               <span class="badge badge--accent" data-regional-charter-chip={c().charterId || c().material}>
-                {`${c().material} ${c().delivered}/${c().target}`}
+                {`${zh() ? formatChineseMaterialLabel(c().material) : c().material} ${c().delivered}/${c().target}`}
                 {c().expiresAtTick !== null ? ` · ≤t${c().expiresAtTick}` : ""}
                 <Show when={typeof props.onFulfillCharter === "function"}>
                   <button
@@ -218,12 +229,12 @@ export function SubsurfaceDiscoverySurface(props) {
                 <div class="subsurface-stack-row">
                   <Show when={item.deliveredSummary}>
                     <span class="subsurface-stack-pill subsurface-stack-pill--delivered" data-subsurface-delivered>
-                      {zh() ? `已入仓：${item.deliveredSummary}` : `Delivered: ${humanizeStackSummaryForUi(item.deliveredSummary, false)}`}
+                      {zh() ? `已入仓：${humanizeChineseStackSummary(item.deliveredSummary)}` : `Delivered: ${humanizeStackSummaryForUi(item.deliveredSummary, false)}`}
                     </span>
                   </Show>
                   <Show when={item.heldInBufferSummary}>
                     <span class="subsurface-stack-pill subsurface-stack-pill--buffer" data-subsurface-held>
-                      {zh() ? `待运缓冲：${item.heldInBufferSummary}` : `Output buffer: ${humanizeStackSummaryForUi(item.heldInBufferSummary, false)}`}
+                      {zh() ? `待运缓冲：${humanizeChineseStackSummary(item.heldInBufferSummary)}` : `Output buffer: ${humanizeStackSummaryForUi(item.heldInBufferSummary, false)}`}
                     </span>
                   </Show>
                 </div>

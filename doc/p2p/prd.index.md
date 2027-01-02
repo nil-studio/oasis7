@@ -60,7 +60,7 @@
 - `completed`：已完成但仍需按文件名可达的专题三件套；保留在下方检索清单，不自动进入默认首读面。
 - `historical` / `evidence-snapshot`：历史审计清单、旧轮次证据、release 补充材料与 legacy runbook；只作为追溯证据或兼容入口，不作为当前执行状态或可删除依据。
 
-## 覆盖规则（ROUND-005 统一）
+## 覆盖规则
 - 纳入规则：纳入 `doc/p2p/**` 下所有 `*.prd.md` 及其同名 `*.design.md`；任务映射保留在 GitHub。
 - 当前补充阅读面：`*.runbook.md` 与仍被当前模块 PRD / 任务记录直接引用的 supporting spec，可在“当前补充阅读面”区定向列出，但不并入下方 PRD/design 长表。
 - 排除规则：不纳入 非 PRD 配对文档（如 `*.release.md` 补充材料）。
