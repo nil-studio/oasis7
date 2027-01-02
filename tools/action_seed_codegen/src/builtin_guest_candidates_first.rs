@@ -114,7 +114,7 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "currency.node_points_bridge",
         "0.1.0",
         "currency",
-        "crates/oasis7_runtime/src/world/event_processing/main_token.rs",
+        "crates/oasis7_runtime/src/world/event_processing/main_token_bridge_settlement.rs",
     ),
     (
         "starter.offer_admission",
@@ -204,7 +204,7 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "market.matching",
         "0.1.0",
         "module_market",
-        "crates/oasis7_world_state/src/state/module_marketplace_transition.rs",
+        "crates/oasis7_world_state/src/state/module_market_scan.rs",
     ),
     (
         "starter.slot_admission",
