@@ -67,6 +67,10 @@ pub mod formal_live_survivor_participant_policy;
 #[path = "host/governance_registry.rs"]
 pub mod governance_registry;
 #[cfg(not(target_arch = "wasm32"))]
+// dark: #11986 wires production-hardened governed participant-policy CLI in PR 2/2.
+#[path = "host/governed_participant_policy.rs"]
+pub mod governed_participant_policy;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "host/identity_provision.rs"]
 pub mod identity_provision;
 #[cfg(not(target_arch = "wasm32"))]
