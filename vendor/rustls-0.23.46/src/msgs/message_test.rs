@@ -9,7 +9,7 @@ use super::enums::AlertLevel;
 use super::message::{InboundOpaqueMessage, Message, OutboundOpaqueMessage, PlainMessage};
 use crate::enums::{AlertDescription, ContentType, HandshakeType, ProtocolVersion};
 use crate::error::{Error, PeerMisbehaved};
-use crate::msgs::base::{MaybeEmpty, NonEmpty, PayloadU8, PayloadU16, PayloadU24};
+use crate::msgs::base::{MaybeEmpty, NonEmpty, PayloadU16, PayloadU24, PayloadU8};
 
 #[test]
 fn test_read_fuzz_corpus() {
@@ -39,9 +39,7 @@ fn test_read_fuzz_corpus() {
             continue;
         };
 
-        let enc = PlainMessage::from(msg)
-            .into_unencrypted_opaque()
-            .encode();
+        let enc = PlainMessage::from(msg).into_unencrypted_opaque().encode();
         assert_eq!(bytes.to_vec(), enc);
         assert_eq!(bytes[..rd.used()].to_vec(), enc);
     }
@@ -136,8 +134,7 @@ fn tls13_unpadded_message_rejects_protected_change_cipher_spec() {
         &mut payload,
     );
     assert_eq!(
-        msg.into_tls13_unpadded_message()
-            .unwrap_err(),
+        msg.into_tls13_unpadded_message().unwrap_err(),
         Error::PeerMisbehaved(PeerMisbehaved::IllegalMiddleboxChangeCipherSpec)
     );
 }

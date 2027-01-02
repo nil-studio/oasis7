@@ -95,7 +95,12 @@ fn borrowed_alpn_uses_native_server_selection_and_alerts() {
             Err(Error::NoApplicationProtocol),
         ),
         (Protocol::Tcp, false, Some(&no_match[..]), Ok(None)),
-        (Protocol::Quic, true, None, Err(Error::NoApplicationProtocol)),
+        (
+            Protocol::Quic,
+            true,
+            None,
+            Err(Error::NoApplicationProtocol),
+        ),
         (
             Protocol::Quic,
             false,
@@ -105,28 +110,23 @@ fn borrowed_alpn_uses_native_server_selection_and_alerts() {
     ] {
         config.alpn_protocols.clear();
         if configured {
-            config
-                .alpn_protocols
-                .extend_from_slice(&server_protocols);
+            config.alpn_protocols.extend_from_slice(&server_protocols);
         }
         let mut hello = minimal_client_hello();
         hello.extensions.protocols = offer.map(<[ProtocolName]>::to_vec);
         if transport == Protocol::Tcp && expected.is_err() {
             // A bad ALPN offer wins over a later unsupported certificate type.
-            hello.extensions.server_certificate_types = Some([CertificateType::RawPublicKey].to_vec());
+            hello.extensions.server_certificate_types =
+                Some([CertificateType::RawPublicKey].to_vec());
         }
-        let selected = hello
-            .extensions
-            .protocols
-            .as_ref()
-            .map(|protocols| {
-                let wire = protocols.get_encoding();
-                let mut decoder = ClientHelloAlpnDecoder::new(wire.len(), &config.alpn_protocols);
-                for byte in &wire {
-                    decoder.push(core::slice::from_ref(byte)).unwrap();
-                }
-                decoder.finish().unwrap()
-            });
+        let selected = hello.extensions.protocols.as_ref().map(|protocols| {
+            let wire = protocols.get_encoding();
+            let mut decoder = ClientHelloAlpnDecoder::new(wire.len(), &config.alpn_protocols);
+            for byte in &wire {
+                decoder.push(core::slice::from_ref(byte)).unwrap();
+            }
+            decoder.finish().unwrap()
+        });
         for borrowed in [false, true] {
             let mut common = CommonState::new(Side::Server);
             common.protocol = transport;
@@ -191,7 +191,9 @@ fn borrowed_sni_uses_native_validation_and_retry_authority() {
             (
                 &b"bad host"[..],
                 true,
-                Err(Error::from(PeerMisbehaved::ServerNameMustContainOneHostName)),
+                Err(Error::from(
+                    PeerMisbehaved::ServerNameMustContainOneHostName,
+                )),
             ),
         ] {
             let mut cx = Context {
@@ -214,15 +216,14 @@ fn borrowed_sni_uses_native_validation_and_retry_authority() {
                 check_client_hello_sni(name.session_dns_name(), done_retry, &mut cx).map(|_| ())
             } else {
                 let mut hello = minimal_client_hello();
-                hello.extensions.server_name = Some(
-                    match ServerNamePayload::read_bytes(&wire).unwrap() {
+                hello.extensions.server_name =
+                    Some(match ServerNamePayload::read_bytes(&wire).unwrap() {
                         ServerNamePayload::SingleDnsName(name) => {
                             ServerNamePayload::SingleDnsName(name.to_owned())
                         }
                         ServerNamePayload::IpAddress => ServerNamePayload::IpAddress,
                         ServerNamePayload::Invalid => ServerNamePayload::Invalid,
-                    },
-                );
+                    });
                 if host == b"bad host" {
                     // Invalid SNI must win over missing signature algorithms.
                     hello.extensions.signature_schemes = None;
@@ -276,7 +277,7 @@ mod tests {
     use crate::sync::Arc;
     use crate::tls13::key_schedule::KeyScheduleEarly;
     use crate::{
-        CipherSuiteCommon, SupportedCipherSuite, Tls12CipherSuite, Tls13CipherSuite, version,
+        version, CipherSuiteCommon, SupportedCipherSuite, Tls12CipherSuite, Tls13CipherSuite,
     };
 
     fn server_test_roots() -> crate::RootCertStore {
@@ -286,7 +287,10 @@ mod tests {
     }
 
     fn unbuffered_tls13_pair() -> Result<
-        (crate::ClientConnection, crate::server::UnbufferedServerConnection),
+        (
+            crate::ClientConnection,
+            crate::server::UnbufferedServerConnection,
+        ),
         Error,
     > {
         use crate::server::UnbufferedServerConnection;
@@ -316,7 +320,10 @@ mod tests {
         mut server: crate::server::UnbufferedServerConnection,
         mut inbound: Vec<u8>,
     ) -> Result<
-        (crate::ClientConnection, crate::server::UnbufferedServerConnection),
+        (
+            crate::ClientConnection,
+            crate::server::UnbufferedServerConnection,
+        ),
         Error,
     > {
         use crate::unbuffered::ConnectionState;
@@ -440,7 +447,13 @@ mod tests {
             let mut actual = None;
             loop {
                 let step = extensions.push(rest).unwrap();
-                let ClientHelloExtensionStep::Body { typ, bytes, rest: next, .. } = step else {
+                let ClientHelloExtensionStep::Body {
+                    typ,
+                    bytes,
+                    rest: next,
+                    ..
+                } = step
+                else {
                     ::core::assert!(::core::matches!(step, ClientHelloExtensionStep::End));
                     break;
                 };
@@ -613,7 +626,10 @@ mod tests {
                 .unwrap();
             // The caller still drains the framed message after latching a syntax error.
             let _ = input.push(body);
-            ::core::assert_eq!(input.prepare(remainder.is_empty()).accept(), Err(expected.clone()));
+            ::core::assert_eq!(
+                input.prepare(remainder.is_empty()).accept(),
+                Err(expected.clone())
+            );
             wire.extend_from_slice(remainder);
             let length = u16::try_from(wire.len() - TLS_RECORD_HEADER_BYTES).unwrap();
             wire[3..5].copy_from_slice(&length.to_be_bytes());
@@ -631,8 +647,8 @@ mod tests {
         client: &mut crate::ClientConnection,
     ) -> crate::server::PreparedRingClientHello<'connection, 'profile> {
         use crate::unbuffered::{
-            CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ConnectionState, TLS_RECORD_HEADER_BYTES,
-            record_wire_len,
+            record_wire_len, ConnectionState, CLIENT_HELLO_EXTENSION_BITMAP_BYTES,
+            TLS_RECORD_HEADER_BYTES,
         };
         use crate::ContentType;
 
@@ -644,7 +660,10 @@ mod tests {
             let (record, rest) = wire.split_at_mut(record_len);
             let status = connection.native().process_tls_records_borrowed(record);
             ::core::assert_eq!(status.discard, record_len);
-            ::core::assert!(::core::matches!(status.state, Ok(ConnectionState::BlockedHandshake)));
+            ::core::assert!(::core::matches!(
+                status.state,
+                Ok(ConnectionState::BlockedHandshake)
+            ));
             wire = rest;
         }
 
@@ -737,7 +756,8 @@ mod tests {
         config.max_fragment_size = Some(32);
 
         for corrupt in [false, true] {
-            let profile = RingTls13ServerProfile::new(server_cert(), server_key(), Vec::new()).unwrap();
+            let profile =
+                RingTls13ServerProfile::new(server_cert(), server_key(), Vec::new()).unwrap();
             let mut connection = profile.start().unwrap();
             let mut client =
                 ClientConnection::new(Arc::new(config.clone()), "localhost".try_into().unwrap())
@@ -761,10 +781,7 @@ mod tests {
                 paid.extend_from_slice(record);
                 if corrupt && was_fragmented {
                     *paid.last_mut().unwrap() ^= 1;
-                    ::core::assert_eq!(
-                        scratch.process_record(&mut paid),
-                        Err(Error::DecryptError),
-                    );
+                    ::core::assert_eq!(scratch.process_record(&mut paid), Err(Error::DecryptError),);
                     ::core::assert_eq!(
                         scratch.process_record(&mut paid),
                         Err(Error::HandshakeNotComplete),
@@ -777,12 +794,18 @@ mod tests {
             }
             ::core::assert!(was_fragmented);
             drop(scratch);
-            ::core::assert!(::core::matches!(connection.client_finished(), Err(Error::HandshakeNotComplete)));
+            ::core::assert!(::core::matches!(
+                connection.client_finished(),
+                Err(Error::HandshakeNotComplete)
+            ));
             if !corrupt {
                 ::core::assert!(!connection.native().is_handshaking());
                 exercise_sealed_traffic(&mut client, connection.into_traffic().unwrap(), None);
             } else {
-                ::core::assert!(::core::matches!(connection.into_traffic(), Err(Error::HandshakeNotComplete)));
+                ::core::assert!(::core::matches!(
+                    connection.into_traffic(),
+                    Err(Error::HandshakeNotComplete)
+                ));
             }
         }
     }
@@ -803,7 +826,10 @@ mod tests {
             let mut wire = [0; 64];
             let header = crate::unbuffered::TLS_RECORD_HEADER_BYTES;
             wire[header..header + fragment.len()].copy_from_slice(fragment);
-            let len = client.core.common_state.record_layer
+            let len = client
+                .core
+                .common_state
+                .record_layer
                 .encrypt_outgoing_in_place(ContentType::Handshake, fragment.len(), &mut wire)
                 .unwrap();
             let mut record = Vec::new();
@@ -840,30 +866,43 @@ mod tests {
                 client.writer().write_all(b"rejected").unwrap();
                 client.write_tls(&mut wire).unwrap();
                 *wire.last_mut().unwrap() ^= 1;
-                ::core::assert!(::core::matches!(traffic.receive(&mut wire), Err(Error::DecryptError)));
+                ::core::assert!(::core::matches!(
+                    traffic.receive(&mut wire),
+                    Err(Error::DecryptError)
+                ));
             } else {
                 // A complete handshake of the wrong type must be rejected
                 // before attempting to parse that type's body.
                 let mut record = [0; 64];
                 let offset = crate::unbuffered::TLS_RECORD_HEADER_BYTES;
                 record[offset] = u8::from(HandshakeType::ClientHello);
-                let n = client.core.common_state.record_layer
+                let n = client
+                    .core
+                    .common_state
+                    .record_layer
                     .encrypt_outgoing_in_place(ContentType::Handshake, 4, &mut record)
                     .unwrap();
                 ::core::assert!(::core::matches!(
                     traffic.receive(&mut record[..n]),
-                    Err(Error::InvalidMessage(crate::InvalidMessage::UnexpectedMessage("sealed Ring handshake message"))),
+                    Err(Error::InvalidMessage(
+                        crate::InvalidMessage::UnexpectedMessage("sealed Ring handshake message")
+                    )),
                 ));
             }
             let mut short = [0xFF; 50];
             let required = match traffic.write_failure_alert(&mut short) {
-                Err(crate::unbuffered::EncryptError::InsufficientSize(needed)) => needed.required_size,
+                Err(crate::unbuffered::EncryptError::InsufficientSize(needed)) => {
+                    needed.required_size
+                }
                 _ => 0,
             };
             ::core::assert_eq!(required, 51);
             ::core::assert_eq!(short, [0xFF; 50]);
             let mut output = [0; 51];
-            ::core::assert_eq!(traffic.write_failure_alert(&mut output).unwrap(), output.len());
+            ::core::assert_eq!(
+                traffic.write_failure_alert(&mut output).unwrap(),
+                output.len()
+            );
             client.read_tls(&mut output.as_slice()).unwrap();
             ::core::assert_eq!(
                 client.process_new_packets().err(),
@@ -878,7 +917,10 @@ mod tests {
         }
 
         let mut insufficient = [0xFF; 1];
-        ::core::assert!(::core::matches!(traffic.write(b"reply", &mut insufficient), Err(crate::unbuffered::EncryptError::InsufficientSize(_))));
+        ::core::assert!(::core::matches!(
+            traffic.write(b"reply", &mut insufficient),
+            Err(crate::unbuffered::EncryptError::InsufficientSize(_))
+        ));
         ::core::assert_eq!(insufficient, [0xFF]);
         let mut reply = [0; 64];
         let sent = traffic.write(b"reply", &mut reply).unwrap();
@@ -896,7 +938,10 @@ mod tests {
             Ok(RingApplicationRecord::PeerClosed)
         ));
         let mut short = [0xFF; 1];
-        ::core::assert!(::core::matches!(traffic.close_notify(&mut short), Err(crate::unbuffered::EncryptError::InsufficientSize(_))));
+        ::core::assert!(::core::matches!(
+            traffic.close_notify(&mut short),
+            Err(crate::unbuffered::EncryptError::InsufficientSize(_))
+        ));
         ::core::assert_eq!(short, [0xFF]);
         let sent = traffic.close_notify(&mut reply).unwrap();
         client.read_tls(&mut &reply[..sent]).unwrap();
@@ -913,7 +958,7 @@ mod tests {
     #[test]
     fn funded_ring_keys_use_exact_backing_through_handshake_and_updates() {
         use core::alloc::Layout;
-        use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+        use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
         use std::sync::Mutex;
 
         use crate::client::{ClientSessionMemoryCache, ClientSessionStore, Resumption};
@@ -921,7 +966,8 @@ mod tests {
         use crate::crypto::ring::tls13::{Tls13MessageDecrypter, Tls13MessageEncrypter};
         use crate::server::tls13::native_tls13_state_layouts;
         use crate::server::{
-            RingBackingError, RingHandshakeAcceptError, RingServerAllocation, RingTls13ServerProfile,
+            RingBackingError, RingHandshakeAcceptError, RingServerAllocation,
+            RingTls13ServerProfile,
         };
         use crate::unbuffered::ConnectionState;
         use crate::{ClientConfig, ClientConnection, HandshakeKind, NamedGroup};
@@ -972,7 +1018,8 @@ mod tests {
 
         let write_bytes = Layout::new::<Tls13MessageEncrypter>().size();
         let read_bytes = Layout::new::<Tls13MessageDecrypter>().size();
-        let [finished_bytes, traffic_bytes] = native_tls13_state_layouts().map(|layout| layout.size());
+        let [finished_bytes, traffic_bytes] =
+            native_tls13_state_layouts().map(|layout| layout.size());
         let record_capacity = write_bytes + read_bytes;
         let accept_capacity = record_capacity + finished_bytes;
         let emit_capacity = accept_capacity + 2 * 32;
@@ -1015,7 +1062,9 @@ mod tests {
                 } else {
                     ::core::assert!(::core::matches!(
                         result,
-                        Ok(Err(RingHandshakeAcceptError::Backing(RingBackingError::Denied)))
+                        Ok(Err(RingHandshakeAcceptError::Backing(
+                            RingBackingError::Denied
+                        )))
                     ));
                 }
                 let grants = if limit < record_capacity {
@@ -1040,7 +1089,11 @@ mod tests {
                 let mut inbound = Vec::new();
                 client.write_tls(&mut inbound).unwrap();
                 ::core::assert_eq!(
-                    server.native().process_tls_records_borrowed(&mut inbound).state.err(),
+                    server
+                        .native()
+                        .process_tls_records_borrowed(&mut inbound)
+                        .state
+                        .err(),
                     Some(Error::EncryptError),
                 );
                 ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 7]);
@@ -1054,7 +1107,10 @@ mod tests {
                 server.core.common_state.enable_secret_extraction = true;
                 let (_, kernel) = server.dangerous_into_kernel_connection().unwrap();
                 ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 5));
-                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0, 0, 0, traffic_bytes, 0, 0, 0]);
+                ::core::assert_eq!(
+                    *allocator.used.lock().unwrap(),
+                    [0, 0, 0, traffic_bytes, 0, 0, 0]
+                );
                 drop(kernel);
                 ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 6));
                 ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 7]);
@@ -1064,7 +1120,10 @@ mod tests {
             let mut update = Vec::new();
             client.write_tls(&mut update).unwrap();
             let received = server.process_tls_records_borrowed(&mut update);
-            ::core::assert!(::core::matches!(received.state, Ok(ConnectionState::WriteTraffic(_))));
+            ::core::assert!(::core::matches!(
+                received.state,
+                Ok(ConnectionState::WriteTraffic(_))
+            ));
             ::core::assert_eq!(received.discard, update.len());
             native_encrypted_request_reply(&mut client, &mut server);
             ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 3));
@@ -1078,17 +1137,25 @@ mod tests {
         }
 
         let start_bytes = Layout::new::<crate::server::hs::ExpectClientHello>().size();
-        let deframer_bytes = crate::msgs::deframer::handshake::HandshakeDeframer::funded_layout().size();
+        let deframer_bytes =
+            crate::msgs::deframer::handshake::HandshakeDeframer::funded_layout().size();
         let capacity = deframer_bytes
-            + (2 * start_bytes).max(start_bytes + emit_capacity).max(traffic_capacity);
-        let backing = |limit| Arc::new(ExactBacking {
-            limit,
-            used: Mutex::new([0; 7]),
-            activity: Mutex::new((0, 0)),
-            unwind_on_denial: false,
-        });
+            + (2 * start_bytes)
+                .max(start_bytes + emit_capacity)
+                .max(traffic_capacity);
+        let backing = |limit| {
+            Arc::new(ExactBacking {
+                limit,
+                used: Mutex::new([0; 7]),
+                activity: Mutex::new((0, 0)),
+                unwind_on_denial: false,
+            })
+        };
         let short = backing(start_bytes - 1);
-        ::core::assert!(::core::matches!(profile.start_funded(short.clone()), Err(Error::EncryptError)));
+        ::core::assert!(::core::matches!(
+            profile.start_funded(short.clone()),
+            Err(Error::EncryptError)
+        ));
         ::core::assert_eq!(*short.activity.lock().unwrap(), (0, 0));
         let short_span_table = backing(start_bytes + deframer_bytes - 1);
         ::core::assert!(::core::matches!(
@@ -1097,7 +1164,8 @@ mod tests {
         ));
         ::core::assert_eq!(*short_span_table.activity.lock().unwrap(), (1, 1));
         ::core::assert_eq!(*short_span_table.used.lock().unwrap(), [0; 7]);
-        let mut client = ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+        let mut client =
+            ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
         let mut wire = Vec::new();
         client.write_tls(&mut wire).unwrap();
         // Both complete and partial ClientHello frames remain terminal on
@@ -1110,7 +1178,10 @@ mod tests {
                 let rejected = server.native().process_tls_records_borrowed(&mut input);
                 ::core::assert_eq!(rejected.discard, 0);
                 ::core::assert_eq!(rejected.state.err(), Some(Error::EncryptError));
-                ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0, deframer_bytes, 0, 0, 0, 0, 0]);
+                ::core::assert_eq!(
+                    *ordinary.used.lock().unwrap(),
+                    [0, deframer_bytes, 0, 0, 0, 0, 0]
+                );
             }
             drop(server);
             ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0; 7]);
@@ -1118,14 +1189,27 @@ mod tests {
 
         let mut fragmented_config = (*config).clone();
         fragmented_config.max_fragment_size = Some(32);
-        let application_profile =
-            RingTls13ServerProfile::new(server_cert(), server_key(), Vec::from([b"h2".to_vec(), b"http/1.1".to_vec()]))
-                .unwrap();
+        let application_profile = RingTls13ServerProfile::new(
+            server_cert(),
+            server_key(),
+            Vec::from([b"h2".to_vec(), b"http/1.1".to_vec()]),
+        )
+        .unwrap();
         for (alpn, corrupt, fatal, refresh) in [
             (b"http/1.1".as_slice(), false, None, false),
             (b"h2", false, None, false),
-            (b"h2", false, Some(crate::AlertDescription::BadRecordMac), false),
-            (b"h2", false, Some(crate::AlertDescription::UnexpectedMessage), false),
+            (
+                b"h2",
+                false,
+                Some(crate::AlertDescription::BadRecordMac),
+                false,
+            ),
+            (
+                b"h2",
+                false,
+                Some(crate::AlertDescription::UnexpectedMessage),
+                false,
+            ),
             (b"h2", false, None, true),
             (b"h2", true, None, false),
         ] {
@@ -1153,7 +1237,10 @@ mod tests {
                 backing.extend_from_slice(record);
                 if corrupt && saw_prefix {
                     *backing.last_mut().unwrap() ^= 1;
-                    ::core::assert_eq!(finished.process_record(&mut backing), Err(Error::DecryptError));
+                    ::core::assert_eq!(
+                        finished.process_record(&mut backing),
+                        Err(Error::DecryptError)
+                    );
                     ::core::assert_eq!(
                         finished.process_record(&mut backing),
                         Err(Error::HandshakeNotComplete),
@@ -1170,12 +1257,17 @@ mod tests {
 
             if corrupt {
                 let active = *funded.used.lock().unwrap();
-                ::core::assert_eq!(active.iter().sum::<usize>(), deframer_bytes + record_capacity);
+                ::core::assert_eq!(
+                    active.iter().sum::<usize>(),
+                    deframer_bytes + record_capacity
+                );
                 let alert = server.native().process_tls_records_borrowed(&mut []);
                 ::core::assert_eq!(alert.discard, 0);
                 let mut output = [0; 64];
                 let alert_bytes = match alert.state {
-                    Ok(ConnectionState::EncodeTlsData(mut alert)) => Some(alert.encode(&mut output).unwrap()),
+                    Ok(ConnectionState::EncodeTlsData(mut alert)) => {
+                        Some(alert.encode(&mut output).unwrap())
+                    }
                     _ => None,
                 }
                 .unwrap();
@@ -1198,7 +1290,11 @@ mod tests {
                     use std::io::Read;
                     // Trigger the real WriteTraffic refresh path without sending
                     // enough application records to exhaust the original epoch.
-                    server.native().core.common_state.refresh_traffic_keys_pending = true;
+                    server
+                        .native()
+                        .core
+                        .common_state
+                        .refresh_traffic_keys_pending = true;
                     let mut traffic = server.into_traffic().unwrap();
                     let mut short = [0xFF; 53];
                     ::core::assert!(::core::matches!(
@@ -1225,11 +1321,14 @@ mod tests {
         let native = backing(capacity);
         let foreign = backing(capacity);
         let mut server = profile.start_funded(native.clone()).unwrap();
-        let mut client = ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+        let mut client =
+            ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
         let hello = prepare_streamed_client_hello(&mut server, &mut client);
         ::core::assert!(::core::matches!(
             send_flight_with_backing(hello, &mut client, Some(foreign.clone())),
-            Err(RingHandshakeAcceptError::Backing(RingBackingError::ForeignOwner))
+            Err(RingHandshakeAcceptError::Backing(
+                RingBackingError::ForeignOwner
+            ))
         ));
         ::core::assert_eq!(*native.activity.lock().unwrap(), (2, 0));
         ::core::assert_eq!(*foreign.activity.lock().unwrap(), (0, 0));
@@ -1242,11 +1341,15 @@ mod tests {
         let mut client = ClientConnection::new(Arc::new(retry_config), name).unwrap();
         let first = prepare_streamed_client_hello(&mut server, &mut client);
         send_flight_with_backing(first, &mut client, None).unwrap();
-        ::core::assert_eq!(client.handshake_kind(), Some(HandshakeKind::FullWithHelloRetryRequest));
+        ::core::assert_eq!(
+            client.handshake_kind(),
+            Some(HandshakeKind::FullWithHelloRetryRequest)
+        );
         ::core::assert_eq!(*native.activity.lock().unwrap(), (3, 1));
         let second = prepare_streamed_client_hello(&mut server, &mut client);
         send_flight_with_backing(second, &mut client, None).unwrap();
-        let (mut client, mut server) = finish_unbuffered_tls13(client, server.into_native(), Vec::new()).unwrap();
+        let (mut client, mut server) =
+            finish_unbuffered_tls13(client, server.into_native(), Vec::new()).unwrap();
         native_encrypted_request_reply(&mut client, &mut server);
         ::core::assert_eq!(*native.activity.lock().unwrap(), (9, 5));
         drop(server);
@@ -1295,8 +1398,7 @@ mod tests {
             unwind_on_denial: false,
         });
         let mut server = profile.start().unwrap();
-        let mut client =
-            ClientConnection::new(config, "localhost".try_into().unwrap()).unwrap();
+        let mut client = ClientConnection::new(config, "localhost".try_into().unwrap()).unwrap();
         let hello = prepare_streamed_client_hello(&mut server, &mut client);
         let caught = catch_unwind(AssertUnwindSafe(|| {
             hello.accept_streamed_with_record_backing(
@@ -1389,7 +1491,7 @@ mod tests {
 
         use crate::crypto::ring::default_provider;
         use crate::server::{
-            RING_SERVER_FLIGHT_BUFFER_BYTES, RingHandshakeAcceptError, RingTls13ServerProfile,
+            RingHandshakeAcceptError, RingTls13ServerProfile, RING_SERVER_FLIGHT_BUFFER_BYTES,
         };
         use crate::{ClientConfig, ClientConnection};
 
@@ -1574,7 +1676,7 @@ mod tests {
     fn unbuffered_tls13_reads_authenticated_bytes_from_the_input_record() -> Result<(), Error> {
         use std::io::Write;
 
-        use crate::unbuffered::{ConnectionState, TLS_RECORD_HEADER_BYTES, record_wire_len};
+        use crate::unbuffered::{record_wire_len, ConnectionState, TLS_RECORD_HEADER_BYTES};
 
         let (mut client, mut server) = unbuffered_tls13_pair()?;
         let mut inbound = Vec::new();
@@ -1600,7 +1702,10 @@ mod tests {
         }
         *received.last_mut().unwrap() ^= 1;
         ::core::assert_eq!(
-            server.process_tls_records_borrowed(received).state.unwrap_err(),
+            server
+                .process_tls_records_borrowed(received)
+                .state
+                .unwrap_err(),
             Error::DecryptError,
         );
         Ok(())
@@ -1608,7 +1713,7 @@ mod tests {
 
     #[test]
     fn unbuffered_tls13_direct_close_retries_and_drains_the_peer() -> Result<(), Error> {
-        use crate::unbuffered::{ConnectionState, EncryptError, record_wire_len};
+        use crate::unbuffered::{record_wire_len, ConnectionState, EncryptError};
 
         let (mut client, mut server) = unbuffered_tls13_pair()?;
         let mut inbound = Vec::new();
@@ -1622,9 +1727,12 @@ mod tests {
         let ConnectionState::WriteTraffic(mut traffic) = status.state? else {
             return Err(Error::General("expected an established TLS server".into()));
         };
-        let Err(EncryptError::InsufficientSize(size)) = traffic.write_close_notify(&mut output[..1])
+        let Err(EncryptError::InsufficientSize(size)) =
+            traffic.write_close_notify(&mut output[..1])
         else {
-            return Err(Error::General("expected an unchanged short-close retry".into()));
+            return Err(Error::General(
+                "expected an unchanged short-close retry".into(),
+            ));
         };
         ::core::assert_eq!(output, [0x5a; 64]);
         ::core::assert!(!server.has_sent_close_notify);
@@ -1638,7 +1746,10 @@ mod tests {
         ::core::assert_eq!(length, size.required_size);
         let update_len = record_wire_len(&output)?.unwrap();
         ::core::assert!(update_len < length);
-        ::core::assert_eq!(record_wire_len(&output[update_len..])?, Some(length - update_len));
+        ::core::assert_eq!(
+            record_wire_len(&output[update_len..])?,
+            Some(length - update_len)
+        );
         ::core::assert!(output[length..].iter().all(|&byte| byte == 0x5a));
         ::core::assert_eq!(traffic.write_close_notify(&mut output).unwrap(), 0);
         client.read_tls(&mut &output[..length]).unwrap();
@@ -1677,17 +1788,14 @@ mod tests {
         let mut conn = ServerConnection::new(config.into()).unwrap();
 
         let mut ch = minimal_client_hello();
-        ch.extensions
-            .extended_master_secret_request
-            .take();
+        ch.extensions.extended_master_secret_request.take();
         let ch = Message {
             version: ProtocolVersion::TLSv1_3,
             payload: MessagePayload::handshake(HandshakeMessagePayload(
                 HandshakePayload::ClientHello(ch),
             )),
         };
-        conn.read_tls(&mut ch.into_wire_bytes().as_slice())
-            .unwrap();
+        conn.read_tls(&mut ch.into_wire_bytes().as_slice()).unwrap();
 
         assert_eq!(
             conn.process_new_packets(),
@@ -1769,8 +1877,7 @@ mod tests {
                 HandshakePayload::ClientHello(client_hello),
             )),
         };
-        conn.read_tls(&mut ch.into_wire_bytes().as_slice())
-            .unwrap();
+        conn.read_tls(&mut ch.into_wire_bytes().as_slice()).unwrap();
         conn.process_new_packets().unwrap();
 
         let KxState::Start(skxg) = &conn.kx_state else {
@@ -1791,8 +1898,7 @@ mod tests {
         };
 
         let mut conn = ServerConnection::new(server_config_for_rpk().into()).unwrap();
-        conn.read_tls(&mut ch.into_wire_bytes().as_slice())
-            .unwrap();
+        conn.read_tls(&mut ch.into_wire_bytes().as_slice()).unwrap();
         assert_eq!(
             conn.process_new_packets().unwrap_err(),
             PeerIncompatible::IncorrectCertificateTypeExtension.into(),
@@ -1811,8 +1917,7 @@ mod tests {
         };
 
         let mut conn = ServerConnection::new(server_config_for_rpk().into()).unwrap();
-        conn.read_tls(&mut ch.into_wire_bytes().as_slice())
-            .unwrap();
+        conn.read_tls(&mut ch.into_wire_bytes().as_slice()).unwrap();
         assert_eq!(
             conn.process_new_packets().unwrap_err(),
             PeerIncompatible::IncorrectCertificateTypeExtension.into(),
@@ -1854,8 +1959,7 @@ mod tests {
             PresharedKeyIdentity::new(vec![0u8; 16], 0),
             vec![0u8; 32],
         ));
-        conn.read_tls(&mut encode(first).as_slice())
-            .unwrap();
+        conn.read_tls(&mut encode(first).as_slice()).unwrap();
         conn.process_new_packets().unwrap();
 
         // the second hello follows the retry, but drops the PSK offer entirely.
@@ -1864,8 +1968,7 @@ mod tests {
             psk_dhe: true,
             psk: false,
         });
-        conn.read_tls(&mut encode(second).as_slice())
-            .unwrap();
+        conn.read_tls(&mut encode(second).as_slice()).unwrap();
 
         assert_eq!(
             conn.process_new_packets().unwrap_err(),
@@ -2164,16 +2267,14 @@ mod tests {
         let mut first = minimal_client_hello();
         first.cipher_suites = vec![CipherSuite::TLS13_AES_128_GCM_SHA256];
         first.extensions.key_shares = Some(vec![]);
-        conn.read_tls(&mut encode(first).as_slice())
-            .unwrap();
+        conn.read_tls(&mut encode(first).as_slice()).unwrap();
         conn.process_new_packets().unwrap();
 
         // the second hello follows the retry, but offers only a different suite. It shares
         // the retried suite's hash, so the transcript stays valid and nothing else objects.
         let mut second = minimal_client_hello();
         second.cipher_suites = vec![TLS13_AES_128_GCM_SHA256_ALT.suite()];
-        conn.read_tls(&mut encode(second).as_slice())
-            .unwrap();
+        conn.read_tls(&mut encode(second).as_slice()).unwrap();
 
         assert_eq!(
             conn.process_new_packets().unwrap_err(),
@@ -2234,11 +2335,9 @@ mod tests {
             config.current_time().unwrap(),
             0,
         );
-        assert!(
-            config
-                .session_storage
-                .put(ticket.to_vec(), session.get_encoding())
-        );
+        assert!(config
+            .session_storage
+            .put(ticket.to_vec(), session.get_encoding()));
 
         let binder_len = suite.common.hash_provider.output_len();
         let mut identities = vec![PresharedKeyIdentity::new(b"unknown ticket".to_vec(), 0); index];
@@ -2268,18 +2367,15 @@ mod tests {
         let HandshakePayload::ClientHello(ch) = &mut hmp.0 else {
             unreachable!();
         };
-        ch.preshared_key_offer
-            .as_mut()
-            .unwrap()
-            .binders[index] = PresharedKeyBinder::from(binder.as_ref().to_vec());
+        ch.preshared_key_offer.as_mut().unwrap().binders[index] =
+            PresharedKeyBinder::from(binder.as_ref().to_vec());
 
         let ch = Message {
             version: ProtocolVersion::TLSv1_3,
             payload: MessagePayload::handshake(hmp),
         };
         let mut conn = ServerConnection::new(config.into()).unwrap();
-        conn.read_tls(&mut ch.into_wire_bytes().as_slice())
-            .unwrap();
+        conn.read_tls(&mut ch.into_wire_bytes().as_slice()).unwrap();
         conn.process_new_packets().unwrap();
 
         let mut flight = vec![];
@@ -2333,10 +2429,7 @@ mod tests {
             .load_private_key(server_key())
             .unwrap();
         let public_key_as_cert = vec![CertificateDer::from(
-            key.public_key()
-                .unwrap()
-                .as_ref()
-                .to_vec(),
+            key.public_key().unwrap().as_ref().to_vec(),
         )];
         CertifiedKey::new(public_key_as_cert, key)
     }

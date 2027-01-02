@@ -260,6 +260,19 @@ impl<W: Write> Write for OutputU128<'_, W> {
     }
 }
 
+const fn accepted_u128_balance_codecs(
+    expected: MemberPayloadCodecV1,
+) -> &'static [MemberPayloadCodecV1] {
+    match expected {
+        MemberPayloadCodecV1::IdentityU128Quad => &[
+            MemberPayloadCodecV1::IdentityU128Quad,
+            MemberPayloadCodecV1::IdentityU128Triple,
+        ],
+        MemberPayloadCodecV1::IdentityU128Triple => &[MemberPayloadCodecV1::IdentityU128Triple],
+        _ => &[],
+    }
+}
+
 pub fn read_identity_u128_amounts<R: ValueNodeReader>(
     root: &[u8; 32],
     key: &WorldFieldKeyV1,
@@ -268,6 +281,10 @@ pub fn read_identity_u128_amounts<R: ValueNodeReader>(
     output: &mut impl Write,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<(u64, [u128; 4]), ValueTreeError> {
+    let accepted_codecs = accepted_u128_balance_codecs(profile.codec);
+    if accepted_codecs.is_empty() {
+        return Err(ValueTreeError::Invalid("balance member profile"));
+    }
     let mut key_output = io::sink();
     let (info, identity_bytes, amounts) = read_inner_u128(
         root,
@@ -280,9 +297,7 @@ pub fn read_identity_u128_amounts<R: ValueNodeReader>(
         output,
         cancelled,
     )?;
-    if info.codec != MemberPayloadCodecV1::IdentityU128Quad
-        || info.semantic_bytes != profile.semantic_bytes
-    {
+    if !accepted_codecs.contains(&info.codec) || info.semantic_bytes != profile.semantic_bytes {
         return Err(ValueTreeError::Invalid("balance member profile"));
     }
     Ok((identity_bytes, amounts))
@@ -305,7 +320,10 @@ pub fn read_identity_u128_amounts_record_v1<R: ValueNodeReader>(
         output,
         cancelled,
     )?;
-    if info.codec != MemberPayloadCodecV1::IdentityU128Quad {
+    if !matches!(
+        info.codec,
+        MemberPayloadCodecV1::IdentityU128Quad | MemberPayloadCodecV1::IdentityU128Triple
+    ) {
         return Err(ValueTreeError::Invalid("balance member codec"));
     }
     Ok((info, identity_bytes, amounts))
@@ -320,9 +338,17 @@ fn read_inner_u128<R: ValueNodeReader, K: Write>(
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<(MemberRecordInfoV1, u64, [u128; 4]), ValueTreeError> {
     let limits = request.limits();
+    let overhead = match &request {
+        ReadRequest::Profile { profile, .. }
+            if profile.codec == MemberPayloadCodecV1::IdentityU128Quad =>
+        {
+            72
+        }
+        _ => 56,
+    };
     let max_identity = limits
         .payload_bytes
-        .checked_sub(72)
+        .checked_sub(overhead)
         .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
     let mut decoded = OutputU128 {
         identity: Utf8Output::new(output, "balance identity UTF-8"),
@@ -339,11 +365,13 @@ fn read_inner_u128<R: ValueNodeReader, K: Write>(
         ReadRequest::Profile {
             profile,
             key_output,
-        } => read_member_record_profile_v1(
+        } => read_member_record_codecs_v1(
             root,
             key,
             context,
-            profile,
+            profile.limits,
+            accepted_u128_balance_codecs(profile.codec),
+            profile.semantic_bytes,
             key_output,
             &mut decoded,
             &mut *cancelled,
@@ -368,10 +396,15 @@ fn read_inner_u128<R: ValueNodeReader, K: Write>(
     if !decoded.identity.is_complete() {
         return Err(ValueTreeError::Invalid("balance identity UTF-8"));
     }
+    let (expected_amount_bytes, framing_overhead) = match info.codec {
+        MemberPayloadCodecV1::IdentityU128Triple => (48usize, 56u64),
+        MemberPayloadCodecV1::IdentityU128Quad => (64usize, 72u64),
+        _ => return Err(ValueTreeError::Invalid("balance member codec")),
+    };
     if decoded.header_bytes != 8
         || decoded.remaining != 0
-        || decoded.amount_bytes != 64
-        || decoded.identity_bytes.checked_add(72) != Some(info.payload_bytes)
+        || decoded.amount_bytes != expected_amount_bytes
+        || decoded.identity_bytes.checked_add(framing_overhead) != Some(info.payload_bytes)
     {
         return Err(ValueTreeError::Invalid("balance payload framing"));
     }

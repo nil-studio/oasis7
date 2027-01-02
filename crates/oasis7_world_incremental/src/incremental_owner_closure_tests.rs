@@ -339,6 +339,17 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                             }
                         },
                     );
+                    if main {
+                        fixture_writer!().append_member(
+                            field,
+                            WorldFieldRecordKindV1::Entry,
+                            "main-legacy-triple-key",
+                            MemberPayloadRefV1::IdentityU128Triple {
+                                identity: "inner-legacy-main",
+                                amounts: [11, u128::MAX, 23],
+                            },
+                        );
+                    }
                 }
             }
         }

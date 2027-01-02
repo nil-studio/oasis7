@@ -28,8 +28,12 @@ pub fn encode_response_head(
         return Err(ControlEncodeError::FrameSize);
     }
     let mut wire = [0; FRAME_HEADER_BYTES];
-    Head::new(Kind::Headers, 0x4 | u8::from(end_stream), stream.get().into())
-        .encode(length, &mut &mut wire[..]);
+    Head::new(
+        Kind::Headers,
+        0x4 | u8::from(end_stream),
+        stream.get().into(),
+    )
+    .encode(length, &mut &mut wire[..]);
     Ok(wire)
 }
 

@@ -3,7 +3,6 @@ pub(crate) use ring as ring_like;
 use webpki::ring as webpki_algs;
 use zeroize::Zeroizing;
 
-use crate::Error;
 use crate::crypto::{CryptoProvider, KeyProvider, SecureRandom, SupportedKxGroup};
 use crate::enums::SignatureScheme;
 use crate::rand::GetRandomFailed;
@@ -11,6 +10,7 @@ use crate::sign::SigningKey;
 use crate::suites::SupportedCipherSuite;
 use crate::sync::Arc;
 use crate::webpki::WebPkiSupportedAlgorithms;
+use crate::Error;
 
 /// Using software keys for authentication.
 pub mod sign;
@@ -219,7 +219,9 @@ pub(crate) enum FundedKeyExchangeError {
 pub(crate) fn start_and_complete_funded(
     group: crate::NamedGroup,
     peer: &[u8],
-    mut acquire: impl FnMut(usize) -> Result<
+    mut acquire: impl FnMut(
+        usize,
+    ) -> Result<
         crate::record_layer::NativeAllocationCredit,
         crate::record_layer::RingBackingError,
     >,
@@ -234,10 +236,14 @@ pub(crate) fn start_and_complete_funded(
         NamedGroup::secp384r1 => &kx::SECP384R1_GROUP,
         _ => return Err(invalid()),
     };
-    let key = selected.start_unboxed().map_err(FundedKeyExchangeError::Tls)?;
+    let key = selected
+        .start_unboxed()
+        .map_err(FundedKeyExchangeError::Tls)?;
     let public_credit = acquire(key.pub_key().len()).map_err(FundedKeyExchangeError::Backing)?;
     let pub_key = key.pub_key().to_vec();
-    let (private, peer) = key.into_agreement(peer).map_err(FundedKeyExchangeError::Tls)?;
+    let (private, peer) = key
+        .into_agreement(peer)
+        .map_err(FundedKeyExchangeError::Tls)?;
     let (secret_credit, secret) = ring_like::agreement::agree_ephemeral(private, &peer, |secret| {
         let credit = acquire(secret.len()).map_err(FundedKeyExchangeError::Backing)?;
         Ok::<_, FundedKeyExchangeError>((credit, SharedSecret::from(secret)))
