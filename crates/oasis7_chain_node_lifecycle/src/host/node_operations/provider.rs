@@ -456,6 +456,7 @@ fn exchange_with<T: AgentTransport>(
     Ok(response.receipt)
 }
 
+// tier_full(subprocess): systemd unit runner and child process execution verification suite
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "provider_tests.rs"]
 mod tests;

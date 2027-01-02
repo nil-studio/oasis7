@@ -287,6 +287,7 @@ fn snapshot_named_image(
     })
 }
 
+// tier_full(io): filesystem image snapshot and preimage tampering durability suite
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "package_preimage_snapshot_tests.rs"]
 mod snapshot_tests;
@@ -532,6 +533,7 @@ fn read_buildinfo(contents: &[u8]) -> Result<BTreeMap<String, String>, String> {
     Ok(fields)
 }
 
+// tier_full(io): filesystem image snapshot and preimage tampering durability suite
 #[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::{

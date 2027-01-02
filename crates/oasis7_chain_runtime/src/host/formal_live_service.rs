@@ -172,7 +172,7 @@ impl super::execution_bridge::formal_node_hook::FormalPublicationSink for Publis
     fn publish(&self, world: World, anchor: VerifiedFormalReadAnchorV1) -> Result<(), String> {
         PublishedReadState::publish(self, world, anchor)
     }
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test_tier_required"))]
     fn test_boundary_control(&self) -> Result<Option<Arc<test_control::BoundaryState>>, String> {
         self.test_control_state()
     }

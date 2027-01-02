@@ -45,11 +45,9 @@ fn lifecycle_snapshot(
 }
 
 fn write_record(records_dir: &std::path::Path, height: u64, timestamp_ms: i64) {
-    let prev_node_block_hash = if height == 0 {
-        "block-before-genesis".to_string()
-    } else {
-        format!("block-h{}", height - 1)
-    };
+    let prev_node_block_hash = (height == 0)
+        .then(|| "block-before-genesis".to_string())
+        .unwrap_or_else(|| format!("block-h{}", height - 1));
     publication_test_write_execution_record(
         records_dir,
         &publication_test_execution_record_at(
@@ -74,11 +72,8 @@ fn prepare_world(
     for &(height, timestamp_ms) in chronology {
         write_record(&records_dir, height, timestamp_ms);
     }
-    (
-        root,
-        records_dir,
-        publication_test_manifest("public_testnet", 2),
-    )
+    let manifest = publication_test_manifest("public_testnet", 2);
+    (root, records_dir, manifest)
 }
 
 fn install_lifecycle_state(root: &std::path::Path, kind: &str, height: u64, timestamp_ms: i64) {
@@ -474,40 +469,41 @@ fn publication_lifecycle_observer_preserves_real_persist_failure_code_and_recove
         .duration_since(UNIX_EPOCH)
         .expect("clock after epoch")
         .as_millis() as i64;
-    let (root, records_dir, manifest) = prepare_world(
-        "typed-persist-failure-recovery",
-        &[(800, now_ms - 2_000), (801, now_ms - 1_000)],
-    );
+    struct CleanupGuard(PathBuf, PathBuf);
+    impl Drop for CleanupGuard {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.1, fs::Permissions::from_mode(0o755));
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let slots = [(800, now_ms - 2_000), (801, now_ms - 1_000)];
+    let (root, records_dir, manifest) = prepare_world("typed-persist-failure-recovery", &slots);
     let execution_world_dir = root.join("execution-world");
+    let _cleanup = CleanupGuard(root.clone(), execution_world_dir.clone());
     install_lifecycle_state(&root, "catch_up", 800, now_ms - 2_000);
-    fs::set_permissions(&execution_world_dir, fs::Permissions::from_mode(0o555))
-        .expect("make lifecycle state directory read-only");
-
+    fs::set_permissions(&execution_world_dir, fs::Permissions::from_mode(0o555)).expect("chmod ro");
     let snapshot = lifecycle_snapshot(801, now_ms - 1_000, 800, now_ms - 2_000, now_ms - 100);
-    let mut observer =
-        super::super::super::publication_lifecycle::PublicationLifecycleObserver::new(
-            snapshot.node_id.clone(),
-            snapshot.player_id.clone(),
-            snapshot.world_id.clone(),
-            snapshot.role,
-            snapshot.replication_enabled,
-            Some(manifest),
-            execution_world_dir.clone(),
-            records_dir,
-        );
+    use super::super::super::publication_lifecycle::PublicationLifecycleObserver;
+    let mut observer = PublicationLifecycleObserver::new(
+        snapshot.node_id.clone(),
+        snapshot.player_id.clone(),
+        snapshot.world_id.clone(),
+        snapshot.role,
+        snapshot.replication_enabled,
+        Some(manifest),
+        execution_world_dir.clone(),
+        records_dir,
+    );
     let error = observer
         .observe_consensus_progress(&snapshot.consensus, now_ms)
-        .expect_err("blocked state directory must fail lifecycle persistence");
+        .unwrap_err();
     assert_eq!(error.code.as_deref(), Some("state_persist_failed"));
     assert!(error.message.contains("detail=state_temp_create_failed"));
-
-    fs::set_permissions(&execution_world_dir, fs::Permissions::from_mode(0o755))
-        .expect("restore lifecycle state directory permissions");
+    fs::set_permissions(&execution_world_dir, fs::Permissions::from_mode(0o755)).expect("chmod rw");
     observer
         .observe_consensus_progress(&snapshot.consensus, now_ms + 1)
-        .expect("successful lifecycle reconciliation must recover after storage repair");
+        .expect("recover");
     assert!(execution_world_dir.join(STATE_FILE).is_file());
-    fs::remove_dir_all(root).expect("remove persistence recovery fixture");
 }
 
 #[test]
