@@ -17,12 +17,12 @@ oasis7_formal_bft = { version = "0.1.0", path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol" }
 blake3 = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 serde_cbor = { package = "serde_cbor_2", version = "0.13" }
 hex = "0.4"
 ed25519-dalek = "3"
 
 [dev-dependencies]
+serde_json = "1"
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 
 [package.metadata.ci]
