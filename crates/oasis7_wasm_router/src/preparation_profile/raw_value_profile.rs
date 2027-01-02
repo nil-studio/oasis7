@@ -6,22 +6,13 @@
 //! Syntax errors are discarded here; `SubscriptionFilters::deserialize` stays
 //! the sole grammar and error oracle.
 
-use super::generated::ProfileError;
+use super::generated::{ProfileError, VecMode, VecProfile, vec_profile};
 use serde::Deserialize;
-use serde::de::{self, DeserializeSeed, Error as _, MapAccess, Visitor};
+use serde::de::{self, DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::Value as JsonValue;
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::mem::size_of;
-
-#[path = "raw_value_scratch.rs"]
-mod scratch;
-#[path = "raw_value_visitor.rs"]
-mod visitor;
-#[cfg(test)]
-use self::scratch::ScratchSource;
-use self::scratch::{parser_scratch_bytes, profile_scratch_source};
-use self::visitor::ValueSeed;
 
 pub(super) const RAW_VALUE_TOKEN: &str = "$serde_json::private::RawValue";
 const NUMBER_TOKEN: &str = "$serde_json::private::Number";
@@ -81,6 +72,116 @@ fn next_depth<A: de::Error>(depth: usize) -> Result<usize, A> {
         .ok_or_else(|| A::custom("raw profile arithmetic"))
 }
 
+/// The pinned from_str Deserializer reuses one Vec<u8> scratch for escaped
+/// strings. Let K be the longest escaped string's raw interior length. At each
+/// RawVec growth, old capacity is below the required length (at most K), and
+/// Rust 1.96 chooses max(2 * old_capacity, required, 8). The old and new
+/// buffers can overlap, so max(8, 3 * K) covers the peak; when K < 8 the first
+/// allocation is 8 bytes and no second growth can occur. This includes
+/// SliceRead's bulk-prefix extend followed by escape pushes. ERROR_PHASE_BYTES
+/// covers the overlapping JSON error phase.
+fn parser_scratch_bytes<E>(
+    scratch_source: ScratchSource,
+    arbitrary_precision: bool,
+) -> Result<usize, ProfileError<E>> {
+    let scratch = if scratch_source.escaped_string_bytes == 0 {
+        0
+    } else {
+        mul::<E>(scratch_source.escaped_string_bytes, 3)?.max(8)
+    };
+    let numeric = if arbitrary_precision && scratch_source.number_token_bytes != 0 {
+        // serde_json 1.0.157 starts parse_any_number with capacity 16 and pushes
+        // one ASCII byte at a time. For n > 16, the last growth has old capacity
+        // equal to the largest power of two strictly below n, and new capacity
+        // is twice that. Include both live buffers; n <= 16 only retains the
+        // initial allocation.
+        let len = scratch_source.number_token_bytes;
+        if len <= 16 {
+            16
+        } else {
+            let next = len
+                .checked_next_power_of_two()
+                .ok_or(ProfileError::Overflow)?;
+            let old = (next / 2).max(16);
+            old.checked_add(old.checked_mul(2).ok_or(ProfileError::Overflow)?)
+                .ok_or(ProfileError::Overflow)?
+        }
+    } else {
+        0
+    };
+    add(add(scratch, numeric)?, ERROR_PHASE_BYTES)
+}
+
+#[derive(Default)]
+struct ScratchSource {
+    escaped_string_bytes: usize,
+    number_token_bytes: usize,
+}
+
+/// Scan only string boundaries and escapes to bound SliceRead's reusable
+/// decoded-string scratch. This is not a JSON validator; the pinned parser
+/// remains the only syntax and error oracle.
+fn profile_scratch_source<E, F>(
+    text: &str,
+    depth: usize,
+    charge: &mut F,
+) -> Result<ScratchSource, ProfileError<E>>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+{
+    let len = as_u64::<E>(text.len())?;
+    charge(len, len, depth).map_err(ProfileError::Control)?;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut has_escape = false;
+    let mut string_bytes = 0usize;
+    let mut maximum = 0usize;
+    let mut number_run = 0usize;
+    let mut maximum_number = 0usize;
+    for byte in text.bytes() {
+        if !in_string {
+            if byte == b'"' {
+                in_string = true;
+                escaped = false;
+                has_escape = false;
+                string_bytes = 0;
+                maximum_number = maximum_number.max(std::mem::take(&mut number_run));
+            } else if matches!(byte, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E') {
+                number_run = add(number_run, 1)?;
+            } else if number_run != 0 {
+                maximum_number = maximum_number.max(std::mem::take(&mut number_run));
+            }
+            continue;
+        }
+        if escaped {
+            string_bytes = add(string_bytes, 1)?;
+            escaped = false;
+        } else {
+            match byte {
+                b'\\' => {
+                    has_escape = true;
+                    string_bytes = add(string_bytes, 1)?;
+                    escaped = true;
+                }
+                b'"' => {
+                    if has_escape {
+                        maximum = maximum.max(string_bytes);
+                    }
+                    in_string = false;
+                }
+                _ => string_bytes = add(string_bytes, 1)?,
+            }
+        }
+    }
+    if in_string && has_escape {
+        maximum = maximum.max(string_bytes);
+    }
+    Ok(ScratchSource {
+        escaped_string_bytes: maximum,
+        number_token_bytes: maximum_number.max(number_run),
+    })
+}
+
 pub(super) fn probe_features<E, F, S, G>(
     charge: &mut F,
     reserve_scratch: &mut S,
@@ -91,10 +192,7 @@ where
 {
     let raw_value = probe_private_token::<E, F, S, G>(RAW_VALUE_TOKEN, charge, reserve_scratch)?;
     if !raw_value {
-        return Ok(RawValueFeatures {
-            raw_value,
-            ..RawValueFeatures::default()
-        });
+        return Ok(RawValueFeatures::default());
     }
     let arbitrary_precision =
         probe_private_token::<E, F, S, G>(NUMBER_TOKEN, charge, reserve_scratch)?;
@@ -227,23 +325,23 @@ where
 }
 
 #[derive(Default)]
-pub(super) struct Shape {
-    pub(super) parse_heap: usize,
-    pub(super) clone_heap: usize,
-    pub(super) value_nodes: usize,
-    pub(super) clone_extra_visits: usize,
-    pub(super) future_work_visits: u64,
-    pub(super) future_work_bytes: u64,
+struct Shape {
+    parse_heap: usize,
+    clone_heap: usize,
+    value_nodes: usize,
+    clone_extra_visits: usize,
+    future_work_visits: u64,
+    future_work_bytes: u64,
 }
 
-pub(super) struct State<'a, E, F, S, G> {
-    pub(super) map_bytes: fn(usize) -> Option<usize>,
-    pub(super) features: RawValueFeatures,
+struct State<'a, E, F, S, G> {
+    map_bytes: fn(usize) -> Option<usize>,
+    features: RawValueFeatures,
     charge: RefCell<&'a mut F>,
     reserve_scratch: RefCell<&'a mut S>,
     control: RefCell<Option<E>>,
-    pub(super) overflow: Cell<bool>,
-    pub(super) map_layout: Cell<bool>,
+    overflow: Cell<bool>,
+    map_layout: Cell<bool>,
     shape: RefCell<Shape>,
     scratch_live: Cell<usize>,
     scratch_peak: Cell<usize>,
@@ -275,12 +373,7 @@ where
         Ok(())
     }
 
-    pub(super) fn charge(
-        &self,
-        visits: u64,
-        bytes: u64,
-        depth: usize,
-    ) -> Result<(), serde_json::Error> {
+    fn charge(&self, visits: u64, bytes: u64, depth: usize) -> Result<(), serde_json::Error> {
         if let Err(error) = (self.charge.borrow_mut())(visits, bytes, depth) {
             self.record_control(error);
             return Err(de::Error::custom("raw profile control"));
@@ -288,7 +381,7 @@ where
         Ok(())
     }
 
-    pub(super) fn add_shape<T>(
+    fn add_shape<T>(
         &self,
         update: impl FnOnce(&mut Shape) -> Option<()>,
     ) -> Result<(), serde_json::Error> {
@@ -320,12 +413,290 @@ where
     }
 }
 
-pub(super) struct RawText {
-    pub(super) valid: bool,
+struct ValueSeed<'s, 'a, E, F, S, G> {
+    state: &'s State<'a, E, F, S, G>,
+    depth: usize,
 }
-pub(super) struct RawTextSeed<'s, 'a, E, F, S, G> {
-    pub(super) state: &'s State<'a, E, F, S, G>,
-    pub(super) depth: usize,
+impl<'de, E, F, S, G> DeserializeSeed<'de> for ValueSeed<'_, '_, E, F, S, G>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+    S: FnMut(usize) -> Result<G, E>,
+{
+    type Value = ();
+    fn deserialize<D>(self, deserializer: D) -> Result<(), D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        self.state
+            .charge(1, 0, self.depth)
+            .map_err(|_| de::Error::custom("raw profile control"))?;
+        deserializer.deserialize_any(ValueVisitor {
+            state: self.state,
+            depth: self.depth,
+        })
+    }
+}
+
+struct ValueVisitor<'s, 'a, E, F, S, G> {
+    state: &'s State<'a, E, F, S, G>,
+    depth: usize,
+}
+impl<'de, E, F, S, G> Visitor<'de> for ValueVisitor<'_, '_, E, F, S, G>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+    S: FnMut(usize) -> Result<G, E>,
+{
+    type Value = ();
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JSON value")
+    }
+    fn visit_unit<A: de::Error>(self) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_bool<A: de::Error>(self, _: bool) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_i64<A: de::Error>(self, _: i64) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_u64<A: de::Error>(self, _: u64) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_i128<A: de::Error>(self, _: i128) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_u128<A: de::Error>(self, _: u128) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_f64<A: de::Error>(self, _: f64) -> Result<(), A> {
+        self.add_scalar::<A>()
+    }
+    fn visit_str<A: de::Error>(self, text: &str) -> Result<(), A> {
+        self.add_text_node::<A>(text.len())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut access: A) -> Result<(), A::Error> {
+        let mut len = 0usize;
+        let mut previous = VecProfile {
+            peak_bytes: 0,
+            work_visits: 0,
+            work_bytes: 0,
+        };
+        let mut peak_so_far = 0usize;
+        let element_size = size_of::<JsonValue>();
+        let child_depth = next_depth::<A::Error>(self.depth)?;
+        loop {
+            let Some(()) = access.next_element_seed(ValueSeed {
+                state: self.state,
+                depth: child_depth,
+            })?
+            else {
+                break;
+            };
+            len = next_depth::<A::Error>(len)?;
+            let profile = vec_profile::<JsonValue, E>(len, VecMode::ResultCollect)
+                .map_err(|_| A::Error::custom("raw profile arithmetic"))?;
+            let added = profile.peak_bytes.saturating_sub(peak_so_far);
+            peak_so_far = peak_so_far.max(profile.peak_bytes);
+            let added_visits = profile
+                .work_visits
+                .checked_sub(previous.work_visits)
+                .ok_or_else(|| A::Error::custom("raw profile nonmonotone vector"))?;
+            let added_work_bytes = profile
+                .work_bytes
+                .checked_sub(previous.work_bytes)
+                .ok_or_else(|| A::Error::custom("raw profile nonmonotone vector"))?;
+            previous = profile;
+            self.state
+                .add_shape::<E>(|shape| {
+                    shape.parse_heap = shape.parse_heap.checked_add(added)?;
+                    shape.clone_heap = shape.clone_heap.checked_add(element_size)?;
+                    shape.future_work_visits =
+                        shape.future_work_visits.checked_add(added_visits)?;
+                    shape.future_work_bytes =
+                        shape.future_work_bytes.checked_add(added_work_bytes)?;
+                    Some(())
+                })
+                .map_err(|_| A::Error::custom("raw profile arithmetic"))?;
+        }
+        self.add_container_visits::<A::Error>(len)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<(), A::Error> {
+        let Some(first) = access.next_key_seed(KeySeed {
+            state: self.state,
+            depth: self.depth,
+        })?
+        else {
+            return self.add_scalar::<A::Error>();
+        };
+        if first.raw && self.state.features.raw_value {
+            let raw = access.next_value_seed(RawTextSeed {
+                state: self.state,
+                depth: self.depth,
+            })?;
+            return if raw.valid {
+                Ok(())
+            } else {
+                Err(A::Error::custom("raw profile nested JSON"))
+            };
+        }
+        if first.number && self.state.features.arbitrary_precision {
+            let number = access.next_value_seed(NumberTextSeed {
+                state: self.state,
+                depth: self.depth,
+            })?;
+            return self.add_text_node::<A::Error>(number.len);
+        }
+        let child_depth = next_depth::<A::Error>(self.depth)?;
+        let mut entries = 1usize;
+        let mut previous_map_bytes = 0usize;
+        access.next_value_seed(ValueSeed {
+            state: self.state,
+            depth: child_depth,
+        })?;
+        self.add_map::<A::Error>(entries, first.len, &mut previous_map_bytes)?;
+        loop {
+            let Some((key, ())) = access.next_entry_seed(
+                KeySeed {
+                    state: self.state,
+                    depth: self.depth,
+                },
+                ValueSeed {
+                    state: self.state,
+                    depth: child_depth,
+                },
+            )?
+            else {
+                break;
+            };
+            entries = next_depth::<A::Error>(entries)?;
+            self.add_map::<A::Error>(entries, key.len, &mut previous_map_bytes)?;
+        }
+        self.add_container_visits::<A::Error>(entries)
+    }
+}
+
+impl<E, F, S, G> ValueVisitor<'_, '_, E, F, S, G>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+    S: FnMut(usize) -> Result<G, E>,
+{
+    fn add_scalar<A: de::Error>(self) -> Result<(), A> {
+        self.add_container_visits::<A>(0)
+    }
+
+    fn add_container_visits<A: de::Error>(self, extra_visits: usize) -> Result<(), A> {
+        self.state
+            .add_shape::<E>(|shape| {
+                shape.value_nodes = shape.value_nodes.checked_add(1)?;
+                shape.clone_extra_visits = shape.clone_extra_visits.checked_add(extra_visits)?;
+                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
+                Some(())
+            })
+            .map_err(|_| A::custom("raw profile arithmetic"))
+    }
+
+    fn add_text_node<A: de::Error>(self, len: usize) -> Result<(), A> {
+        self.state
+            .charge(1, len as u64, self.depth)
+            .map_err(|_| A::custom("raw profile control"))?;
+        self.state
+            .add_shape::<E>(|shape| {
+                shape.value_nodes = shape.value_nodes.checked_add(1)?;
+                shape.parse_heap = shape.parse_heap.checked_add(len)?;
+                shape.clone_heap = shape.clone_heap.checked_add(len)?;
+                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
+                shape.future_work_bytes = shape.future_work_bytes.checked_add(len as u64)?;
+                Some(())
+            })
+            .map_err(|_| A::custom("raw profile arithmetic"))
+    }
+
+    fn add_map<A: de::Error>(
+        &self,
+        entries: usize,
+        key_len: usize,
+        previous_map_bytes: &mut usize,
+    ) -> Result<(), A> {
+        let Some(map_total) = (self.state.map_bytes)(entries) else {
+            self.state.map_layout.set(true);
+            return Err(A::custom("raw profile map layout"));
+        };
+        let Some(map_heap) = map_total.checked_sub(*previous_map_bytes) else {
+            self.state.overflow.set(true);
+            return Err(A::custom("raw profile map layout"));
+        };
+        *previous_map_bytes = map_total;
+        self.state
+            .charge(1, key_len as u64, next_depth::<A>(self.depth)?)
+            .map_err(|_| A::custom("raw profile control"))?;
+        self.state
+            .add_shape::<E>(|shape| {
+                shape.parse_heap = shape
+                    .parse_heap
+                    .checked_add(map_heap)?
+                    .checked_add(key_len)?;
+                shape.clone_heap = shape
+                    .clone_heap
+                    .checked_add(map_heap)?
+                    .checked_add(key_len)?;
+                shape.future_work_visits = shape.future_work_visits.checked_add(1)?;
+                shape.future_work_bytes = shape
+                    .future_work_bytes
+                    .checked_add(u64::try_from(map_heap).ok()?)?
+                    .checked_add(u64::try_from(key_len).ok()?)?;
+                Some(())
+            })
+            .map_err(|_| A::custom("raw profile arithmetic"))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct KeyInfo {
+    len: usize,
+    raw: bool,
+    number: bool,
+}
+struct KeySeed<'s, 'a, E, F, S, G> {
+    state: &'s State<'a, E, F, S, G>,
+    depth: usize,
+}
+impl<'de, E, F, S, G> DeserializeSeed<'de> for KeySeed<'_, '_, E, F, S, G>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+    S: FnMut(usize) -> Result<G, E>,
+{
+    type Value = KeyInfo;
+    fn deserialize<D>(self, deserializer: D) -> Result<KeyInfo, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        self.state
+            .charge(1, 0, next_depth::<D::Error>(self.depth)?)
+            .map_err(|_| D::Error::custom("raw profile control"))?;
+        deserializer.deserialize_str(KeyVisitor)
+    }
+}
+struct KeyVisitor;
+impl<'de> Visitor<'de> for KeyVisitor {
+    type Value = KeyInfo;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("string map key")
+    }
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<KeyInfo, E> {
+        Ok(KeyInfo {
+            len: text.len(),
+            raw: text == RAW_VALUE_TOKEN,
+            number: text == NUMBER_TOKEN,
+        })
+    }
+}
+
+struct RawText {
+    valid: bool,
+}
+struct RawTextSeed<'s, 'a, E, F, S, G> {
+    state: &'s State<'a, E, F, S, G>,
+    depth: usize,
 }
 impl<'de, E, F, S, G> DeserializeSeed<'de> for RawTextSeed<'_, '_, E, F, S, G>
 where
@@ -388,6 +759,50 @@ where
             })
             .map_err(|_| A::custom("raw profile arithmetic"))?;
         Ok(RawText { valid })
+    }
+}
+
+struct NumberText {
+    len: usize,
+}
+struct NumberTextSeed<'s, 'a, E, F, S, G> {
+    state: &'s State<'a, E, F, S, G>,
+    depth: usize,
+}
+impl<'de, E, F, S, G> DeserializeSeed<'de> for NumberTextSeed<'_, '_, E, F, S, G>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+    S: FnMut(usize) -> Result<G, E>,
+{
+    type Value = NumberText;
+    fn deserialize<D>(self, deserializer: D) -> Result<NumberText, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        deserializer.deserialize_str(NumberTextVisitor {
+            state: self.state,
+            depth: self.depth,
+        })
+    }
+}
+struct NumberTextVisitor<'s, 'a, E, F, S, G> {
+    state: &'s State<'a, E, F, S, G>,
+    depth: usize,
+}
+impl<E, F, S, G> Visitor<'_> for NumberTextVisitor<'_, '_, E, F, S, G>
+where
+    F: FnMut(u64, u64, usize) -> Result<(), E>,
+    S: FnMut(usize) -> Result<G, E>,
+{
+    type Value = NumberText;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("arbitrary-precision number text")
+    }
+    fn visit_str<A: de::Error>(self, text: &str) -> Result<NumberText, A> {
+        self.state
+            .charge(1, text.len() as u64, self.depth)
+            .map_err(|_| A::custom("raw profile control"))?;
+        Ok(NumberText { len: text.len() })
     }
 }
 
