@@ -22,7 +22,7 @@
 - 范围内：
   - `crates/oasis7_viewer/viewer.html` 与 `crates/oasis7_viewer/viewer_*.css`
   - `crates/oasis7_viewer/software_safe_src/**`（含 `runtime_primitives/`、`transport_session/`、`domain_models/`、`surfaces/`、`test_support/`）
-  - `crates/oasis7_viewer/tsconfig.json`（核心 `L0–L2` 层 `allowJs` + `checkJs` 类型检查契约）
+  - `crates/oasis7_viewer/` 下的 `tsconfig.json`（核心 `L0–L2` 层 `allowJs` + `checkJs` 类型检查契约）
   - `crates/oasis7_viewer/dist/viewer.js` 与 `crates/oasis7_viewer/dist/viewer.html`（finalize 管理的 `dist/`-only canonical 生成产物；按 [#7324](https://github.com/nil-studio/oasis7/issues/7324) 不在源码根目录入库跟踪）
   - `crates/oasis7_viewer/viewer_first_agent_claim_evidence.html`
   - `crates/oasis7_viewer/dist/pixel-world-bridge/**` 与 `crates/oasis7_viewer/dist/browser-game-client/**`
@@ -63,7 +63,7 @@ Viewer Web 采用**机器强制的 `L0–L3` 四层单向物理边界**（[#1148
 | `L2` (`domain_models/`) | `entities` / `features` (model) | 复合键动作状态机、异步世代追踪器、窄状态选择器与显式意图派发器（开启 `// @ts-check`） | 对 `legacy_core.js` 的 `export *` 通配透传、裸 DOM/Web Storage I/O |
 | `L3` (`surfaces/` 及 `*.jsx`) | `app` / `pages` / `widgets` | SolidJS 声明式视图组装、无障碍语义地标、焦点移交与纯回调绑定 | 直引 `legacy_core.js`、直调 `localStorage`/`sessionStorage`/`sendJson`/`setInterval` 或误引测试模拟桥 `pixel_world_bevy_bridge*.js` |
 
-Import direction 严格从高层组合指向低层原语（`L3 -> L2 -> L1 -> L0`），严禁反向依赖。`L0–L2` 核心目录全部生产 `.js` 模块须保留 `// @ts-check` 头部并满足 `crates/oasis7_viewer/tsconfig.json` 检查契约。
+Import direction 严格从高层组合指向低层原语（`L3 -> L2 -> L1 -> L0`），严禁反向依赖。`L0–L2` 核心目录全部生产 `.js` 模块须保留 `// @ts-check` 头部并满足 `crates/oasis7_viewer/` 下的 `tsconfig.json` 检查契约。
 
 ## 拆分触发条件
 

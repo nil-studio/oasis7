@@ -33,7 +33,7 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-d7eec6c8-06c7-47
 ## 3. 设计结构与概览
 - 采用 **`L0–L3` 四层单向物理架构** 配合轻量 Feature-Sliced-inspired 评审语义，既用自动化门禁阻断跨层高危原语泄漏，又允许存量扁平模块按内聚子域分批归层。
 - 采用 Solid component model 作为 `L3` JSX 组件拆分基线：组件仅接收 display inputs 和 callbacks，严禁直引 `legacy_core.js`、裸调 Web Storage / `sendJson` 或混入构建产物逻辑。
-- 采用 `crates/oasis7_viewer/tsconfig.json`（`allowJs: true`, `checkJs: true`, `noEmit: true`）在 `L0–L2` 核心层强制启用 `// @ts-check` 与 JSDoc 契约注释。
+- 采用 `crates/oasis7_viewer/` 下的 `tsconfig.json`（`allowJs: true`, `checkJs: true`, `noEmit: true`）在 `L0–L2` 核心层强制启用 `// @ts-check` 与 JSDoc 契约注释。
 - 采用自建零重型依赖的 Node AST/词法静态门禁链（`frontend-structure-audit.mjs` 聚合模块绑定、行数/软棘轮、四层边界、WAI-ARIA 无障碍、双语 i18n 与 Rust↔JS 跨语言常量同步校验）。
 - 继续以 `viewer-web-single-source-build-truth` 为生成资产真值：源码真值仅存在于 `software_safe_src/**`、`viewer.html` 与 `viewer_*.css`，构建产物仅允许存在于 `dist/`。
 
@@ -109,7 +109,7 @@ software_safe_src/
 <a id="canonical-and-generated-artifacts"></a>
 ## Generated Artifact 策略
 - 手写 source truth 只在 `software_safe_src/**`、canonical `viewer.html`、`viewer_*.css`、`viewer_first_agent_claim_evidence.html`、build/finalize scripts 和 docs 中维护。
-- `dist/viewer.js` 由 Vite + `finalize-software-safe-build.mjs` 生成于 `dist/` 目录并携带 canonical bundle banner；源码根目录 `crates/oasis7_viewer/viewer.js` 严禁存在（由 `frontend-structure-audit.mjs` 直接阻断）。
+- `dist/viewer.js` 由 Vite + `finalize-software-safe-build.mjs` 生成于 `dist/` 目录并携带 canonical bundle banner；源码根目录 `crates/oasis7_viewer/` 根目录下的 `viewer.js` 严禁存在（由 `frontend-structure-audit.mjs` 直接阻断）。
 - 历史 `software_safe.{html,js}` 与 `software_safe_first_agent_claim_evidence.html` 兼容别名已全面退役，finalize 与 `frontend-structure-audit.mjs` 确保源码根与 `dist/`（含 `.gz`/`.br`）均不再产出旧别名。
 - `dist/pixel-world-bridge/**` 与 `dist/browser-game-client/**` 由 finalize 流程生成或同步，不作为手写 JS 模块维护。
 
