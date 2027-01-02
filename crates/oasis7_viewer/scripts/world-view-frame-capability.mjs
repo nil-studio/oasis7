@@ -10,16 +10,12 @@ const ALLOWED_FEEDBACK_PHASES = new Set(['pending', 'selected', 'unavailable']);
 const ALLOWED_PROBE_KINDS = new Set(['pan', 'zoom', 'feedback']);
 
 const sha256Hex = buffer => createHash('sha256').update(buffer).digest('hex');
+const trimText = value => (typeof value === 'string' ? value.trim() : '');
 
 const distribution = values => {
   const sorted = values.filter(v => v !== null && Number.isFinite(v)).sort((a, b) => a - b);
   const at = q => (sorted.length ? sorted[Math.max(0, Math.ceil(sorted.length * q) - 1)] : null);
-  return {
-    observed: sorted.length,
-    p50: at(0.5),
-    p95: at(0.95),
-    max: sorted.at(-1) ?? null,
-  };
+  return { observed: sorted.length, p50: at(0.5), p95: at(0.95), max: sorted.at(-1) ?? null };
 };
 
 export function summarizeFrameEvents(events, options = {}) {
@@ -28,8 +24,8 @@ export function summarizeFrameEvents(events, options = {}) {
   const ecsRows = Array.isArray(options.ecsObservations) ? options.ecsObservations : [];
   const observedVersions = [];
   for (const row of ecsRows) {
-    if (row?.status === 'observed' && Number.isSafeInteger(row.renderVersion)) {
-      if (observedVersions.at(-1) !== row.renderVersion) observedVersions.push(row.renderVersion);
+    if (row?.status === 'observed' && Number.isSafeInteger(row.renderVersion) && observedVersions.at(-1) !== row.renderVersion) {
+      observedVersions.push(row.renderVersion);
     }
   }
   const pageImages = options.pageImages ?? null;
@@ -111,39 +107,26 @@ function isValidClockAnchor(anchor) {
 }
 
 export function calibrateFrameClockIntervals({ before, after, frames = [] }) {
+  const uncalibratedFrames = status =>
+    frames.map((frame, i) => ({
+      index: frame.index ?? i + 1,
+      imageSha256: frame.imageSha256 ?? null,
+      glyphVisible: frame.glyphVisible === true ? true : frame.glyphVisible === false ? false : null,
+      swapEpochMs: null,
+      perfIntervalMs: null,
+      clockStatus: status,
+    }));
+
   if (!isValidClockAnchor(before) || !isValidClockAnchor(after) || after.now < before.now || after.hostSendWallMs < before.hostSendWallMs) {
-    return {
-      status: 'unknown_invalid_clock_anchors',
-      timeOrigin: null,
-      originEpochIntervalMs: null,
-      uncertaintyMs: null,
-      frames: frames.map((frame, i) => ({
-        index: frame.index ?? i + 1,
-        imageSha256: frame.imageSha256 ?? null,
-        swapEpochMs: null,
-        perfIntervalMs: null,
-        clockStatus: 'unknown_invalid_clock_anchors',
-      })),
-    };
+    return { status: 'unknown_invalid_clock_anchors', timeOrigin: null, originEpochIntervalMs: null, uncertaintyMs: null, frames: uncalibratedFrames('unknown_invalid_clock_anchors') };
   }
   if (before.origin !== after.origin) {
-    return {
-      status: 'unknown_time_origin_changed',
-      timeOrigin: null,
-      originEpochIntervalMs: null,
-      uncertaintyMs: null,
-      frames: frames.map((frame, i) => ({
-        index: frame.index ?? i + 1,
-        imageSha256: frame.imageSha256 ?? null,
-        swapEpochMs: null,
-        perfIntervalMs: null,
-        clockStatus: 'unknown_time_origin_changed',
-      })),
-    };
+    return { status: 'unknown_time_origin_changed', timeOrigin: null, originEpochIntervalMs: null, uncertaintyMs: null, frames: uncalibratedFrames('unknown_time_origin_changed') };
   }
+  // Date.now() truncates to integer ms, so true wall epoch lies in [ms, ms + 1).
   const anchorBounds = a => [
     Math.min(a.hostSendWallMs - a.now, a.wall - a.now, a.origin),
-    Math.max(a.hostReceiveWallMs - a.now, a.wall - a.now, a.origin),
+    Math.max(a.hostReceiveWallMs + 1 - a.now, a.wall + 1 - a.now, a.origin),
   ];
   const [beforeLow, beforeHigh] = anchorBounds(before);
   const [afterLow, afterHigh] = anchorBounds(after);
@@ -152,34 +135,36 @@ export function calibrateFrameClockIntervals({ before, after, frames = [] }) {
   const uncertaintyMs = originHigh - originLow;
   const maxFutureToleranceMs = Math.max(50, uncertaintyMs);
   const minWindowEpochMs = Math.min(before.hostSendWallMs, before.wall, originLow + before.now) - maxFutureToleranceMs;
-  const maxWindowEpochMs = Math.max(after.hostReceiveWallMs, after.wall, originHigh + after.now) + maxFutureToleranceMs;
+  const maxWindowEpochMs = Math.max(after.hostReceiveWallMs + 1, after.wall + 1, originHigh + after.now) + maxFutureToleranceMs;
 
   let prevSwapEpochMs = null;
   const calibrated = frames.map((frame, idx) => {
     const index = frame.index ?? idx + 1;
     const rawTs = frame.metadata?.timestamp;
     const imageSha256 = typeof frame.imageSha256 === 'string' && /^[0-9a-f]{64}$/.test(frame.imageSha256) ? frame.imageSha256 : null;
+    const glyphVisible = frame.glyphVisible === true ? true : frame.glyphVisible === false ? false : null;
+    const imagePath = typeof frame.imagePath === 'string' ? frame.imagePath : null;
     if (!Number.isFinite(rawTs) || rawTs <= 0) {
-      return { index, imageSha256, swapEpochMs: null, perfIntervalMs: null, clockStatus: 'unknown_missing_swap_timestamp' };
+      return { index, imageSha256, imagePath, glyphVisible, swapEpochMs: null, perfIntervalMs: null, clockStatus: 'unknown_missing_swap_timestamp' };
     }
     const swapEpochMs = rawTs * 1000;
     if (prevSwapEpochMs !== null && swapEpochMs < prevSwapEpochMs) {
-      return { index, imageSha256, swapEpochMs, perfIntervalMs: null, clockStatus: 'unknown_non_monotonic_swap_timestamp' };
+      return { index, imageSha256, imagePath, glyphVisible, swapEpochMs, perfIntervalMs: null, clockStatus: 'unknown_non_monotonic_swap_timestamp' };
     }
     const upperWallBound = Number.isFinite(frame.receivedWall)
-      ? Math.min(maxWindowEpochMs, frame.receivedWall + maxFutureToleranceMs)
+      ? Math.min(maxWindowEpochMs, frame.receivedWall + 1 + maxFutureToleranceMs)
       : maxWindowEpochMs;
     if (swapEpochMs < minWindowEpochMs || swapEpochMs > upperWallBound) {
-      return { index, imageSha256, swapEpochMs, perfIntervalMs: null, clockStatus: 'unknown_out_of_window_swap_timestamp' };
+      return { index, imageSha256, imagePath, glyphVisible, swapEpochMs, perfIntervalMs: null, clockStatus: 'unknown_out_of_window_swap_timestamp' };
     }
     prevSwapEpochMs = swapEpochMs;
-    const perfLowerMs = swapEpochMs - originHigh;
-    const perfUpperMs = swapEpochMs - originLow;
     return {
       index,
       imageSha256,
+      imagePath,
+      glyphVisible,
       swapEpochMs,
-      perfIntervalMs: [perfLowerMs, perfUpperMs],
+      perfIntervalMs: [swapEpochMs - originHigh, swapEpochMs - originLow],
       uncertaintyMs,
       clockStatus: 'calibrated_interval',
     };
@@ -238,16 +223,43 @@ function findBaselineBefore(transitions, startTime) {
   return latest;
 }
 
+function findLatestPreInputFrameSha(calibratedFrames, startTime) {
+  let sha = null;
+  for (const frame of calibratedFrames) {
+    if (
+      frame?.clockStatus === 'calibrated_interval'
+      && Array.isArray(frame.perfIntervalMs)
+      && Number.isFinite(frame.perfIntervalMs[1])
+      && frame.perfIntervalMs[1] <= startTime
+      && typeof frame.imageSha256 === 'string'
+    ) {
+      sha = frame.imageSha256;
+    }
+  }
+  return sha;
+}
+
+const phaseToFeedbackKind = phase =>
+  phase === 'unavailable'
+    ? 'rejection_or_unavailable'
+    : phase === 'pending'
+      ? 'pending_acknowledgement'
+      : 'selected_confirmation';
+
 export function evaluateVisibleFeedbackAck({
   plannedInputs = [],
   feedbackTrace,
   calibratedFrames = [],
   glyphCalibration = null,
+  verifyFrameGlyphs = null,
   candidateSource = null,
   strictSelectedSummary = null,
 }) {
   if (feedbackTrace?.overflow) {
     throw Error('feedback observation trace overflow; no samples may be silently discarded');
+  }
+  if (verifyFrameGlyphs !== null && typeof verifyFrameGlyphs !== 'function') {
+    throw Error('verifyFrameGlyphs must be a function or null');
   }
   const transitions = Array.isArray(feedbackTrace?.transitions)
     ? [...feedbackTrace.transitions].filter(r => Number.isFinite(r?.time)).sort((a, b) => a.time - b.time)
@@ -310,8 +322,16 @@ export function evaluateVisibleFeedbackAck({
       return { ...baseRow, ackStatus: 'unknown_idempotent_already_selected' };
     }
 
-    const nextInput = plannedInputs.slice(idx + 1).find(next => Number.isFinite(next?.startTime) && next.startTime >= input.startTime);
-    const searchCeiling = nextInput ? nextInput.startTime : (traceEndTime ?? Infinity);
+    let earliestLaterStart = Infinity;
+    for (let j = 0; j < plannedInputs.length; j++) {
+      if (j === idx) continue;
+      const t = plannedInputs[j]?.startTime;
+      if (Number.isFinite(t) && t > input.startTime && t < earliestLaterStart) earliestLaterStart = t;
+    }
+    const searchCeiling = Number.isFinite(earliestLaterStart) ? earliestLaterStart : (traceEndTime ?? Infinity);
+    const observedEnd = Number.isFinite(searchCeiling) ? searchCeiling : traceEndTime;
+    const windowExceeded1s = Number.isFinite(observedEnd) && observedEnd - input.startTime > 1000;
+
     const isSameAsBaseline = t =>
       Boolean(
         baseline?.present === true
@@ -321,15 +341,14 @@ export function evaluateVisibleFeedbackAck({
           && t.ref?.kind === baseline.ref?.kind
           && t.ref?.id === baseline.ref?.id
           && t.phase === baseline.phase
-          && (typeof t.visibleText === 'string' ? t.visibleText.trim() : '')
-            === (typeof baseline.visibleText === 'string' ? baseline.visibleText.trim() : ''),
+          && trimText(t.visibleText) === trimText(baseline.visibleText),
       );
     const candidates = transitions.filter(
       t => t.time >= input.startTime && t.time <= searchCeiling && t.present === true && !isSameAsBaseline(t),
     );
 
     const baselineIntentGen = Number.isSafeInteger(baseline?.intentGeneration) ? baseline.intentGeneration : 0;
-    const matched = candidates.find(
+    const correlatedCandidates = candidates.filter(
       t =>
         hasFullIntentCorrelation(t)
         && t.worldId === input.expectedWorldId
@@ -339,9 +358,7 @@ export function evaluateVisibleFeedbackAck({
         && t.intentGeneration > baselineIntentGen,
     );
 
-    if (!matched) {
-      const observedEnd = Number.isFinite(searchCeiling) ? searchCeiling : traceEndTime;
-      const unresponsiveOver1000ms = Number.isFinite(observedEnd) && observedEnd - input.startTime > 1000;
+    if (correlatedCandidates.length === 0) {
       const unattributed = candidates.some(t => !hasFullIntentCorrelation(t));
       const staleOrScopeMismatch = candidates.some(
         t =>
@@ -354,7 +371,8 @@ export function evaluateVisibleFeedbackAck({
         ...baseRow,
         startTime: input.startTime,
         deliveredInput: true,
-        unresponsiveOver1000ms,
+        visuallyAnsweredTime: null,
+        unresponsiveOver1000ms: windowExceeded1s,
         ackStatus: unattributed
           ? 'unknown_missing_intent_correlation'
           : staleOrScopeMismatch
@@ -363,109 +381,152 @@ export function evaluateVisibleFeedbackAck({
       };
     }
 
-    const domAcceptedMs = matched.time - input.startTime;
-    const feedbackKind =
-      matched.phase === 'unavailable'
-        ? 'rejection_or_unavailable'
-        : matched.phase === 'pending'
-          ? 'pending_acknowledgement'
-          : 'selected_confirmation';
-    const withDom = {
-      ...baseRow,
-      startTime: input.startTime,
-      deliveredInput: true,
-      feedbackPhase: matched.phase,
-      feedbackKind,
-      intentGeneration: matched.intentGeneration,
-      domAcceptedMs,
-      unresponsiveOver1000ms: domAcceptedMs > 1000,
-    };
+    const targetIntentGen = correlatedCandidates[0].intentGeneration;
+    const sameIntentCandidates = correlatedCandidates.filter(t => t.intentGeneration === targetIntentGen);
+    const firstCorrelated = sameIntentCandidates[0];
+    const domAcceptedMs = firstCorrelated.time - input.startTime;
 
-    const visibleText = typeof matched.visibleText === 'string' ? matched.visibleText.trim() : '';
-    const baselineText = typeof baseline?.visibleText === 'string' ? baseline.visibleText.trim() : '';
-    const visibleCueChanged =
-      baseline?.present !== true || matched.phase !== baseline.phase || visibleText !== baselineText;
-    if (!visibleCueChanged) {
-      return { ...withDom, ackStatus: 'unknown_invisible_metadata_only_change' };
-    }
-    if (!visibleText || matched.layoutVisible !== true || matched.inViewport !== true || matched.unobscured !== true) {
-      return { ...withDom, ackStatus: 'unknown_feedback_not_visibly_exposed' };
-    }
-    if (!glyphCalibrated) {
-      return { ...withDom, ackStatus: 'unknown_uncalibrated_glyph_visibility' };
-    }
-    if (traceEndTime === null || traceEndTime < matched.time) {
-      return { ...withDom, ackStatus: 'unknown_unbounded_feedback_window' };
-    }
-
-    const invalidation = transitions.find(
-      t =>
-        t.time > matched.time
-        && (t.present !== true
-          || t.intentGeneration !== matched.intentGeneration
-          || t.scopeGeneration !== matched.scopeGeneration
-          || t.worldId !== matched.worldId
-          || t.phase !== matched.phase
-          || (typeof t.visibleText === 'string' ? t.visibleText.trim() : '') !== visibleText
-          || t.layoutVisible !== true
-          || t.inViewport !== true
-          || t.unobscured !== true),
+    const baselineText = trimText(baseline?.visibleText);
+    const cueChangedCandidates = sameIntentCandidates.filter(
+      t => baseline?.present !== true || t.phase !== baseline.phase || trimText(t.visibleText) !== baselineText,
     );
-    const stateEndTime = invalidation ? Math.min(invalidation.time, traceEndTime) : traceEndTime;
-
-    let sawUnchangedBaselineFrame = false;
-    const matchedFrame = calibratedFrames.find(frame => {
-      if (frame?.clockStatus !== 'calibrated_interval' || !Array.isArray(frame.perfIntervalMs) || !frame.imageSha256) {
-        return false;
-      }
-      const [fLow, fHigh] = frame.perfIntervalMs;
-      if (!Number.isFinite(fLow) || !Number.isFinite(fHigh) || fLow < matched.time || fHigh > stateEndTime) {
-        return false;
-      }
-      if (frame.glyphVisible === false) return false;
-      if (input.preInputImageSha256 && frame.imageSha256 === input.preInputImageSha256) {
-        sawUnchangedBaselineFrame = true;
-        return false;
-      }
-      return true;
-    });
-
-    if (!matchedFrame) {
+    if (cueChangedCandidates.length === 0) {
       return {
-        ...withDom,
-        ackStatus: sawUnchangedBaselineFrame
-          ? 'unknown_frame_unchanged_from_baseline'
-          : 'unknown_no_calibrated_frame_in_intent_window',
+        ...baseRow,
+        startTime: input.startTime,
+        deliveredInput: true,
+        visuallyAnsweredTime: null,
+        feedbackPhase: firstCorrelated.phase,
+        feedbackKind: phaseToFeedbackKind(firstCorrelated.phase),
+        intentGeneration: targetIntentGen,
+        domAcceptedMs,
+        unresponsiveOver1000ms: windowExceeded1s,
+        ackStatus: 'unknown_invisible_metadata_only_change',
       };
     }
 
-    const lowerMs = Math.max(0, domAcceptedMs);
-    const upperMs = matchedFrame.perfIntervalMs[1] - input.startTime;
-    return {
-      ...withDom,
-      visibleAckIntervalMs: [lowerMs, upperMs],
-      matchedFrameIndex: matchedFrame.index,
-      matchedFrameSha256: matchedFrame.imageSha256,
+    const exposedCandidates = cueChangedCandidates.filter(
+      t => trimText(t.visibleText).length > 0 && t.layoutVisible === true && t.inViewport === true && t.unobscured === true,
+    );
+    if (exposedCandidates.length === 0) {
+      const sampleCue = cueChangedCandidates[0];
+      return {
+        ...baseRow,
+        startTime: input.startTime,
+        deliveredInput: true,
+        visuallyAnsweredTime: null,
+        feedbackPhase: sampleCue.phase,
+        feedbackKind: phaseToFeedbackKind(sampleCue.phase),
+        intentGeneration: targetIntentGen,
+        domAcceptedMs,
+        unresponsiveOver1000ms: windowExceeded1s,
+        ackStatus: 'unknown_feedback_not_visibly_exposed',
+      };
+    }
+
+    const firstExposed = exposedCandidates[0];
+    const lowerMs = Math.max(0, firstExposed.time - input.startTime);
+    const withExposedDom = {
+      ...baseRow,
+      startTime: input.startTime,
+      deliveredInput: true,
+      visuallyAnsweredTime: firstExposed.time,
+      feedbackPhase: firstExposed.phase,
+      feedbackKind: phaseToFeedbackKind(firstExposed.phase),
+      intentGeneration: targetIntentGen,
+      domAcceptedMs,
       unresponsiveOver1000ms: lowerMs > 1000,
-      ackStatus:
-        matched.phase === 'unavailable'
-          ? 'observed_visible_rejection_ack'
-          : matched.phase === 'pending'
-            ? 'observed_visible_pending_ack'
-            : 'observed_visible_selected_ack',
+    };
+
+    if (!glyphCalibrated) {
+      return { ...withExposedDom, ackStatus: 'unknown_uncalibrated_glyph_visibility' };
+    }
+    if (traceEndTime === null || traceEndTime < firstExposed.time) {
+      return { ...withExposedDom, ackStatus: 'unknown_unbounded_feedback_window' };
+    }
+
+    const effectivePreInputSha =
+      input.preInputImageSha256 ?? findLatestPreInputFrameSha(calibratedFrames, input.startTime);
+    let sawUnchangedBaselineFrame = false;
+    let sawUnverifiedFrameGlyphs = false;
+
+    for (const candidate of exposedCandidates) {
+      if (candidate.time > traceEndTime) break;
+      const candText = trimText(candidate.visibleText);
+      const invalidation = transitions.find(
+        t =>
+          t.time > candidate.time
+          && (t.present !== true
+            || t.intentGeneration !== candidate.intentGeneration
+            || t.scopeGeneration !== candidate.scopeGeneration
+            || t.worldId !== candidate.worldId
+            || t.phase !== candidate.phase
+            || trimText(t.visibleText) !== candText
+            || t.layoutVisible !== true
+            || t.inViewport !== true
+            || t.unobscured !== true),
+      );
+      const stateEndTime = invalidation ? Math.min(invalidation.time, traceEndTime) : traceEndTime;
+
+      for (const frame of calibratedFrames) {
+        if (frame?.clockStatus !== 'calibrated_interval' || !Array.isArray(frame.perfIntervalMs) || !frame.imageSha256) {
+          continue;
+        }
+        const [fLow, fHigh] = frame.perfIntervalMs;
+        if (!Number.isFinite(fLow) || !Number.isFinite(fHigh) || fLow < candidate.time || fHigh > stateEndTime) {
+          continue;
+        }
+        if (effectivePreInputSha && frame.imageSha256 === effectivePreInputSha) {
+          sawUnchangedBaselineFrame = true;
+          continue;
+        }
+        const glyphVerified =
+          typeof verifyFrameGlyphs === 'function'
+            ? verifyFrameGlyphs({ frame, transition: candidate, glyphCalibration }) === true
+            : frame.glyphVisible === true;
+        if (!glyphVerified) {
+          sawUnverifiedFrameGlyphs = true;
+          continue;
+        }
+        const upperMs = fHigh - input.startTime;
+        return {
+          ...withExposedDom,
+          feedbackPhase: candidate.phase,
+          feedbackKind: phaseToFeedbackKind(candidate.phase),
+          visibleAckIntervalMs: [lowerMs, upperMs],
+          matchedFrameIndex: frame.index,
+          matchedFrameSha256: frame.imageSha256,
+          ackStatus:
+            candidate.phase === 'unavailable'
+              ? 'observed_visible_rejection_ack'
+              : candidate.phase === 'pending'
+                ? 'observed_visible_pending_ack'
+                : 'observed_visible_selected_ack',
+        };
+      }
+    }
+
+    return {
+      ...withExposedDom,
+      ackStatus: sawUnverifiedFrameGlyphs
+        ? 'unknown_unverified_frame_glyph_visibility'
+        : sawUnchangedBaselineFrame
+          ? 'unknown_frame_unchanged_from_baseline'
+          : 'unknown_no_calibrated_frame_in_intent_window',
     };
   });
 
+  const chronologicalRows = [...rows]
+    .filter(r => r.deliveredInput && Number.isFinite(r.startTime))
+    .sort((a, b) => a.startTime - b.startTime);
   let streakStartMs = null;
   let maxConfirmedUnresponsiveStreakMs = 0;
-  for (const row of rows) {
-    if (!row.deliveredInput || !Number.isFinite(row.startTime)) continue;
-    if (row.domAcceptedMs === null) {
+  for (const row of chronologicalRows) {
+    if (!Number.isFinite(row.visuallyAnsweredTime)) {
       if (streakStartMs === null) streakStartMs = row.startTime;
     } else {
-      const ackPerfMs = row.startTime + (row.visibleAckIntervalMs ? row.visibleAckIntervalMs[0] : row.domAcceptedMs);
       const spanStart = streakStartMs ?? row.startTime;
-      maxConfirmedUnresponsiveStreakMs = Math.max(maxConfirmedUnresponsiveStreakMs, ackPerfMs - spanStart);
+      maxConfirmedUnresponsiveStreakMs = Math.max(maxConfirmedUnresponsiveStreakMs, row.visuallyAnsweredTime - spanStart);
       streakStartMs = null;
     }
   }
@@ -503,7 +564,7 @@ export function evaluateVisibleFeedbackAck({
     }
   }
 
-  const publicRows = rows.map(({ startTime: _s, deliveredInput: _d, ...rest }) => rest);
+  const publicRows = rows.map(({ startTime: _s, deliveredInput: _d, visuallyAnsweredTime: _v, ...rest }) => rest);
   return {
     scope: 'component-scoped local UI visible ACK column; never replaces strictSelected, network/world completion, or formal P6',
     glyphCalibrationVerified: glyphCalibrated,
@@ -560,15 +621,18 @@ function installPassiveFrameAndFeedbackTrace() {
     const n = Number(raw);
     return Number.isSafeInteger(n) ? n : null;
   };
+  let lastEcsKey = '';
   const readEcs = () => {
     const m = window.__QA_READ_METRICS__?.();
     if (!m || typeof m !== 'object') return;
-    push(trace.ecsObservations, {
-      time: performance.now(),
-      status: m.status ?? null,
-      renderVersion: Number.isSafeInteger(m.render_version) ? m.render_version : null,
-      sourceCut: m.source_cut ?? null,
-    });
+    const status = m.status ?? null;
+    const renderVersion = Number.isSafeInteger(m.render_version) ? m.render_version : null;
+    const sourceCut = m.source_cut ?? null;
+    const key = JSON.stringify([status, renderVersion, sourceCut]);
+    if (key !== lastEcsKey) {
+      lastEcsKey = key;
+      push(trace.ecsObservations, { time: performance.now(), status, renderVersion, sourceCut });
+    }
   };
   const readFeedbackSnapshot = () => {
     const root = document.querySelector('.pixel-world-canvas__selection');
@@ -588,27 +652,25 @@ function installPassiveFrameAndFeedbackTrace() {
       };
     }
     const statusEl = root.querySelector('[data-world-selection-status]');
-    const targetEl = statusEl || root;
-    const rect = targetEl.getBoundingClientRect();
+    const labelEl = statusEl || root.querySelector('span') || root;
+    const rect = labelEl.getBoundingClientRect();
     let layoutVisible = rect.width > 0 && rect.height > 0;
-    for (let cur = targetEl; cur && cur.nodeType === 1 && layoutVisible; cur = cur.parentElement) {
+    for (let cur = labelEl; cur && cur.nodeType === 1 && layoutVisible; cur = cur.parentElement) {
       const style = getComputedStyle(cur);
       if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
         layoutVisible = false;
       }
     }
     const inViewport =
-      layoutVisible
-      && rect.right > 0
-      && rect.bottom > 0
-      && rect.left < innerWidth
-      && rect.top < innerHeight;
+      layoutVisible && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
     let unobscured = false;
     if (inViewport) {
-      const cx = Math.min(innerWidth - 1, Math.max(0, rect.left + rect.width / 2));
-      const cy = Math.min(innerHeight - 1, Math.max(0, rect.top + rect.height / 2));
-      const hit = document.elementFromPoint(cx, cy);
-      unobscured = Boolean(hit && (root === hit || root.contains(hit)));
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      if (cx >= 0 && cx < innerWidth && cy >= 0 && cy < innerHeight) {
+        const hit = document.elementFromPoint(cx, cy);
+        unobscured = Boolean(hit && (labelEl === hit || labelEl.contains(hit)));
+      }
     }
     const kind = root.dataset.worldFeedbackKind || null;
     const id = root.dataset.worldFeedbackId || null;
@@ -620,7 +682,7 @@ function installPassiveFrameAndFeedbackTrace() {
       worldId: root.dataset.worldFeedbackWorld || null,
       ref: kind && id ? { kind, id } : null,
       phase: root.dataset.worldFeedbackPhase || statusEl?.dataset?.worldSelectionStatus || null,
-      visibleText: (statusEl ? statusEl.textContent : root.textContent) || '',
+      visibleText: (labelEl.textContent || ''),
       layoutVisible,
       inViewport,
       unobscured,
@@ -753,6 +815,7 @@ export async function probeWorldFrameCapabilities({
   probes,
   plannedInputs,
   glyphCalibration = null,
+  verifyFrameGlyphs = null,
   candidateSource = null,
   strictSelectedSummary = null,
 }) {
@@ -761,6 +824,9 @@ export async function probeWorldFrameCapabilities({
   }
   if (plannedInputs !== undefined && !Array.isArray(plannedInputs) && typeof plannedInputs !== 'function') {
     throw Error('plannedInputs must be an array or a function returning planned input records');
+  }
+  if (verifyFrameGlyphs !== null && typeof verifyFrameGlyphs !== 'function') {
+    throw Error('verifyFrameGlyphs must be a function or null');
   }
   const declaredProbes = validateProbes(probes, action);
   const session = await createOwnedCdpSession(run, evaluate);
@@ -784,13 +850,6 @@ export async function probeWorldFrameCapabilities({
         const captured = await observePageImages({ session, run, out, durationMs, declaredProbes, report });
         report.pageImages = captured.summary;
         report.clockCalibration = captured.clockCalibration;
-        report.passiveTrace = {
-          timeOrigin: captured.feedbackTrace?.timeOrigin ?? null,
-          overflow: captured.feedbackTrace?.overflow ?? null,
-          observedInputs: captured.feedbackTrace?.inputs?.length ?? 0,
-          observedFeedbackTransitions: captured.feedbackTrace?.transitions?.length ?? 0,
-          observedEcsSnapshots: captured.feedbackTrace?.ecsObservations?.length ?? 0,
-        };
         report.observation = summarizeFrameEvents([], {
           ecsObservations: captured.feedbackTrace?.ecsObservations ?? [],
           pageImages: captured.summary,
@@ -805,6 +864,7 @@ export async function probeWorldFrameCapabilities({
             feedbackTrace: captured.feedbackTrace,
             calibratedFrames: captured.clockCalibration.frames,
             glyphCalibration,
+            verifyFrameGlyphs,
             candidateSource,
             strictSelectedSummary,
           });
@@ -837,7 +897,7 @@ async function captureClockAnchor(session, markName) {
 
 async function observePageImages({ session, run, out, durationMs, declaredProbes, report }) {
   const dir = resolve(out, 'page-frame-images');
-  mkdirSync(dir);
+  mkdirSync(dir, { recursive: true });
   let count = 0;
   let bytes = 0;
   let overflow = false;
@@ -860,10 +920,11 @@ async function observePageImages({ session, run, out, durationMs, declaredProbes
       overflow = true;
     } else {
       const imageSha256 = sha256Hex(data);
+      const imagePath = resolve(dir, String(count).padStart(4, '0') + '.jpg');
       uniqueDigests.add(imageSha256);
-      frames.push({ index: count, bytes: data.length, imageSha256, metadata: row.metadata, receivedWall });
+      frames.push({ index: count, bytes: data.length, imageSha256, imagePath, metadata: row.metadata, receivedWall });
       try {
-        writeFileSync(resolve(dir, String(count).padStart(4, '0') + '.jpg'), data);
+        writeFileSync(imagePath, data);
         appendFileSync(
           resolve(out, 'page-frame-metadata.jsonl'),
           JSON.stringify({
@@ -917,6 +978,16 @@ async function observePageImages({ session, run, out, durationMs, declaredProbes
             returnByValue: true,
           });
           feedbackTrace = finished?.result?.value ?? null;
+          if (feedbackTrace) {
+            report.passiveTrace = {
+              timeOrigin: feedbackTrace.timeOrigin ?? null,
+              overflow: feedbackTrace.overflow ?? null,
+              observedInputs: feedbackTrace.inputs?.length ?? 0,
+              observedFeedbackTransitions: feedbackTrace.transitions?.length ?? 0,
+              observedEcsSnapshots: feedbackTrace.ecsObservations?.length ?? 0,
+            };
+            writeFileSync(resolve(out, 'passive-feedback-trace.json'), JSON.stringify(feedbackTrace, null, 2));
+          }
         } catch (traceErr) {
           (report.cleanupErrors ??= []).push(String(traceErr));
         }
@@ -933,9 +1004,6 @@ async function observePageImages({ session, run, out, durationMs, declaredProbes
     throw Error('page image observation incomplete: ' + JSON.stringify({ overflow, error, count, bytes }));
   }
   const clockCalibration = calibrateFrameClockIntervals({ before, after, frames });
-  if (feedbackTrace) {
-    writeFileSync(resolve(out, 'passive-feedback-trace.json'), JSON.stringify(feedbackTrace, null, 2));
-  }
   return {
     feedbackTrace,
     clockCalibration,
