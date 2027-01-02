@@ -853,7 +853,7 @@ fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
         .unwrap()
         .subject_public_key;
     install_post_prefix_native_grant(&mut world);
-    advance_to(&mut world, world.state().time + 1);
+    world.step().unwrap();
 
     assert_eq!(
         validate_task_context_capture(&world, &context, &subject).unwrap_err(),
