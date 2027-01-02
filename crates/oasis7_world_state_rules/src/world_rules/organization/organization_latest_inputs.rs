@@ -1,9 +1,7 @@
 //! Borrowed actor files and ordered organization inputs from earlier effects.
 use super::*;
 use crate::gameplay_state::{AgentClaimState, StarterOcClaimState};
-use crate::world::industrial_control::{
-    AgentOwnerRead, ResolvedAgentOwnerView, resolve_agent_owner_view,
-};
+use crate::industrial_control::{AgentOwnerRead, ResolvedAgentOwnerView, resolve_agent_owner_view};
 use crate::world_rules::{
     AgentIndustrialOrderV1, AgentIndustrialPhaseV1, OrganizationEstateDepositV1,
 };
@@ -66,7 +64,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 }
 
 impl<'a> OrganizationAvailabilityRead<'a> {
-    pub(in super::super) fn actor_present(self, key: &str, meter: &mut Meter<'_>) -> Control<bool> {
+    #[doc(hidden)]
+    pub fn actor_present(self, key: &str, meter: &mut Meter<'_>) -> Control<bool> {
         if let Some((_, row)) = self.latest_input(key, meter, |stage| match stage {
             OrganizationActivityStage::Actor { key, row } => Some((*key, *row)),
             _ => None,
@@ -94,7 +93,8 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         Ok(None)
     }
 
-    pub(in super::super) fn owner(
+    #[doc(hidden)]
+    pub fn owner(
         self,
         rules: Option<&'a WorldRulesStateV1>,
         actor: &str,
@@ -115,7 +115,8 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         )
     }
 
-    pub(in super::super) fn scope_for_actor(
+    #[doc(hidden)]
+    pub fn scope_for_actor(
         self,
         actor: &str,
         meter: &mut Meter<'_>,
@@ -132,7 +133,8 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         Ok(binding)
     }
 
-    pub(in super::super) fn for_each_order(
+    #[doc(hidden)]
+    pub fn for_each_order(
         self,
         rules: Option<&'a WorldRulesStateV1>,
         meter: &mut Meter<'_>,
@@ -314,13 +316,15 @@ pub(in super::super) fn for_each_effective<'a, T, E: From<ControlPageError>>(
 
 // Read only the files used by the native industrial owner check. The outer
 // keys are significant even when a malformed inner row names another actor.
-pub(in super::super) struct IndustrialFiles<'a> {
+#[doc(hidden)]
+pub struct IndustrialFiles<'a> {
     pub claim: Option<&'a AgentClaimState>,
     pub sequence: Option<u64>,
     pub starter: Option<(&'a str, &'a StarterOcClaimState)>,
 }
 impl<'a> OrganizationAvailabilityRead<'a> {
-    pub(in super::super) fn industrial_files(
+    #[doc(hidden)]
+    pub fn industrial_files(
         self,
         actor: &str,
         meter: &mut Meter<'_>,

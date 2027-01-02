@@ -121,7 +121,8 @@ pub struct OrganizationActivityCloseDelta {
 }
 
 impl OrganizationActivityCloseDelta {
-    fn install(self, continuity: &mut OrganizationContinuityStateV1) {
+    #[doc(hidden)]
+    pub fn install(self, continuity: &mut OrganizationContinuityStateV1) {
         for change in self.cancellations {
             let case = continuity
                 .cases
@@ -316,7 +317,7 @@ fn select_close(
 
 pub(super) fn apply_hot_close(
     continuity: &mut OrganizationContinuityStateV1,
-    state: &WorldState,
+    state: OrganizationWorldView<'_>,
     request: CloseRequest<'_>,
 ) -> Result<String, WorldError> {
     let change = select_close(
@@ -425,7 +426,3 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "organization_activity_close_tests.rs"]
-pub(super) mod tests;

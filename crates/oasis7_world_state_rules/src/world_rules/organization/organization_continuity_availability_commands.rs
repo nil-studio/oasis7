@@ -219,8 +219,8 @@ pub(in super::super) fn select_availability<'a>(
             }
             if meter.memory.is_some() {
                 crate::world_rules::authority::verify_world_rule_authority_paid(
-                    state.governance_finality_signer_registry.as_ref(),
-                    &state.node_identity_bindings,
+                    state.governance_finality_signer_registry,
+                    state.node_identity_bindings,
                     &manifest_hash,
                     through,
                     certificate,
@@ -296,7 +296,7 @@ pub(in super::super) fn select_availability<'a>(
 }
 
 pub(super) fn apply_continuity_availability_command(
-    state: &WorldState,
+    state: OrganizationWorldView<'_>,
     continuity: &mut OrganizationContinuityStateV1,
     command: &Command,
     now: u64,
@@ -312,7 +312,7 @@ pub(super) fn apply_continuity_availability_command(
     let change = select_availability(
         AvailabilityFacts {
             read: OrganizationAvailabilityRead::from_world(state),
-            rules: state.world_rules.as_ref(),
+            rules: state.world_rules,
             registration,
             last_accounted: None,
             accounted_last: registration

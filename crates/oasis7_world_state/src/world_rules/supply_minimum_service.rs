@@ -1,16 +1,6 @@
 use super::*;
-use oasis7_agent_api::world_action::{
-    EmergencyServiceRegistrationV1, MinimumServiceCommandV1, minimum_service_authority_payload,
-};
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MinimumServiceContractV1 {
-    pub registration: EmergencyServiceRegistrationV1,
-    pub owner_source_id: String,
-    pub operator_agent_id: String,
-    pub region_budget_lineage: String,
-    pub registered_at: u64,
-    pub certificate: oasis7_agent_api::world_action::GovernanceFinalityCertificate,
-}
+use oasis7_agent_api::world_action::{MinimumServiceCommandV1, minimum_service_authority_payload};
+
 impl PreparedWorldRule {
     pub fn minimum_service(
         &mut self,
@@ -124,7 +114,7 @@ impl PreparedWorldRule {
         {
             return Err(invalid("invalid_evidence"));
         }
-        super::super::authority::verify_world_rule_authority(state, &manifest, now, c)?;
+        verify_world_rule_authority(state, &manifest, now, c)?;
         if self
             .rules
             .emergency_supply

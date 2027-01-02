@@ -6,8 +6,8 @@ mod registration_commands;
 
 // Keep authenticated event facts and the distinct atomic state authorities explicit.
 #[allow(clippy::too_many_arguments)]
-pub fn apply_continuity_command(
-    state: &WorldState,
+pub fn apply_continuity_command<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     rules: &mut WorldRulesStateV1,
     continuity: &mut OrganizationContinuityStateV1,
     actor: &str,
@@ -18,6 +18,7 @@ pub fn apply_continuity_command(
     is_system_event: bool,
     ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
 ) -> Result<String, WorldError> {
+    let state = state.into();
     let WorldRuleCommandV1::OrganizationContinuity { command } = outer else {
         unreachable!("organization continuity command")
     };

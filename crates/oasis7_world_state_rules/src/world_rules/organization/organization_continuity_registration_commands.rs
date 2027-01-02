@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_continuity_registration_command(
-    state: &WorldState,
+    state: OrganizationWorldView<'_>,
     rules: &mut WorldRulesStateV1,
     continuity: &mut OrganizationContinuityStateV1,
     actor: &str,

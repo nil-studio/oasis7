@@ -75,14 +75,15 @@ impl OwnedOrganizationDepositDelta {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct DepositFields<'a> {
-    pub(super) organization_id: &'a str,
-    pub(super) asset_key: &'a str,
-    pub(super) source_receipt: &'a str,
-    pub(super) actor: &'a str,
-    pub(super) material: &'a str,
-    pub(super) amount: i64,
-    pub(super) held_in_trust: bool,
+#[doc(hidden)]
+pub struct DepositFields<'a> {
+    pub organization_id: &'a str,
+    pub asset_key: &'a str,
+    pub source_receipt: &'a str,
+    pub actor: &'a str,
+    pub material: &'a str,
+    pub amount: i64,
+    pub held_in_trust: bool,
 }
 
 impl<'a> DepositFields<'a> {
@@ -111,7 +112,8 @@ impl<'a> DepositFields<'a> {
         (1..=1_000_000_000).contains(&self.amount)
     }
 
-    fn asset(self) -> OrganizationManifestAssetV1 {
+    #[doc(hidden)]
+    pub fn asset(self) -> OrganizationManifestAssetV1 {
         OrganizationManifestAssetV1 {
             asset_ref: self.asset_key.into(),
             source_receipt: self.source_receipt.into(),
@@ -530,16 +532,19 @@ pub(super) fn select_asset_change(
     Ok(DepositAssetChange { asset, root, refs })
 }
 
-pub(in super::super) fn apply_hot_estate_deposit(
-    prepared: &mut PreparedWorldRule,
-    state: &WorldState,
+#[doc(hidden)]
+pub fn apply_hot_estate_deposit<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
+    rules: &mut WorldRulesStateV1,
+    ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
     actor: &str,
     key: &str,
     command: &WorldRuleCommandV1,
     world_binding: &str,
 ) -> std::result::Result<String, WorldError> {
+    let state = state.into();
     let fields = DepositFields::from_command(actor, key, command).expect("native deposit command");
-    let read = OrganizationAvailabilityRead::from_rules(state, Some(&prepared.rules));
+    let read = OrganizationAvailabilityRead::from_rules(state, Some(&*rules));
     let mut work = |_, _| Ok(());
     let mut meter = Meter {
         work: &mut work,
@@ -547,22 +552,22 @@ pub(in super::super) fn apply_hot_estate_deposit(
     };
     let (ledger, balance, _) = selected_debit(
         read,
-        state.world_rules.as_ref(),
+        state.world_rules,
         fields,
         world_binding,
-        Some(&prepared.ledgers),
+        Some(&*ledgers),
         &mut meter,
     )
     .map_err(hot_error)?;
     let change = select_asset_change(
         None,
-        Some(&prepared.rules.organization_continuity),
+        Some(&rules.organization_continuity),
         fields,
         &mut meter,
         &mut Funding::hot(),
     )
     .map_err(hot_error)?;
-    let raw = prepared.ledgers.entry(ledger.clone()).or_insert_with(|| {
+    let raw = ledgers.entry(ledger.clone()).or_insert_with(|| {
         state
             .material_ledgers
             .get(&ledger)
@@ -570,11 +575,10 @@ pub(in super::super) fn apply_hot_estate_deposit(
             .unwrap_or_default()
     });
     raw.insert(fields.material.to_owned(), balance);
-    prepared
-        .rules
+    rules
         .organization_estate
         .insert(key.to_owned(), fields.deposit());
-    change.install(&mut prepared.rules.organization_continuity, fields);
+    change.install(&mut rules.organization_continuity, fields);
     Ok(key.to_owned())
 }
 
@@ -721,7 +725,3 @@ pub(super) fn hot_error(error: Failure) -> WorldError {
         Failure::Control(_) => unreachable!("unmetered organization deposit"),
     }
 }
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "organization_deposit_tests.rs"]
-mod tests;

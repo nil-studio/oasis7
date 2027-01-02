@@ -38,7 +38,8 @@ impl Serialize for Manifest<'_> {
     }
 }
 
-pub(super) fn availability_manifest_root(
+#[doc(hidden)]
+pub fn availability_manifest_root(
     read: OrganizationAvailabilityRead<'_>,
     rules: Option<&WorldRulesStateV1>,
     organization_id: &str,

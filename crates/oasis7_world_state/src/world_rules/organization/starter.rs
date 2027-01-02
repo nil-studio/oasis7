@@ -45,7 +45,7 @@ impl Transition<'_> {
             return Err(invalid("ordinary_starter_publication_authority_required").into());
         };
         let actor = self.input.actor;
-        let state = self.read.world;
+        let state = super::world(self.read);
         let system = self.input.action_id == 0;
         if owner_binding.is_empty()
             || *owner_generation == 0

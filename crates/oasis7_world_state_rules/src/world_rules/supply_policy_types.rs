@@ -1,6 +1,9 @@
 //! State records, interval evidence validation, and Hamilton proportional allocation for emergency supply.
 
 use super::*;
+use oasis7_agent_api::world_action::{
+    EmergencyEvidenceV1 as Evidence, EmergencyServiceRegistrationV1 as Service,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct EmergencySupplyStateV1 {
@@ -83,7 +86,8 @@ pub fn need_key(obligation: &str, start: u64) -> String {
         blake3::hash(format!("{}:{obligation}:{start}", obligation.len()).as_bytes()).to_hex()
     )
 }
-pub(super) fn require_text(s: &str) -> Result<(), WorldError> {
+#[doc(hidden)]
+pub fn require_text(s: &str) -> Result<(), WorldError> {
     if s.is_empty() || s.len() > 128 {
         Err(invalid("invalid_evidence"))
     } else {

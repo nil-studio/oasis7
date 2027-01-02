@@ -1,6 +1,6 @@
 //! Borrowed validation and funded construction shared with the event reducer.
 use super::*;
-use crate::world::{ResolvedAgentOwnerSourceId, ResolvedAgentOwnerView};
+use crate::industrial_control::{ResolvedAgentOwnerSourceId, ResolvedAgentOwnerView};
 use crate::{AllianceState, EconomicContractFulfillmentKind, EconomicContractStatus};
 use availability::binding_matches;
 use availability_manifest::read_manifest;
@@ -153,7 +153,8 @@ fn validate_owners<'a>(
     Ok((owners, fee))
 }
 
-pub(in super::super) fn check_approval(
+#[doc(hidden)]
+pub fn check_approval(
     read: OrganizationAvailabilityRead<'_>,
     actor: &str,
     command: &WorldRuleCommandV1,

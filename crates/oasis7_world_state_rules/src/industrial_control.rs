@@ -1,8 +1,7 @@
 //! Canonical owner resolution for primary and claim-backed industrial subjects.
 
-use crate::WorldState;
 use crate::gameplay_state::{AgentClaimState, StarterOcClaimState};
-use crate::world_rules::{AgentIndustrialPhaseV1, WorldRulesStateV1};
+use crate::world_rules::{AgentIndustrialPhaseV1, OrganizationWorldView, WorldRulesStateV1};
 
 fn work_bytes(lengths: &[usize]) -> u64 {
     let total = lengths.iter().copied().fold(0usize, usize::saturating_add);
@@ -152,76 +151,57 @@ impl ResolvedAgentOwnerView<'_> {
     }
 }
 
-impl WorldState {
-    pub fn is_manufactured_agent(&self, agent: &str) -> bool {
-        self.is_manufactured_agent_with(agent, &mut |_, _| Ok::<_, std::convert::Infallible>(()))
-            .unwrap_or(false)
-    }
-
-    pub fn is_manufactured_agent_with<E>(
-        &self,
-        agent: &str,
-        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<bool, E> {
-        Self::is_manufactured_agent_with_rules(self.world_rules.as_ref(), agent, charge)
-    }
-
-    fn is_manufactured_agent_with_rules<E>(
-        rules: Option<&crate::world_rules::WorldRulesStateV1>,
-        agent: &str,
-        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<bool, E> {
-        let Some(rules) = rules else {
-            return Ok(false);
-        };
-        tree_iteration_work(charge, rules.agent_orders.len())?;
-        for order in rules.agent_orders.values() {
-            charge(1, work_bytes(&[order.target_agent_id.len(), agent.len()]))?;
-            if order.target_agent_id == agent {
-                return Ok(true);
-            }
+#[doc(hidden)]
+pub fn is_manufactured_agent_with_rules<E>(
+    rules: Option<&crate::world_rules::WorldRulesStateV1>,
+    agent: &str,
+    charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    let Some(rules) = rules else {
+        return Ok(false);
+    };
+    tree_iteration_work(charge, rules.agent_orders.len())?;
+    for order in rules.agent_orders.values() {
+        charge(1, work_bytes(&[order.target_agent_id.len(), agent.len()]))?;
+        if order.target_agent_id == agent {
+            return Ok(true);
         }
-        Ok(false)
     }
-
-    pub fn resolved_agent_owner(&self, agent: &str) -> Option<ResolvedAgentOwnerV1> {
-        self.resolved_agent_owner_view_with(
-            agent,
-            &mut |_, _| Ok::<_, std::convert::Infallible>(()),
-        )
-        .ok()?
-        .map(ResolvedAgentOwnerView::materialize)
-    }
-
-    /// Resolve an owner without cloning dynamic data. The callback runs
-    /// before each lookup, scan step, or string comparison so paid consumers
-    /// can charge the actual source path before doing that work.
-    pub fn resolved_agent_owner_view_with<E>(
-        &self,
-        agent: &str,
-        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<Option<ResolvedAgentOwnerView<'_>>, E> {
-        self.resolved_agent_owner_view_with_rules(self.world_rules.as_ref(), agent, charge)
-    }
-
-    pub(crate) fn resolved_agent_owner_view_with_rules<'a, E>(
-        &'a self,
-        rules: Option<&'a WorldRulesStateV1>,
-        agent: &str,
-        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<Option<ResolvedAgentOwnerView<'a>>, E> {
-        resolve_agent_owner_view(
-            &mut RetainedAgentOwnerRead {
-                world: self,
-                rules,
-                charge,
-            },
-            agent,
-        )
-    }
+    Ok(false)
 }
 
-pub(crate) trait AgentOwnerRead<'a> {
+pub fn resolved_agent_owner_in_view<'a>(
+    world: OrganizationWorldView<'a>,
+    agent: &str,
+) -> Option<ResolvedAgentOwnerV1> {
+    resolved_agent_owner_view_in_view(world, world.world_rules, agent, &mut |_, _| {
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .ok()?
+    .map(ResolvedAgentOwnerView::materialize)
+}
+
+/// Resolve an owner without cloning dynamic data. The callback runs
+/// before each lookup, scan step, or string comparison so paid consumers
+/// can charge the actual source path before doing that work.
+pub fn resolved_agent_owner_view_in_view<'a, E>(
+    world: OrganizationWorldView<'a>,
+    rules: Option<&'a WorldRulesStateV1>,
+    agent: &str,
+    charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<Option<ResolvedAgentOwnerView<'a>>, E> {
+    resolve_agent_owner_view(
+        &mut RetainedAgentOwnerRead {
+            world,
+            rules,
+            charge,
+        },
+        agent,
+    )
+}
+
+#[doc(hidden)]
+pub trait AgentOwnerRead<'a> {
     type Error;
     fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn actor_present(&mut self, actor: &str) -> Result<bool, Self::Error>;
@@ -235,7 +215,7 @@ pub(crate) trait AgentOwnerRead<'a> {
 }
 
 struct RetainedAgentOwnerRead<'a, 'm, F> {
-    world: &'a WorldState,
+    world: OrganizationWorldView<'a>,
     rules: Option<&'a WorldRulesStateV1>,
     charge: &'m mut F,
 }
@@ -256,7 +236,7 @@ impl<'a, E, F: FnMut(u64, u64) -> Result<(), E>> AgentOwnerRead<'a>
 
     fn manufactured(&mut self, actor: &str, delivered: bool) -> Result<bool, E> {
         if !delivered {
-            return WorldState::is_manufactured_agent_with_rules(self.rules, actor, self.charge);
+            return is_manufactured_agent_with_rules(self.rules, actor, self.charge);
         }
         let Some(rules) = self.rules else {
             return Ok(false);
@@ -304,7 +284,8 @@ impl<'a, E, F: FnMut(u64, u64) -> Result<(), E>> AgentOwnerRead<'a>
 
 /// The actual authority rules are common to retained and earlier accepted
 /// state files. In either source the outer keys are authoritative.
-pub(crate) fn resolve_agent_owner_view<'a, R: AgentOwnerRead<'a>>(
+#[doc(hidden)]
+pub fn resolve_agent_owner_view<'a, R: AgentOwnerRead<'a>>(
     read: &mut R,
     agent: &str,
 ) -> Result<Option<ResolvedAgentOwnerView<'a>>, R::Error> {
@@ -405,7 +386,3 @@ pub(crate) fn resolve_agent_owner_view<'a, R: AgentOwnerRead<'a>>(
         generation: source.acquisition_sequence,
     }))
 }
-
-#[cfg(test)]
-#[path = "industrial_control_tests.rs"]
-mod tests;

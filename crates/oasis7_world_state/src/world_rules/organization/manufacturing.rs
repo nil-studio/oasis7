@@ -50,7 +50,7 @@ impl Transition<'_> {
             .order
             .as_ref()
             .ok_or(ControlPageError::Invalid("manufacturing inputs"))?;
-        let base = self.read.world;
+        let base = super::world(self.read);
         let now = change.receipt.1.committed_at;
         let mut scratch = Funding::new(meter, usize::MAX)?;
         scratch.add(
@@ -279,7 +279,7 @@ impl Transition<'_> {
             }
         }
         self.read
-            .copy_order_ledger(&ledger, &mut state, meter, &mut scratch)?;
+            .copy_order_ledger(&ledger, &mut state.material_ledgers, meter, &mut scratch)?;
         self.jobs(
             &mut state,
             &WorldRulesStateV1::default(),

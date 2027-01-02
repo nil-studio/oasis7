@@ -34,11 +34,11 @@ Gameplay 唯一拥有来源选择、用途、时效与可读政策。Runtime/sou
 
 | 对象 | 基线可核事实 | 目标与尚缺部分 |
 | --- | --- | --- |
-| 登记及托管来源 | [Enable](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_registration_commands.rs) 固定 charter/controller/world binding；[DepositOrganizationEstate](../../../crates/oasis7_world_state/src/world_rules/organization.rs) 扣原 contributor 材料并登记托管项 | 可复用原记录；仍需精确历史读点、来源完整性及有界最小披露适配 |
-| 接替任期 | [handoff commands](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs) 冻结候选 controller，CommitHandoff 重验资格并覆盖 case 的现任字段 | 原生效命令及当时状态必须保留；current `appointed` 和现任 scope 不能反推旧结果 |
-| 返还与前置 | [estate replay](../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs) 有两种 ReturnCustody 分支，且只把完整 held-in-trust 项记入原 contributor 的 Agent 材料账 | `AdvanceDisposition` 在 `ExistingContracts` 返回 `organization_contract_inventory_adapter_unavailable`，直接返还的正式阶段链未贯通；不能靠改 fixture 的阶段宣称生产者已就绪 |
+| 登记及托管来源 | [Enable](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_registration_commands.rs) 固定 charter/controller/world binding；[DepositOrganizationEstate](../../../crates/oasis7_world_state/src/world_rules/organization.rs) 扣原 contributor 材料并登记托管项 | 可复用原记录；仍需精确历史读点、来源完整性及有界最小披露适配 |
+| 接替任期 | [handoff commands](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_handoff_commands.rs) 冻结候选 controller，CommitHandoff 重验资格并覆盖 case 的现任字段 | 原生效命令及当时状态必须保留；current `appointed` 和现任 scope 不能反推旧结果 |
+| 返还与前置 | [estate replay](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_estate_replay.rs) 有两种 ReturnCustody 分支，且只把完整 held-in-trust 项记入原 contributor 的 Agent 材料账 | `AdvanceDisposition` 在 `ExistingContracts` 返回 `organization_contract_inventory_adapter_unavailable`，直接返还的正式阶段链未贯通；不能靠改 fixture 的阶段宣称生产者已就绪 |
 | 原请求及原子发布 | [WorldRuleReceiptV1 / PreparedWorldRule](../../../crates/oasis7_world_state/src/world_rules.rs) 保存 actor、原 command、提交 tick、result_id，安装组织状态和材料变更 | 本地 prepared/installed 与该环境的持久/正式提交等级仍分别证明；咨询不凭 receipt 字符串认定 finality |
-| 旧读取 | [for_reader](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs) 先完整 clone 再按 Agent ID/名单过滤；外层 requests 仅给原 actor | 不具备本 profile 的历史主体鉴权、有界查询或覆盖证明；contributor 通常不是返还 actor，旧过滤后看不到命令不能解释成未返还 |
+| 旧读取 | [for_reader](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_types.rs) 先完整 clone 再按 Agent ID/名单过滤；外层 requests 仅给原 actor | 不具备本 profile 的历史主体鉴权、有界查询或覆盖证明；contributor 通常不是返还 actor，旧过滤后看不到命令不能解释成未返还 |
 | 正式来源及客户端 | [VerifiedWorldView](../../../crates/oasis7_game_client_formal_verifier/src/verified_world_view.rs) 区分 service assertion 与独立核验的正式读证明；[projection](../../../crates/oasis7_world_service/src/projection.rs) 有既有受众格式化入口 | 复用证明等级与鉴权边界；新 profile 的受限源读取、版本化投影、缓存校正及三入口组合尚未交付 |
 
 直接/接替两路各自声明真实 source readiness。某路缺前置时保留该路未知或未启用，不以另一条成功代签，也不把这项义务删除。测试定义和合成 World 值可验证局部分支，不能作为真实原件登记进新 profile。
@@ -226,7 +226,7 @@ current case 会覆盖 handoff_candidate/scope/expiry，后次交接也会取消
 | 当前case/所查scope、当前读权、source覆盖、所用索引分区 | 4 | ≤64 KiB |
 | 精确历史/当前cut、提交/读取anchor与必要包含/范围证明 | 6 | ≤128 KiB；本样例的全部辅助证明须落在这6项内 |
 
-资格核验复用[eligible_delivery_receipts / candidate_still_qualified](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs)的真实依赖，不能只读两条receipt引用。样例的时间对象必须由原source authority在exact cut核完完整C前缀、两次交付点的Certified区间及registration coverage，输出带原commit/受众绑定的有限读证明；包含证明计入表中最后6项。该适配器尚是实现前置，不存在时应逐项读取原区间/证书并计入实际对象和字节；超限保持来源未就绪，不能自填C或把无界历史包进该对象。增量source构建可按上限分段核原前缀，完成水位前不发布该有限证明；其总构建成本另记，不能当成本次32 KiB请求内免费完成。
+资格核验复用[eligible_delivery_receipts / candidate_still_qualified](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_helpers.rs)的真实依赖，不能只读两条receipt引用。样例的时间对象必须由原source authority在exact cut核完完整C前缀、两次交付点的Certified区间及registration coverage，输出带原commit/受众绑定的有限读证明；包含证明计入表中最后6项。该适配器尚是实现前置，不存在时应逐项读取原区间/证书并计入实际对象和字节；超限保持来源未就绪，不能自填C或把无界历史包进该对象。增量source构建可按上限分段核原前缀，完成水位前不发布该有限证明；其总构建成本另记，不能当成本次32 KiB请求内免费完成。
 
 该样例总计36对象，`30×64 + 6×128 = 2688 KiB < 4096 KiB`，请求32 KiB、响应256 KiB和一次保存32 KiB合计暂存上界为3008 KiB；落在64对象、4 MiB解码及页/保存限制内。原 actor/登记 identity 相同时可共享，但不以此降低验收输入；实际 source closure 比样例多时计入剩余对象/字节额度，无法闭合则明确不支持该组合。这是静态可行性预算，**不是当前已存在36个对应读取API或已测得成本**；实现须拿实际原件逐项填数，尤其证明树、名单范围读和历史身份不能用 bundle 隐藏。
 

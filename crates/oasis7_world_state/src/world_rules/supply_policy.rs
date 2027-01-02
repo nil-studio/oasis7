@@ -1,14 +1,10 @@
 use super::*;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_action::{
-    EmergencyEvidenceV1 as Evidence, EmergencyServiceRegistrationV1 as Service,
-    EmergencySupplyCommandV1 as C,
+    EmergencyEvidenceV1 as Evidence, EmergencySupplyCommandV1 as C,
 };
 
-#[path = "supply_policy_types.rs"]
-mod types;
-use types::require_text;
-pub use types::*;
+use std::collections::BTreeSet;
 #[path = "supply_policy_settlement.rs"]
 mod settlement;
 

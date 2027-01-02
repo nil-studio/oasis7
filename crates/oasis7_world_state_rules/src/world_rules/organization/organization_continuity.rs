@@ -4,8 +4,10 @@
 //! Agent activity timestamps, and self-reported external facts are never used
 //! as evidence for continuity, qualification, or estate ownership.
 
-use super::super::{PreparedWorldRule, WorldRulesStateV1, invalid, verify_world_rule_authority};
-use crate::{MaterialLedgerId, WorldError, WorldState};
+use super::super::{
+    OrganizationWorldView, WorldRulesStateV1, invalid, verify_world_rule_authority,
+};
+use crate::{MaterialLedgerId, WorldError};
 use oasis7_agent_api::world_action::{
     GovernanceFinalityCertificate, OrganizationContinuityCommandV1 as Command,
     OrganizationEstateOperationV1 as EstateOperation, OrganizationRemedyKindV1 as RemedyKind,
@@ -22,19 +24,28 @@ mod commands;
 mod alliance_protection;
 
 #[path = "organization_availability.rs"]
-mod availability;
+#[doc(hidden)]
+pub mod availability;
 #[path = "organization_availability_manifest.rs"]
 mod availability_manifest;
-use availability::apply_availability_change;
 pub use availability::{
     OrganizationActorFiles, OrganizationAvailabilityChange, OrganizationAvailabilityDelta,
     OrganizationAvailabilityError, OrganizationAvailabilityIntervalChange,
     OrganizationAvailabilityRead, OwnedOrganizationAvailabilityDelta,
 };
-use availability_manifest::availability_manifest_root;
+#[doc(hidden)]
+pub use availability::{
+    RuleCommitInput, apply_availability_change, checked_sum, prepare_rule_commit,
+    prepare_unmetered_availability,
+};
+#[doc(hidden)]
+pub use availability_manifest::availability_manifest_root;
 
 #[path = "organization_registration.rs"]
-mod registration;
+#[doc(hidden)]
+pub mod registration;
+#[doc(hidden)]
+pub use registration::{Funding, check_approval};
 pub use registration::{
     OrganizationRegistrationChange, OrganizationRegistrationDelta, OrganizationRegistrationMember,
     OwnedOrganizationRegistrationDelta,
@@ -56,22 +67,25 @@ pub use activity_close::{
 
 #[path = "organization_atomic_settlement.rs"]
 mod atomic_settlement;
+#[doc(hidden)]
+pub use alliance_protection::{
+    organization_alliance_action_protected_in_rules, organization_alliance_event_protected_in_rules,
+};
+#[doc(hidden)]
+pub use atomic_settlement::PAUSE as ORGANIZATION_ATOMIC_SETTLEMENT_PAUSE;
 pub use atomic_settlement::{
     OrganizationAtomicSettlementDelta, OwnedOrganizationAtomicSettlementDelta,
 };
 
 #[path = "organization_deposit.rs"]
-mod deposit;
-#[path = "supply_recovery.rs"]
-mod recovery;
-pub(super) use deposit::apply_hot_estate_deposit;
+#[doc(hidden)]
+pub mod deposit;
+#[doc(hidden)]
+pub use commands::apply_continuity_command;
+#[doc(hidden)]
+pub use deposit::{DepositFields, apply_hot_estate_deposit};
 pub use deposit::{
     OrganizationDepositDebit, OrganizationDepositDelta, OwnedOrganizationDepositDelta,
-};
-pub(crate) use recovery::Replaced;
-pub use recovery::{
-    Delivery, IndustrialStart, IndustrialStop, OrderChange, OrderFiles, OwnedSupplyRecovery,
-    StarterGrant, SupplyInputs, SupplyRecovery, TickSupplyChanges, escrow_command,
 };
 
 #[path = "organization_cases.rs"]
@@ -89,8 +103,8 @@ mod types;
 pub use types::*;
 #[path = "organization_continuity_helpers.rs"]
 mod helpers;
-use helpers::*;
-pub use helpers::{activity_catalog_root, economic_contract_terms_hash};
+#[doc(hidden)]
+pub use helpers::*;
 
 fn accounted_through(
     continuity: &OrganizationContinuityStateV1,
@@ -184,12 +198,13 @@ fn activity_close_preimage_for<'a>(
 }
 
 impl OrganizationContinuityStateV1 {
-    pub fn activity_contract_candidates(
+    pub fn activity_contract_candidates<'a>(
         &self,
-        state: &WorldState,
+        state: impl Into<OrganizationWorldView<'a>>,
         reader: Option<&str>,
         world_binding: Option<&str>,
     ) -> Vec<OrganizationActivityContractCandidateV1> {
+        let state = state.into();
         let Some(reader) = reader else {
             return Vec::new();
         };
@@ -281,21 +296,21 @@ impl OrganizationContinuityStateV1 {
     /// Observe only a previously registered AtomicExchange. The economic
     /// reducer calls this while preparing the same settlement delta, so the
     /// activity receipt is committed atomically with the transfer.
-    pub fn record_atomic_exchange_settlement(
+    pub fn record_atomic_exchange_settlement<'a>(
         &mut self,
-        state: &WorldState,
+        state: impl Into<OrganizationWorldView<'a>>,
         contract: &crate::EconomicContractState,
         now: u64,
         world_binding: Option<&str>,
     ) -> Result<bool, WorldError> {
-        atomic_settlement::observe_hot(self, state, contract, now, world_binding)
+        atomic_settlement::observe_hot(self, state.into(), contract, now, world_binding)
     }
 
     // Preserve the full event-cursor and catalog commitment at this replay boundary.
     #[allow(clippy::too_many_arguments)]
-    pub fn close_activity_tick(
+    pub fn close_activity_tick<'a>(
         &mut self,
-        state: &WorldState,
+        state: impl Into<OrganizationWorldView<'a>>,
         organization_id: &str,
         now: u64,
         previous_close_hash: Option<&str>,
@@ -313,7 +328,7 @@ impl OrganizationContinuityStateV1 {
             through_event_hash,
             close_hash,
         };
-        activity_close::apply_hot_close(self, state, request)
+        activity_close::apply_hot_close(self, state.into(), request)
     }
 
     // The authoritative ledger adapter supplies one exact deposit fact tuple.
@@ -390,9 +405,9 @@ impl OrganizationContinuityStateV1 {
 
     /// Called by the authoritative alliance event reducer; initial legacy
     /// membership starts at explicit v1 enablement, never at an inferred tick.
-    pub fn record_membership_from_event(
+    pub fn record_membership_from_event<'a>(
         &mut self,
-        state: &WorldState,
+        state: impl Into<OrganizationWorldView<'a>>,
         organization_id: &str,
         member_id: &str,
         world_tick: u64,
@@ -422,7 +437,7 @@ impl OrganizationContinuityStateV1 {
             if events.last().is_some_and(|(_, left, _)| left.is_none()) {
                 return Err(invalid("organization_membership_already_open"));
             }
-            let binding = controller_binding_for(state, member_id)?;
+            let binding = controller_binding_for(state.into(), member_id)?;
             events.push((world_tick, None, event_ref.to_owned()));
             self.registrations
                 .get_mut(organization_id)
@@ -442,11 +457,12 @@ impl OrganizationContinuityStateV1 {
         Ok(())
     }
 
-    pub fn lifecycle_commands(
+    pub fn lifecycle_commands<'a>(
         &self,
-        state: &WorldState,
+        state: impl Into<OrganizationWorldView<'a>>,
         now: u64,
     ) -> Result<Vec<(String, String, Command)>, WorldError> {
+        let state = state.into();
         let mut work = Vec::new();
         for registration in self.registrations.values() {
             let accounted_through = accounted_through(self, registration);
@@ -657,35 +673,4 @@ fn interval_clock_contribution(
             let end = interval.through_world_tick.min(world_tick);
             end.saturating_sub(start).saturating_add(1)
         })
-}
-
-impl PreparedWorldRule {
-    // Forward the authenticated event context without merging independent authority fields.
-    #[allow(clippy::too_many_arguments)]
-    pub fn organization_continuity(
-        &mut self,
-        state: &WorldState,
-        actor: &str,
-        key: &str,
-        command: &WorldRuleCommandV1,
-        now: u64,
-        world_binding: &str,
-        is_system_event: bool,
-    ) -> Result<String, WorldError> {
-        let mut continuity = self.rules.organization_continuity.clone();
-        let result = commands::apply_continuity_command(
-            state,
-            &mut self.rules,
-            &mut continuity,
-            actor,
-            key,
-            command,
-            now,
-            world_binding,
-            is_system_event,
-            &mut self.ledgers,
-        )?;
-        self.rules.organization_continuity = continuity;
-        Ok(result)
-    }
 }

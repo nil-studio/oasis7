@@ -228,7 +228,7 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "emergency.supply_visibility",
         "0.1.0",
         "supply_orders",
-        "crates/oasis7_world_state/src/world_rules/supply_read.rs",
+        "crates/oasis7_world_state_rules/src/world_rules/supply_read.rs",
     ),
     (
         "industrial.order_confirmation",

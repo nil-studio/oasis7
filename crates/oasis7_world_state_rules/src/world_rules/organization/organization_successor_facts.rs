@@ -1,6 +1,6 @@
 //! Borrowed delivery, budget, candidate and remedy facts for handoff.
 use super::*;
-use crate::world::industrial_control::ResolvedAgentOwnerView;
+use crate::industrial_control::ResolvedAgentOwnerView;
 use crate::world_rules::availability_work::allocation_limit;
 use crate::world_rules::{AgentIndustrialOrderV1, AgentIndustrialPhaseV1};
 use activity_close::activity_watermark;

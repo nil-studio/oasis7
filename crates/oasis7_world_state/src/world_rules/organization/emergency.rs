@@ -139,7 +139,7 @@ impl Transition<'_> {
                 m.id.len(),
             ])?;
         }
-        let state = read.world;
+        let state = super::world(read);
         let visits = checked_sum(&[
             base.map_or(0, |s| s.evidence.len()),
             match self.operation {

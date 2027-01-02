@@ -9,10 +9,9 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use std::mem::size_of;
 
 #[path = "organization_registration_reducer.rs"]
-mod reducer;
-pub(super) use reducer::{
-    borrowed_owner, check_approval, counterparty_external, own_owner, select_registration,
-};
+#[doc(hidden)]
+pub mod reducer;
+pub(super) use reducer::{borrowed_owner, counterparty_external, own_owner, select_registration};
 
 #[derive(Debug)]
 pub struct OrganizationRegistrationMember {
@@ -73,7 +72,8 @@ impl OwnedOrganizationRegistrationDelta {
 }
 
 impl OrganizationRegistrationChange {
-    pub(super) fn install(self, state: &mut OrganizationContinuityStateV1, organization_id: &str) {
+    #[doc(hidden)]
+    pub fn install(self, state: &mut OrganizationContinuityStateV1, organization_id: &str) {
         match self {
             Self::Enable {
                 registration,
@@ -138,31 +138,28 @@ pub(super) fn registration_subject(command: &Command) -> Option<(&str, &str)> {
 
 /// Accumulate only destination ownership. Temporary parser/lookup reservations
 /// have separate lifetimes and cannot be transferred to the candidate.
-pub(super) struct Funding {
-    pub(super) fee: Option<MemoryReservation>,
+#[doc(hidden)]
+pub struct Funding {
+    pub fee: Option<MemoryReservation>,
     maximum: usize,
 }
 
 impl Funding {
-    pub(super) fn hot() -> Self {
+    pub fn hot() -> Self {
         Self {
             fee: None,
             maximum: usize::MAX,
         }
     }
 
-    pub(super) fn new(meter: &Meter<'_>, maximum: usize) -> Result<Self, ControlPageError> {
+    pub fn new(meter: &Meter<'_>, maximum: usize) -> Result<Self, ControlPageError> {
         Ok(Self {
             fee: meter.reserve(0)?,
             maximum,
         })
     }
 
-    pub(super) fn add(
-        &mut self,
-        meter: &mut Meter<'_>,
-        bytes: usize,
-    ) -> Result<(), ControlPageError> {
+    pub fn add(&mut self, meter: &mut Meter<'_>, bytes: usize) -> Result<(), ControlPageError> {
         meter.charge(1, bytes)?;
         let Some(fee) = &mut self.fee else {
             return Ok(());
@@ -179,7 +176,7 @@ impl Funding {
         fee.merge(&mut next).map_err(ControlPageError::Invalid)
     }
 
-    pub(super) fn list<T>(
+    pub fn list<T>(
         &mut self,
         meter: &mut Meter<'_>,
         count: usize,
@@ -303,13 +300,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
-#[cfg(test)]
-#[path = "organization_registration_tests.rs"]
-pub(super) mod tests;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_hot_registration(
-    state: &WorldState,
+    state: OrganizationWorldView<'_>,
     rules: &WorldRulesStateV1,
     continuity: &mut OrganizationContinuityStateV1,
     actor: &str,
@@ -344,3 +337,6 @@ pub(super) fn apply_hot_registration(
     change.install(continuity, organization_id);
     Ok(result_id.to_owned())
 }
+
+#[doc(hidden)]
+pub use reducer::check_approval;

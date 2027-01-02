@@ -76,6 +76,8 @@ base_scope = [
     "crates/oasis7_world_state_owned_graph/src",
     "crates/oasis7_world_state_records/Cargo.toml",
     "crates/oasis7_world_state_records/src",
+    "crates/oasis7_world_state_rules/Cargo.toml",
+    "crates/oasis7_world_state_rules/src",
     "crates/oasis7_world_incremental/Cargo.toml",
     "crates/oasis7_world_incremental/src",
     "crates/oasis7_world_incremental_core/Cargo.toml",

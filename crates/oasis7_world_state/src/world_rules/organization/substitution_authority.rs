@@ -38,8 +38,8 @@ impl Source<'_> {
         let (hash, _fee) =
             meter.hash_json(&("recipe-substitution-authority/v1", world, authority))?;
         crate::world_rules::authority::verify_world_rule_authority_paid(
-            read.world.governance_finality_signer_registry.as_ref(),
-            &read.world.node_identity_bindings,
+            read.world.governance_finality_signer_registry,
+            read.world.node_identity_bindings,
             &hash,
             *consensus_height,
             finality_certificate,

@@ -70,10 +70,11 @@ pub(super) fn validate_charter_role_shape(
     Ok(())
 }
 
-pub fn controller_binding_for(
-    state: &WorldState,
+pub fn controller_binding_for<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     agent_id: &str,
 ) -> Result<OrganizationControllerBindingV1, WorldError> {
+    let state = state.into();
     let owner = state
         .resolved_agent_owner(agent_id)
         .ok_or_else(|| invalid("organization_controller_binding_unavailable"))?;
@@ -92,11 +93,12 @@ pub fn controller_binding_for(
     })
 }
 
-pub fn controller_binding_matches(
-    state: &WorldState,
+pub fn controller_binding_matches<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     registration: &OrganizationRegistrationV1,
     agent_id: &str,
 ) -> bool {
+    let state = state.into();
     registration
         .controller_bindings
         .get(agent_id)
@@ -113,12 +115,13 @@ pub fn controller_binding_matches(
         })
 }
 
-pub fn member_controller_binding_matches(
-    state: &WorldState,
+pub fn member_controller_binding_matches<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     continuity: &OrganizationContinuityStateV1,
     registration: &OrganizationRegistrationV1,
     agent_id: &str,
 ) -> bool {
+    let state = state.into();
     if agent_id == registration.founder_id
         || !state
             .alliances
@@ -227,9 +230,9 @@ pub(super) fn availability_certificate_preimage<'a>(
 }
 
 pub(super) fn manifest_source_receipt_matches(
-    receipt: &super::super::super::WorldRuleReceiptV1,
+    receipt: &crate::world_rules::WorldRuleReceiptV1,
     organization_id: &str,
-    deposit: &super::super::OrganizationEstateDepositV1,
+    deposit: &crate::world_rules::OrganizationEstateDepositV1,
 ) -> bool {
     receipt.result_id == deposit.id
         && matches!(
@@ -246,11 +249,12 @@ pub(super) fn manifest_source_receipt_matches(
         )
 }
 
-pub fn manifest_for_organization(
-    state: &WorldState,
+pub fn manifest_for_organization<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     rules: &WorldRulesStateV1,
     organization_id: &str,
 ) -> Result<Vec<OrganizationManifestAssetV1>, WorldError> {
+    let state = state.into();
     let mut assets = Vec::new();
     for deposit in rules
         .organization_estate
@@ -288,12 +292,13 @@ pub fn manifest_for_organization(
     Ok(assets)
 }
 
-pub fn manifest_root_for_organization(
-    state: &WorldState,
+pub fn manifest_root_for_organization<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     registration: &OrganizationRegistrationV1,
 ) -> Result<String, WorldError> {
+    let state = state.into();
     let empty = WorldRulesStateV1::default();
-    let rules = state.world_rules.as_ref().unwrap_or(&empty);
+    let rules = state.world_rules.unwrap_or(&empty);
     let assets = manifest_for_organization(state, rules, &registration.organization_id)?;
     manifest_commitment_root(&assets)
 }
@@ -318,7 +323,7 @@ pub fn manifest_commitment_root(
     crate::util::hash_json(&immutable)
 }
 
-#[cfg(test)]
+#[doc(hidden)]
 pub fn new_case(
     case_id: &str,
     organization_id: &str,
@@ -429,11 +434,12 @@ pub fn latest_activity_after_notice(
         .cloned()
 }
 
-pub fn expected_recipients(
-    state: &WorldState,
+pub fn expected_recipients<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     continuity: &OrganizationContinuityStateV1,
     organization_id: &str,
 ) -> Result<BTreeSet<String>, WorldError> {
+    let state = state.into();
     let alliance = state
         .alliances
         .get(organization_id)

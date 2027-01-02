@@ -37,23 +37,33 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         self.blocked = current;
         self
     }
-    pub fn from_world(world: &'a WorldState) -> Self {
-        Self::from_rules(world, world.world_rules.as_ref())
+    pub fn from_world(world: impl Into<OrganizationWorldView<'a>>) -> Self {
+        let view = world.into();
+        Self::from_rules(view, view.world_rules)
     }
 
-    pub fn from_rules(world: &'a WorldState, rules: Option<&'a WorldRulesStateV1>) -> Self {
+    pub fn from_rules(
+        world: impl Into<OrganizationWorldView<'a>>,
+        rules: Option<&'a WorldRulesStateV1>,
+    ) -> Self {
+        let world = world.into();
         Self {
             world,
             rules,
             staged: &[],
             registrations: &[],
             activity: &[],
-            recovery: &[],
+            recovery: None,
             proposals: &[],
             blocked: &world.gameplay_policy.blocked_agents,
             material_edits: None,
             settlement_alliances: &[],
         }
+    }
+
+    #[doc(hidden)]
+    pub fn host_world<W: 'static>(self) -> Option<&'a W> {
+        self.world.host_world?.downcast_ref::<W>()
     }
 
     /// Borrow strictly sorted edits for settlement counterparty checks.
@@ -92,8 +102,11 @@ impl<'a> OrganizationAvailabilityRead<'a> {
     }
 
     /// Borrow accepted supply/starter recovery grants in application order.
-    pub fn with_staged_recovery(mut self, recovery: &'a [&'a SupplyRecovery]) -> Self {
-        self.recovery = recovery;
+    pub fn with_staged_recovery<L: crate::world_rules::StagedStarterRecoveryList>(
+        mut self,
+        recovery: &'a L,
+    ) -> Self {
+        self.recovery = Some(recovery);
         self
     }
 
@@ -134,7 +147,8 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         self
     }
 
-    pub(in super::super) fn raw_material_balance(
+    #[doc(hidden)]
+    pub fn raw_material_balance(
         self,
         ledger: &MaterialLedgerId,
         owner: &str,
@@ -389,10 +403,11 @@ impl<'a> OrganizationAvailabilityRead<'a> {
 }
 
 impl OrganizationAvailabilityRead<'_> {
-    pub(in super::super) fn copy_order_ledger(
+    #[doc(hidden)]
+    pub fn copy_order_ledger(
         self,
         ledger: &MaterialLedgerId,
-        state: &mut WorldState,
+        target_ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
         meter: &mut Meter<'_>,
         scratch: &mut registration::Funding,
     ) -> availability_work::Result<()> {
@@ -404,7 +419,7 @@ impl OrganizationAvailabilityRead<'_> {
                 oasis7_proto::memory_budget::requested_btree_bytes::<String, i64>(row.len())
                     .ok_or_else(allocation_limit)?;
             scratch.add(meter, checked_sum(&[n, bytes, nodes])?)?;
-            state.material_ledgers.insert(ledger.clone(), row.clone());
+            target_ledgers.insert(ledger.clone(), row.clone());
         }
         if let Some(edits) = self.material_edits {
             meter.lookup(edits.len(), bytes)?;
@@ -413,7 +428,7 @@ impl OrganizationAvailabilityRead<'_> {
                     oasis7_proto::memory_budget::requested_btree_bytes::<String, i64>(row.len())
                         .ok_or_else(allocation_limit)?;
                 scratch.add(meter, checked_sum(&[bytes, nodes])?)?;
-                let target = state.material_ledgers.entry(ledger.clone()).or_default();
+                let target = target_ledgers.entry(ledger.clone()).or_default();
                 for (k, v) in row {
                     meter.lookup(target.len(), k.len())?;
                     if let Some(amount) = v.value() {
