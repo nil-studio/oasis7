@@ -708,4 +708,48 @@ describe("anchored ordinary first-factory workspace (#8374)", () => {
   await waitFor(() => expect(quoteBtn).toBeEnabled());
   expect(screen.getByText(/Request result: Rejected/)).toBeVisible();
  });
+
+ it("orders multi-ring elastic frontier offers numerically past 128 slots and selects innermost viable ring ahead of Ring 10", async () => {
+  const f = fixture({ claimed: false, built: false });
+  const claimBtn = await screen.findByRole("button", { name: "Review claim authority" });
+  await waitFor(() => expect(claimBtn).toBeEnabled());
+  const baseOffer = structuredClone(f.observation.owner.view.ordinary_starter.offers.offer);
+  const ringOffer = (id, slotId, available) => ({
+   ...structuredClone(baseOffer),
+   offer: {
+    ...structuredClone(baseOffer.offer),
+    offer_id: id,
+    slots: {
+     [slotId]: {
+      ...structuredClone(baseOffer.offer.slots.slot),
+      slot_id: slotId,
+      site_id: slotId.replace("slot", "site"),
+      factory_id: slotId.replace("slot", "smelter"),
+     },
+    },
+   },
+   available_slots: available ? [slotId] : [],
+   blocker: available ? null : "ordinary_starter_supply_unavailable",
+  });
+  // Insert ring-10 before ring-5/ring-9 to ensure lexicographical key order cannot hijack inward-first selection.
+  f.observation.owner.view.ordinary_starter.offers = {
+   "ordinary-industrial-starter-v1": ringOffer("ordinary-industrial-starter-v1", "ordinary-starter-slot-1", false),
+   "ordinary-industrial-starter-v1-ring-10": ringOffer("ordinary-industrial-starter-v1-ring-10", "ordinary-starter-slot-289", true),
+   "ordinary-industrial-starter-v1-ring-5": ringOffer("ordinary-industrial-starter-v1-ring-5", "ordinary-starter-slot-129", true),
+   "ordinary-industrial-starter-v1-ring-9": ringOffer("ordinary-industrial-starter-v1-ring-9", "ordinary-starter-slot-288", true),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Read current resources and jobs" }));
+
+  const offerSelect = await screen.findByLabelText("Published offer");
+  await waitFor(() => expect(offerSelect.value).toBe("ordinary-industrial-starter-v1-ring-5"));
+  const optionValues = Array.from(offerSelect.querySelectorAll("option")).map((opt) => opt.value);
+  expect(optionValues).toEqual([
+   "ordinary-industrial-starter-v1",
+   "ordinary-industrial-starter-v1-ring-5",
+   "ordinary-industrial-starter-v1-ring-9",
+   "ordinary-industrial-starter-v1-ring-10",
+  ]);
+  const siteSelect = screen.getByLabelText("Available site");
+  expect(siteSelect.value).toBe("ordinary-starter-slot-129");
+ });
 });

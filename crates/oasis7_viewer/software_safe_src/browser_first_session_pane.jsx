@@ -4,6 +4,7 @@ import {
  firstSessionGrantDraft,
  firstSessionSupplySummary,
  firstSessionWorkspaceState,
+ sortStarterOfferEntries,
 } from "./browser_first_session_facts.js";
 import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 import { directActionSelection } from "./browser_game_permit.js";
@@ -30,7 +31,7 @@ export function BrowserFirstSessionPane(props) {
  const fence = () => state()?.fence, agentId = () => fence()?.agent_id;
  const setupOnly = () => state()?.phase === "formal_bound";
  const disabled = () => busy() || !state()?.ready || ["running", "direct_running", "preparing"].includes(state()?.phase);
- const offers = () => Object.values(facts()?.starter.offers ?? {});
+ const offers = () => sortStarterOfferEntries(facts()?.starter.offers).map(([, entry]) => entry);
  const offer = () => facts()?.starter.offers?.[offerId()];
  const sortedSlots = (entry) => [...(entry?.available_slots ?? [])].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
  const validSlots = (entry) => sortedSlots(entry).filter((id) => Boolean(entry?.offer?.slots?.[id]));
@@ -68,7 +69,7 @@ export function BrowserFirstSessionPane(props) {
   const value = firstSessionFacts(observed, agentId());
   batch(() => {
    setFacts(value);
-   const entries = Object.entries(value.starter.offers || {});
+   const entries = sortStarterOfferEntries(value.starter.offers);
    const viable = entries.find(([, entry]) => !entry?.blocker && validSlots(entry).length > 0);
    const currentOffer = offerId() ? value.starter.offers?.[offerId()] : null;
    const currentViable = Boolean(currentOffer && !currentOffer.blocker && validSlots(currentOffer).length > 0);

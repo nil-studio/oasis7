@@ -170,7 +170,6 @@ pub struct OrdinaryStarterStatusV1 {
     pub claim: Option<OrdinaryStarterClaimV1>,
 }
 
-// dark: #11985 switches canonical frontier genesis and expansion onto per-ring offers in PR 2/3.
 pub const ORDINARY_STARTER_INITIAL_RING: u32 = 1;
 
 pub fn ordinary_starter_ring_offer_id(ring: u32) -> Option<String> {

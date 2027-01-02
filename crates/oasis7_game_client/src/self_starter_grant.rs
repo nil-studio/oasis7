@@ -188,20 +188,104 @@ fn canonical_slot_sort_key(slot_id: &str) -> (u8, u64, &str) {
     (1, 0, slot_id)
 }
 
+fn canonical_offer_sort_key(offer_id: &str) -> (u8, u32, &str) {
+    if let Some(ring) = oasis7_agent_api::world_action::ordinary_starter_offer_ring_index(offer_id)
+    {
+        return (0, ring, offer_id);
+    }
+    (1, 0, offer_id)
+}
+
 fn slot_rings(
     offer: &oasis7_agent_api::world_action::OrdinaryStarterOfferV1,
 ) -> BTreeMap<String, u32> {
-    use oasis7_agent_api::world_action::ORDINARY_STARTER_RING_SLOTS;
+    use oasis7_agent_api::world_action::{
+        ORDINARY_STARTER_RING_SLOTS, ordinary_starter_offer_ring_index,
+        ordinary_starter_unbounded_parcel_ring,
+    };
+    let offer_ring = ordinary_starter_offer_ring_index(&offer.offer_id);
     let mut ordered = offer.slots.keys().map(String::as_str).collect::<Vec<_>>();
     ordered.sort_by_key(|slot_id| canonical_slot_sort_key(slot_id));
     ordered
         .into_iter()
         .enumerate()
         .map(|(rank, slot_id)| {
-            let ring = u32::try_from(rank / ORDINARY_STARTER_RING_SLOTS + 1).unwrap_or(1);
+            let ring = if offer_ring.is_some_and(|r| r >= 2) {
+                ordinary_starter_slot_index(slot_id)
+                    .and_then(ordinary_starter_unbounded_parcel_ring)
+                    .or(offer_ring)
+                    .unwrap_or(1)
+            } else {
+                u32::try_from(rank / ORDINARY_STARTER_RING_SLOTS + 1).unwrap_or(1)
+            };
             (slot_id.to_owned(), ring)
         })
         .collect()
+}
+
+fn summarize_frontier_ring_progress(status: &OrdinaryStarterStatusV1) -> (u32, u32, u64) {
+    use oasis7_agent_api::world_action::{
+        ORDINARY_STARTER_UNLOCK_THRESHOLD, ordinary_starter_offer_ring_index,
+        ordinary_starter_unbounded_parcel_ring,
+    };
+    let mut by_ring = BTreeMap::new();
+    for (offer_id, offered) in &status.offers {
+        if let Some(ring) = ordinary_starter_offer_ring_index(offer_id) {
+            by_ring.insert(ring, offered);
+        }
+    }
+    let active_offer = by_ring
+        .values()
+        .copied()
+        .find(|o| o.blocker.is_none() && !o.available_slots.is_empty())
+        .or_else(|| status.offers.values().find(|o| o.blocker.is_none()))
+        .or_else(|| status.offers.values().next());
+    let pioneer_lease_ticks = active_offer.map_or(0, |o| o.pioneer_lease_ticks);
+    let Some((&max_ring, _)) = by_ring.last_key_value() else {
+        return (
+            active_offer.map_or(0, |o| o.unlocked_ring),
+            active_offer.map_or(0, |o| o.total_rings),
+            pioneer_lease_ticks,
+        );
+    };
+    if max_ring <= 1 && by_ring.get(&1).is_some_and(|o| o.total_rings > 1) {
+        return (
+            active_offer.map_or(0, |o| o.unlocked_ring),
+            active_offer.map_or(0, |o| o.total_rings),
+            pioneer_lease_ticks,
+        );
+    }
+    let mut unlocked_ring = 1_u32;
+    if let Some(claim) = &status.claim {
+        let claimed_ring = ordinary_starter_offer_ring_index(&claim.offer_id)
+            .or_else(|| {
+                ordinary_starter_slot_index(&claim.slot_id)
+                    .and_then(ordinary_starter_unbounded_parcel_ring)
+            })
+            .unwrap_or(1);
+        unlocked_ring = unlocked_ring.max(claimed_ring.min(max_ring));
+    }
+    for (&ring, offered) in &by_ring {
+        if offered.available_slots.len() < offered.offer.slots.len() {
+            unlocked_ring = unlocked_ring.max(ring);
+        }
+    }
+    while unlocked_ring < max_ring {
+        let ready_in_unlocked: usize = (1..=unlocked_ring)
+            .map(|r| {
+                by_ring
+                    .get(&r)
+                    .filter(|o| o.blocker.is_none())
+                    .map_or(0, |o| o.available_slots.len())
+            })
+            .sum();
+        if ready_in_unlocked < ORDINARY_STARTER_UNLOCK_THRESHOLD {
+            unlocked_ring = unlocked_ring.saturating_add(1);
+        } else {
+            break;
+        }
+    }
+    (unlocked_ring, max_ring, pioneer_lease_ticks)
 }
 
 /// Extracts public micro-depot sites (`is_micro_depot == true`) from `site_environments`,
@@ -264,14 +348,8 @@ pub fn build_ordinary_starter_projection(
 ) -> Value {
     let available_slots = enrich_ordinary_starter_slots(status, site_environments);
     let public_micro_depots = extract_public_micro_depots(site_environments);
-    let active_offer = status
-        .offers
-        .values()
-        .find(|o| o.blocker.is_none())
-        .or_else(|| status.offers.values().next());
-    let unlocked_ring = active_offer.map_or(0, |o| o.unlocked_ring);
-    let total_rings = active_offer.map_or(0, |o| o.total_rings);
-    let pioneer_lease_ticks = active_offer.map_or(0, |o| o.pioneer_lease_ticks);
+    let (unlocked_ring, total_rings, pioneer_lease_ticks) =
+        summarize_frontier_ring_progress(status);
     let lease_until_tick = status.claim.as_ref().and_then(|c| c.lease_until_tick);
     let parcel_facilities = status
         .claim
@@ -305,17 +383,36 @@ pub fn enrich_ordinary_starter_slots(
         .and_then(extract_site_environments)
         .and_then(|v| v.get("items"))
         .and_then(Value::as_object);
+    let (agg_unlocked_ring, agg_total_rings, _) = summarize_frontier_ring_progress(status);
+    let multi_ring_frontier = status
+        .offers
+        .keys()
+        .filter_map(|id| oasis7_agent_api::world_action::ordinary_starter_offer_ring_index(id))
+        .any(|r| r >= 2);
+    let mut ordered_offers = status.offers.iter().collect::<Vec<_>>();
+    ordered_offers.sort_by_key(|(offer_id, _)| canonical_offer_sort_key(offer_id));
     let mut slots = Vec::new();
-    for (offer_id, offered) in &status.offers {
+    for (offer_id, offered) in ordered_offers {
         if offered.blocker.is_some() {
             continue;
         }
         let rings = slot_rings(&offered.offer);
-        for slot_id in &offered.available_slots {
+        let mut ordered_slots = offered
+            .available_slots
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        ordered_slots.sort_by_key(|slot_id| canonical_slot_sort_key(slot_id));
+        for slot_id in ordered_slots {
             let Some(slot) = offered.offer.slots.get(slot_id) else {
                 continue;
             };
             let ring = rings.get(slot_id).copied().unwrap_or(1);
+            let (unlocked_ring, total_rings) = if multi_ring_frontier {
+                (agg_unlocked_ring, agg_total_rings)
+            } else {
+                (offered.unlocked_ring, offered.total_rings)
+            };
             let site_env = env_items.and_then(|items| items.get(&slot.site_id));
             let biome_material = site_env.and_then(|e| e.get("material")).cloned();
             let chunk_coord = site_env.and_then(|e| e.get("chunk_coord")).cloned();
@@ -325,8 +422,8 @@ pub fn enrich_ordinary_starter_slots(
                 "offer_revision": offered.offer.revision,
                 "slot_id": slot.slot_id,
                 "ring": ring,
-                "unlocked_ring": offered.unlocked_ring,
-                "total_rings": offered.total_rings,
+                "unlocked_ring": unlocked_ring,
+                "total_rings": total_rings,
                 "pioneer_lease_ticks": offered.pioneer_lease_ticks,
                 "site_id": slot.site_id,
                 "factory_id": slot.factory_id,

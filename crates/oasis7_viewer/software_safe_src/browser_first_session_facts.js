@@ -144,6 +144,12 @@ function isRejectedCleanup(pending) {
 const isTerminalOriginalState = (value) => ["committed", "rejected", "expired"].includes(value);
 const isUnresolvedOriginalState = (value) => Boolean(value && !isTerminalOriginalState(value));
 
+export function sortStarterOfferEntries(offersMap) {
+ return Object.entries(offersMap || {}).sort(([a], [b]) =>
+  String(a).localeCompare(String(b), undefined, { numeric: true }),
+ );
+}
+
 export function firstSessionWorkspaceState({
  facts = null,
  state = null,
@@ -158,7 +164,7 @@ export function firstSessionWorkspaceState({
  const setupOnly = state?.phase === "formal_bound";
  const executorUnready = !state?.ready && !setupOnly;
  const agentId = state?.fence?.agent_id || "";
- const offers = Object.values(facts?.starter?.offers ?? {});
+ const offers = sortStarterOfferEntries(facts?.starter?.offers).map(([, entry]) => entry);
  const selectedOffer = facts?.starter?.offers?.[offerId] || null;
  const slotAvailable = Boolean(selectedOffer && Array.isArray(selectedOffer.available_slots)
   && selectedOffer.available_slots.includes(slotId));
