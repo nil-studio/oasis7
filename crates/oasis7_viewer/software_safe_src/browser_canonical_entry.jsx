@@ -104,7 +104,7 @@ export function BrowserCanonicalEntry(props) {
     </div>
     <p>{tr("登录后创建或恢复本世界玩家身份。", "Sign in to create or recover your player identity in this world.")}</p>
     <div class="toolbar">
-      <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
+      <button type="button" disabled={busy()} aria-busy={busy() ? "true" : undefined} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
       <Show when={!binding() && !busy()}>
         <button
           type="button"
@@ -124,6 +124,7 @@ export function BrowserCanonicalEntry(props) {
         </button>
       </Show>
     </div>
+    <Show when={busy()}><p role="status">{tr("正在核对登录与玩家身份…", "Verifying account and player identity…")}</p></Show>
     <Show when={!binding() && !busy() && !error()}><p role="status">{tr("请先在账号面板完成登录。", "Sign in via Account Entry first.")}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
     <Show keyed when={binding()}>{verified =>

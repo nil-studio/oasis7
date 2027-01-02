@@ -1,0 +1,676 @@
+//! Persisted, fail-closed organization continuity v1 state machine.
+//!
+//! Only explicitly enabled organizations participate. Legacy alliance text,
+//! Agent activity timestamps, and self-reported external facts are never used
+//! as evidence for continuity, qualification, or estate ownership.
+
+use super::super::{
+    OrganizationWorldView, WorldRulesStateV1, invalid, verify_world_rule_authority,
+};
+use crate::{MaterialLedgerId, WorldError};
+use oasis7_agent_api::world_action::{
+    GovernanceFinalityCertificate, OrganizationContinuityCommandV1 as Command,
+    OrganizationEstateOperationV1 as EstateOperation, OrganizationRemedyKindV1 as RemedyKind,
+    OrganizationRemedyOutcomeV1 as RemedyOutcome, OrganizationVoluntaryCaseKindV1 as VoluntaryKind,
+    WorldRuleCommandV1,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "organization_continuity_commands.rs"]
+mod commands;
+
+#[path = "organization_alliance_protection.rs"]
+mod alliance_protection;
+
+#[path = "organization_availability.rs"]
+#[doc(hidden)]
+pub mod availability;
+#[path = "organization_availability_manifest.rs"]
+mod availability_manifest;
+pub use availability::{
+    OrganizationActorFiles, OrganizationAvailabilityChange, OrganizationAvailabilityDelta,
+    OrganizationAvailabilityError, OrganizationAvailabilityIntervalChange,
+    OrganizationAvailabilityRead, OwnedOrganizationAvailabilityDelta,
+};
+#[doc(hidden)]
+pub use availability::{
+    RuleCommitInput, apply_availability_change, checked_sum, prepare_rule_commit,
+    prepare_unmetered_availability,
+};
+#[doc(hidden)]
+pub use availability_manifest::availability_manifest_root;
+
+#[path = "organization_registration.rs"]
+#[doc(hidden)]
+pub mod registration;
+#[doc(hidden)]
+pub use registration::{Funding, check_approval};
+pub use registration::{
+    OrganizationRegistrationChange, OrganizationRegistrationDelta, OrganizationRegistrationMember,
+    OwnedOrganizationRegistrationDelta,
+};
+
+#[path = "organization_membership.rs"]
+mod membership;
+pub use membership::{
+    OrganizationMembershipChange, OrganizationMembershipDelta, OwnedOrganizationMembershipDelta,
+};
+
+#[path = "organization_activity_close.rs"]
+mod activity_close;
+pub use activity_close::{
+    OrganizationActivityCaseCancellation, OrganizationActivityCloseDelta,
+    OrganizationActivityCloseTarget, OrganizationActivityCloseWatermark, OrganizationActivityStage,
+    OwnedOrganizationActivityCloseDelta,
+};
+
+#[path = "organization_atomic_settlement.rs"]
+mod atomic_settlement;
+#[doc(hidden)]
+pub use alliance_protection::{
+    organization_alliance_action_protected_in_rules, organization_alliance_event_protected_in_rules,
+};
+#[doc(hidden)]
+pub use atomic_settlement::PAUSE as ORGANIZATION_ATOMIC_SETTLEMENT_PAUSE;
+pub use atomic_settlement::{
+    OrganizationAtomicSettlementDelta, OwnedOrganizationAtomicSettlementDelta,
+};
+
+#[path = "organization_deposit.rs"]
+#[doc(hidden)]
+pub mod deposit;
+#[doc(hidden)]
+pub use commands::apply_continuity_command;
+#[doc(hidden)]
+pub use deposit::{DepositFields, apply_hot_estate_deposit};
+pub use deposit::{
+    OrganizationDepositDebit, OrganizationDepositDelta, OwnedOrganizationDepositDelta,
+};
+
+#[path = "organization_cases.rs"]
+mod cases;
+pub use cases::{
+    OrganizationCaseChange, OrganizationCaseDelta, OrganizationCustodyChange,
+    OrganizationCustodyCredit, OrganizationDispositionChange, OrganizationHandoffChange,
+    OrganizationNoticeChange, OrganizationPhaseChange, OrganizationReclaimChange,
+    OrganizationRemedyChange, OrganizationRemedyResolution, OrganizationSuccessorChange,
+    OwnedOrganizationCaseDelta,
+};
+
+#[path = "organization_continuity_types.rs"]
+mod types;
+pub use types::*;
+#[path = "organization_continuity_helpers.rs"]
+mod helpers;
+#[doc(hidden)]
+pub use helpers::*;
+
+fn accounted_through(
+    continuity: &OrganizationContinuityStateV1,
+    registration: &OrganizationRegistrationV1,
+) -> u64 {
+    accounted_through_interval(
+        continuity
+            .availability
+            .get(&registration.organization_id)
+            .and_then(|intervals| intervals.last())
+            .map(|interval| interval.through_world_tick),
+        registration,
+    )
+}
+
+fn accounted_through_interval(last: Option<u64>, registration: &OrganizationRegistrationV1) -> u64 {
+    registration
+        .last_accounted_world_tick
+        .max(registration.enabled_at_world_tick)
+        .max(last.unwrap_or_default())
+}
+
+fn activity_evidence_complete(registration: &OrganizationRegistrationV1, through: u64) -> bool {
+    !registration.activity_sources.is_empty()
+        && registration
+            .activity_observation_started_at_world_tick
+            .is_some()
+        && registration.activity_evidence_paused_reason.is_none()
+        && registration.activity_evidence_complete_through_world_tick >= through
+}
+
+pub fn activity_close_commitment(
+    registration: &OrganizationRegistrationV1,
+    through_world_tick: u64,
+    previous_close_hash: Option<&str>,
+    source_catalog_root: &str,
+    through_event_id: u64,
+    through_event_hash: &str,
+) -> Result<String, WorldError> {
+    crate::util::hash_json(&activity_close_preimage(
+        registration,
+        through_world_tick,
+        previous_close_hash,
+        source_catalog_root,
+        through_event_id,
+        through_event_hash,
+    ))
+}
+
+fn activity_close_preimage<'a>(
+    registration: &'a OrganizationRegistrationV1,
+    through_world_tick: u64,
+    previous_close_hash: Option<&'a str>,
+    source_catalog_root: &'a str,
+    through_event_id: u64,
+    through_event_hash: &'a str,
+) -> impl Serialize + 'a {
+    activity_close_preimage_for(
+        (
+            &registration.world_binding,
+            &registration.registration_receipt,
+            &registration.organization_id,
+        ),
+        through_world_tick,
+        previous_close_hash,
+        source_catalog_root,
+        through_event_id,
+        through_event_hash,
+    )
+}
+
+fn activity_close_preimage_for<'a>(
+    (world_binding, registration_receipt, organization_id): (&'a str, &'a str, &'a str),
+    through_world_tick: u64,
+    previous_close_hash: Option<&'a str>,
+    source_catalog_root: &'a str,
+    through_event_id: u64,
+    through_event_hash: &'a str,
+) -> impl Serialize + 'a {
+    (
+        "oasis7.organization-continuity.activity-close.v1",
+        world_binding,
+        registration_receipt,
+        organization_id,
+        through_world_tick,
+        previous_close_hash,
+        source_catalog_root,
+        through_event_id,
+        through_event_hash,
+    )
+}
+
+impl OrganizationContinuityStateV1 {
+    pub fn activity_contract_candidates<'a>(
+        &self,
+        state: impl Into<OrganizationWorldView<'a>>,
+        reader: Option<&str>,
+        world_binding: Option<&str>,
+    ) -> Vec<OrganizationActivityContractCandidateV1> {
+        let state = state.into();
+        let Some(reader) = reader else {
+            return Vec::new();
+        };
+        let Some(world_binding) = world_binding else {
+            return Vec::new();
+        };
+        let mut candidates = Vec::new();
+        for registration in self.registrations.values() {
+            if registration.founder_id != reader
+                || registration.policy_version != ORGANIZATION_CONTINUITY_POLICY_VERSION_V1
+                || registration.world_binding != world_binding
+                || !controller_binding_matches(state, registration, reader)
+                || self.cases.values().any(|case| {
+                    case.organization_id == registration.organization_id
+                        && !matches!(
+                            case.phase,
+                            OrganizationContinuityPhaseV1::Resolved
+                                | OrganizationContinuityPhaseV1::Cancelled
+                        )
+                })
+            {
+                continue;
+            }
+            let Some(alliance) = state.alliances.get(&registration.organization_id) else {
+                continue;
+            };
+            let Some(founder_binding) = registration.controller_bindings.get(reader) else {
+                continue;
+            };
+            let Ok(member_bindings) = alliance
+                .members
+                .iter()
+                .map(|member| controller_binding_for(state, member))
+                .collect::<Result<Vec<_>, _>>()
+            else {
+                continue;
+            };
+            for contract in state.economic_contracts.values() {
+                if contract.creator_agent_id != reader
+                    || contract.counterparty_agent_id == reader
+                    || contract.fulfillment_kind
+                        != crate::EconomicContractFulfillmentKind::AtomicExchange
+                    || contract.status != crate::EconomicContractStatus::Accepted
+                    || contract.expires_at < state.time
+                    || contract.settlement_amount <= 0
+                    || contract.reputation_stake < 0
+                    || registration
+                        .activity_sources
+                        .contains_key(&contract.contract_id)
+                    || self.registrations.values().any(|other| {
+                        other.organization_id != registration.organization_id
+                            && other.activity_sources.contains_key(&contract.contract_id)
+                    })
+                {
+                    continue;
+                }
+                let Ok(counterparty_binding) =
+                    controller_binding_for(state, &contract.counterparty_agent_id)
+                else {
+                    continue;
+                };
+                let overlaps_member = member_bindings.iter().any(|member| {
+                    member.player_id == counterparty_binding.player_id
+                        || member.root_agent_id == counterparty_binding.root_agent_id
+                }) || founder_binding.player_id
+                    == counterparty_binding.player_id
+                    || founder_binding.root_agent_id == counterparty_binding.root_agent_id;
+                if overlaps_member {
+                    continue;
+                }
+                let Ok(expected_terms_hash) = economic_contract_terms_hash(contract) else {
+                    continue;
+                };
+                candidates.push(OrganizationActivityContractCandidateV1 {
+                    organization_id: registration.organization_id.clone(),
+                    contract_id: contract.contract_id.clone(),
+                    expected_terms_hash,
+                    expires_at: contract.expires_at,
+                });
+            }
+        }
+        candidates.sort_by(|left, right| {
+            (&left.organization_id, &left.contract_id)
+                .cmp(&(&right.organization_id, &right.contract_id))
+        });
+        candidates
+    }
+
+    /// Observe only a previously registered AtomicExchange. The economic
+    /// reducer calls this while preparing the same settlement delta, so the
+    /// activity receipt is committed atomically with the transfer.
+    pub fn record_atomic_exchange_settlement<'a>(
+        &mut self,
+        state: impl Into<OrganizationWorldView<'a>>,
+        contract: &crate::EconomicContractState,
+        now: u64,
+        world_binding: Option<&str>,
+    ) -> Result<bool, WorldError> {
+        atomic_settlement::observe_hot(self, state.into(), contract, now, world_binding)
+    }
+
+    // Preserve the full event-cursor and catalog commitment at this replay boundary.
+    #[allow(clippy::too_many_arguments)]
+    pub fn close_activity_tick<'a>(
+        &mut self,
+        state: impl Into<OrganizationWorldView<'a>>,
+        organization_id: &str,
+        now: u64,
+        previous_close_hash: Option<&str>,
+        source_catalog_root: &str,
+        through_event_id: u64,
+        through_event_hash: &str,
+        close_hash: &str,
+    ) -> Result<String, WorldError> {
+        let request = activity_close::CloseRequest {
+            organization_id,
+            now,
+            previous_close_hash,
+            source_catalog_root,
+            through_event_id,
+            through_event_hash,
+            close_hash,
+        };
+        activity_close::apply_hot_close(self, state.into(), request)
+    }
+
+    // The authoritative ledger adapter supplies one exact deposit fact tuple.
+    #[allow(clippy::too_many_arguments)]
+    pub fn accept_material_deposit(
+        &mut self,
+        organization_id: &str,
+        asset_ref: &str,
+        source_receipt: &str,
+        contributor_id: &str,
+        material: &str,
+        amount: i64,
+        held_in_trust: bool,
+    ) -> Result<(), WorldError> {
+        let fields = deposit::DepositFields {
+            organization_id,
+            asset_key: asset_ref,
+            source_receipt,
+            actor: contributor_id,
+            material,
+            amount,
+            held_in_trust,
+        };
+        let mut work = |_, _| Ok(());
+        let mut meter = super::super::availability_work::Meter {
+            work: &mut work,
+            memory: None,
+        };
+        let change = deposit::select_asset_change(
+            None,
+            Some(self),
+            fields,
+            &mut meter,
+            &mut registration::Funding::hot(),
+        )
+        .map_err(deposit::hot_error)?;
+        change.install(self, fields);
+        Ok(())
+    }
+
+    /// Called only from a validated production/settlement receipt adapter.
+    /// Public commands cannot manufacture activity receipts.
+    pub fn record_activity_from_event(
+        &mut self,
+        organization_id: &str,
+        source_ref: &str,
+        world_tick: u64,
+        kind: OrganizationActivityKindV1,
+    ) -> Result<bool, WorldError> {
+        if !self.registrations.contains_key(organization_id)
+            || source_ref.is_empty()
+            || source_ref.len() > 256
+            || world_tick == 0
+        {
+            return Ok(false);
+        }
+        let records = self
+            .activity_receipts
+            .entry(organization_id.to_owned())
+            .or_default();
+        if records.contains_key(source_ref) {
+            return Ok(false);
+        }
+        records.insert(
+            source_ref.to_owned(),
+            OrganizationActivityReceiptV1 {
+                source_ref: source_ref.to_owned(),
+                world_tick,
+                kind,
+            },
+        );
+        Ok(true)
+    }
+
+    /// Called by the authoritative alliance event reducer; initial legacy
+    /// membership starts at explicit v1 enablement, never at an inferred tick.
+    pub fn record_membership_from_event<'a>(
+        &mut self,
+        state: impl Into<OrganizationWorldView<'a>>,
+        organization_id: &str,
+        member_id: &str,
+        world_tick: u64,
+        event_ref: &str,
+        joined: bool,
+    ) -> Result<(), WorldError> {
+        if !self.registrations.contains_key(organization_id)
+            || member_id.is_empty()
+            || event_ref.is_empty()
+            || world_tick == 0
+        {
+            return Ok(());
+        }
+        let events = self
+            .membership_history
+            .entry(organization_id.to_owned())
+            .or_default()
+            .entry(member_id.to_owned())
+            .or_default();
+        if events
+            .iter()
+            .any(|(_, _, reference)| reference == event_ref)
+        {
+            return Ok(());
+        }
+        if joined {
+            if events.last().is_some_and(|(_, left, _)| left.is_none()) {
+                return Err(invalid("organization_membership_already_open"));
+            }
+            let binding = controller_binding_for(state.into(), member_id)?;
+            events.push((world_tick, None, event_ref.to_owned()));
+            self.registrations
+                .get_mut(organization_id)
+                .expect("registration checked above")
+                .membership_controller_bindings
+                .insert(member_id.to_owned(), binding);
+        } else if let Some((_, left, _)) = events.last_mut()
+            && left.is_none()
+        {
+            *left = Some(world_tick);
+            if let Some(registration) = self.registrations.get_mut(organization_id) {
+                registration
+                    .membership_controller_bindings
+                    .remove(member_id);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn lifecycle_commands<'a>(
+        &self,
+        state: impl Into<OrganizationWorldView<'a>>,
+        now: u64,
+    ) -> Result<Vec<(String, String, Command)>, WorldError> {
+        let state = state.into();
+        let mut work = Vec::new();
+        for registration in self.registrations.values() {
+            let accounted_through = accounted_through(self, registration);
+            if accounted_through < now {
+                let request_id = format!(
+                    "organization-continuity:availability-unknown:{}:{}",
+                    short_id(&registration.organization_id),
+                    now
+                );
+                work.push((
+                    registration.founder_id.clone(),
+                    request_id,
+                    Command::FinalizeAvailabilityUnknown {
+                        organization_id: registration.organization_id.clone(),
+                        through_world_tick: now,
+                    },
+                ));
+                continue;
+            }
+            let currently_available = self
+                .availability
+                .get(&registration.organization_id)
+                .and_then(|intervals| intervals.last())
+                .is_some_and(|interval| {
+                    interval.through_world_tick == now
+                        && interval.evidence_status
+                            == OrganizationAvailabilityEvidenceStatusV1::Certified
+                        && interval.world_binding == registration.world_binding
+                        && interval.registration_receipt == registration.registration_receipt
+                        && interval.world_writes_available
+                        && interval.notice_available
+                        && interval.remedy_available
+                });
+            if !currently_available {
+                continue;
+            }
+            let clock = self.continuity_clock_at(&registration.organization_id, now);
+            let active_case = self.cases.values().find(|case| {
+                case.organization_id == registration.organization_id
+                    && !matches!(
+                        case.phase,
+                        OrganizationContinuityPhaseV1::Resolved
+                            | OrganizationContinuityPhaseV1::Cancelled
+                    )
+            });
+            if let Some(case) = active_case {
+                if case.origin == OrganizationCaseOriginV1::Dormancy
+                    && !activity_evidence_complete(registration, now)
+                {
+                    continue;
+                }
+                let command = match case.phase {
+                    OrganizationContinuityPhaseV1::AwaitingNotice => {
+                        let recipients = expected_recipients(state, self, &case.organization_id)?;
+                        Some(Command::PublishNotice {
+                            case_id: case.case_id.clone(),
+                            expected_revision: case.revision,
+                            recipient_ids: recipients,
+                            scope_refs: case.manifest_asset_refs.clone(),
+                            reason_code: match case.origin {
+                                OrganizationCaseOriginV1::Dormancy => {
+                                    "organization_dormancy_continuity".into()
+                                }
+                                OrganizationCaseOriginV1::VoluntaryDissolution => {
+                                    "organization_voluntary_dissolution".into()
+                                }
+                                OrganizationCaseOriginV1::VoluntaryReorganization => {
+                                    "organization_voluntary_reorganization".into()
+                                }
+                            },
+                            trigger_fact_ref: case
+                                .trigger_activity_receipt
+                                .clone()
+                                .unwrap_or_else(|| case.registration_receipt.clone()),
+                            evidence_refs: vec![
+                                case.manifest_root.clone(),
+                                case.registration_receipt.clone(),
+                            ],
+                            allowed_actions: default_notice_allowed_actions(),
+                            restricted_actions: default_notice_restricted_actions(),
+                        })
+                    }
+                    OrganizationContinuityPhaseV1::Notice
+                    | OrganizationContinuityPhaseV1::Protection
+                    | OrganizationContinuityPhaseV1::CandidateCollection => {
+                        let current_activity = latest_activity_after_notice(
+                            self,
+                            &case.organization_id,
+                            case.notified_at_clock.unwrap_or(case.opened_at_clock),
+                        );
+                        let phase_due = cases::lifecycle::phase_is_due(
+                            case.phase,
+                            clock,
+                            current_activity.is_some(),
+                            case.notified_at_clock,
+                            case.candidate_window_starts_at_clock,
+                            case.protection_ends_at_clock,
+                        );
+                        phase_due.then(|| Command::AdvancePhase {
+                            case_id: case.case_id.clone(),
+                            expected_revision: case.revision,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(command) = command {
+                    let request_id = format!(
+                        "organization-continuity:lifecycle:{}:{}:{}",
+                        short_id(&case.case_id),
+                        case.revision,
+                        command_kind(&command)
+                    );
+                    work.push((registration.founder_id.clone(), request_id, command));
+                }
+                continue;
+            }
+            if !activity_evidence_complete(registration, now) {
+                continue;
+            }
+            let Ok(current_root) = manifest_root_for_organization(state, registration) else {
+                continue;
+            };
+            if current_root != registration.manifest_root {
+                continue;
+            }
+            let last_activity_clock = self
+                .activity_receipts
+                .get(&registration.organization_id)
+                .and_then(|items| {
+                    items
+                        .values()
+                        .filter_map(|item| {
+                            activity_clock(self, &registration.organization_id, item.world_tick)
+                                .map(|at| (at, item.source_ref.as_str()))
+                        })
+                        .max_by_key(|(at, _)| *at)
+                        .map(|(at, ref_)| (at, ref_.to_owned()))
+                });
+            let Some(observation_start_clock) = registration
+                .activity_observation_started_at_world_tick
+                .map(|tick| self.continuity_clock_at(&registration.organization_id, tick))
+            else {
+                continue;
+            };
+            let idle_from = last_activity_clock
+                .as_ref()
+                .map_or(observation_start_clock, |(clock, _)| {
+                    (*clock).max(observation_start_clock)
+                });
+            if clock.saturating_sub(idle_from) >= ORGANIZATION_INACTIVITY_TICKS_V1 {
+                let trigger_activity_receipt = last_activity_clock.map(|(_, id)| id);
+                let request_id = format!(
+                    "organization-continuity:dormancy:{}:{}",
+                    short_id(&registration.organization_id),
+                    clock
+                );
+                work.push((
+                    registration.founder_id.clone(),
+                    request_id,
+                    Command::OpenDormancyCase {
+                        organization_id: registration.organization_id.clone(),
+                        expected_manifest_root: current_root,
+                        trigger_activity_receipt,
+                    },
+                ));
+            }
+        }
+        Ok(work)
+    }
+
+    pub fn continuity_clock_at(&self, organization_id: &str, world_tick: u64) -> u64 {
+        let Some(registration) = self.registrations.get(organization_id) else {
+            return 0;
+        };
+        self.availability
+            .get(organization_id)
+            .into_iter()
+            .flatten()
+            .filter_map(|interval| interval_clock_contribution(registration, interval, world_tick))
+            .sum()
+    }
+}
+
+fn certified_for_registration(
+    registration: &OrganizationRegistrationV1,
+    interval: &OrganizationAvailabilityIntervalV1,
+) -> bool {
+    interval.evidence_status == OrganizationAvailabilityEvidenceStatusV1::Certified
+        && interval.world_binding == registration.world_binding
+        && interval.registration_receipt == registration.registration_receipt
+        && interval.world_writes_available
+        && interval.notice_available
+        && interval.remedy_available
+}
+
+fn interval_clock_contribution(
+    registration: &OrganizationRegistrationV1,
+    interval: &OrganizationAvailabilityIntervalV1,
+    world_tick: u64,
+) -> Option<u64> {
+    (certified_for_registration(registration, interval)
+        && interval.from_world_tick <= world_tick
+        && interval.through_world_tick >= registration.enabled_at_world_tick)
+        .then(|| {
+            let start = interval
+                .from_world_tick
+                .max(registration.enabled_at_world_tick.saturating_add(1));
+            let end = interval.through_world_tick.min(world_tick);
+            end.saturating_sub(start).saturating_add(1)
+        })
+}

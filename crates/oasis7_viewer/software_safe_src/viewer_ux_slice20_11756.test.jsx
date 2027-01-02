@@ -199,7 +199,7 @@ describe("Round-7 Slice UX-20 (#11756): I25–I30 Chat, Backpressure, Advanced P
     const region = view.getByRole("region", { name: "Mounted Capabilities & Byproduct Backpressure" });
     expect(region).toHaveTextContent("Module rack · Uses left 3 · Active");
     expect(region).toHaveTextContent("Slag: 12/12 [Full]");
-    expect(view.getByTestId("capability-backpressure-alert")).toHaveAttribute("role", "status");
+    expect(view.getByTestId("capability-backpressure-alert")).toHaveAttribute("role", "alert");
   });
 
   it("I27: InteractionAdvancedPanels humanizes visible Folded/Expanded badges, exposes aria-expanded on visibility toggle, and announces strong-auth grant errors via role=alert", () => {

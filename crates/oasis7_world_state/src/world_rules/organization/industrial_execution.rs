@@ -209,7 +209,7 @@ impl Transition<'_> {
         meter: &mut Meter<'_>,
         scratch: &mut Funding,
     ) -> Result<()> {
-        let base = self.read.world;
+        let base = super::world(self.read);
         let actor = self.input.actor;
         self.identity(state, meter, scratch)?;
         let ledger = MaterialLedgerId::agent(actor);
@@ -357,7 +357,7 @@ impl Transition<'_> {
         meter: &mut Meter<'_>,
         scratch: &mut Funding,
     ) -> Result<()> {
-        let base = self.read.world;
+        let base = super::world(self.read);
         state.next_industry_settlement_order = base.next_industry_settlement_order;
         if let WorldRuleCommandV1::IndustrialWork { command } = self.input.command
             && let oasis7_agent_api::world_action::IndustrialWorkCommandV1::TerminateRoot {

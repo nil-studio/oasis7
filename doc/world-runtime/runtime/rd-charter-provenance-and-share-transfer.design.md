@@ -39,7 +39,7 @@ R&D 必须服从原 Agent/owner 当前授权、来源使用许可和工作消费
 | 对象/能力 | 当前状态（固定基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
 | 产品/许可依赖 | CR-003 与 GAME-018 已要求预工作同意和 provenance，许可已有稳定份额累计设计 | 可核验 charter/贡献/权利 head 与直接消费 | 此来源生产与转让组合仍为目标 | [原产品][r4]、[许可 authority][r3] |
-| 组织 charter | `OrganizationContinuityCharterV1` 有继受名册及 residual_share_bps | 不混同个人 R&D 协议 | 组织剩余资产分配不证明研究贡献 | [现类型](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs) |
+| 组织 charter | `OrganizationContinuityCharterV1` 有继受名册及 residual_share_bps | 不混同个人 R&D 协议 | 组织剩余资产分配不证明研究贡献 | [现类型](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_types.rs) |
 | 模块 provenance | host 注入 caller/origin；发布 artifact 保存 publisher 与 hash | 作为来源链的局部输入，补完整贡献和权利证明 | 既有字段不能独立证明训练来源或收益权 | [ABI][r6]、[artifact 状态](../../../crates/oasis7_simulator/src/world_model/module_market.rs) |
 | Agent 授权 | canonical owner/身份 generation、intent 和结果已有更窄合同 | 贡献引用当时授权，不追绑 current owner | 正式 R&D source adapter 与持久 provenance 尚需交付 | [Agent 认知生命周期](agent-cognition-lifecycle.design.md)、[间接控制执行](indirect-control-agency-execution-and-continuation.design.md) |
 | 费用 | 当前完整 module invoke 按 artifact owner 解析 Data/Electricity payer | RD/许可两 instance 内的完整费用保护及同根迁移 | 新 hold、typed reducer 和全部扣费入口尚需实现/验证 | [metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[费用公式](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) |

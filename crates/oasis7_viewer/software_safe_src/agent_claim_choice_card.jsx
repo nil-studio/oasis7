@@ -5,8 +5,9 @@ export function AgentClaimChoiceCard(props) {
   const publishedCandidates = () => props.publishedCandidates?.() || [];
   const choiceQuote = () => props.choiceQuote?.() || null;
   const quote = () => props.quote?.() || null;
-  const locale = () => props.locale?.() || "en";
-  const tr = (zh, en) => props.tr?.(locale(), zh, en) || (locale() === "zh" ? zh : en);
+  const locale = () => (typeof props.locale === "function" ? props.locale() : props.locale) || "en";
+  const isZh = () => String(locale()).trim().toLowerCase().startsWith("zh");
+  const tr = (zh, en) => props.tr?.(locale(), zh, en) || (isZh() ? zh : en);
   const fallbackReason = () => choiceQuote()?.fallback_reason || choiceQuote()?.fallbackReason;
   const choiceClass = () => choiceQuote()?.claim_choice_class
     || choiceQuote()?.claimChoiceClass

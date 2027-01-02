@@ -319,7 +319,7 @@ native Alliance/EconomicContract 继续为 `Compatibility keep`。现有 Open/Ac
 
 一般形成的九条需求承接关系统一维护在 [§2.1 需求承接与分配表](#contract-formation-allocation-map) 中；本节与后续 §13.2–13.12 保留共同条款、主体授权、必需接受、累计暴露、履约族交接、共同激活、费用容量、共同恢复与共同读面的具体设计和独立验收义务。
 
-**当前来源与目标差别。** 基线 [ResourceKind][r13] 只有 Electricity/Data；[普通转移校验][r1]检查正数、Agent、厘米共址及定向 Data grant。[物料准备器][r14]提供原 ledger/transfer receipt 的 prepare/install；它本身不补足代表授权。[组织启用](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_registration_commands.rs)与 [charter 校验](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs)只证明已有连续性来源的 founder、当前控制绑定和准确治理校验机制；其权利不覆盖普通业务签约。[治理绑定](../../../crates/oasis7_world_state/src/world_rules.rs)核对原 proposer、Passed 与完整命令 description，不是任意提案均有权限。新业务附件与一般形成 adapter 仍须实施。
+**当前来源与目标差别。** 基线 [ResourceKind][r13] 只有 Electricity/Data；[普通转移校验][r1]检查正数、Agent、厘米共址及定向 Data grant。[物料准备器][r14]提供原 ledger/transfer receipt 的 prepare/install；它本身不补足代表授权。[组织启用](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_registration_commands.rs)与 [charter 校验](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_helpers.rs)只证明已有连续性来源的 founder、当前控制绑定和准确治理校验机制；其权利不覆盖普通业务签约。[治理绑定](../../../crates/oasis7_world_state/src/world_rules.rs)核对原 proposer、Passed 与完整命令 description，不是任意提案均有权限。新业务附件与一般形成 adapter 仍须实施。
 
 [计量算术][r6]与 [payer 解析][r5]仍是实际执行费来源；当前缺 owner 跳过路径不可用作新协议的合法零费来源。源码只读说明可复用 seam，不证明目标事务、业务授权或消费者已接通。
 

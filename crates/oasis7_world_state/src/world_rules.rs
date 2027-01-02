@@ -1,74 +1,102 @@
 //! Authoritative v1 world-rule business state and sparse transaction preparation.
 use crate::{AgentCell, DomainEvent, MaterialLedgerId, WorldError, WorldState, WorldTime};
-use oasis7_agent_api::world_action::WorldRuleCommandV1;
+use oasis7_agent_api::world_action::{IndustrialWorkStateV1, WorldRuleCommandV1};
+pub use oasis7_world_state_control::availability_work;
+#[doc(hidden)]
+pub use oasis7_world_state_rules::world_rules::require_text;
+pub use oasis7_world_state_rules::world_rules::{
+    AGENT_MANUFACTURING_POWER, AGENT_MANUFACTURING_WORK_TICKS, AgentIndustrialOrderBlockerContext,
+    AgentIndustrialOrderV1, AgentIndustrialPhaseV1, AgentManufacturingQuoteDigestView,
+    AgentManufacturingQuoteV1, BuiltFactoryLookup, BuiltinFactorySpecAllocationProfile,
+    EmergencyAuthorizationV1, EmergencyBatchV1, EmergencyNeedLedgerV1, EmergencyRestrictedPowerV1,
+    EmergencyReviewV1, EmergencySupplyStateV1, HotIndustrialOrderMeter, IndustrialEligibilityMeter,
+    IndustrialOrderMeter, MATERIAL_TRANSIT_AUTHORITY, MAX_ACTIVE_REMEDIES_PER_ACTOR,
+    MAX_ACTIVE_REMEDIES_PER_CASE, MAX_ASSETS_PER_REGISTRATION, MAX_INTERVAL_TICKS,
+    MinimumServiceContractV1, ORGANIZATION_ACTIVITY_SOURCE_POLICY_V1, ORGANIZATION_APPEAL_TICKS_V1,
+    ORGANIZATION_CANDIDATE_TICKS_V1, ORGANIZATION_CONTINUITY_PERIOD_TICKS_V1,
+    ORGANIZATION_CONTINUITY_POLICY_VERSION_V1, ORGANIZATION_GRANT_TICKS_V1,
+    ORGANIZATION_INACTIVITY_TICKS_V1, ORGANIZATION_NOTICE_TICKS_V1,
+    ORGANIZATION_PROTECTION_TICKS_V1, OrganizationActivityCaseCancellation,
+    OrganizationActivityCloseDelta, OrganizationActivityCloseTarget,
+    OrganizationActivityCloseWatermark, OrganizationActivityContractCandidateV1,
+    OrganizationActivityContractSourceV1, OrganizationActivityKindV1,
+    OrganizationActivityReceiptV1, OrganizationActivityStage, OrganizationActorFiles,
+    OrganizationAtomicSettlementDelta, OrganizationAvailabilityChange,
+    OrganizationAvailabilityDelta, OrganizationAvailabilityError,
+    OrganizationAvailabilityEvidenceStatusV1, OrganizationAvailabilityIntervalChange,
+    OrganizationAvailabilityIntervalV1, OrganizationAvailabilityRead, OrganizationCaseChange,
+    OrganizationCaseDelta, OrganizationCaseOriginV1, OrganizationCaseV1,
+    OrganizationContinuityCaseV1, OrganizationContinuityCharterV1, OrganizationContinuityPhaseV1,
+    OrganizationContinuityStateV1, OrganizationControllerBindingV1, OrganizationCustodyChange,
+    OrganizationCustodyCredit, OrganizationDepositDebit, OrganizationDepositDelta,
+    OrganizationDispositionChange, OrganizationDispositionPhaseV1, OrganizationDispositionStageV1,
+    OrganizationEstateDepositV1, OrganizationGrantV1, OrganizationHandoffChange,
+    OrganizationManifestAssetV1, OrganizationMembershipChange, OrganizationMembershipDelta,
+    OrganizationMembershipHistoryV1, OrganizationNoticeChange, OrganizationPhaseChange,
+    OrganizationProtectionPhaseV1, OrganizationReclaimChange, OrganizationRecoveryRequestV1,
+    OrganizationRegistrationChange, OrganizationRegistrationDelta, OrganizationRegistrationMember,
+    OrganizationRegistrationV1, OrganizationRemedyChange, OrganizationRemedyRequestV1,
+    OrganizationRemedyResolution, OrganizationSuccessorCandidateV1, OrganizationSuccessorChange,
+    OrganizationWorldView, OwnedOrganizationActivityCloseDelta,
+    OwnedOrganizationAtomicSettlementDelta, OwnedOrganizationAvailabilityDelta,
+    OwnedOrganizationCaseDelta, OwnedOrganizationDepositDelta, OwnedOrganizationMembershipDelta,
+    OwnedOrganizationRegistrationDelta, StagedStarterRecoveryItem, StagedStarterRecoveryList,
+    SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, SupplyShipmentV1, WorldRuleReceiptV1,
+    WorldRulesStateV1, activity_catalog_root, activity_close_commitment, authority,
+    builtin_factory_spec_allocation_profile, check_terminal_supply, economic_contract_terms_hash,
+    emergency_proportional_allocation, evidence_end, factory_module_spec_matches_with_work, fresh,
+    industrial_work, invalid, legacy_organization_risk_frozen, lineage, meter_tree_iteration,
+    need_key, ordinary_industrial_work_is_empty, ordinary_starter_state_is_empty,
+    ordinary_substitution_is_empty, organization_risk_frozen_in_rules, request_key,
+    require_governance_binding, retired_organization_command, terminal_supply, terminal_world_rule,
+    validate_id, verify_world_rule_authority,
+};
+use serde::Serialize;
 use serde::ser::SerializeStruct;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-mod authority;
-use oasis7_world_state_control::availability_work;
 pub mod ordinary_starter;
-pub use authority::verify_world_rule_authority;
 pub use ordinary_starter::*;
 
 pub mod industrial;
 pub mod industrial_claim_read;
 mod industrial_completion;
-pub mod industrial_work {
-    pub use oasis7_world_state_control::industrial_work::{
-        accept_root, apply_disposition, apply_parent_binding, consume_bound_slot, consume_lots,
-        for_reader, import_lot, industrial_ref, record_receipt, validate_lot,
-    };
-}
 pub mod industrial_work_admission;
 pub mod industrial_work_start;
 mod industrial_work_terminate;
 pub use industrial_completion::validate_industrial_completion;
 pub mod recipe_substitution;
 pub mod substitution_read;
-use oasis7_agent_api::world_action::{IndustrialWorkStateV1, OrdinaryStarterStateV1};
 pub use recipe_substitution::*;
 mod organization;
-#[cfg(test)]
-pub use organization::economic_contract_terms_hash;
-pub use organization::{activity_catalog_root, activity_close_commitment};
 mod supply;
 pub use industrial::*;
 pub use organization::*;
 pub use supply::*;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct WorldRulesStateV1 {
-    pub requests: BTreeMap<String, WorldRuleReceiptV1>,
-    pub governance_effects: BTreeMap<String, String>,
-    pub organization_cases: BTreeMap<String, OrganizationCaseV1>,
-    pub organization_estate: BTreeMap<String, OrganizationEstateDepositV1>,
-    pub supply_authorizations: BTreeMap<String, SupplyAuthorizationV1>,
-    pub supply_batches: BTreeMap<String, SupplyBatchV1>,
-    pub supply_lineages: BTreeMap<String, SupplyLineageV1>,
-    pub supply_shipments: BTreeMap<u64, SupplyShipmentV1>,
-    #[serde(default)]
-    pub organization_continuity: OrganizationContinuityStateV1,
-    #[serde(default)]
-    pub emergency_supply: EmergencySupplyStateV1,
-    pub agent_orders: BTreeMap<String, AgentIndustrialOrderV1>,
-    #[serde(default, skip_serializing_if = "industrial_work_is_empty")]
-    pub industrial_work: IndustrialWorkStateV1,
-    #[serde(default, skip_serializing_if = "substitution_is_empty")]
-    pub substitution: SubstitutionStateV1,
-    #[serde(default, skip_serializing_if = "ordinary_starter_is_empty")]
-    pub ordinary_starter: OrdinaryStarterStateV1,
-}
-
-fn ordinary_starter_is_empty(value: &OrdinaryStarterStateV1) -> bool {
-    value == &OrdinaryStarterStateV1::default()
-}
-
-fn industrial_work_is_empty(value: &IndustrialWorkStateV1) -> bool {
-    value == &IndustrialWorkStateV1::default()
-}
-fn substitution_is_empty(value: &SubstitutionStateV1) -> bool {
-    value == &SubstitutionStateV1::default()
+impl<'a> From<&'a WorldState> for OrganizationWorldView<'a> {
+    fn from(world: &'a WorldState) -> Self {
+        Self {
+            time: world.time,
+            agents: &world.agents,
+            alliances: &world.alliances,
+            economic_contracts: &world.economic_contracts,
+            governance_proposals: &world.governance_proposals,
+            material_ledgers: &world.material_ledgers,
+            gameplay_policy: &world.gameplay_policy,
+            agent_claim_acquisition_sequences: &world.agent_claim_acquisition_sequences,
+            agent_claims: &world.agent_claims,
+            starter_oc_claims: &world.starter_oc_claims,
+            governance_finality_signer_registry: world.governance_finality_signer_registry.as_ref(),
+            node_identity_bindings: &world.node_identity_bindings,
+            agent_location_authorities: &world.agent_location_authorities,
+            location_anchors: &world.location_anchors,
+            factories: &world.factories,
+            retired_factory_ids: &world.retired_factory_ids,
+            world_rules: world.world_rules.as_ref(),
+            host_world: Some(world),
+        }
+    }
 }
 
 pub struct WorldRulesContinuityProjection<'a, T: ?Sized = OrganizationContinuityStateV1> {
@@ -99,11 +127,11 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         recovery: Option<&TickSupplyChanges<'_>>,
     ) -> Result<S::Ok, S::Error> {
         let work = &self.base.industrial_work;
-        let has_starter = !ordinary_starter_is_empty(&self.base.ordinary_starter)
+        let has_starter = !ordinary_starter_state_is_empty(&self.base.ordinary_starter)
             || recovery.is_some_and(|r| !r.claims.is_empty());
-        let has_substitution = !substitution_is_empty(&self.base.substitution)
+        let has_substitution = !ordinary_substitution_is_empty(&self.base.substitution)
             || recovery.is_some_and(|r| !r.substitutes.is_empty());
-        let has_work = !industrial_work_is_empty(work)
+        let has_work = !ordinary_industrial_work_is_empty(work)
             || recovery.is_some_and(|r| {
                 !r.lots.is_empty() || !r.authorities.is_empty() || !r.roots.is_empty()
             });
@@ -168,14 +196,7 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         output.end()
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorldRuleReceiptV1 {
-    pub request_id: String,
-    pub actor_id: String,
-    pub command: WorldRuleCommandV1,
-    pub committed_at: WorldTime,
-    pub result_id: String,
-}
+
 #[derive(Debug)]
 pub struct PreparedWorldRule {
     pub event: DomainEvent,
@@ -447,40 +468,6 @@ impl PreparedWorldRule {
         Ok(())
     }
 }
-pub fn retired_organization_command(command: &WorldRuleCommandV1) -> bool {
-    matches!(
-        command,
-        WorldRuleCommandV1::OpenOrganizationProtection { .. }
-            | WorldRuleCommandV1::BeginOrganizationDissolution { .. }
-            | WorldRuleCommandV1::AdvanceOrganization { .. }
-            | WorldRuleCommandV1::GrantOrganizationScope { .. }
-            | WorldRuleCommandV1::RevokeOrganizationScope { .. }
-            | WorldRuleCommandV1::RequestOrganizationRecovery { .. }
-            | WorldRuleCommandV1::ResolveOrganizationRecovery { .. }
-            | WorldRuleCommandV1::DisposeOrganizationEstate { .. }
-    )
-}
-/// These originals can only replay a stored effect or terminate at admission.
-pub fn terminal_world_rule(command: &WorldRuleCommandV1) -> bool {
-    retired_organization_command(command)
-        || command.is_runtime_observation()
-        || supply::terminal_supply(command)
-}
-pub fn invalid(reason: impl Into<String>) -> WorldError {
-    WorldError::ResourceBalanceInvalid {
-        reason: reason.into(),
-    }
-}
-fn validate_id(id: &str) -> Result<(), WorldError> {
-    if id.is_empty() || id.len() > 128 || id.trim() != id {
-        Err(invalid("invalid_identity"))
-    } else {
-        Ok(())
-    }
-}
-pub fn request_key(actor: &str, request: &str) -> String {
-    oasis7_agent_api::world_action::world_rule_request_key_v1(actor, request)
-}
 
 impl WorldState {
     /// Read-only order availability; no identity or claim is created by a quote.
@@ -541,9 +528,6 @@ impl PreparedWorldRule {
             },
         )
     }
-}
-
-impl PreparedWorldRule {
     fn credit(
         &mut self,
         state: &WorldState,
@@ -567,37 +551,6 @@ impl PreparedWorldRule {
             .ok_or_else(|| invalid("material_overflow"))?;
         Ok(())
     }
-}
-fn require_governance(
-    state: &WorldState,
-    actor: &str,
-    proposal_key: &str,
-    command: &WorldRuleCommandV1,
-) -> Result<(), WorldError> {
-    let p = state
-        .governance_proposals
-        .get(proposal_key)
-        .ok_or_else(|| invalid("governance_proposal_missing"))?;
-    require_governance_binding(p, actor, command)
-}
-
-fn require_governance_binding(
-    proposal: &crate::GovernanceProposalState,
-    actor: &str,
-    command: &WorldRuleCommandV1,
-) -> Result<(), WorldError> {
-    let binding = oasis7_agent_api::world_action::world_rule_proposal_description(command)
-        .map_err(|_| invalid("invalid_governance_binding"))?;
-    if proposal.proposer_agent_id != actor
-        || proposal.status != crate::GovernanceProposalStatus::Passed
-        || proposal.description != binding
-    {
-        return Err(invalid("bound_governance_approval_required"));
-    }
-    Ok(())
-}
-
-impl PreparedWorldRule {
     pub fn serialize_alliances<S: serde::ser::SerializeStruct>(
         &self,
         state: &WorldState,
@@ -614,30 +567,22 @@ impl PreparedWorldRule {
     }
 }
 
-pub(crate) fn legacy_organization_risk_frozen(case: &OrganizationCaseV1) -> bool {
-    case.phase != OrganizationProtectionPhaseV1::Resolved
-        && (case.disposition != OrganizationDispositionPhaseV1::None
-            || matches!(
-                case.phase,
-                OrganizationProtectionPhaseV1::Protected | OrganizationProtectionPhaseV1::Limited
-            ))
+fn require_governance(
+    state: &WorldState,
+    actor: &str,
+    proposal_key: &str,
+    command: &WorldRuleCommandV1,
+) -> Result<(), WorldError> {
+    let p = state
+        .governance_proposals
+        .get(proposal_key)
+        .ok_or_else(|| invalid("governance_proposal_missing"))?;
+    require_governance_binding(p, actor, command)
 }
 
 impl WorldState {
     pub fn organization_risk_frozen(&self, id: &str) -> bool {
-        self.world_rules.as_ref().is_some_and(|r| {
-            r.organization_continuity.cases.values().any(|c| {
-                c.organization_id == id
-                    && !matches!(
-                        c.phase,
-                        OrganizationContinuityPhaseV1::Resolved
-                            | OrganizationContinuityPhaseV1::Cancelled
-                    )
-            }) || r
-                .organization_cases
-                .values()
-                .any(|c| c.organization_id == id && legacy_organization_risk_frozen(c))
-        })
+        organization_risk_frozen_in_rules(self.world_rules.as_ref(), id)
     }
     /// Read-only, source-tick-bound explanation; never an executable snapshot.
     pub fn world_rule_status(&self, reader: Option<&str>) -> Option<serde_json::Value> {
@@ -669,97 +614,6 @@ impl WorldState {
         Some(
             serde_json::json!({"source_tick":self.time,"recipe_substitution":self.recipe_substitution_status(reader,world_binding),"agent_orders":orders,"manufacturing_quotes":quotes,"agent_order_count":rules.agent_orders.len(),"agent_orders_truncated":rules.agent_orders.len()>128,"organization_activity_contract_candidates":activity_contract_candidates,"supply_next_step":"inspect_verified_source_and_adapter_availability","organization_next_step":"inspect_explicit_continuity_registration_and_case"}),
         )
-    }
-}
-
-impl WorldRulesStateV1 {
-    pub fn has_exact_request(
-        &self,
-        actor: &str,
-        request: &str,
-        command: &WorldRuleCommandV1,
-    ) -> bool {
-        self.requests
-            .get(&request_key(actor, request))
-            .is_some_and(|receipt| {
-                receipt.actor_id == actor
-                    && receipt.request_id == request
-                    && receipt.command == *command
-            })
-    }
-
-    /// Public outcomes retain identity and phase; private demand/request bodies
-    /// require the participating actor or the resource provider.
-    pub fn for_reader(&self, reader: Option<&str>) -> Self {
-        let mut value = self.clone();
-        value
-            .agent_orders
-            .retain(|_, o| reader == Some(o.owner_id.as_str()));
-        value.requests.retain(|_, r| {
-            Some(r.actor_id.as_str()) == reader
-                && !matches!(
-                    r.command,
-                    WorldRuleCommandV1::IndustrialWork { .. }
-                        | WorldRuleCommandV1::RecipeSubstitution { .. }
-                        | WorldRuleCommandV1::OrdinaryStarter { .. }
-                )
-        });
-        // Without the canonical owner source, private industrial records stay closed.
-        value.industrial_work = IndustrialWorkStateV1::default();
-        value.substitution = SubstitutionStateV1::default();
-        // Participant ownership lives in Runtime; an Agent string is insufficient here.
-        value.ordinary_starter.claims.clear();
-        value.emergency_supply = self.emergency_supply.for_reader(reader);
-        value.organization_continuity = self.organization_continuity.for_reader(reader);
-        let mut visible_lineages = std::collections::BTreeSet::new();
-        for auth in self.supply_authorizations.values() {
-            for beneficiary in &auth.beneficiaries {
-                if reader == Some(auth.provider_id.as_str()) || reader == Some(beneficiary.as_str())
-                {
-                    visible_lineages.insert(supply::lineage(auth, beneficiary));
-                }
-            }
-        }
-        for auth in value.supply_authorizations.values_mut() {
-            let provider = reader == Some(auth.provider_id.as_str());
-            auth.requests
-                .retain(|id, _| provider || reader == Some(id.as_str()));
-        }
-        for batch in value.supply_batches.values_mut() {
-            let provider = self
-                .supply_authorizations
-                .get(&batch.authorization_id)
-                .is_some_and(|auth| reader == Some(auth.provider_id.as_str()));
-            batch
-                .demands
-                .retain(|id, _| provider || reader == Some(id.as_str()));
-            batch
-                .allocation
-                .retain(|id, _| provider || reader == Some(id.as_str()));
-            batch
-                .frozen_lineages
-                .retain(|id, _| visible_lineages.contains(id));
-        }
-        value
-            .supply_lineages
-            .retain(|id, _| visible_lineages.contains(id));
-        value.supply_shipments.retain(|_, s| {
-            reader == Some(s.beneficiary_id.as_str())
-                || self
-                    .supply_authorizations
-                    .get(&s.authorization_id)
-                    .is_some_and(|auth| reader == Some(auth.provider_id.as_str()))
-        });
-        for case in value.organization_cases.values_mut() {
-            let custodian = reader == Some(case.founder_id.as_str())
-                || case
-                    .grants
-                    .values()
-                    .any(|g| reader == Some(g.delegate_id.as_str()));
-            case.requests
-                .retain(|_, r| custodian || reader == Some(r.requester_id.as_str()));
-        }
-        value
     }
 }
 
@@ -808,7 +662,10 @@ impl Serialize for WorkProjection<'_> {
     }
 }
 
-struct SubstitutionProjection<'a>(&'a SubstitutionStateV1, Option<&'a TickSupplyChanges<'a>>);
+struct SubstitutionProjection<'a>(
+    &'a oasis7_agent_api::world_action::SubstitutionStateV1,
+    Option<&'a TickSupplyChanges<'a>>,
+);
 impl Serialize for SubstitutionProjection<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use crate::state::RuleOverlay;

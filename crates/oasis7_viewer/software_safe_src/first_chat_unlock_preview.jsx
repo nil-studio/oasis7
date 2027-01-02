@@ -34,6 +34,8 @@ const ZH_VALUE_MAP = {
   },
 };
 
+const isZhLocale = (locale) => String(locale || "").trim().toLowerCase().startsWith("zh");
+
 function canonicalPreviewValue(field, value) {
   const hasText = typeof value === "string" && value.trim().length > 0;
   if (field === "chat_purpose" && value === LEGACY_CHAT_PURPOSE) return CHAT_PURPOSE;
@@ -58,17 +60,17 @@ function canonicalPreviewValue(field, value) {
 
 function previewValue(field, value, locale) {
   const canonicalValue = canonicalPreviewValue(field, value);
-  return locale === "zh" ? ZH_VALUE_MAP[field]?.[canonicalValue] || canonicalValue : canonicalValue;
+  return isZhLocale(locale) ? ZH_VALUE_MAP[field]?.[canonicalValue] || canonicalValue : canonicalValue;
 }
 
 function recommendedActionValue(value, locale) {
-  if (value === "claim_starter_oc") return locale === "zh" ? "领取初始 OC" : "Claim Starter OC";
+  if (value === "claim_starter_oc") return isZhLocale(locale) ? "领取初始 OC" : "Claim Starter OC";
   return value;
 }
 
 export function FirstChatUnlockPreview(props) {
-  const locale = () => props.locale || "en";
-  const tr = (zh, en) => props.tr?.(locale(), zh, en) || (locale() === "zh" ? zh : en);
+  const locale = () => (typeof props.locale === "function" ? props.locale() : props.locale) || "en";
+  const tr = (zh, en) => props.tr?.(locale(), zh, en) || (isZhLocale(locale()) ? zh : en);
   const fields = () => [
     ["chat_purpose", tr("目的", "Purpose")],
     ["immediate_playable_help", tr("即时帮助", "Immediate help")],

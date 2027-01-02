@@ -364,7 +364,7 @@ export function WorldSummaryPanel(props = {}) {
               />
               <WaitResolutionQuoteCard quote={gameplay().waitResolutionQuote} locale={locale()} tr={tr} />
               <FallbackTradeoffPanel options={gameplay().fallbackTradeoffPreview} noSafeFallbackHandoff={gameplay().noSafeFallbackHandoff} locale={locale()} tr={tr} />
-              <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} />
+              <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} observeViewerStateRevision={observeViewerStateRevision} />
               <Phase4Wave1IndustrialFrontierCard surface={gameplay().phase4Wave1Frontier} locale={locale} /> <Phase4Wave2VeteranCorridorCard surface={gameplay().phase4Wave2Veteran} locale={locale} /> <Phase4Wave3PeacetimeMonumentCard surface={gameplay().phase4Wave3Peacetime} locale={locale} />
               <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} onLearnDelegation={() => {
                 document.querySelector("[data-preflight-intent-echo], #viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.scrollIntoView?.({ block: "nearest" });

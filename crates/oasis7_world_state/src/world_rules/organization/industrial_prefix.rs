@@ -146,7 +146,7 @@ impl<'a> Source<'a> {
                 batches,
                 ..
             } => {
-                let state = t.read.world;
+                let state = super::super::world(t.read);
                 let (digest, _fee) = meter.hash_json(&(key, t.op))?;
                 let id = format!("root:{digest}");
                 let count = self.base.map_or(0, |w| w.roots.len());

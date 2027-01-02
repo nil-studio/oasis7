@@ -49,6 +49,7 @@ JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
         'oasis7_world_state_effects',
         'oasis7_world_state_owned_graph',
         'oasis7_world_state_records',
+        'oasis7_world_state_rules',
     )
 )
 
@@ -65,6 +66,7 @@ JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS = frozenset((
     'crates/oasis7_world_state/src/control_page_cbor.rs',
     'crates/oasis7_world_state_effects/src/control_page_cbor.rs',
     'crates/oasis7_world_state_owned_graph/src/control_page_cbor.rs',
+    'crates/oasis7_world_state_rules/src/control_page_cbor.rs',
     'crates/oasis7_world_state_control/src/control_page_cbor.rs',
     'crates/oasis7_world_state_control/src/snapshot_view.rs',
     'crates/oasis7_world_state/src/control_page_read.rs',

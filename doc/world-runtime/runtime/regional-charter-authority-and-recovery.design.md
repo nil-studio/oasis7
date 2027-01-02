@@ -32,7 +32,7 @@
 
 | 对象 | 当前基线 | 目标 | 差距 / owner |
 | --- | --- | --- | --- |
-| 区域身份 | [AllianceState][r6] 及[成立入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay_alliances.rs)仍承接成员与 `charter: String`；另有[组织连续性 charter 适配](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs)。 | 独立区域 charter identity、空间/权限修订及审查链。 | 已有组织继承/休眠合同保留；它不生产区域空间、三层审查、双资格或 levy authority。 |
+| 区域身份 | [AllianceState][r6] 及[成立入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay_alliances.rs)仍承接成员与 `charter: String`；另有[组织连续性 charter 适配](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_types.rs)。 | 独立区域 charter identity、空间/权限修订及审查链。 | 已有组织继承/休眠合同保留；它不生产区域空间、三层审查、双资格或 levy authority。 |
 | 权重与物流 | [现有票权状态][r6] 与 [路线状态](../../../crates/oasis7_world_state/src/state/industry_transition/logistics_topology.rs) 各自存在。 | 同一 charter 上下文中的双资格及不封路校验。 | 现有 Agent 权重、路线 owner/capacity 不证明该合取。 |
 | 持久化 | [统一事务与恢复](../design.md#622-disposition-and-idempotency-contract) 有基础合同。 | 证据、审查、bond、权限、阶段与处置账本共同恢复。 | 下列专用 schema/producer/消费者和验收仍须交付。 |
 

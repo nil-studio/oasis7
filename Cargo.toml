@@ -29,6 +29,7 @@ members = [
     "crates/oasis7_world_state_control",
     "crates/oasis7_world_state_effects",
     "crates/oasis7_world_state_owned_graph",
+    "crates/oasis7_world_state_rules",
     "crates/oasis7_world_state_records",
     "crates/oasis7_world_incremental",
     "crates/oasis7_world_incremental_core",

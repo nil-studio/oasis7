@@ -24,7 +24,9 @@ export function BrowserFirstSessionPane(props) {
  const [choice, setChoice] = createSignal("");
  const epochTracker = createScopedEpochTracker();
  onCleanup(() => epochTracker.dispose());
- let installed, installedDriver, draftHeadingRef = null, previewHeadingRef = null;
+ let installed, installedDriver, draftHeadingRef = null, previewHeadingRef = null, draftOpenerRef = null, previewOpenerRef = null, lastActOpenerRef = null;
+ const captureOpener = () => (typeof document !== "undefined" && document.activeElement && document.activeElement !== document.body && typeof document.activeElement.focus === "function") ? document.activeElement : null;
+ const restoreOpener = (el) => { if (el) queueMicrotask(() => { if (el.isConnected) el.focus(); }); };
  const fence = () => state()?.fence, agentId = () => fence()?.agent_id;
  const setupOnly = () => state()?.phase === "formal_bound";
  const disabled = () => busy() || !state()?.ready || ["running", "direct_running", "preparing"].includes(state()?.phase);
@@ -89,6 +91,7 @@ export function BrowserFirstSessionPane(props) {
  }
  async function act(action, { reconcileOriginals = false } = {}) {
   if (busy()) return;
+  lastActOpenerRef = captureOpener();
   const isCurrent = epochTracker.capture(); setBusy(true); setError(""); setConsent(false);
   try { await action(); }
   catch (failure) { if (isCurrent()) setError(failure?.code || "game_operation_failed"); }
@@ -108,24 +111,30 @@ export function BrowserFirstSessionPane(props) {
  createEffect(() => {
   const key = `${driver() ? "session" : "none"}:${JSON.stringify(fence() || null)}:${state()?.ready === true}:${setupOnly()}`;
   if (installed === key && installedDriver === driver()) return; installed = key; installedDriver = driver(); epochTracker.invalidate();
+  draftOpenerRef = null; previewOpenerRef = null; lastActOpenerRef = null;
   setFacts(null); setDraft(null); setPreview(null); setConsent(false); setDelegateBatch(false);
   setTransferKind(""); setAmount("1"); setChoice(""); setBusy(false); setError("");
   if ((state()?.ready || setupOnly()) && driver()?.firstSessionView) void act(async () => {});
  });
- function chooseDraft(value) {
+ function chooseDraft(value, explicitOpener = null) {
+  if (value) draftOpenerRef = explicitOpener || captureOpener() || lastActOpenerRef || draftOpenerRef;
   setDraft(value);
   setConsent(false);
   setPreview(null);
   if (value) queueMicrotask(() => { draftHeadingRef?.focus?.(); });
  }
  function cancelDraft() {
+  const opener = draftOpenerRef; draftOpenerRef = null;
   setDraft(null);
   setConsent(false);
+  restoreOpener(opener);
  }
  function cancelPreview() {
+  const opener = previewOpenerRef; previewOpenerRef = null;
   setPreview(null);
   setConsent(false);
   setDelegateBatch(false);
+  restoreOpener(opener);
  }
  const reservedGrant = (objectId, action) => facts()?.allGrants.find(({ grant }) =>
   !grant.revoked && grant.object_id === objectId && grant.action_kinds.includes(action));
@@ -144,20 +153,23 @@ export function BrowserFirstSessionPane(props) {
   chooseDraft({ type: "grant", value });
  }
  async function claimDraft() {
+  const opener = lastActOpenerRef || captureOpener();
   const prior = facts().actionOriginals.filter((item) => item.mode === "direct" && item.selection?.action?.type === "WorldRule"
    && ["rejected", "expired"].includes(item.state)).at(-1);
   const permitId = digest("first-session-starter-claim", { fence: fence(), owner: facts().starter.owner_binding, offer: offerId(), slot: slotId(),
    ...(prior ? { explicitRetryOf: prior.operationId } : {}) });
   const action = await driver().starterClaim({ offerId: offerId(), slotId: slotId(), requestId: permitId });
-  chooseDraft({ type: "direct", value: { permitId, confirmedFence: fence(), selection: directActionSelection(action, agentId()) } });
+  chooseDraft({ type: "direct", value: { permitId, confirmedFence: fence(), selection: directActionSelection(action, agentId()) } }, opener);
  }
  async function quote(kind) {
+  const opener = lastActOpenerRef || captureOpener();
   const claim = facts().claim;
   const phase = facts().first ? `independent:${facts().first.job_id}` : "first";
   const permitId = await driver().nextPreviewPermitId({ kind, factory: claim.factory_id, phase });
   const result = await driver().preview({ permitId, confirmedFence: fence(), kind, selection: kind === "build"
    ? { site: claim.site_id, factory: claim.factory_id, kind: "factory.smelter.mk1" }
    : { factory: claim.factory_id, recipe: claim.recipe_id, batches: 1 } });
+  if (result) previewOpenerRef = opener || previewOpenerRef;
   setDelegateBatch(false); setPreview(result); setDraft(null); setConsent(false);
   if (result) queueMicrotask(() => { previewHeadingRef?.focus?.(); });
  }
@@ -593,7 +605,7 @@ export function BrowserFirstSessionPane(props) {
        setDraft(null);
       }}><option value="">—</option><For each={Object.keys(facts()?.claim.materials ?? {}).filter((kind) => (facts()?.agentMaterials[kind] ?? 0) > 0)}>{(kind) => <option value={kind}>{materialName(kind)} ({facts()?.agentMaterials[kind]})</option>}</For></select></label>
       <label class="field">{tr("补料数量", "Supply amount")}<input type="number" min="1" max={transferKind() ? String(transferMax()) : undefined} step="1" value={amount()} aria-invalid={transferAmountError() ? "true" : undefined} aria-describedby={transferAmountError() ? "first-session-transfer-amount-error" : undefined} onInput={(event) => { setAmount(event.currentTarget.value); setDraft(null); }} /></label>
-      <Show when={transferAmountError()}><p id="first-session-transfer-amount-error" class="first-session-field-error" data-testid="first-session-transfer-amount-error" aria-live="polite">{transferAmountError()}</p></Show>
+      <Show when={transferAmountError()}><p id="first-session-transfer-amount-error" class="first-session-field-error" data-testid="first-session-transfer-amount-error" role={!error() ? "alert" : "status"}>{transferAmountError()}</p></Show>
       <button type="button" disabled={transferBtnDisabled()} aria-busy={busy() ? "true" : undefined} aria-describedby={transferBtnDisabled() ? joinIds("first-session-primary-blocker", !facts()?.canTransfer && "first-session-location-blocker", transferAmountError() && "first-session-transfer-amount-error") : undefined} onClick={transferDraft}>{tr("核对补料操作", "Review material transfer")}</button>
       <Show when={!facts()?.canTransfer}><p id="first-session-location-blocker">{tr("当前地点或场地权限未匹配；不能按本地补料提交。请刷新并核对世界位置事实。", "Current location or site authority does not match. Local transfer is unavailable; refresh the world location facts.")}</p></Show>
      </Show>
