@@ -87,8 +87,7 @@ pub struct KernelConnection<Data> {
 
 impl<Data> KernelConnection<Data> {
     pub(crate) fn new(state: Box<dyn KernelState>, common: CommonState) -> Result<Self, Error> {
-        let (Some(negotiated_version), Some(suite)) = (common.negotiated_version, common.suite)
-        else {
+        let (Some(negotiated_version), Some(suite)) = (common.negotiated_version, common.suite) else {
             drop(state);
             return Err(Error::HandshakeNotComplete);
         };
@@ -234,7 +233,8 @@ impl KernelConnection<ClientConnectionData> {
             protocol: self.protocol,
             quic: &self.quic,
         };
-        self.state.handle_new_session_ticket(&mut cx, &nst)
+        self.state
+            .handle_new_session_ticket(&mut cx, &nst)
     }
 }
 

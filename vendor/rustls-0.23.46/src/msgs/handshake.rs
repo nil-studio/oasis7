@@ -20,7 +20,7 @@ use crate::error::{InvalidMessage, PeerMisbehaved};
 #[cfg(feature = "tls12")]
 use crate::ffdhe_groups::FfdheGroup;
 use crate::log::warn;
-use crate::msgs::base::{MaybeEmpty, NonEmpty, Payload, PayloadU16, PayloadU24, PayloadU8};
+use crate::msgs::base::{MaybeEmpty, NonEmpty, Payload, PayloadU8, PayloadU16, PayloadU24};
 use crate::msgs::codec::{
     self, Codec, LengthPrefixedBuffer, ListLength, Reader, TlsListElement, TlsListIter,
 };
@@ -345,7 +345,9 @@ impl<'a> Codec<'a> for ServerNamePayload<'a> {
         ServerNameType::HostName.encode(server_name_list.buf);
         let name_slice = dns_name.as_ref().as_bytes();
         (name_slice.len() as u16).encode(server_name_list.buf);
-        server_name_list.buf.extend_from_slice(name_slice);
+        server_name_list
+            .buf
+            .extend_from_slice(name_slice);
     }
 
     fn read(r: &mut Reader<'a>) -> Result<Self, InvalidMessage> {
@@ -1130,7 +1132,10 @@ impl ClientExtensions<'_> {
         let mut exts = self.order_insensitive_extensions_in_random_order();
         exts.extend(&self.contiguous_extensions);
 
-        if self.encrypted_client_hello_outer.is_some() {
+        if self
+            .encrypted_client_hello_outer
+            .is_some()
+        {
             exts.push(ExtensionType::EncryptedClientHelloOuterExtensions);
         }
         if self.encrypted_client_hello.is_some() {
@@ -1643,11 +1648,7 @@ impl ClientHelloFlagExtension {
                 // the entire declared body as opaque bytes on a TCP server.
                 return Ok(ClientHelloExtensionFlags::ValidatedCompatibility);
             }
-            _ => {
-                return Err(InvalidMessage::UnexpectedMessage(
-                    "ClientHelloFlagExtension",
-                ))
-            }
+            _ => return Err(InvalidMessage::UnexpectedMessage("ClientHelloFlagExtension")),
         };
         reader.expect_empty("ClientExtensions")?;
         if received > self.encoded.len() {
@@ -1929,7 +1930,10 @@ mod bounded_ring_hello_lists {
             bytes
         }
 
-        fn remember(&mut self, result: Result<(), InvalidMessage>) -> Result<(), InvalidMessage> {
+        fn remember(
+            &mut self,
+            result: Result<(), InvalidMessage>,
+        ) -> Result<(), InvalidMessage> {
             if let Err(error) = result {
                 self.failure = Some(error);
             }
@@ -2592,7 +2596,9 @@ fn trim_hostname_trailing_dot_for_sni(dns_name: &DnsName<'_>) -> DnsName<'static
     // ASCII encoding without a trailing dot"
     if dns_name_str.ends_with('.') {
         let trimmed = &dns_name_str[0..dns_name_str.len() - 1];
-        DnsName::try_from(trimmed).unwrap().to_owned()
+        DnsName::try_from(trimmed)
+            .unwrap()
+            .to_owned()
     } else {
         dns_name.to_owned()
     }
@@ -2825,7 +2831,11 @@ impl ClientHelloPayload {
         self.key_shares
             .as_ref()
             .map(|entries| {
-                has_duplicates::<_, _, u16>(entries.iter().map(|kse| u16::from(kse.group)))
+                has_duplicates::<_, _, u16>(
+                    entries
+                        .iter()
+                        .map(|kse| u16::from(kse.group)),
+                )
             })
             .unwrap_or_default()
     }
@@ -3374,10 +3384,7 @@ mod ring_client_hello_stream {
                 };
                 let prefix = self.prefix.take().unwrap().finish()?;
                 let seen = self.extension_types.take().unwrap();
-                self.list = Some(ClientHelloExtensionStream::new(
-                    self.remaining + rest.len(),
-                    seen,
-                ));
+                self.list = Some(ClientHelloExtensionStream::new(self.remaining + rest.len(), seen));
                 self.decoded_prefix = Some(prefix);
                 input = rest;
             }
@@ -3482,10 +3489,7 @@ mod ring_client_hello_stream {
             }
         }
 
-        fn finish(
-            self,
-            facts: &mut RingClientHelloExtensions<'config>,
-        ) -> Result<(), InvalidMessage> {
+        fn finish(self, facts: &mut RingClientHelloExtensions<'config>) -> Result<(), InvalidMessage> {
             use ClientHelloExtensionFlags::*;
             match self {
                 Self::Flags(decoder) => match decoder.finish()? {
@@ -3566,7 +3570,11 @@ impl<'a> Codec<'a> for HelloRetryRequestExtensions<'a> {
     fn encode(&self, bytes: &mut Vec<u8>) {
         let extensions = LengthPrefixedBuffer::new(ListLength::U16, bytes);
 
-        for ext in self.order.as_deref().unwrap_or(Self::ALL_EXTENSIONS) {
+        for ext in self
+            .order
+            .as_deref()
+            .unwrap_or(Self::ALL_EXTENSIONS)
+        {
             self.encode_one(*ext, extensions.buf);
         }
     }
@@ -3639,7 +3647,12 @@ impl HelloRetryRequest {
             //
             // See draft-ietf-tls-esni-18 7.2.1:
             // <https://datatracker.ietf.org/doc/html/draft-ietf-tls-esni-18#name-sending-helloretryrequest-2>
-            Encoding::EchConfirmation if self.extensions.encrypted_client_hello.is_some() => {
+            Encoding::EchConfirmation
+                if self
+                    .extensions
+                    .encrypted_client_hello
+                    .is_some() =>
+            {
                 let hrr_confirmation = [0u8; 8];
                 HelloRetryRequestExtensions {
                     encrypted_client_hello: Some(Payload::Borrowed(&hrr_confirmation)),
@@ -3708,7 +3721,8 @@ impl Codec<'_> for ServerHelloPayload {
             extensions,
         };
 
-        r.expect_empty("ServerHelloPayload").map(|_| ret)
+        r.expect_empty("ServerHelloPayload")
+            .map(|_| ret)
     }
 }
 
@@ -3746,7 +3760,12 @@ pub(crate) struct CertificateChain<'a>(pub(crate) Vec<CertificateDer<'a>>);
 
 impl CertificateChain<'_> {
     pub(crate) fn into_owned(self) -> CertificateChain<'static> {
-        CertificateChain(self.0.into_iter().map(|c| c.into_owned()).collect())
+        CertificateChain(
+            self.0
+                .into_iter()
+                .map(|c| c.into_owned())
+                .collect(),
+        )
     }
 }
 
@@ -3920,9 +3939,7 @@ impl<'a> CertificatePayloadTls13<'a> {
     ) -> Result<(), crate::Error> {
         let list_len = certs
             .iter()
-            .try_fold(0usize, |len, cert| {
-                len.checked_add(cert.len())?.checked_add(5)
-            })
+            .try_fold(0usize, |len, cert| len.checked_add(cert.len())?.checked_add(5))
             .filter(|len| *len <= 0xff_ffff - 4)
             .ok_or(crate::Error::EncryptError)?;
         let mut header = [0; 8];
@@ -3957,12 +3974,23 @@ impl<'a> CertificatePayloadTls13<'a> {
             .extensions
             .status
             .as_ref()
-            .map(|status| status.ocsp_response.0.clone().into_vec())
+            .map(|status| {
+                status
+                    .ocsp_response
+                    .0
+                    .clone()
+                    .into_vec()
+            })
             .unwrap_or_default()
     }
 
     pub(crate) fn into_certificate_chain(self) -> CertificateChain<'a> {
-        CertificateChain(self.entries.into_iter().map(|e| e.cert).collect())
+        CertificateChain(
+            self.entries
+                .into_iter()
+                .map(|e| e.cert)
+                .collect(),
+        )
     }
 }
 
@@ -4865,7 +4893,9 @@ impl<'a> HandshakeMessagePayload<'a> {
 
     pub(crate) fn encoding_for_binder_signing(&self) -> Vec<u8> {
         let mut ret = self.get_encoding();
-        let ret_len = ret.len().saturating_sub(self.total_binder_length());
+        let ret_len = ret
+            .len()
+            .saturating_sub(self.total_binder_length());
         ret.truncate(ret_len);
         ret
     }
@@ -4875,7 +4905,9 @@ impl<'a> HandshakeMessagePayload<'a> {
             HandshakePayload::ClientHello(ch) => match &ch.preshared_key_offer {
                 Some(offer) => {
                     let mut binders_encoding = Vec::new();
-                    offer.binders.encode(&mut binders_encoding);
+                    offer
+                        .binders
+                        .encode(&mut binders_encoding);
                     binders_encoding.len()
                 }
                 _ => 0,
@@ -4886,7 +4918,9 @@ impl<'a> HandshakeMessagePayload<'a> {
 
     pub(crate) fn payload_encode(&self, bytes: &mut Vec<u8>, encoding: Encoding) {
         // output type, length, and encoded payload
-        self.0.wire_handshake_type().encode(bytes);
+        self.0
+            .wire_handshake_type()
+            .encode(bytes);
 
         let nested = LengthPrefixedBuffer::new(
             ListLength::U24 {
@@ -4959,7 +4993,8 @@ impl Codec<'_> for HpkeKeyConfig {
         self.config_id.encode(bytes);
         self.kem_id.encode(bytes);
         self.public_key.encode(bytes);
-        self.symmetric_cipher_suites.encode(bytes);
+        self.symmetric_cipher_suites
+            .encode(bytes);
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, InvalidMessage> {
@@ -4984,7 +5019,11 @@ impl EchConfigContents {
     /// Returns true if there is more than one extension of a given
     /// type.
     pub(crate) fn has_duplicate_extension(&self) -> bool {
-        has_duplicates::<_, _, u16>(self.extensions.iter().map(|ext| ext.ext_type()))
+        has_duplicates::<_, _, u16>(
+            self.extensions
+                .iter()
+                .map(|ext| ext.ext_type()),
+        )
     }
 
     /// Returns true if there is at least one mandatory unsupported extension.
@@ -5013,9 +5052,13 @@ impl Codec<'_> for EchConfigContents {
             key_config: HpkeKeyConfig::read(r)?,
             maximum_name_length: u8::read(r)?,
             public_name: {
-                DnsName::try_from(PayloadU8::<MaybeEmpty>::read(r)?.0.as_slice())
-                    .map_err(|_| InvalidMessage::InvalidServerName)?
-                    .to_owned()
+                DnsName::try_from(
+                    PayloadU8::<MaybeEmpty>::read(r)?
+                        .0
+                        .as_slice(),
+                )
+                .map_err(|_| InvalidMessage::InvalidServerName)?
+                .to_owned()
             },
             extensions: Vec::read(r)?,
         })
@@ -5107,7 +5150,8 @@ impl Codec<'_> for EchConfigExtension {
             _ => Self::Unknown(UnknownExtension::read(typ, &mut sub)),
         };
 
-        sub.expect_empty("EchConfigExtension").map(|_| ext)
+        sub.expect_empty("EchConfigExtension")
+            .map(|_| ext)
     }
 }
 
@@ -5253,11 +5297,17 @@ impl DuplicateExtensionChecker {
 }
 
 fn low_quality_integer_hash(mut x: u32) -> u32 {
-    x = x.wrapping_add(0x7ed55d16).wrapping_add(x << 12);
+    x = x
+        .wrapping_add(0x7ed55d16)
+        .wrapping_add(x << 12);
     x = (x ^ 0xc761c23c) ^ (x >> 19);
-    x = x.wrapping_add(0x165667b1).wrapping_add(x << 5);
+    x = x
+        .wrapping_add(0x165667b1)
+        .wrapping_add(x << 5);
     x = x.wrapping_add(0xd3a2646c) ^ (x << 9);
-    x = x.wrapping_add(0xfd7046c5).wrapping_add(x << 3);
+    x = x
+        .wrapping_add(0xfd7046c5)
+        .wrapping_add(x << 3);
     x = (x ^ 0xb55a4f09) ^ (x >> 16);
     x
 }
@@ -5308,9 +5358,7 @@ mod tests {
                 Ok(protocols
                     .iter()
                     .find(|protocol| {
-                        offered
-                            .iter()
-                            .any(|name| name.as_ref() == protocol.as_slice())
+                        offered.iter().any(|name| name.as_ref() == protocol.as_slice())
                     })
                     .map(Vec::as_slice))
             });
@@ -5609,18 +5657,14 @@ mod tests {
     #[test]
     fn streamed_ring_offer_lists_keep_the_first_encoding_error() {
         let malformed_group = [0, 1, 0];
-        let expected = Vec::<NamedGroup>::read_bytes(&malformed_group)
-            .err()
-            .unwrap();
+        let expected = Vec::<NamedGroup>::read_bytes(&malformed_group).err().unwrap();
         let mut groups = RingClientHelloGroups::decoder(malformed_group.len());
         ::core::assert_eq!(groups.push(&malformed_group), Err(expected));
         ::core::assert_eq!(groups.push(&[]), Err(expected));
         ::core::assert_eq!(groups.finish().err(), Some(expected));
 
         let malformed_share = [0, 2, 0, 0];
-        let expected = Vec::<KeyShareEntry>::read_bytes(&malformed_share)
-            .err()
-            .unwrap();
+        let expected = Vec::<KeyShareEntry>::read_bytes(&malformed_share).err().unwrap();
         let mut seen = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
         let mut shares = RingKeyShareDecoder::new(malformed_share.len(), &mut seen);
         ::core::assert_eq!(shares.push(&malformed_share), Err(expected));
@@ -5741,9 +5785,7 @@ mod tests {
             oversized.resize(98, 0);
             ::core::assert!(::core::matches!(
                 exchange.complete(&oversized),
-                Err(crate::Error::PeerMisbehaved(
-                    crate::PeerMisbehaved::InvalidKeyShare
-                ))
+                Err(crate::Error::PeerMisbehaved(crate::PeerMisbehaved::InvalidKeyShare))
             ));
         }
         let mut wire = entries.get_encoding();
@@ -5901,8 +5943,8 @@ mod tests {
         ::core::assert_eq!(flag.push(&[]), Err(invalid));
         ::core::assert_eq!(flag.finish().err(), Some(invalid));
 
-        let mut opaque =
-            ClientHelloOpaqueExtension::new(u16::from(ExtensionType::Cookie), 2).unwrap();
+        let mut opaque = ClientHelloOpaqueExtension::new(u16::from(ExtensionType::Cookie), 2)
+            .unwrap();
         let error = opaque.push(&[0, 0]).unwrap_err();
         ::core::assert_eq!(opaque.push(&[]), Err(error));
         ::core::assert_eq!(opaque.push(&[0, 1, 7]), Err(error));
@@ -6052,7 +6094,8 @@ mod tests {
             });
             for width in 1..=wire.len() + 1 {
                 ::core::assert_eq!(
-                    collect_streamed_extension_flags(&wire, width).map(|mut flags| flags.remove(0)),
+                    collect_streamed_extension_flags(&wire, width)
+                        .map(|mut flags| flags.remove(0)),
                     expected,
                 );
             }
@@ -6066,10 +6109,7 @@ mod tests {
             let wire = extension_wire(&[(outer, body)]);
             let expected = ClientExtensions::read_bytes(&wire).err();
             for width in 1..=wire.len() + 1 {
-                ::core::assert_eq!(
-                    collect_streamed_extension_flags(&wire, width).err(),
-                    expected
-                );
+                ::core::assert_eq!(collect_streamed_extension_flags(&wire, width).err(), expected);
             }
         }
         let big = Vec::from([0xff; 60_000]);
@@ -6349,12 +6389,7 @@ mod tests {
             let key_shares = ext.key_shares.as_ref().unwrap();
             for group in crate::crypto::ring::DEFAULT_KX_GROUPS {
                 let name = group.name();
-                let expected = full
-                    .named_groups
-                    .as_ref()
-                    .unwrap()
-                    .iter()
-                    .position(|g| *g == name);
+                let expected = full.named_groups.as_ref().unwrap().iter().position(|g| *g == name);
                 ::core::assert_eq!(groups.first_offer(name), expected);
             }
             for scheme in crate::crypto::ring::sign::TLS13_SIGNING_SCHEMES {
@@ -6469,7 +6504,9 @@ mod tests {
             payload: Payload::new(vec![0x42]),
         });
         let mut config = config_template();
-        config.extensions.push(unknown_ext.clone());
+        config
+            .extensions
+            .push(unknown_ext.clone());
         config.extensions.push(unknown_ext);
 
         assert!(config.has_duplicate_extension());
@@ -6483,7 +6520,9 @@ mod tests {
             payload: Payload::new(vec![0x42]),
         });
         let mut config = config_template();
-        config.extensions.push(mandatory_unknown_ext);
+        config
+            .extensions
+            .push(mandatory_unknown_ext);
 
         assert!(!config.has_duplicate_extension());
         assert!(config.has_unknown_mandatory_extension());

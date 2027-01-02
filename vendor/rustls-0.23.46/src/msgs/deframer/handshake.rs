@@ -4,7 +4,7 @@ use core::ops::Range;
 
 use super::buffers::{BufferProgress, Coalescer, Delocator, Locator};
 use crate::error::InvalidMessage;
-use crate::msgs::codec::{u24, Codec};
+use crate::msgs::codec::{Codec, u24};
 use crate::msgs::message::InboundPlainMessage;
 use crate::{ContentType, ProtocolVersion};
 
@@ -34,9 +34,10 @@ impl HandshakeDeframer {
     pub(crate) fn new_funded(
         allocator: crate::sync::Arc<dyn crate::record_layer::RingServerAllocation>,
     ) -> Result<Self, crate::Error> {
-        let credit =
-            crate::record_layer::NativeAllocationCredit::acquire(allocator, Self::funded_layout())
-                .map_err(|_| crate::Error::EncryptError)?;
+        let credit = crate::record_layer::NativeAllocationCredit::acquire(
+            allocator,
+            Self::funded_layout(),
+        ).map_err(|_| crate::Error::EncryptError)?;
         let spans = Vec::with_capacity(INITIAL_SPANS);
         if spans.capacity() != INITIAL_SPANS {
             return Err(crate::Error::EncryptError);
@@ -96,15 +97,16 @@ impl HandshakeDeframer {
         //
         // we cannot merge these processes, because `coalesce` mutates the underlying
         // buffer, and `msg` borrows it.
-        if let Some(_last_incomplete) = self.spans.last().filter(|span| !span.is_complete()) {
-            return self.insert_span(
-                self.spans.len(),
-                FragmentSpan {
-                    version: msg.version,
-                    size: None,
-                    bounds: containing_buffer.locate(msg.payload),
-                },
-            );
+        if let Some(_last_incomplete) = self
+            .spans
+            .last()
+            .filter(|span| !span.is_complete())
+        {
+            return self.insert_span(self.spans.len(), FragmentSpan {
+                version: msg.version,
+                size: None,
+                bounds: containing_buffer.locate(msg.payload),
+            });
         }
 
         // otherwise, we can expect `msg` to contain a handshake header introducing
@@ -258,11 +260,7 @@ impl HandshakeDeframer {
 
     /// Within `containing_buffer`, move `span[index+1]` to be contiguous
     /// with `span[index]`.
-    fn coalesce_one(
-        &mut self,
-        index: usize,
-        mut containing_buffer: Coalescer<'_>,
-    ) -> Result<(), InvalidMessage> {
+    fn coalesce_one(&mut self, index: usize, mut containing_buffer: Coalescer<'_>) -> Result<(), InvalidMessage> {
         let second = self.spans.remove(index + 1);
         let mut first = self.spans.remove(index);
 
@@ -297,12 +295,14 @@ impl HandshakeDeframer {
     /// Returns an index into `spans` for the first non-complete span:
     /// this will never be the last item.
     fn requires_coalesce(&self) -> Option<usize> {
-        self.spans.split_last().and_then(|(_last, elements)| {
-            elements
-                .iter()
-                .enumerate()
-                .find_map(|(i, span)| (!span.is_complete()).then_some(i))
-        })
+        self.spans
+            .split_last()
+            .and_then(|(_last, elements)| {
+                elements
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, span)| (!span.is_complete()).then_some(i))
+            })
     }
 }
 
@@ -360,7 +360,9 @@ impl Iterator for DissectHandshakeIter<'_, '_> {
         let (header, rest) = mem::take(&mut self.payload).split_at(HANDSHAKE_HEADER_LEN);
 
         // safety: header[1..] is exactly 3 bytes, so `u24::read_bytes` cannot fail
-        let size = u24::read_bytes(&header[1..]).unwrap().into();
+        let size = u24::read_bytes(&header[1..])
+            .unwrap()
+            .into();
 
         let available = if size < rest.len() {
             self.payload = &rest[size..];
@@ -409,7 +411,9 @@ impl<'b> Iterator for HandshakeIter<'_, 'b> {
             InboundPlainMessage {
                 typ: ContentType::Handshake,
                 version: next_span.version,
-                payload: self.containing_buffer.slice_from_range(&next_span.bounds),
+                payload: self
+                    .containing_buffer
+                    .slice_from_range(&next_span.bounds),
             },
             discard,
         ))
@@ -470,10 +474,7 @@ mod tests {
 
         struct ExactLayout(AtomicBool);
         impl crate::record_layer::RingServerAllocation for ExactLayout {
-            fn acquire(
-                &self,
-                layout: Layout,
-            ) -> Result<usize, crate::record_layer::RingBackingError> {
+            fn acquire(&self, layout: Layout) -> Result<usize, crate::record_layer::RingBackingError> {
                 ::core::assert_eq!(layout, HandshakeDeframer::funded_layout());
                 ::core::assert!(!self.0.swap(true, Ordering::SeqCst));
                 Ok(0)
@@ -505,9 +506,7 @@ mod tests {
         ::core::assert!(!allocator.0.load(Ordering::SeqCst));
 
         let mut ordinary = HandshakeDeframer::default();
-        ordinary
-            .input_message(plaintext(), &locator, wire.len())
-            .unwrap();
+        ordinary.input_message(plaintext(), &locator, wire.len()).unwrap();
         ::core::assert_eq!(ordinary.spans.len(), INITIAL_SPANS + 1);
     }
 
@@ -619,8 +618,7 @@ mod tests {
             let plain = message.unwrap().into_plain_message();
             std::println!("message {plain:?}");
 
-            hs.input_message(plain, &locator, iter.bytes_consumed())
-                .unwrap();
+            hs.input_message(plain, &locator, iter.bytes_consumed()).unwrap();
         }
 
         hs.coalesce(&mut input[..]).unwrap();

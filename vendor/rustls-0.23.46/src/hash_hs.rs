@@ -238,10 +238,7 @@ struct RingClientHelloDigest {
 
 #[cfg(all(feature = "ring", feature = "std"))]
 impl RingClientHelloDigest {
-    fn begin(
-        base: &HandshakeHash,
-        header: &[u8; 4],
-    ) -> Result<Option<Self>, crate::InvalidMessage> {
+    fn begin(base: &HandshakeHash, header: &[u8; 4]) -> Result<Option<Self>, crate::InvalidMessage> {
         let TranscriptContext::Ring(context) = &base.ctx else {
             return Ok(None);
         };
@@ -407,7 +404,9 @@ fn inline_ring_transcripts_preserve_provider_identity_and_independent_forks() {
         ::core::assert!(::core::matches!(transcript.ctx, TranscriptContext::Ring(_)));
         transcript.add(b"first");
         ::core::assert_eq!(
-            transcript.hash_given(b"second").as_ref(),
+            transcript
+                .hash_given(b"second")
+                .as_ref(),
             provider.hash(b"firstsecond").as_ref()
         );
         ::core::assert_eq!(
@@ -420,13 +419,12 @@ fn inline_ring_transcripts_preserve_provider_identity_and_independent_forks() {
     const PROMOTED_CUSTOM: &CustomHash = &CustomHash(8);
     for provider in [&CUSTOM, PROMOTED_CUSTOM] {
         let mut transcript = HandshakeHashBuffer::new().start_hash(provider);
-        ::core::assert!(::core::matches!(
-            transcript.ctx,
-            TranscriptContext::Provider(_)
-        ));
+        ::core::assert!(::core::matches!(transcript.ctx, TranscriptContext::Provider(_)));
         transcript.add(b"first");
         ::core::assert_eq!(
-            transcript.hash_given(b"second").as_ref(),
+            transcript
+                .hash_given(b"second")
+                .as_ref(),
             provider.hash(b"firstsecond").as_ref()
         );
     }
@@ -484,8 +482,12 @@ mod tests {
         hhb.add_message(&app_data_ignored);
         hhb.add_message(&end_of_early_data_flight);
         assert_eq!(
-            hhb.start_hash(&SHA256).current_hash().as_ref(),
-            SHA256.hash(b"\x0e\x00\x00\x00\x05\x00\x00\x00").as_ref()
+            hhb.start_hash(&SHA256)
+                .current_hash()
+                .as_ref(),
+            SHA256
+                .hash(b"\x0e\x00\x00\x00\x05\x00\x00\x00")
+                .as_ref()
         );
 
         // non-buffered mode
@@ -495,7 +497,9 @@ mod tests {
         hh.add_message(&end_of_early_data_flight);
         assert_eq!(
             hh.current_hash().as_ref(),
-            SHA256.hash(b"\x0e\x00\x00\x00\x05\x00\x00\x00").as_ref()
+            SHA256
+                .hash(b"\x0e\x00\x00\x00\x05\x00\x00\x00")
+                .as_ref()
         );
     }
 
@@ -507,9 +511,19 @@ mod tests {
         hhb.add_raw(b"hello");
         assert_eq!(hhb.buffer.len(), 5);
         let mut hh = hhb.start_hash(&SHA256);
-        assert_eq!(hh.client_auth.as_ref().map(|buf| buf.len()), Some(5));
+        assert_eq!(
+            hh.client_auth
+                .as_ref()
+                .map(|buf| buf.len()),
+            Some(5)
+        );
         hh.add_raw(b"world");
-        assert_eq!(hh.client_auth.as_ref().map(|buf| buf.len()), Some(10));
+        assert_eq!(
+            hh.client_auth
+                .as_ref()
+                .map(|buf| buf.len()),
+            Some(10)
+        );
         let h = hh.current_hash();
         let h = h.as_ref();
         assert_eq!(h[0], 0x93);
@@ -527,7 +541,12 @@ mod tests {
         hhb.add_raw(b"hello");
         assert_eq!(hhb.buffer.len(), 5);
         let mut hh = hhb.start_hash(&SHA256);
-        assert_eq!(hh.client_auth.as_ref().map(|buf| buf.len()), Some(5));
+        assert_eq!(
+            hh.client_auth
+                .as_ref()
+                .map(|buf| buf.len()),
+            Some(5)
+        );
         hh.abandon_client_auth();
         assert_eq!(hh.client_auth, None);
         hh.add_raw(b"world");

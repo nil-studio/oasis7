@@ -10,11 +10,10 @@ use super::hs::{self, HandshakeHashOrBuffer, ServerContext};
 use super::server_conn::ServerConnectionData;
 use crate::check::{inappropriate_handshake_message, inappropriate_message};
 use crate::common_state::{
-    CommonState, HandshakeFlightTls13, HandshakeKind, Protocol, ServerStateAdmissionError, Side,
-    State,
+    CommonState, HandshakeFlightTls13, HandshakeKind, Protocol, ServerStateAdmissionError, Side, State,
 };
-use crate::conn::kernel::{Direction, KernelContext, KernelState};
 use crate::conn::ConnectionRandoms;
+use crate::conn::kernel::{Direction, KernelContext, KernelState};
 use crate::enums::{AlertDescription, ContentType, HandshakeType, ProtocolVersion};
 use crate::error::{Error, InvalidMessage, PeerIncompatible, PeerMisbehaved};
 use crate::hash_hs::HandshakeHash;
@@ -22,8 +21,8 @@ use crate::log::{debug, trace, warn};
 use crate::msgs::codec::{Codec, Reader};
 use crate::msgs::enums::KeyUpdateRequest;
 use crate::msgs::handshake::{
-    CertificateChain, CertificatePayloadTls13, HandshakeMessagePayload, HandshakePayload,
-    NewSessionTicketPayloadTls13, CERTIFICATE_MAX_SIZE_LIMIT,
+    CERTIFICATE_MAX_SIZE_LIMIT, CertificateChain, CertificatePayloadTls13, HandshakeMessagePayload,
+    HandshakePayload, NewSessionTicketPayloadTls13,
 };
 use crate::msgs::message::{Message, MessagePayload};
 use crate::msgs::persist;
@@ -34,9 +33,9 @@ use crate::tls13::key_schedule::{
     KeyScheduleResumption, KeyScheduleTraffic, KeyScheduleTrafficWithClientFinishedPending,
 };
 use crate::tls13::{
-    construct_client_verify_message, construct_server_verify_message, Tls13CipherSuite,
+    Tls13CipherSuite, construct_client_verify_message, construct_server_verify_message,
 };
-use crate::{compress, rand, verify, ConnectionTrafficSecrets};
+use crate::{ConnectionTrafficSecrets, compress, rand, verify};
 
 mod client_hello {
     use super::*;
@@ -215,7 +214,9 @@ mod client_hello {
                 _ => unreachable!(),
             };
 
-            let handshake_hash = self.transcript.hash_given(binder_plaintext);
+            let handshake_hash = self
+                .transcript
+                .hash_given(binder_plaintext);
 
             let key_schedule = KeyScheduleEarly::new(suite, psk);
             let real_binder =
@@ -259,12 +260,15 @@ mod client_hello {
 
             sigschemes_ext.retain(SignatureScheme::supported_in_tls13);
 
-            let shares_ext = client_hello.key_shares.as_ref().ok_or_else(|| {
-                cx.common.send_fatal_alert(
-                    AlertDescription::HandshakeFailure,
-                    PeerIncompatible::KeyShareExtensionRequired,
-                )
-            })?;
+            let shares_ext = client_hello
+                .key_shares
+                .as_ref()
+                .ok_or_else(|| {
+                    cx.common.send_fatal_alert(
+                        AlertDescription::HandshakeFailure,
+                        PeerIncompatible::KeyShareExtensionRequired,
+                    )
+                })?;
 
             if client_hello.has_keyshare_extension_with_duplicates() {
                 return Err(cx.common.send_fatal_alert(
@@ -292,7 +296,9 @@ mod client_hello {
                         .find(|compressor| offered.contains(&compressor.algorithm()))
                         .cloned());
 
-            let early_data_requested = client_hello.early_data_request.is_some();
+            let early_data_requested = client_hello
+                .early_data_request
+                .is_some();
 
             if let Some(prior) = &self.previous_hello {
                 // EarlyData extension is illegal in second ClientHello
@@ -307,7 +313,11 @@ mod client_hello {
 
                 // RFC 9846 section 4.2.2 allows the second ClientHello to update a PreSharedKey
                 // offer (binders, incompatible PSKs), but not to withdraw it altogether
-                if prior.offered_psk && client_hello.preshared_key_offer.is_none() {
+                if prior.offered_psk
+                    && client_hello
+                        .preshared_key_offer
+                        .is_none()
+                {
                     return Err(cx.common.send_fatal_alert(
                         AlertDescription::MissingExtension,
                         PeerMisbehaved::MissingPskExtensionInSecondClientHello,
@@ -514,9 +524,7 @@ mod client_hello {
                     Ok(_) => PeerMisbehaved::InvalidKeyShare.into(),
                     Err(error) => error,
                 };
-                return Err(cx
-                    .common
-                    .send_fatal_alert(AlertDescription::IllegalParameter, error));
+                return Err(cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error));
             };
             self.complete_selected_hello(
                 cx,
@@ -567,15 +575,11 @@ mod client_hello {
                 Some(output) => output.state_error(error),
                 None => error.into(),
             };
-            let admission = cx
-                .common
+            let admission = cx.common
                 .admit_tls13_server_state::<hs::ExpectClientHello>()
                 .map_err(&mut state_error)?;
             let wrapper_admission = early_data_requested
-                .then(|| {
-                    cx.common
-                        .admit_tls13_server_state::<ExpectAndSkipRejectedEarlyData>()
-                })
+                .then(|| cx.common.admit_tls13_server_state::<ExpectAndSkipRejectedEarlyData>())
                 .transpose()
                 .map_err(state_error)?;
             let native_generation = admission.native_generation();
@@ -591,33 +595,27 @@ mod client_hello {
 
             let skip_early_data = max_early_data_size(self.config.max_early_data_size);
 
-            let next = cx.common.allocate_tls13_server_state(
-                admission,
-                hs::ExpectClientHello {
-                    native_generation,
-                    config: self.config,
-                    transcript: HandshakeHashOrBuffer::Hash(self.transcript),
-                    #[cfg(feature = "tls12")]
-                    session_id: SessionId::empty(),
-                    #[cfg(feature = "tls12")]
-                    using_ems: false,
-                    previous_hello: Some(PreviousClientHello {
-                        offered_psk,
-                        suite: self.suite.common.suite,
-                    }),
-                    send_tickets: self.send_tickets,
-                    extra_exts: self.extra_exts,
-                },
-            );
+            let next = cx.common.allocate_tls13_server_state(admission, hs::ExpectClientHello {
+                native_generation,
+                config: self.config,
+                transcript: HandshakeHashOrBuffer::Hash(self.transcript),
+                #[cfg(feature = "tls12")]
+                session_id: SessionId::empty(),
+                #[cfg(feature = "tls12")]
+                using_ems: false,
+                previous_hello: Some(PreviousClientHello {
+                    offered_psk,
+                    suite: self.suite.common.suite,
+                }),
+                send_tickets: self.send_tickets,
+                extra_exts: self.extra_exts,
+            });
 
             if let Some(admission) = wrapper_admission {
-                Ok(cx.common.allocate_tls13_retry_wrapper(
-                    admission,
-                    ExpectAndSkipRejectedEarlyData {
-                        skip_data_left: skip_early_data,
-                        next,
-                    },
-                ))
+                Ok(cx.common.allocate_tls13_retry_wrapper(admission, ExpectAndSkipRejectedEarlyData {
+                    skip_data_left: skip_early_data,
+                    next,
+                }))
             } else {
                 Ok(next)
             }
@@ -633,9 +631,7 @@ mod client_hello {
             if let Some(output) = &mut output {
                 output.admit(cx.common)?;
             }
-            let next_state = cx
-                .common
-                .admit_tls13_server_state::<ExpectFinished>()
+            let next_state = cx.common.admit_tls13_server_state::<ExpectFinished>()
                 .map_err(|error| match &mut output {
                     Some(output) => output.state_error(error),
                     None => error.into(),
@@ -658,7 +654,9 @@ mod client_hello {
             }
 
             if full_handshake {
-                cx.common.handshake_kind.get_or_insert(HandshakeKind::Full);
+                cx.common
+                    .handshake_kind
+                    .get_or_insert(HandshakeKind::Full);
             } else {
                 cx.common.handshake_kind = Some(HandshakeKind::Resumed);
             }
@@ -681,7 +679,8 @@ mod client_hello {
             )?;
 
             let doing_client_auth = if full_handshake {
-                let client_auth = emit_certificate_req_tls13(&mut flight, cx.common, &self.config)?;
+                let client_auth =
+                    emit_certificate_req_tls13(&mut flight, cx.common, &self.config)?;
 
                 if let Some(compressor) = hello.cert_compressor {
                     emit_compressed_certificate_tls13(
@@ -743,11 +742,16 @@ mod client_hello {
                 // Application data can be sent immediately after Finished, in one
                 // flight.  However, if client auth is enabled, we don't want to send
                 // application data to an unauthenticated peer.
-                cx.common.start_outgoing_traffic(&mut cx.sendable_plaintext);
+                cx.common
+                    .start_outgoing_traffic(&mut cx.sendable_plaintext);
             }
 
             if doing_client_auth {
-                if self.config.cert_decompressors.is_empty() {
+                if self
+                    .config
+                    .cert_decompressors
+                    .is_empty()
+                {
                     Ok(Box::new(ExpectCertificate {
                         config: self.config,
                         transcript: self.transcript,
@@ -820,16 +824,12 @@ mod client_hello {
                 crate::crypto::ring::start_and_complete_funded(share.group, share.bytes, |bytes| {
                     let layout = core::alloc::Layout::array::<u8>(bytes)
                         .map_err(|_| RingBackingError::Denied)?;
-                    cx.common
-                        .native_layout_credit(layout)?
-                        .ok_or(RingBackingError::Denied)
+                    cx.common.native_layout_credit(layout)?.ok_or(RingBackingError::Denied)
                 })
                 .map_err(|error| match error {
                     FundedKeyExchangeError::Tls(error) => reject(cx.common, error),
                     FundedKeyExchangeError::Backing(error) => match _output {
-                        Some(output) => {
-                            output.state_error(ServerStateAdmissionError::Backing(error))
-                        }
+                        Some(output) => output.state_error(ServerStateAdmissionError::Backing(error)),
                         None => Error::EncryptError,
                     },
                 })?,
@@ -1064,10 +1064,19 @@ mod client_hello {
         let cr = CertificateRequestPayloadTls13 {
             context: PayloadU8::empty(),
             extensions: CertificateRequestExtensions {
-                signature_algorithms: Some(config.verifier.supported_verify_schemes()),
+                signature_algorithms: Some(
+                    config
+                        .verifier
+                        .supported_verify_schemes(),
+                ),
                 certificate_compression_algorithms: match config.cert_decompressors.as_slice() {
                     &[] => None,
-                    decomps => Some(decomps.iter().map(|decomp| decomp.algorithm()).collect()),
+                    decomps => Some(
+                        decomps
+                            .iter()
+                            .map(|decomp| decomp.algorithm())
+                            .collect(),
+                    ),
                 },
                 authority_names: match config.verifier.root_hint_subjects() {
                     &[] => None,
@@ -1139,12 +1148,14 @@ mod client_hello {
     ) -> Result<(), Error> {
         let message = construct_server_verify_message(&flight.transcript().current_hash());
 
-        let signer = signing_key.choose_scheme(schemes).ok_or_else(|| {
-            common.send_fatal_alert(
-                AlertDescription::HandshakeFailure,
-                PeerIncompatible::NoSignatureSchemesInCommon,
-            )
-        })?;
+        let signer = signing_key
+            .choose_scheme(schemes)
+            .ok_or_else(|| {
+                common.send_fatal_alert(
+                    AlertDescription::HandshakeFailure,
+                    PeerIncompatible::NoSignatureSchemesInCommon,
+                )
+            })?;
 
         let scheme = signer.scheme();
         let sig = signer.sign(message.as_ref())?;
@@ -1240,8 +1251,7 @@ impl State<ServerConnectionData> for ExpectAndSkipRejectedEarlyData {
         key: &crate::sign::CertifiedKey,
         output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
     ) -> hs::NextStateOrError<'static> {
-        self.next
-            .handle_ring_client_hello(cx, hello, hashes, key, output)
+        self.next.handle_ring_client_hello(cx, hello, hashes, key, output)
     }
 
     fn into_owned(self: Box<Self>) -> hs::NextState<'static> {
@@ -1374,7 +1384,11 @@ impl State<ServerConnectionData> for ExpectCompressedCertificate {
         trace!(
             "Client certificate decompressed using {:?} ({} bytes -> {})",
             compressed_cert.alg,
-            compressed_cert.compressed.0.bytes().len(),
+            compressed_cert
+                .compressed
+                .0
+                .bytes()
+                .len(),
             compressed_cert.uncompressed_len,
         );
 
@@ -1451,7 +1465,10 @@ impl State<ServerConnectionData> for ExpectCertificate {
 
         let client_cert = certp.into_certificate_chain();
 
-        let mandatory = self.config.verifier.client_auth_mandatory();
+        let mandatory = self
+            .config
+            .verifier
+            .client_auth_mandatory();
 
         let Some((end_entity, intermediates)) = client_cert.split_first() else {
             if !mandatory {
@@ -1478,7 +1495,10 @@ impl State<ServerConnectionData> for ExpectCertificate {
         self.config
             .verifier
             .verify_client_cert(end_entity, intermediates, now)
-            .map_err(|err| cx.common.send_cert_verify_error_alert(err))?;
+            .map_err(|err| {
+                cx.common
+                    .send_cert_verify_error_alert(err)
+            })?;
 
         Ok(Box::new(ExpectCertificateVerify {
             config: self.config,
@@ -1530,7 +1550,9 @@ impl State<ServerConnectionData> for ExpectCertificateVerify {
         };
 
         if let Err(e) = rc {
-            return Err(cx.common.send_cert_verify_error_alert(e));
+            return Err(cx
+                .common
+                .send_cert_verify_error_alert(e));
         }
 
         trace!("client CertificateVerify OK");
@@ -1574,7 +1596,11 @@ impl State<ServerConnectionData> for ExpectEarlyData {
     {
         match m.payload {
             MessagePayload::ApplicationData(payload) => {
-                match cx.data.early_data.take_received_plaintext(payload) {
+                match cx
+                    .data
+                    .early_data
+                    .take_received_plaintext(payload)
+                {
                     true => Ok(self),
                     false => Err(cx.common.send_fatal_alert(
                         AlertDescription::UnexpectedMessage,
@@ -1586,7 +1612,8 @@ impl State<ServerConnectionData> for ExpectEarlyData {
                 parsed: HandshakeMessagePayload(HandshakePayload::EndOfEarlyData),
                 ..
             } => {
-                self.key_schedule.update_decrypter(cx.common);
+                self.key_schedule
+                    .update_decrypter(cx.common);
                 self.transcript.add_message(&m);
                 Ok(Box::new(ExpectFinished {
                     native_generation: None,
@@ -1670,7 +1697,9 @@ impl ExpectFinished {
             (ticket, config.ticketer.lifetime())
         } else {
             let id = rand::random_vec(secure_random, 32)?;
-            let stored = config.session_storage.put(id.clone(), plain);
+            let stored = config
+                .session_storage
+                .put(id.clone(), plain);
             if !stored {
                 trace!("resumption not available; not issuing ticket");
                 return Ok(());
@@ -1762,6 +1791,7 @@ impl State<ServerConnectionData> for ExpectFinished {
                     },
                 )
             }
+
         };
         // Application data may now flow, even if we have client auth enabled.
         cx.common.start_traffic(&mut cx.sendable_plaintext);
@@ -1776,10 +1806,7 @@ impl State<ServerConnectionData> for ExpectFinished {
 // --- Process traffic ---
 #[cfg(all(test, feature = "ring", feature = "std"))]
 pub(super) fn native_tls13_state_layouts() -> [core::alloc::Layout; 2] {
-    [
-        core::alloc::Layout::new::<ExpectFinished>(),
-        core::alloc::Layout::new::<ExpectTraffic>(),
-    ]
+    [core::alloc::Layout::new::<ExpectFinished>(), core::alloc::Layout::new::<ExpectTraffic>()]
 }
 
 struct ExpectTraffic {
@@ -1804,11 +1831,13 @@ impl ExpectTraffic {
         common.check_aligned_handshake()?;
 
         if common.should_update_key(key_update_request)? {
-            self.key_schedule.update_encrypter_and_notify(common);
+            self.key_schedule
+                .update_encrypter_and_notify(common);
         }
 
         // Update our read-side keys.
-        self.key_schedule.update_decrypter(common);
+        self.key_schedule
+            .update_decrypter(common);
         Ok(())
     }
 }
@@ -1855,7 +1884,8 @@ impl State<ServerConnectionData> for ExpectTraffic {
     }
 
     fn extract_secrets(&self) -> Result<PartiallyExtractedSecrets, Error> {
-        self.key_schedule.extract_secrets(Side::Server)
+        self.key_schedule
+            .extract_secrets(Side::Server)
     }
 
     fn send_key_update_request(&mut self, common: &mut CommonState) -> Result<(), Error> {
@@ -1874,10 +1904,11 @@ impl State<ServerConnectionData> for ExpectTraffic {
 
 impl KernelState for ExpectTraffic {
     fn update_secrets(&mut self, dir: Direction) -> Result<ConnectionTrafficSecrets, Error> {
-        self.key_schedule.refresh_traffic_secret(match dir {
-            Direction::Transmit => Side::Server,
-            Direction::Receive => Side::Client,
-        })
+        self.key_schedule
+            .refresh_traffic_secret(match dir {
+                Direction::Transmit => Side::Server,
+                Direction::Receive => Side::Client,
+            })
     }
 
     fn handle_new_session_ticket(

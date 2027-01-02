@@ -45,7 +45,9 @@ impl KxGroup {
         let priv_key = agreement::EphemeralPrivateKey::generate(self.agreement_algorithm, &rng)
             .map_err(|_| GetRandomFailed)?;
 
-        let pub_key = priv_key.compute_public_key().map_err(|_| GetRandomFailed)?;
+        let pub_key = priv_key
+            .compute_public_key()
+            .map_err(|_| GetRandomFailed)?;
 
         Ok(KeyExchange {
             name: self.name,
@@ -136,13 +138,10 @@ impl KeyExchange {
     pub(super) fn into_agreement<'p>(
         self,
         peer: &'p [u8],
-    ) -> Result<
-        (
-            agreement::EphemeralPrivateKey,
-            agreement::UnparsedPublicKey<&'p [u8]>,
-        ),
-        Error,
-    > {
+    ) -> Result<(
+        agreement::EphemeralPrivateKey,
+        agreement::UnparsedPublicKey<&'p [u8]>,
+    ), Error> {
         if !(self.pub_key_validator)(peer) {
             return Err(PeerMisbehaved::InvalidKeyShare.into());
         }
