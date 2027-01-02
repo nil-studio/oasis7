@@ -89,7 +89,7 @@ pub(super) fn validate_resume_inputs(
     Ok(())
 }
 
-pub(super) fn acquire_store_lock(directory: &Path) -> Result<File, FormalError> {
+pub(super) fn acquire_store_lock(directory: &Path) -> Result<IssuerStoreLock, FormalError> {
     super::super::acquire_exclusive_lock(directory, LOCK_FILE, "full-sync issuer store is locked")
 }
 

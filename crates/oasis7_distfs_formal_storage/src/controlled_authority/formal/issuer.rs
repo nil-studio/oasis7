@@ -15,11 +15,32 @@ const MAX_BYTES: usize = 256 * 1024;
 fn io(e: std::io::Error) -> FormalError {
     FormalError::Io(e.to_string())
 }
+/// The store owner releases its flock before closing the descriptor, even
+/// when a concurrent child still holds a copy of the open file description.
+/// An inherited guard in another process must not release the owner's lock.
+pub(super) struct IssuerStoreLock {
+    #[cfg(unix)]
+    file: File,
+    #[cfg(unix)]
+    owner_pid: u32,
+}
+
+#[cfg(unix)]
+impl Drop for IssuerStoreLock {
+    fn drop(&mut self) {
+        if self.owner_pid == std::process::id() {
+            use std::os::fd::AsRawFd;
+            // SAFETY: the owner still holds the exact descriptor acquired below.
+            let _ = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+        }
+    }
+}
+
 pub(super) fn acquire_exclusive_lock(
     directory: &Path,
     lock_filename: &str,
     conflict_message: &str,
-) -> Result<File, FormalError> {
+) -> Result<IssuerStoreLock, FormalError> {
     private_directory(directory)?;
     let lock_path = directory.join(lock_filename);
     if lock_path.exists() {
@@ -35,17 +56,20 @@ pub(super) fn acquire_exclusive_lock(
     #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
-        // SAFETY: the returned File owns the descriptor for the lifetime of the store.
+        // SAFETY: the returned guard owns the descriptor for the lifetime of the store.
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(FormalError::Conflict(conflict_message.into()));
         }
+        Ok(IssuerStoreLock {
+            file: lock,
+            owner_pid: std::process::id(),
+        })
     }
     #[cfg(not(unix))]
     {
         let _ = lock;
-        return Err(FormalError::IssuerUnproven);
+        Err(FormalError::IssuerUnproven)
     }
-    Ok(lock)
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +84,7 @@ pub struct RecoveryIssuer {
     policy: RecoveryPolicyV1,
     key: SigningKey,
     minimum: IssuerAnchorV1,
-    _lock: File,
+    _lock: IssuerStoreLock,
     poisoned: bool,
 }
 impl RecoveryIssuer {
