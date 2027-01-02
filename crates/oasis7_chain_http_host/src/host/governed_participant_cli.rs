@@ -228,10 +228,15 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
         if output.symlink_metadata().is_ok() {
             return Err("output exists; original material retained".into());
         }
-        if let Ok(meta) = state_path.symlink_metadata()
-            && (meta.file_type().is_symlink() || !meta.is_file())
-        {
-            return Err("execution-bridge-state must be a regular non-symlink file".into());
+        match state_path.symlink_metadata() {
+            Ok(meta) if !meta.file_type().is_symlink() && meta.is_file() => {}
+            Ok(_) => {
+                return Err("execution-bridge-state must be a regular non-symlink file".into());
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {
+                return Err("execution-bridge-state metadata unavailable".into());
+            }
         }
         let GovernedPolicyWorldSourceV1::ExecutionStore {
             world_directory,
@@ -248,7 +253,8 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
         }
         let (node_key, _) =
             super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(key_dir)?;
-        let consensus = super::derive_node_consensus_signer_keypair(node_id, &node_key)?;
+        let mut consensus = super::derive_node_consensus_signer_keypair(node_id, &node_key)?;
+        zeroize_hex_string(&mut consensus.private_key_hex);
         let _lock = acquire_source_writer_lock(&config.source)?;
         let (world, _) = load_production_hardened_world(&inspect_cfg, Some(&config.expected_head))?;
         let registry = world
@@ -287,10 +293,13 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
         let node_cfg = NodeConfig::new(node_id, &config.world.world_id, NodeRole::Sequencer)
             .and_then(|c| c.with_tick_interval(Duration::from_millis(50)))
             .map_err(|_| "governed store node configuration failed")?;
-        let node_cfg = super::governance_registry::apply_world_governance_registry_overrides(
-            node_cfg,
-            world_directory,
-        )?;
+        let pos_cfg = super::governance_registry::node_pos_config_from_world_finality_registry(
+            &registry,
+            &node_cfg.pos_config,
+        );
+        let node_cfg = node_cfg
+            .with_pos_config(pos_cfg)
+            .map_err(|e| format!("governed store finality registry config failed: {e:?}"))?;
         let allowlist = super::build_replication_remote_writer_allowlist(
             node_cfg.pos_config.validator_signer_public_keys.values(),
         );
@@ -310,9 +319,11 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
             .map_err(|_| "governed store commit node start failed")?;
         let until = Instant::now() + Duration::from_secs(10);
         let mut committed = false;
+        let mut node_err = None;
         while Instant::now() < until {
             let snap = node.snapshot();
-            if snap.last_error.is_some() {
+            if let Some(err) = snap.last_error {
+                node_err = Some(err);
                 break;
             }
             if snap.consensus.committed_height > bootstrap.height {
@@ -324,6 +335,9 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
         node.stop()
             .map_err(|_| "governed store commit node stop failed")?;
         drop(temp_rep);
+        if let Some(err) = node_err {
+            return Err(format!("governed store commit failed: {err}"));
+        }
         if !committed {
             return Err("governed store commit did not complete within ten seconds".into());
         }
@@ -403,15 +417,19 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
     Ok(())
 }
 
+fn zeroize_hex_string(value: &mut String) {
+    let len = value.len();
+    if len > 0 {
+        value.replace_range(.., &"0".repeat(len));
+        std::hint::black_box(value.as_bytes());
+        value.clear();
+    }
+}
+
 fn decode_and_zeroize_hex_seed(mut private_key_hex: String) -> Result<[u8; 32], String> {
     let decoded = hex::decode(private_key_hex.as_str())
         .map_err(|_| "invalid derived governor private key hex".to_string());
-    let len = private_key_hex.len();
-    if len > 0 {
-        private_key_hex.replace_range(.., &"0".repeat(len));
-        std::hint::black_box(private_key_hex.as_bytes());
-        private_key_hex.clear();
-    }
+    zeroize_hex_string(&mut private_key_hex);
     let mut bytes = decoded?;
     let result: Result<[u8; 32], String> = bytes
         .as_slice()

@@ -245,8 +245,13 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
         super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(
             &options.key_dir,
         )?;
-    let service = super::build_feedback_submit_signer(&options.node_id, &node_key)?;
-    let consensus = super::derive_node_consensus_signer_keypair(&options.node_id, &node_key)?;
+    let mut service = super::build_feedback_submit_signer(&options.node_id, &node_key)?;
+    let mut consensus = super::derive_node_consensus_signer_keypair(&options.node_id, &node_key)?;
+    consensus
+        .private_key_hex
+        .replace_range(.., &"0".repeat(consensus.private_key_hex.len()));
+    std::hint::black_box(consensus.private_key_hex.as_bytes());
+    consensus.private_key_hex.clear();
     let owner = key_owner(&options.key_dir)?;
     verify_private(&options.key_dir, true, owner)?;
     verify_private(&options.key_dir.join("node-keypair.toml"), false, owner)?;
@@ -255,6 +260,11 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
         .try_exists()
         .map_err(|_| "stage s1 root existence check failed")?
     {
+        service
+            .private_key_hex
+            .replace_range(.., &"0".repeat(service.private_key_hex.len()));
+        std::hint::black_box(service.private_key_hex.as_bytes());
+        service.private_key_hex.clear();
         return verify_at(
             &options.root,
             options,
@@ -276,6 +286,21 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
     if !world.release_security_policy().is_production_hardened() {
         return Err("stage s1 preset did not enforce production_hardened policy".into());
     }
+    let ecosystem_pool_budget = STAGE_S1_ECOSYSTEM_STARTER_CLAIM_BUDGET_SLOTS
+        .checked_mul(STARTER_OC_CLAIM_AMOUNT)
+        .ok_or("stage s1 starter ecosystem pool total overflow")?;
+    world.set_main_token_supply(MainTokenSupplyState {
+        total_supply: u128::from(ecosystem_pool_budget),
+        circulating_supply: 0,
+        total_issued: u128::from(ecosystem_pool_budget),
+        total_burned: 0,
+    });
+    world
+        .set_main_token_treasury_balance(
+            oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+            u128::from(ecosystem_pool_budget),
+        )
+        .map_err(|e| format!("stage s1 ecosystem pool funding: {e:?}"))?;
     world
         .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
             slot_id: FINALITY_SLOT_ID.into(),
@@ -299,22 +324,6 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
             ..Default::default()
         })
         .map_err(|e| format!("stage s1 finality epoch snapshot: {e:?}"))?;
-
-    let ecosystem_pool_budget = STAGE_S1_ECOSYSTEM_STARTER_CLAIM_BUDGET_SLOTS
-        .checked_mul(STARTER_OC_CLAIM_AMOUNT)
-        .ok_or("stage s1 starter ecosystem pool total overflow")?;
-    world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: u128::from(ecosystem_pool_budget),
-        circulating_supply: 0,
-        total_issued: u128::from(ecosystem_pool_budget),
-        total_burned: 0,
-    });
-    world
-        .set_main_token_treasury_balance(
-            oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-            u128::from(ecosystem_pool_budget),
-        )
-        .map_err(|e| format!("stage s1 ecosystem pool funding: {e:?}"))?;
 
     let starter_pool = ordinary_starter::initialize(&mut world)?;
     let artifact = encode_canonical(json!({
@@ -434,9 +443,11 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
         .map_err(|_| "stage s1 local node start failed")?;
     let until = Instant::now() + Duration::from_secs(10);
     let mut committed = false;
+    let mut node_err = None;
     while Instant::now() < until {
         let snapshot = node.snapshot();
-        if snapshot.last_error.is_some() {
+        if let Some(err) = snapshot.last_error {
+            node_err = Some(err);
             break;
         }
         if snapshot.consensus.committed_height > initial_height {
@@ -447,6 +458,9 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
     }
     node.stop().map_err(|_| "stage s1 local node stop failed")?;
     let _ = fs::remove_dir_all(&init_rep);
+    if let Some(err) = node_err {
+        return Err(format!("stage s1 genesis commit failed: {err}"));
+    }
     if !committed {
         return Err("stage s1 genesis commit did not complete within ten seconds".into());
     }
@@ -495,6 +509,15 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
     write_new(&stage.path.join("private/viewer.env"), env.as_bytes())?;
     write_new(&stage.path.join("viewer.public.json"), &public_config)?;
 
+    let mut private: [u8; 32] = hex::decode(&service.private_key_hex)
+        .map_err(|_| "invalid node-scoped stage s1 signer")?
+        .try_into()
+        .map_err(|_| "invalid node-scoped stage s1 signer")?;
+    service
+        .private_key_hex
+        .replace_range(.., &"0".repeat(service.private_key_hex.len()));
+    std::hint::black_box(service.private_key_hex.as_bytes());
+    service.private_key_hex.clear();
     let mut receipt = StageS1InitReceipt {
         ordinary_starter: starter_pool,
         schema: STAGE_S1_WORLD_INIT_SCHEMA.into(),
@@ -516,10 +539,6 @@ fn initialize(options: &Options) -> Result<StageS1InitReceipt, String> {
         relative_paths: relative_paths(),
         node_scoped_signature: String::new(),
     };
-    let mut private: [u8; 32] = hex::decode(&service.private_key_hex)
-        .map_err(|_| "invalid node-scoped stage s1 signer")?
-        .try_into()
-        .map_err(|_| "invalid node-scoped stage s1 signer")?;
     receipt.node_scoped_signature = hex::encode(
         SigningKey::from_bytes(&private)
             .sign(&receipt_payload(&receipt)?)

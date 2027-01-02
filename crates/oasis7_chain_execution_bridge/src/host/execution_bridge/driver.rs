@@ -257,6 +257,7 @@ impl NodeRuntimeExecutionDriver {
             }
         }
         driver.pin_committed_starter_resource_identity()?;
+        driver.pin_governed_participant_resource_identity()?;
         driver.pin_devlocal_participant_resource_identity()?;
         driver.validate_devlocal_participant_startup()?;
         Ok(driver)

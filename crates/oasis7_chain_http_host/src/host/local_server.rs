@@ -26,19 +26,10 @@ pub fn run_local_server(
     }
     std::fs::create_dir_all(world_dir).map_err(|e| e.to_string())?;
     let root = std::fs::canonicalize(world_dir).map_err(|e| e.to_string())?;
-    let is_stage_s1_world = operator_public_key.is_none()
-        && origin_root.is_none()
-        && policy_file.is_none()
-        && std::fs::read(root.join("initialization-receipt.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-            .and_then(|v| {
-                v.get("schema")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            })
-            .as_deref()
-            == Some(crate::stage_s1_world_init::STAGE_S1_WORLD_INIT_SCHEMA);
+    let is_stage_s1_world = detect_stage_s1_world_root(
+        &root,
+        operator_public_key.is_some() || origin_root.is_some() || policy_file.is_some(),
+    )?;
     let options = CliOptions {
         development_runtime: !is_stage_s1_world,
         storage_profile: if is_stage_s1_world {
@@ -62,4 +53,71 @@ pub fn run_local_server(
         ..CliOptions::default()
     };
     run_chain_runtime_mode(options, true, reads)
+}
+
+pub(crate) fn detect_stage_s1_world_root(
+    root: &Path,
+    has_devlocal_participant_options: bool,
+) -> Result<bool, String> {
+    use std::io::{ErrorKind, Read};
+    const MAX_RECEIPT_BYTES: usize = 256 * 1024;
+    let receipt_path = root.join("initialization-receipt.json");
+    #[cfg(unix)]
+    let open_res = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&receipt_path)
+    };
+    #[cfg(not(unix))]
+    let open_res = std::fs::File::open(&receipt_path);
+    let file = match open_res {
+        Ok(file) => file,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(_) => {
+            return Err("initialization-receipt.json is unreadable or a symlink".into());
+        }
+    };
+    if !file
+        .metadata()
+        .map_err(|_| "initialization-receipt.json metadata unavailable")?
+        .is_file()
+    {
+        return Err("initialization-receipt.json must be a regular file".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_RECEIPT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "initialization-receipt.json read failed")?;
+    if bytes.len() > MAX_RECEIPT_BYTES {
+        return Err("initialization-receipt.json exceeds byte bound".into());
+    }
+    let receipt: serde_json::Value =
+        oasis7_agent_api::game::parse_bounded_json(&bytes, MAX_RECEIPT_BYTES)
+            .map_err(|_| "initialization-receipt.json is malformed")?;
+    if receipt.get("schema").and_then(serde_json::Value::as_str)
+        != Some(crate::stage_s1_world_init::STAGE_S1_WORLD_INIT_SCHEMA)
+    {
+        return Ok(false);
+    }
+    if receipt
+        .get("storage_profile")
+        .and_then(serde_json::Value::as_str)
+        != Some(oasis7_proto::storage_profile::StorageProfile::ReleaseDefault.as_str())
+        || receipt
+            .get("release_security_policy")
+            .and_then(serde_json::Value::as_str)
+            != Some("production_hardened")
+    {
+        return Err(
+            "Stage S1 receipt violates ReleaseDefault or production_hardened profile".into(),
+        );
+    }
+    if has_devlocal_participant_options {
+        return Err(
+            "Stage S1 production-hardened world forbids DevLocal participant options".into(),
+        );
+    }
+    Ok(true)
 }

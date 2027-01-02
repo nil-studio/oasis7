@@ -485,4 +485,32 @@ fn initialize_stage_s1_world_seals_production_hardened_store_and_commits_governe
             .agents
             .contains_key("agent-stage-s1-player-1")
     );
+
+    // Verify local_server Stage S1 root detection fails closed on DevLocal options, symlinks, and malformed receipts.
+    assert_eq!(
+        crate::local_server::detect_stage_s1_world_root(&world_root, false).unwrap(),
+        true
+    );
+    assert!(crate::local_server::detect_stage_s1_world_root(&world_root, true).is_err());
+
+    let empty_dir = temp.sub("empty-non-stage-s1");
+    assert_eq!(
+        crate::local_server::detect_stage_s1_world_root(&empty_dir, false).unwrap(),
+        false
+    );
+
+    let symlink_dir = temp.sub("symlink-receipt-root");
+    std::os::unix::fs::symlink(
+        world_root.join("initialization-receipt.json"),
+        symlink_dir.join("initialization-receipt.json"),
+    )
+    .expect("create receipt symlink");
+    assert!(crate::local_server::detect_stage_s1_world_root(&symlink_dir, false).is_err());
+
+    let malformed_dir = temp.sub("malformed-receipt-root");
+    write_priv(
+        &malformed_dir.join("initialization-receipt.json"),
+        b"{invalid",
+    );
+    assert!(crate::local_server::detect_stage_s1_world_root(&malformed_dir, false).is_err());
 }
