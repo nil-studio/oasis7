@@ -93,6 +93,11 @@ guests! {
     EXPIRY => "logistics.beacon_release",
     TRADE => "logistics.beacon_trade",
     CRISIS => "gameplay.spatial_crisis",
+    FEASIBLE => "logistics.route_feasibility",
+    PRICE => "power.market_quote",
+    INBOX => "agent.dilemma_selection",
+    PATH_PRICE => "logistics.route_selection",
+    DECAY => "industrial.site_wear",
 }
 
 #[path = "activity_settlement_flow.rs"]
@@ -119,6 +124,8 @@ mod delivery_recognition_flow;
 mod essential_flow;
 #[path = "facility_candidate_flow.rs"]
 mod facility_candidate_flow;
+#[path = "inbox_flow.rs"]
+mod inbox_flow;
 #[path = "industrial_flow.rs"]
 mod industrial_flow;
 #[path = "mining_flow.rs"]
@@ -135,6 +142,8 @@ mod owner_flow;
 mod paged_slots_flow;
 #[path = "policy_flow.rs"]
 mod policy_flow;
+#[path = "price_flow.rs"]
+mod price_flow;
 #[path = "production_followup_flow.rs"]
 mod production_followup_flow;
 #[path = "recipe_path_flow.rs"]
@@ -143,6 +152,8 @@ mod recipe_path_flow;
 mod resource_flow;
 #[path = "resume_flow.rs"]
 mod resume_flow;
+#[path = "route_flow.rs"]
+mod route_flow;
 #[path = "slots_sensor_flow.rs"]
 mod slots_sensor_flow;
 #[path = "spatial_observation_flow.rs"]
@@ -220,7 +231,10 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     beacon_visibility_flow::check(&mut invoke);
     crisis_visibility_flow::check(&mut invoke);
     production_followup_flow::check(&mut invoke);
-    assert_eq!(calls, 1319);
+    route_flow::check(&mut invoke);
+    price_flow::check(&mut invoke);
+    inbox_flow::check(&mut invoke);
+    assert_eq!(calls, 1446);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
