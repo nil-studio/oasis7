@@ -120,7 +120,7 @@ for (const [label, html] of [
   ['site/en/devlog/discovery-first/index.html', enDiscovery],
 ]) {
   assert.ok(
-    /<a class="active" href="[^"]*devlog\/">/.test(html),
+    /<a class="active"(?:\s+aria-current="true")?\s+href="[^"]*devlog\/">/.test(html),
     `S28: ${label} highlights parent Devlog nav section`,
   );
 }
