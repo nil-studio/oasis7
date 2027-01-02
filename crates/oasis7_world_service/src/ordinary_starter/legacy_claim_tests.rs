@@ -6,7 +6,7 @@ fn ordinary_starter_identity_constants_and_original_source_bytes_stay_available(
     assert_eq!(SUPPLIER_ID, "ordinary-starter-supplier-v1");
     assert_eq!(LOCATION_ID, "ordinary-starter-yard-v1");
     assert_eq!(CIVIC_MICRO_DEPOT_SITE_ID, "civic-micro-depot-0");
-    assert_eq!(SLOT_COUNT, 128);
+    assert_eq!(SLOT_COUNT, 32);
     assert_eq!(SLOTS_PER_RING, 32);
     assert_eq!(INPUT_BATCHES, 5);
     assert_eq!(
@@ -19,13 +19,16 @@ fn ordinary_starter_identity_constants_and_original_source_bytes_stay_available(
 }
 
 #[test]
-fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_depot() {
+fn ordinary_starter_initialize_seeds_ring1_parcels_ring0_micro_depot_and_expands_past_128() {
+    use oasis7_runtime::ChainResourceDerivationContext;
+    use oasis7_world_state::world_rules::{
+        frontier_parcel_biome_unbounded, inspect_elastic_frontier_rings,
+        is_canonical_frontier_ring_offer,
+    };
+
     let mut world = World::new();
     let pool = initialize(&mut world).unwrap();
-    assert_eq!(
-        (pool.slots.len(), pool.supplier_electricity),
-        (128, 128 * 50)
-    );
+    assert_eq!((pool.slots.len(), pool.supplier_electricity), (32, 32 * 50));
     assert_eq!(pool.profile_id, ORDINARY_STARTER_PROFILE_ID);
     assert_eq!(pool.supplier_agent_id, SUPPLIER_ID);
     assert_eq!(pool.location_id, LOCATION_ID);
@@ -92,7 +95,7 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
         oasis7_world_state::codec::journal_cbor(world.journal())
             .unwrap()
             .len()
-            < 512 * 1024
+            < 160 * 1024
     );
     let mut restored = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
     let persisted = |world: &World| {
@@ -123,10 +126,19 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
             .len(),
         SLOT_COUNT + 1
     );
-    for (idx, expected_iv, expected_sv) in
-        [(1, 240, 20), (34, 300, 25), (67, 360, 30), (100, 420, 35)]
-    {
-        let (_, _, veins) = parcel_biome(idx);
+    for (idx, expected_iv, expected_sv) in [
+        (1, 240, 20),
+        (34, 300, 25),
+        (67, 360, 30),
+        (100, 420, 35),
+        (133, 480, 40),
+    ] {
+        let (mat, coord, veins) = parcel_biome(idx);
+        let canonical = frontier_parcel_biome_unbounded(idx).unwrap();
+        assert_eq!(
+            (mat, coord, veins),
+            (canonical.material, canonical.chunk_coord, canonical.veins)
+        );
         assert_eq!(veins[0], (IV, expected_iv));
         assert_eq!(veins[3], (SV, expected_sv));
     }
@@ -138,4 +150,65 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
     for p in default_progression_supply_chain_recipe_profiles() {
         assert!(world.state().recipe_profiles.contains_key(&p.recipe_id));
     }
+
+    // Bind genesis, publish Ring 1, materialize Rings 2..=5 past legacy 128 ceiling, and verify replay.
+    let (height, hash) = (world.state().time, world.current_manifest_hash().unwrap());
+    let bound_snap = world.snapshot_with_chain_resource_context(
+        ChainResourceDerivationContext {
+            world_id: "elastic-frontier-genesis",
+            chain_id: "elastic-frontier-genesis",
+            genesis_ref: Some("blake3:11985"),
+            created_at_height: height,
+            manifest_height: height,
+            commit_block_hash: None,
+            tick: height,
+        },
+        hash,
+        "elastic-frontier-genesis-v1",
+    );
+    let mut published = World::from_snapshot(bound_snap, world.journal().clone()).unwrap();
+    publish(&mut published, &pool).unwrap();
+    let pre_expansion_snap = published.snapshot();
+    let ring1_status = &published.ordinary_starter_status(None).offers[ORDINARY_STARTER_PROFILE_ID];
+    assert!(is_canonical_frontier_ring_offer(&ring1_status.offer, 1));
+    assert_eq!(
+        [ring1_status.unlocked_ring, ring1_status.total_rings],
+        [1, 1]
+    );
+    let ring1_digest = ring1_status.offer_digest.clone();
+    for ring in 2..=5 {
+        published
+            .materialize_frontier_ring(SUPPLIER_ID, LOCATION_ID, ring, INPUT_BATCHES)
+            .unwrap();
+    }
+    published.step().unwrap();
+    let post_status = published.ordinary_starter_status(None);
+    assert_eq!(
+        post_status.offers[ORDINARY_STARTER_PROFILE_ID].offer_digest,
+        ring1_digest
+    );
+    assert!(
+        post_status.offers["ordinary-industrial-starter-v1-ring-5"]
+            .offer
+            .slots
+            .contains_key("ordinary-starter-slot-160")
+    );
+    let summary = inspect_elastic_frontier_rings(
+        published.state(),
+        post_status.world_binding.as_deref(),
+        published.state().time,
+    )
+    .unwrap();
+    assert_eq!(
+        [
+            summary.materialized_rings,
+            summary.ready_available_slots as u32
+        ],
+        [5, 160]
+    );
+    let replayed = World::from_snapshot(pre_expansion_snap, published.journal().clone()).unwrap();
+    assert_eq!(
+        replayed.current_state_root_hash().unwrap(),
+        published.current_state_root_hash().unwrap()
+    );
 }

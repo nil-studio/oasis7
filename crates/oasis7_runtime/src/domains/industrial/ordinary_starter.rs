@@ -7,7 +7,6 @@ use oasis7_world_state::world_rules::{
     ordinary_starter_offer_digest, ordinary_starter_owner_key, ordinary_starter_public_offers,
 };
 
-// dark: #11985 wires dynamic frontier ring expansion into canonical genesis and tick lifecycle in PR 2/3.
 pub mod elastic_frontier;
 #[cfg(test)]
 mod tests;

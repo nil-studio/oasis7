@@ -211,6 +211,40 @@ impl World {
         self.materialize_frontier_ring(supplier_agent_id, location_id, next_ring, input_batches)
             .map(Some)
     }
+
+    pub(crate) fn expand_canonical_frontier_ring_if_needed(
+        &mut self,
+    ) -> Option<OrdinaryStarterOfferV1> {
+        let ring1 = self
+            .state
+            .world_rules
+            .as_ref()?
+            .ordinary_starter
+            .offers
+            .get(oasis7_agent_api::world_action::ORDINARY_STARTER_PROFILE_ID)?;
+        if !oasis7_world_state::world_rules::is_canonical_frontier_ring_offer(ring1, 1) {
+            return None;
+        }
+        let supplier_agent_id = ring1.supplier_agent_id.clone();
+        let location_id = ring1
+            .slots
+            .get("ordinary-starter-slot-1")?
+            .location_id
+            .clone();
+        let input_batches = ring1.input_batches;
+        let mut latest = None;
+        for _ in 0..4 {
+            match self.expand_frontier_ring_if_needed(
+                &supplier_agent_id,
+                &location_id,
+                input_batches,
+            ) {
+                Ok(Some(offer)) => latest = Some(offer),
+                Ok(None) | Err(_) => break,
+            }
+        }
+        latest
+    }
 }
 
 #[cfg(test)]

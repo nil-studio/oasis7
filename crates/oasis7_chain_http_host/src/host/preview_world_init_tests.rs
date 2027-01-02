@@ -193,7 +193,7 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
         ordinary_starter::SLOTS_PER_RING,
         "{status:?}"
     );
-    assert_eq!([offered.unlocked_ring, offered.total_rings], [1, 4]);
+    assert_eq!([offered.unlocked_ring, offered.total_rings], [1, 1]);
     assert_eq!(offered.offer.input_batches, ordinary_starter::INPUT_BATCHES);
     assert_eq!(offered.offer.recipe_electricity, 40);
     assert_eq!(

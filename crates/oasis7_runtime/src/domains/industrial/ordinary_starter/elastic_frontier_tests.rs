@@ -190,15 +190,15 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
             &ring1_offered.available_slots[idx],
         );
     }
-    world.step().expect("commit 29 Ring 1 claims");
-
-    let ring2_offer = world
-        .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
-        .unwrap()
-        .expect("Ring 2 must auto-materialize when Ring 1 drops to 3 < 4 slots");
-    assert_eq!(
-        ring2_offer.offer_id,
-        "ordinary-industrial-starter-v1-ring-2"
+    world
+        .step()
+        .expect("commit 29 Ring 1 claims and auto-expand Ring 2");
+    assert!(
+        world
+            .ordinary_starter_status(None)
+            .offers
+            .contains_key("ordinary-industrial-starter-v1-ring-2"),
+        "World::step must auto-materialize Ring 2 when Ring 1 drops to 3 < 4 slots"
     );
     assert!(
         world
