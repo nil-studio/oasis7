@@ -134,9 +134,18 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
             let advice = &row["local_stop_loss_preflight"];
             assert_eq!(advice["covers_impact_window"], case == 0);
             let (source, action) = match case {
-                0 => ("base_observation_radius", "local_reserve_sufficient_hold_or_reroute"),
-                1 => ("base_observation_radius", "preserve_safety_electricity_margin_or_reroute"),
-                _ => ("mounted_sensor_pack", "stock_hardware_part_at_site_or_micro_depot"),
+                0 => (
+                    "base_observation_radius",
+                    "local_reserve_sufficient_hold_or_reroute",
+                ),
+                1 => (
+                    "base_observation_radius",
+                    "preserve_safety_electricity_margin_or_reroute",
+                ),
+                _ => (
+                    "mounted_sensor_pack",
+                    "stock_hardware_part_at_site_or_micro_depot",
+                ),
             };
             assert_eq!(row["visibility_source"], source);
             assert_eq!(advice["recommended_action"], action);

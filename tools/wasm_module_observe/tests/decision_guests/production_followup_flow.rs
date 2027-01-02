@@ -99,7 +99,10 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
         assert_eq!(missing["blocker_kind"], "material_shortage");
         assert_eq!(missing["detail"]["key"], 5);
         let prefix = missing["detail"]["prefix"].as_str().unwrap();
-        assert_eq!(format!("{prefix}iron_ingot"), "material_shortage:iron_ingot");
+        assert_eq!(
+            format!("{prefix}iron_ingot"),
+            "material_shortage:iron_ingot"
+        );
 
         step!(FOLLOW, "read_factory", {"kind":"original","action":action});
         let power = step!(RESOURCES, "read_electricity", {"kind":"power","required":4});

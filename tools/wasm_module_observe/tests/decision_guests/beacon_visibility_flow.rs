@@ -35,18 +35,42 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
         }};
     }
     clock!(9, "due", "skip", 1, 4, sensor, position);
-    let near = clock!(10, "before_expiry", "read_environment", 2, 5, sensor, position);
+    let near = clock!(
+        10,
+        "before_expiry",
+        "read_environment",
+        2,
+        5,
+        sensor,
+        position
+    );
     let distance = step!(BEACONS, "distance", {
         "kind":"environment","probe":near,"observer":[0,0,0],"target":[1,0,0],"radius":1
     });
     let radius = step!(SPATIAL, "radius", distance);
     assert_eq!(radius["within"], true);
     let neighbor = step!(BEACONS, "visible", {"kind":"adjacent","probe":near,"result":radius});
-    let here = clock!(10, "before_expiry", "read_environment", 2, 4, sensor, position);
+    let here = clock!(
+        10,
+        "before_expiry",
+        "read_environment",
+        2,
+        4,
+        sensor,
+        position
+    );
     let local = step!(BEACONS, "visible", {
         "kind":"environment","probe":here,"observer":[0,0,0],"target":null,"radius":1
     });
-    let own = clock!(10, "before_expiry", "read_environment", 1, 6, sensor, position);
+    let own = clock!(
+        10,
+        "before_expiry",
+        "read_environment",
+        1,
+        6,
+        sensor,
+        position
+    );
     let remote = step!(BEACONS, "visible", {
         "kind":"environment","probe":own,"observer":[0,0,0],"target":null,"radius":1
     });
@@ -123,7 +147,15 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
         "kind":"native","observer":1,"row":{"active":true,"owner":1}
     });
     let position2 = step!(SPATIAL, "position", location);
-    let sensed = clock!(10, "before_expiry", "read_environment", 2, 6, active, position2);
+    let sensed = clock!(
+        10,
+        "before_expiry",
+        "read_environment",
+        2,
+        6,
+        active,
+        position2
+    );
     let view = step!(BEACONS, "visible", {
         "kind":"environment","probe":sensed,"observer":[0,0,0],"target":null,"radius":1
     });
