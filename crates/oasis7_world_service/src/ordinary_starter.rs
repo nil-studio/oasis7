@@ -13,14 +13,15 @@ use oasis7_agent_api::world_quote::{
     FACTORY_KIND_MINER_MK1 as MINER_KIND, FACTORY_KIND_RADIATION_POWER_MK1 as RAD_KIND,
     FACTORY_KIND_THERMAL_POWER_MK1 as THERMAL_KIND, MATERIAL_FRAGMENT_CARBON_VEIN as CV,
     MATERIAL_FRAGMENT_COPPER_VEIN as UV, MATERIAL_FRAGMENT_IRON_VEIN as IV,
-    builtin_or_progression_factory_spec,
+    MATERIAL_FRAGMENT_SILICATE_VEIN as SV, builtin_or_progression_factory_spec,
     progression_factory_construction_electricity_cost as pwr_cost,
 };
 use oasis7_runtime::{
     DomainEvent, FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
     FactorySiteAuthorityV1, LocationAnchorV1, STARTER_ASSEMBLER_FACTORY_ID as ASSEMBLER_KIND,
     World, WorldEvent, WorldEventBody, default_progression_mining_recipe_profiles,
-    default_progression_vein_material_profiles,
+    default_progression_supply_chain_material_profiles,
+    default_progression_supply_chain_recipe_profiles, default_progression_vein_material_profiles,
 };
 use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::subsurface_discovery::{
@@ -32,6 +33,8 @@ use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod legacy_claim_tests;
+#[cfg(test)]
+mod supply_chain_flywheel_tests;
 
 pub const SUPPLIER_ID: &str = "ordinary-starter-supplier-v1";
 pub const LOCATION_ID: &str = "ordinary-starter-yard-v1";
@@ -49,7 +52,7 @@ pub fn parcel_ring(index: usize) -> usize {
     (index.saturating_sub(1) / SLOTS_PER_RING + 1).min(SLOT_COUNT / SLOTS_PER_RING)
 }
 
-pub fn parcel_biome(index: usize) -> (FragmentMaterialKind, ChunkCoord, [(&'static str, i64); 3]) {
+pub fn parcel_biome(index: usize) -> (FragmentMaterialKind, ChunkCoord, [(&'static str, i64); 4]) {
     let ring = parcel_ring(index);
     let slot_in_ring = index.saturating_sub(1) % SLOTS_PER_RING + 1;
     let x = i32::try_from(slot_in_ring).unwrap_or(i32::MAX);
@@ -64,17 +67,32 @@ pub fn parcel_biome(index: usize) -> (FragmentMaterialKind, ChunkCoord, [(&'stat
         1 => (
             Metal,
             c(1),
-            [(IV, scale(240)), (CV, scale(80)), (UV, scale(20))],
+            [
+                (IV, scale(240)),
+                (CV, scale(80)),
+                (UV, scale(20)),
+                (SV, scale(20)),
+            ],
         ),
         2 => (
             Carbon,
             c(3),
-            [(CV, scale(240)), (IV, scale(120)), (UV, scale(40))],
+            [
+                (CV, scale(240)),
+                (IV, scale(120)),
+                (UV, scale(40)),
+                (SV, scale(40)),
+            ],
         ),
         _ => (
             Silicate,
             c(5),
-            [(UV, scale(200)), (IV, scale(100)), (CV, scale(80))],
+            [
+                (UV, scale(200)),
+                (IV, scale(100)),
+                (CV, scale(80)),
+                (SV, scale(220)),
+            ],
         ),
     }
 }
@@ -120,14 +138,20 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
     world
         .step()
         .map_err(|error| format!("starter supplier registration: {error:?}"))?;
-    for p in default_progression_vein_material_profiles() {
+    for p in default_progression_vein_material_profiles()
+        .into_iter()
+        .chain(default_progression_supply_chain_material_profiles())
+    {
         if !world.state().material_profiles.contains_key(&p.kind) {
             world
                 .upsert_material_profile(p)
                 .map_err(|e| format!("{e:?}"))?;
         }
     }
-    for p in default_progression_mining_recipe_profiles() {
+    for p in default_progression_mining_recipe_profiles()
+        .into_iter()
+        .chain(default_progression_supply_chain_recipe_profiles())
+    {
         if !world.state().recipe_profiles.contains_key(&p.recipe_id) {
             world
                 .upsert_recipe_profile(p)
