@@ -21,6 +21,9 @@ pub(super) fn dispatch_with_reads<'a>(
     if command == "participant-policy" {
         return Some(super::governed_participant_cli::run(args));
     }
+    if command == "initialize-stage-s1-world" {
+        return Some(super::stage_s1_world_init::run(args));
+    }
     if command == "devlocal-participant" {
         return Some(super::devlocal_participant_cli::run(args));
     }

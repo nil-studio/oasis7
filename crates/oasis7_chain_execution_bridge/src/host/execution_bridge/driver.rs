@@ -257,6 +257,7 @@ impl NodeRuntimeExecutionDriver {
             }
         }
         driver.pin_committed_starter_resource_identity()?;
+        driver.pin_governed_participant_resource_identity()?;
         driver.pin_devlocal_participant_resource_identity()?;
         driver.validate_devlocal_participant_startup()?;
         Ok(driver)
@@ -334,6 +335,7 @@ impl NodeRuntimeExecutionDriver {
             retention_reconcile_next_height,
             pending_product_validation_intent: None,
             devlocal_participant: crate::execution_config::DevLocalParticipantConfig::default(),
+            staged_governed_policy_bundle: None,
             local_execution_bootstrap: None,
             controlled_capture_enabled: false,
             formal_retention_enabled: false,

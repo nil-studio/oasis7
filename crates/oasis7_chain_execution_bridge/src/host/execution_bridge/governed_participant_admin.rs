@@ -232,5 +232,79 @@ mod tests {
             &ReleaseSecurityPolicy::production_hardened(),
         )
         .expect("formal Stage S1 InitialWorldClosure accepts staged governed world");
+
+        // Verify NodeRuntimeExecutionDriver pins genesis_ref on governed policy worlds even without ordinary_starter offers.
+        assert!(world.ordinary_starter_status(None).offers.is_empty());
+        let mut rnd = [0u8; 12];
+        getrandom::fill(&mut rnd).expect("rng");
+        // keep(raw_temp_dir): isolated unit test driver directory
+        let dir = std::env::temp_dir().join(format!("o7-gov-driver-pin-{}", hex::encode(rnd)));
+        std::fs::create_dir_all(dir.join("world")).expect("mkdir world");
+        std::fs::create_dir_all(dir.join("records")).expect("mkdir records");
+        std::fs::create_dir_all(dir.join("store")).expect("mkdir store");
+        let h = world.state().time;
+        let m_hash = world.current_manifest_hash().expect("manifest hash");
+        world
+            .save_to_dir_with_chain_resource_context(
+                dir.join("world"),
+                ChainResourceDerivationContext {
+                    world_id: &identity.world_id,
+                    chain_id: &identity.world_id,
+                    genesis_ref: Some(&identity.genesis_digest),
+                    created_at_height: h,
+                    manifest_height: h,
+                    commit_block_hash: None,
+                    tick: h,
+                },
+                m_hash,
+                "stage-s1-bridge-init-v1",
+            )
+            .expect("save world");
+        let profile = oasis7_proto::storage_profile::StorageProfileConfig::for_profile(
+            oasis7_proto::storage_profile::StorageProfile::ReleaseDefault,
+        );
+        let bootstrap = crate::execution_bridge::derive_local_execution_bootstrap(
+            &dir.join("world"),
+            &dir.join("records"),
+            &identity.world_id,
+            h,
+            "stage-s1-boundary-hash",
+            &ReleaseSecurityPolicy::production_hardened(),
+        )
+        .expect("bootstrap");
+        let mut driver =
+            crate::execution_bridge::NodeRuntimeExecutionDriver::new_with_local_bootstrap(
+                dir.join("state.json"),
+                dir.join("world"),
+                dir.join("records"),
+                dir.join("store"),
+                &profile,
+                bootstrap,
+            )
+            .expect("driver")
+            .with_staged_governed_policy_bundle(bundle.clone())
+            .expect("stage bundle on driver");
+        let pinned_id = driver
+            .resource_identity
+            .as_ref()
+            .expect("governed resource_identity pinned before starter offers exist");
+        assert_eq!(pinned_id.chain_id, identity.world_id);
+        assert_eq!(pinned_id.genesis_ref, identity.genesis_digest);
+        driver
+            .apply_staged_governed_policy_bundle()
+            .expect("apply staged governed bundle");
+        driver
+            .apply_staged_governed_policy_bundle()
+            .expect("idempotent second apply short-circuits");
+        assert_eq!(
+            driver
+                .execution_world
+                .capability_revocation_state()
+                .participants
+                .policy_history
+                .len(),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -203,6 +203,9 @@ mod rebuild_status;
 #[path = "host/replication_network.rs"]
 mod replication_network;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/stage_s1_world_init.rs"]
+mod stage_s1_world_init;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use oasis7_chain_host_services::reward_runtime_worker;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/runtime_authority.rs"]
