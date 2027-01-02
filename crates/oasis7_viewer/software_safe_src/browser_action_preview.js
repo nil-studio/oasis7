@@ -74,7 +74,13 @@ export async function endBrowserActionPreview({ gameClient, recovery, confirmedF
   const completed = (await recovery.load()).operations.find((entry) => entry.original.operationId === `${contextOperationId}:outcome`); check();
   result = completed?.state;
  } else {
-  const captured = await gameClient.context(contextOperationId, prefix.original.runBudget); check();
+  let captured;
+  try { captured = await gameClient.context(contextOperationId, prefix.original.runBudget); }
+  catch (error) {
+   if (error?.diagnostic?.httpStatus !== 409 || !prefix.original.context) throw error;
+   captured = { prepared: { identity: prefix.original.context } };
+  }
+  check();
   const outcome = await gameClient.outcome(contextOperationId, captured, "executor_aborted", prefix.original.runBudget); check();
   result = outcome?.outcome?.status;
  }

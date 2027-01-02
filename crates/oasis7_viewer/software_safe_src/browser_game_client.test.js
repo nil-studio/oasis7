@@ -23,7 +23,7 @@ function fixture(recoveryOverride, proofs, formalOnly = false) {
   signingBytes: (domain, request) => { signed.push({ domain, request: JSON.parse(request) }); return new Uint8Array([1]); },
   verifyGatewayResponse: vi.fn((domain, request, response, serviceKey) => { expect(serviceKey).toBe(key); const parsed = JSON.parse(response); if (parsed.tampered) throw new Error("bad signature"); return JSON.stringify(parsed.world_response.payload); }),
   validate: vi.fn((kind, request, payload) => payload),
-  build: (kind, value) => { const v = JSON.parse(value); if (kind === "replace") { const root = JSON.parse(v.json), parent = v.path.slice(0, -1).reduce((item, key) => item[key], root); parent[v.path.at(-1)] = JSON.parse(v.value_json); return JSON.stringify(root); } if (kind === "native_delegation") return JSON.stringify({ api_rev: 1, client_operation_id: v.client_operation_id, fence: JSON.parse(v.fence_json), operation: v.operation }); if (kind === "field") return JSON.stringify(v.path.reduce((current, name) => current[name], JSON.parse(v.json))); if (kind === "fence") return JSON.stringify(v); if (kind === "correlation") return JSON.stringify({ key: { world: v.world, request_id_or_nonce: JSON.parse(v.payload_json).kind }, payload_digest: JSON.parse(v.payload_json).kind }); if (kind === "prefix") return JSON.stringify({ operation: { operation: "task_provider_prefix", data: { context: v.identity } } }); if (kind === "action") return JSON.stringify({ request: { agent_id: "agent" }, action: v.action }); if (kind === "retire_context") return JSON.stringify({ operation: { operation: "task_provider_failure", data: { context: JSON.parse(v.context_json), reason: "context_expired" } } }); if (kind === "outcome") return JSON.stringify({ captured_base_binding: JSON.parse(v.captured_json).current_public_context.captured_base_binding, operation: { operation: "task_provider_failure", data: { context: JSON.parse(v.captured_json).prepared.identity, reason: v.reason } } }); throw new Error("unsupported"); },
+   build: (kind, value) => { const v = JSON.parse(value); if (kind === "replace") { const root = JSON.parse(v.json), parent = v.path.slice(0, -1).reduce((item, key) => item[key], root); parent[v.path.at(-1)] = JSON.parse(v.value_json); return JSON.stringify(root); } if (kind === "native_delegation") return JSON.stringify({ api_rev: 1, client_operation_id: v.client_operation_id, fence: JSON.parse(v.fence_json), operation: v.operation }); if (kind === "field") return JSON.stringify(v.path.reduce((current, name) => current[name], JSON.parse(v.json))); if (kind === "fence") return JSON.stringify(v); if (kind === "correlation") return JSON.stringify({ key: { world: v.world, request_id_or_nonce: JSON.parse(v.payload_json).kind }, payload_digest: JSON.parse(v.payload_json).kind }); if (kind === "prefix") return JSON.stringify({ operation: { operation: "task_provider_prefix", data: { context: v.identity } } }); if (kind === "action") return JSON.stringify({ request: { agent_id: "agent" }, action: v.action }); if (kind === "retire_context") return JSON.stringify({ captured_base_binding: JSON.parse(v.view_json).view?.runtime_binding, operation: { operation: "task_provider_failure", data: { context: JSON.parse(v.context_json), reason: v.reason ?? "context_expired" } } }); if (kind === "outcome") return JSON.stringify({ captured_base_binding: JSON.parse(v.captured_json).current_public_context.captured_base_binding, operation: { operation: "task_provider_failure", data: { context: JSON.parse(v.captured_json).prepared.identity, reason: v.reason } } }); throw new Error("unsupported"); },
  };
  const gatewayCall = vi.fn(async (path, body, options) => {
   await options?.beforeSend?.();
@@ -796,4 +796,53 @@ it("fails closed with delegation_not_committed when lookup stays pending past th
  await expect(f.client.registerExecutor({ operationId: "reg-timeout", executorId: "browser-executor", generation: 1, nonce: 12, confirmedFence: unbound }))
   .rejects.toMatchObject({ code: "delegation_not_committed" });
  expect(f.calls.filter((call) => call.body.operation?.kind === "submit")).toHaveLength(1);
+});
+
+it("closes an unexpired context via verified prefix and public view when read_context returns HTTP 409", async () => {
+ const f = fixture(); await f.client.bindFence(fence);
+ const budget = { previewPermitId: "permit-409" };
+ const captured = await f.client.context("preview:permit-409", budget);
+ const gateway = f.gatewayCall.getMockImplementation();
+ f.gatewayCall.mockImplementation(async (...args) => {
+  if (args[1]?.operation?.kind === "read_context") {
+   throw new BrowserParticipantError("participant_request_failed", { stage: "executor_control", httpStatus: 409 });
+  }
+  return gateway(...args);
+ });
+ const closed = await endBrowserActionPreview({
+  gameClient: f.client,
+  recovery: f.recovery,
+  confirmedFence: fence,
+  contextOperationId: "preview:permit-409",
+  permitId: "permit-409",
+ });
+ expect(closed).toEqual({ state: "committed", contextOperationId: "preview:permit-409" });
+ const original = f.entries.find((entry) => entry.original.kind === "outcome").original;
+ expect(JSON.parse(original.signedRequest.rawJson).signed_payload.payload.request).toMatchObject({
+  captured_base_binding: { base_tick: 1 },
+  operation: { operation: "task_provider_failure", data: { context: captured.prepared.identity, reason: "executor_aborted" } },
+ });
+ expect(await f.client.hasUnresolved()).toBe(false);
+});
+
+it("fails closed on HTTP 409 read_context fallback when prefix is uncommitted or lease expired", async () => {
+ for (const mode of ["uncommitted", "expired"]) {
+  const f = fixture(); await f.client.bindFence(fence);
+  const captured = await f.client.context(`fallback-${mode}`);
+  const gateway = f.gatewayCall.getMockImplementation();
+  if (mode === "uncommitted") f.setLookup("pending");
+  if (mode === "expired") f.setTick(2);
+  f.gatewayCall.mockImplementation(async (...args) => {
+   if (args[1]?.operation?.kind === "read_context") {
+    throw new BrowserParticipantError("participant_request_failed", { stage: "executor_control", httpStatus: 409 });
+   }
+   return gateway(...args);
+  });
+  const before = f.calls.filter((call) => call.body.operation?.kind === "submit").length;
+  await expect(f.client.outcome(`fallback-${mode}`, captured, "executor_aborted")).rejects.toMatchObject({
+   code: mode === "uncommitted" ? "operation_pending" : "participant_request_failed",
+  });
+  expect(f.calls.filter((call) => call.body.operation?.kind === "submit")).toHaveLength(before);
+  expect(f.entries.some((entry) => entry.original.kind === "outcome")).toBe(false);
+ }
 });

@@ -384,3 +384,175 @@ fn assert_browser_game_client_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn retire_context_enforces_reason_specific_tick_window() {
+    use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, TaskContextIdentityV1};
+    use oasis7_client_api::world_service_wire::{TaskSchedulerIntentV1, TaskSchedulerOperationV1};
+    let public = ws::sign_read_request("key", (), &"07".repeat(32))
+        .unwrap()
+        .subject_public_key;
+    let control: GameTaskControlV1 = serde_json::from_value(serde_json::json!({
+        "schema_revision": 1,
+        "task_id": "task",
+        "world_id": "world",
+        "genesis_digest": "genesis",
+        "branch_id": "main",
+        "reorg_epoch": "0",
+        "agent_id": "a",
+        "owner_binding": "owner",
+        "owner_generation": "1",
+        "owner_public_key": public,
+        "task_revision": "3",
+        "task_status": "active",
+        "latest_goal_revision": "1",
+        "active_goal_revision": "1",
+        "active_goal_reference": {
+            "goal_revision": "1",
+            "goal_ref": "cd".repeat(32),
+            "prepare_operation_id": "goal",
+            "publish_operation_id": "publish",
+            "activation_committed_height": "2"
+        },
+        "executor_epoch": "1",
+        "executor_id": "executor",
+        "executor_binding": {
+            "executor_id": "executor",
+            "executor_public_key": public,
+            "delegation_generation": "1",
+            "executor_epoch": "1"
+        },
+        "created_operation_id": "create"
+    }))
+    .unwrap();
+    let context: TaskContextIdentityV1 = serde_json::from_value(serde_json::json!({
+        "schema_revision": 1,
+        "fence": GameTaskFenceV1::from_control(&control),
+        "agent_session_id": "session",
+        "agent_turn_id": "turn",
+        "decision_request_id": "request",
+        "retry_seq": 1,
+        "transport_attempt": 1,
+        "request_commitment": format!("blake3:{}", "11".repeat(32)),
+        "context_commitment": format!("blake3:{}", "22".repeat(32)),
+        "provider_invocation_commitment": format!("blake3:{}", "33".repeat(32)),
+        "valid_until_tick": "16"
+    }))
+    .unwrap();
+    let view_at = |tick: u64| {
+        let commit = ws::CommitRef {
+            world: ws::WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            binding: ws::ExecutionBinding {
+                provider_world_id: "world".into(),
+                branch_id: "main".into(),
+                finality_ref: "finality".into(),
+                reorg_generation: 0,
+                governing_manifest_ref: "manifest".into(),
+                authority_generation: 1,
+                permission_generation: 1,
+            },
+            position: tick,
+            execution_block_hash: "block".into(),
+            state_root_ref: "root".into(),
+        };
+        ws::ReadWorldViewResponse::<Value> {
+            formal_profile: None,
+            formal_proof: None,
+            contract_version: 1,
+            execution_evidence_scope: None,
+            version: ws::ProjectionVersion {
+                commit: commit.clone(),
+                projection_revision: "v1".into(),
+                visibility_scope: "agent:a".into(),
+            },
+            logical_tick: tick,
+            continuation: ws::EventCursor {
+                stream_id: "events".into(),
+                scope_id: "agent:a".into(),
+                era: 0,
+                sequence: 0,
+                commit,
+            },
+            view: serde_json::json!({
+                "game_task_control": control,
+                "runtime_binding": {
+                    "world_id": "world",
+                    "branch_id": "main",
+                    "finality_epoch": 0,
+                    "finality_block_hash": null,
+                    "finality_status": "pending",
+                    "base_tick": tick,
+                    "base_world_hash": format!("blake3:{}", "1".repeat(64)),
+                    "reorg_epoch": 0,
+                    "runtime_manifest_hash": format!("blake3:{}", "2".repeat(64))
+                }
+            }),
+        }
+    };
+    let context_json = serde_json::to_string(&context).unwrap();
+    let unexpired_view = serde_json::to_string(&view_at(4)).unwrap();
+    let expired_view = serde_json::to_string(&view_at(17)).unwrap();
+
+    // Unexpired executor_aborted succeeds at tick 4 and fails after tick 16.
+    let aborted: TaskSchedulerIntentV1 = serde_json::from_str(
+        &build::build(
+            "retire_context",
+            &serde_json::json!({
+                "context_json": context_json,
+                "view_json": unexpired_view,
+                "reason": "executor_aborted"
+            })
+            .to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        aborted.operation,
+        TaskSchedulerOperationV1::TaskProviderFailure { ref reason, .. } if reason == "executor_aborted"
+    ));
+    assert_eq!(
+        build::build(
+            "retire_context",
+            &serde_json::json!({
+                "context_json": context_json,
+                "view_json": expired_view,
+                "reason": "executor_aborted"
+            })
+            .to_string(),
+        ),
+        Err("contract_mismatch")
+    );
+
+    // Default (omitted reason) remains context_expired and requires tick > 16.
+    assert_eq!(
+        build::build(
+            "retire_context",
+            &serde_json::json!({
+                "context_json": context_json,
+                "view_json": unexpired_view
+            })
+            .to_string(),
+        ),
+        Err("contract_mismatch")
+    );
+    let retired: TaskSchedulerIntentV1 = serde_json::from_str(
+        &build::build(
+            "retire_context",
+            &serde_json::json!({
+                "context_json": context_json,
+                "view_json": expired_view
+            })
+            .to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        retired.operation,
+        TaskSchedulerOperationV1::TaskProviderFailure { ref reason, .. } if reason == "context_expired"
+    ));
+}
