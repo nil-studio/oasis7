@@ -837,6 +837,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_gameplay_projection/src/dilemma_inbox.rs",
     ),
     (
+        "organization.membership_history",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state_rules/src/world_rules/organization/organization_membership.rs",
+    ),
+    (
+        "power.order_matching",
+        "0.1.0",
+        "power",
+        "crates/oasis7_simulator/src/kernel/actions_resolution_power_orders.rs",
+    ),
+    (
+        "agent.harvest_summary",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_gameplay_projection/src/outcome_dispatch.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",
