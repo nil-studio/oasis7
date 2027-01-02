@@ -58,6 +58,7 @@ pub enum WorldBalanceReadV1 {
         liquid_balance: u128,
         vested_balance: u128,
         restricted_starter_claim_balance: u128,
+        restricted_fee_grant_balance: u128,
     },
     NodeAsset {
         identity_utf8_bytes: u64,
@@ -170,14 +171,14 @@ pub(super) fn read_balance_entry<R: ValueNodeReader, C: FnMut() -> bool>(
     match field {
         WorldBalanceFieldV1::MainToken => {
             let max_payload = max_identity_bytes
-                .checked_add(56)
+                .checked_add(72)
                 .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
-            let (identity_utf8_bytes, [first, second, third]) = read_identity_u128_amounts(
+            let (identity_utf8_bytes, [first, second, third, fourth]) = read_identity_u128_amounts(
                 root,
                 encoded,
                 values,
                 MemberReadProfileV1 {
-                    codec: MemberPayloadCodecV1::IdentityU128Triple,
+                    codec: MemberPayloadCodecV1::IdentityU128Quad,
                     semantic_bytes: bytes,
                     limits: MemberRecordLimitsV1 {
                         semantic_bytes,
@@ -193,6 +194,7 @@ pub(super) fn read_balance_entry<R: ValueNodeReader, C: FnMut() -> bool>(
                 liquid_balance: first,
                 vested_balance: second,
                 restricted_starter_claim_balance: third,
+                restricted_fee_grant_balance: fourth,
             })
         }
         WorldBalanceFieldV1::NodeAsset => {

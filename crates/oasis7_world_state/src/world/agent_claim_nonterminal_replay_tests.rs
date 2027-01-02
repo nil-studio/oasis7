@@ -36,6 +36,7 @@ fn fixture() -> WorldState {
             liquid_balance: 40,
             vested_balance: 16,
             restricted_starter_claim_balance: 10,
+            restricted_fee_grant_balance: 5,
         },
     );
     state.main_token_supply = MainTokenSupplyState {
@@ -103,6 +104,7 @@ fn both_recorded_upkeep_activity_versions_install_exact_borrowed_writes() {
             liquid_balance: plan.liquid,
             vested_balance: plan.vested,
             restricted_starter_claim_balance: plan.restricted,
+            restricted_fee_grant_balance: plan.fee_grant,
         };
         let expected_supply = plan.supply.clone();
         state.apply_domain_event(&event, 14).unwrap();

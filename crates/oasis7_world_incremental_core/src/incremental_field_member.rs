@@ -37,6 +37,7 @@ pub enum MemberPayloadCodecV1 {
     U128 = 12,
     IdentityU128Triple = 13,
     FixedU128x7 = 14,
+    IdentityU128Quad = 15,
 }
 impl MemberPayloadCodecV1 {
     fn parse(tag: u8) -> Result<Self, &'static str> {
@@ -55,6 +56,7 @@ impl MemberPayloadCodecV1 {
             12 => Self::U128,
             13 => Self::IdentityU128Triple,
             14 => Self::FixedU128x7,
+            15 => Self::IdentityU128Quad,
             _ => return Err("member payload codec"),
         })
     }
@@ -69,6 +71,9 @@ impl MemberPayloadCodecV1 {
         }
         if self == Self::IdentityU128Triple && length < 56 {
             return Err("member identity u128 triple length");
+        }
+        if self == Self::IdentityU128Quad && length < 72 {
+            return Err("member identity u128 quad length");
         }
         let fixed = match self {
             Self::Unit => Some(0),
@@ -109,6 +114,10 @@ pub enum MemberPayloadRefV1<'a> {
         amounts: [u128; 3],
     },
     FixedU128x7([u128; 7]),
+    IdentityU128Quad {
+        identity: &'a str,
+        amounts: [u128; 4],
+    },
 }
 impl MemberPayloadRefV1<'_> {
     fn profile(self) -> Result<(MemberPayloadCodecV1, u64), &'static str> {
@@ -141,6 +150,12 @@ impl MemberPayloadRefV1<'_> {
                     .ok_or("member identity u128 triple overflow")?,
             ),
             Self::FixedU128x7(_) => (MemberPayloadCodecV1::FixedU128x7, 7 * 16),
+            Self::IdentityU128Quad { identity, .. } => (
+                MemberPayloadCodecV1::IdentityU128Quad,
+                length(identity.len())?
+                    .checked_add(72)
+                    .ok_or("member identity u128 quad overflow")?,
+            ),
         })
     }
     fn write(self, output: &mut impl Write) -> io::Result<()> {
@@ -160,6 +175,14 @@ impl MemberPayloadRefV1<'_> {
                 output.write_all(&bytes)
             }
             Self::IdentityU128Triple { identity, amounts } => {
+                output.write_all(&(identity.len() as u64).to_be_bytes())?;
+                output.write_all(identity.as_bytes())?;
+                for amount in amounts {
+                    output.write_all(&amount.to_be_bytes())?;
+                }
+                Ok(())
+            }
+            Self::IdentityU128Quad { identity, amounts } => {
                 output.write_all(&(identity.len() as u64).to_be_bytes())?;
                 output.write_all(identity.as_bytes())?;
                 for amount in amounts {

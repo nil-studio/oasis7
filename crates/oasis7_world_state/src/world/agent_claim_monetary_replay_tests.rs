@@ -33,6 +33,7 @@ fn fixture(liquid: Option<u128>, liveops: u128) -> WorldState {
                 liquid_balance,
                 vested_balance: 21 * OC,
                 restricted_starter_claim_balance: 13 * OC,
+                restricted_fee_grant_balance: 100_000_000,
             },
         );
     }
@@ -120,6 +121,7 @@ fn both_native_acquisition_versions_install_exact_checked_token_plan() {
             assert_eq!(actual.liquid_balance, plan.liquid);
             assert_eq!(actual.vested_balance, plan.vested);
             assert_eq!(actual.restricted_starter_claim_balance, plan.restricted);
+            assert_eq!(actual.restricted_fee_grant_balance, plan.fee_grant);
             assert_eq!(hot.main_token_supply, plan.supply);
             assert_eq!(
                 hot.main_token_treasury_balances[LIVEOPS],

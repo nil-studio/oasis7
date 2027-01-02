@@ -61,6 +61,7 @@ impl CanonicalOwnerAccountBuf {
 pub struct ClaimFunding {
     pub liquid: u128,
     pub restricted: u128,
+    pub fee_grant: u128,
     pub liveops: u128,
     pub active_grant: bool,
 }
@@ -267,6 +268,7 @@ impl AcquisitionRead for HotRead<'_> {
         Ok(ClaimFunding {
             liquid: account.map_or(0, |account| account.liquid_balance),
             restricted: account.map_or(0, |account| account.restricted_starter_claim_balance),
+            fee_grant: account.map_or(0, |account| account.restricted_fee_grant_balance),
             liveops: self
                 .0
                 .main_token_treasury_balances

@@ -210,7 +210,7 @@ struct OutputU128<'a, W> {
     identity_bytes: u64,
     remaining: u64,
     max_identity: u64,
-    amounts: [u8; 48],
+    amounts: [u8; 64],
     amount_bytes: usize,
     error: Option<ValueTreeError>,
 }
@@ -245,8 +245,8 @@ impl<W: Write> Write for OutputU128<'_, W> {
             self.remaining -= accepted as u64;
             return Ok(accepted);
         }
-        if self.amount_bytes < 48 {
-            let count = bytes.len().min(48 - self.amount_bytes);
+        if self.amount_bytes < 64 {
+            let count = bytes.len().min(64 - self.amount_bytes);
             self.amounts[self.amount_bytes..self.amount_bytes + count]
                 .copy_from_slice(&bytes[..count]);
             self.amount_bytes += count;
@@ -267,7 +267,7 @@ pub fn read_identity_u128_amounts<R: ValueNodeReader>(
     profile: MemberReadProfileV1,
     output: &mut impl Write,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<(u64, [u128; 3]), ValueTreeError> {
+) -> Result<(u64, [u128; 4]), ValueTreeError> {
     let mut key_output = io::sink();
     let (info, identity_bytes, amounts) = read_inner_u128(
         root,
@@ -280,7 +280,7 @@ pub fn read_identity_u128_amounts<R: ValueNodeReader>(
         output,
         cancelled,
     )?;
-    if info.codec != MemberPayloadCodecV1::IdentityU128Triple
+    if info.codec != MemberPayloadCodecV1::IdentityU128Quad
         || info.semantic_bytes != profile.semantic_bytes
     {
         return Err(ValueTreeError::Invalid("balance member profile"));
@@ -296,7 +296,7 @@ pub fn read_identity_u128_amounts_record_v1<R: ValueNodeReader>(
     key_output: &mut impl Write,
     output: &mut impl Write,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<(MemberRecordInfoV1, u64, [u128; 3]), ValueTreeError> {
+) -> Result<(MemberRecordInfoV1, u64, [u128; 4]), ValueTreeError> {
     let (info, identity_bytes, amounts) = read_inner_u128(
         root,
         key,
@@ -305,7 +305,7 @@ pub fn read_identity_u128_amounts_record_v1<R: ValueNodeReader>(
         output,
         cancelled,
     )?;
-    if info.codec != MemberPayloadCodecV1::IdentityU128Triple {
+    if info.codec != MemberPayloadCodecV1::IdentityU128Quad {
         return Err(ValueTreeError::Invalid("balance member codec"));
     }
     Ok((info, identity_bytes, amounts))
@@ -318,11 +318,11 @@ fn read_inner_u128<R: ValueNodeReader, K: Write>(
     request: ReadRequest<'_, K>,
     output: &mut impl Write,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<(MemberRecordInfoV1, u64, [u128; 3]), ValueTreeError> {
+) -> Result<(MemberRecordInfoV1, u64, [u128; 4]), ValueTreeError> {
     let limits = request.limits();
     let max_identity = limits
         .payload_bytes
-        .checked_sub(56)
+        .checked_sub(72)
         .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
     let mut decoded = OutputU128 {
         identity: Utf8Output::new(output, "balance identity UTF-8"),
@@ -331,7 +331,7 @@ fn read_inner_u128<R: ValueNodeReader, K: Write>(
         identity_bytes: 0,
         remaining: 0,
         max_identity,
-        amounts: [0; 48],
+        amounts: [0; 64],
         amount_bytes: 0,
         error: None,
     };
@@ -370,8 +370,8 @@ fn read_inner_u128<R: ValueNodeReader, K: Write>(
     }
     if decoded.header_bytes != 8
         || decoded.remaining != 0
-        || decoded.amount_bytes != 48
-        || decoded.identity_bytes.checked_add(56) != Some(info.payload_bytes)
+        || decoded.amount_bytes != 64
+        || decoded.identity_bytes.checked_add(72) != Some(info.payload_bytes)
     {
         return Err(ValueTreeError::Invalid("balance payload framing"));
     }

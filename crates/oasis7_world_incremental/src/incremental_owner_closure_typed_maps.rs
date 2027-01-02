@@ -175,7 +175,7 @@ where
                 cancelled,
             )
             .map(|(info, _, _)| info),
-            MemberPayloadCodecV1::IdentityU128Triple,
+            MemberPayloadCodecV1::IdentityU128Quad,
         )
     } else {
         (

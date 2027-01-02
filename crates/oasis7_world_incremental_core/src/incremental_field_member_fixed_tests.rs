@@ -97,7 +97,7 @@ fn fixed_u64x7_is_entry_only_fixed_length_and_cancellable() {
     );
     let mut bytes = raw(&pages, &memory, &record.value_root);
     let codec_at = FIELD_MEMBER_DOMAIN.len() + 2;
-    bytes[codec_at] = 15;
+    bytes[codec_at] = 16;
     record.value_root = store(&mut pages, &memory, &bytes);
     assert!(matches!(
         read(
@@ -177,14 +177,14 @@ fn u128_and_identity_u128_triple_member_records_roundtrip_above_u64_max() {
         record_bytes: 4096,
     };
     let large = 10_000_000_000_000_000_000_u128;
-    let triple = [large, u128::from(u64::MAX) + 77, u128::MAX];
+    let quad = [large, u128::from(u64::MAX) + 77, u128::MAX, 100_000_000];
     let rec = write_member_record_v1(
         descriptor(WorldFieldRecordKindV1::Entry),
         WorldFieldRecordKindV1::Entry,
         "oc:pk:alice",
-        MemberPayloadRefV1::IdentityU128Triple {
+        MemberPayloadRefV1::IdentityU128Quad {
             identity: "oc:pk:alice",
-            amounts: triple,
+            amounts: quad,
         },
         &mut MemberRecordWriteContext {
             sink: &mut pages,
@@ -211,7 +211,7 @@ fn u128_and_identity_u128_triple_member_records_roundtrip_above_u64_max() {
         &rec.field_key,
         &mut values,
         MemberReadProfileV1 {
-            codec: MemberPayloadCodecV1::IdentityU128Triple,
+            codec: MemberPayloadCodecV1::IdentityU128Quad,
             semantic_bytes: rec.info.semantic_bytes,
             limits,
         },
@@ -221,5 +221,5 @@ fn u128_and_identity_u128_triple_member_records_roundtrip_above_u64_max() {
     .unwrap();
     assert_eq!(id_len, "oc:pk:alice".len() as u64);
     assert_eq!(id_out, b"oc:pk:alice");
-    assert_eq!(actual, triple);
+    assert_eq!(actual, quad);
 }
