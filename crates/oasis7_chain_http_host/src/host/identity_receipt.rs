@@ -18,6 +18,9 @@ pub(super) fn dispatch_with_reads<'a>(
     reads: crate::task_read::Decoders,
 ) -> Option<Result<(), String>> {
     let command = args.next()?;
+    if command == "participant-policy" {
+        return Some(super::governed_participant_cli::run(args));
+    }
     if command == "devlocal-participant" {
         return Some(super::devlocal_participant_cli::run(args));
     }
