@@ -12,6 +12,3 @@ pub mod world;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_paged_plan::*;
-
-#[cfg(target_arch = "wasm32")]
-pub use oasis7_world_state::agent_state;

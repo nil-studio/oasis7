@@ -14,7 +14,6 @@ oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_proto = { path = "../oasis7_proto" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 blake3 = "1"
-ed25519-dalek = { version = "3", features = ["rand_core"] }
 hex = "0.4"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
@@ -26,6 +25,7 @@ unicode-normalization = "0.1"
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+ed25519-dalek = { version = "3", features = ["rand_core"] }
 oasis7_cas = { path = "../oasis7_cas" }
 
 [build-dependencies]
