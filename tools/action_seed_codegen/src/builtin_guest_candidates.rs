@@ -465,6 +465,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/capability_backpressure.rs",
     ),
     (
+        "agent.policy_owner_lifecycle",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_world_state_control/src/standing_policy_lifecycle.rs",
+    ),
+    (
+        "agent.policy_selection",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/standing_policy_submission.rs",
+    ),
+    (
+        "agent.sensor_survey_wear",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime/src/domains/industrial/subsurface_mask.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
