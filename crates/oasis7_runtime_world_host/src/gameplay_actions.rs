@@ -14,6 +14,9 @@ use oasis7_simulator::{
     ResourceKind, ResourceStock, WorldConfig, WorldInitConfig, WorldModel, build_world_model,
 };
 
+pub use oasis7_agent_api::world_action::{
+    StarterSybilAttestationV1, claim_starter_oc_action, claim_starter_oc_action_with_attestation,
+};
 pub use oasis7_client_api::gameplay_actions::*;
 
 // The formal/generated starter world must be able to pay the first canonical
