@@ -184,6 +184,9 @@ mod tests {
 
         let state = WorldState::default();
         let ledger = MaterialLedgerId::site("site-1");
+        let empty_origin = None;
+        let empty_strings = Vec::new();
+        let empty_quotes = Vec::new();
         for recipe_id in [
             RECIPE_MINER_EXTRACT_SILICATE_ORE,
             RECIPE_SMELTER_STRUCTURAL_FRAME,
@@ -192,26 +195,30 @@ mod tests {
         ] {
             let plan = crate::builtin_or_progression_recipe_plan(recipe_id, 2).expect("plan");
             let input = RecipeStart {
+                emergency_power_obligation: Some("ob-1"),
+                committed_recipe_origin: &empty_origin,
                 job_id: 1,
                 requester: "agent-1",
                 factory_id: "factory-1",
                 recipe_id,
                 accepted_batches: plan.accepted_batches,
                 consume: &plan.consume,
-                power_required: plan.power_required,
-                duration_ticks: plan.duration_ticks,
                 produce: &plan.produce,
                 byproducts: &plan.byproducts,
+                power_required: plan.power_required,
+                power_owner: None,
+                duration_ticks: plan.duration_ticks,
                 consume_ledger: &ledger,
                 output_ledger: &ledger,
-                logistics_route_ids: &[],
-                logistics_path_ids: &[],
+                bottleneck_tags: &empty_strings,
+                market_quotes: &empty_quotes,
+                logistics_route_ids: &empty_strings,
+                logistics_path_ids: &empty_strings,
                 ready_at: 10 + u64::from(plan.duration_ticks),
-                emergency_power_obligation: Some("ob-1"),
             };
             assert_eq!(
                 prepare_emergency_recipe_start(&state, input, "ob-1", 10),
-                Err(WorldError::InvalidOperation {
+                Err(WorldError::ResourceBalanceInvalid {
                     reason: "resource_blocked".into()
                 }),
                 "{recipe_id} must pass canonical plan lookup in emergency recipe start"
