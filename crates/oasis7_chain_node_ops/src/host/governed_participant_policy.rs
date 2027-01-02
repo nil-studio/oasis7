@@ -537,8 +537,9 @@ pub fn apply_governed_policy_bundle(
         return Ok(false);
     }
     let commitment = policy_proposal_commitment(&bundle.policy, &bundle.proof.manifest)?;
+    let mut candidate = world.clone();
     let (proposal_id, manifest_hash) = approve_commitment_proposal(
-        world,
+        &mut candidate,
         &bundle.proposal_author,
         bundle.proposal_manifest_version,
         commitment,
@@ -552,9 +553,10 @@ pub fn apply_governed_policy_bundle(
                 .into(),
         );
     }
-    world
+    candidate
         .install_participant_policy_with_finality_proof(bundle.policy.clone(), bundle.proof.clone())
         .map_err(|e| format!("install governed participant policy failed: {e:?}"))?;
+    *world = candidate;
     Ok(true)
 }
 

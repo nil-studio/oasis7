@@ -331,3 +331,39 @@ fn governed_policy_rejects_non_hardened_devlocal_and_quorum_or_snapshot_violatio
         "tampered identity snapshot must reject",
     );
 }
+
+#[test]
+fn apply_governed_policy_bundle_rolls_back_on_invalid_certificate_preserving_retry() {
+    let (mut world, identity, governors) = hardened_governed_world();
+    let commit = sample_commit(&identity, 1);
+    let prepared = prepare_governed_policy(&world, &identity, &commit, 0).expect("prepare");
+    let issuer = [71u8; 32];
+    let snapshot = sample_snapshot(1, vec![], "stage-s1-scope");
+    let policy = sample_policy(&identity, 1, 1, &issuer, true);
+    let valid_bundle = assemble_governed_policy(
+        &world,
+        &prepared,
+        "stage-s1-scope",
+        &snapshot,
+        policy,
+        vec![],
+        &issuer,
+        &governors,
+        DEFAULT_GOVERNED_POLICY_PROPOSAL_AUTHOR,
+    )
+    .expect("assemble valid bundle");
+
+    let mut invalid_bundle = valid_bundle.clone();
+    invalid_bundle.proof.certificate.proposal_id += 99;
+    let before_journal_len = world.journal().len();
+    let before_snapshot = world.snapshot();
+    crate::assert_nonempty_err(
+        &apply_governed_policy_bundle(&mut world, &invalid_bundle),
+        "mismatched certificate proposal_id must reject without mutating caller world",
+    );
+    assert_eq!(world.journal().len(), before_journal_len);
+    assert_eq!(world.snapshot(), before_snapshot);
+
+    // Retrying with the original valid bundle still matches the exact proposal_id and succeeds.
+    assert!(apply_governed_policy_bundle(&mut world, &valid_bundle).expect("retry valid bundle"));
+}
