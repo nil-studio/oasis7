@@ -1168,3 +1168,4 @@
 .pixel-world-director-btn--pure-active { border-color: rgba(56, 189, 248, 0.82); background: rgba(10, 40, 58, 0.94); color: #e0f2fe; box-shadow: 0 0 10px rgba(56, 189, 248, 0.32); }
 body.pixel-world-focus-maximized .pixel-world-focus-receipt { max-width: 470px; opacity: 0.92; }
 body.pixel-world-focus-maximized .pixel-world-focus-receipt .pixel-world-action-receipt { padding: 7px 12px; background: rgba(6, 13, 20, 0.76); border-color: rgba(94, 234, 212, 0.26); backdrop-filter: blur(10px); }
+@media (max-width: 640px), (pointer: coarse) { .agent-callsign-editor input[data-callsign-input], .agent-callsign-editor .route-handoff-btn, .pixel-world-focus-controls button, .pixel-world-focus-entry button, .pixel-world-focus-more-controls > summary { min-height: 44px; height: auto; } }

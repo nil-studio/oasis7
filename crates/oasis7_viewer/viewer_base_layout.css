@@ -961,7 +961,7 @@
   background: rgba(208, 168, 91, 0.22);
   color: #fffbeb;
 }
-@media (max-width: 640px), (pointer: coarse) { .dilemma-stage-pill { min-height: 44px; padding-inline: 10px; } }
+@media (max-width: 640px), (pointer: coarse) { .dilemma-stage-pill { min-height: 44px; padding-inline: 10px; } .reprioritize-current-goal__fill, .reprioritize-preset-chip { min-height: 44px; padding-inline: 12px; } }
 .dilemma-stage-pill__count {
   padding: 1px 7px;
   border-radius: 999px;
