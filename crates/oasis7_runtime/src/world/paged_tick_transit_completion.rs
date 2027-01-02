@@ -15,6 +15,9 @@ use oasis7_world_state::{
     },
 };
 
+#[path = "paged_tick_transit_arrival.rs"]
+mod arrival;
+
 #[derive(Default)]
 pub(super) struct CompletionRows {
     pub(super) fee: Option<MemoryReservation>,
@@ -322,66 +325,32 @@ where
         let now = self.clock.time();
         let due = self.contribute(|ctx| self.transit.census(now, maximum, ctx))?;
         if !due.is_empty() {
-            self.ensure_tick_journal_stage()?;
-            self.contribute(|ctx| {
-                let _m = ctx.memory_budget().reserve(256, MemoryClass::Ordinary)?;
-                if crate::domains::industrial::phase4_wave2_adapter::is_phase4_wave2_corridor_mode_active_metered(
-                    &self.base.state,
-                    |v, b| ctx.charge_work(v, b),
-                )? {
-                    return Err(PagedActionError::Unsupported(
-                        "phase4 wave2 corridor logistics evidence requires hot settlement",
-                    ));
-                }
-                Ok(())
-            })?;
+            self.begin_arrivals()?;
         }
         for &(_, _, id) in due.iter() {
             let job = self.contribute(|ctx| self.transit.due_job(id, maximum, ctx))?;
-            if job.distance_km > 0
-                && self.base.state.count_active_mounted_drones_for_routes(
-                    &job.requester_agent_id,
-                    &job.from_ledger,
-                    job.route_id.as_deref(),
-                    &job.route_ids,
-                ) > 0
-            {
-                self.contribute(|_| {
-                    Err(PagedActionError::Unsupported(
-                        "mounted logistics drone wear requires hot settlement",
-                    ))
-                })?;
-            }
-            self.contribute(|ctx| {
-                let _m = ctx.memory_budget().reserve(256, MemoryClass::Ordinary)?;
-                if crate::domains::peacetime_coordination_adapter::is_phase4_wave3_peacetime_mode_active_metered(
-                    &self.base.state,
-                    |v, b| ctx.charge_work(v, b),
-                )? {
-                    return Err(PagedActionError::Unsupported(
-                        "phase4 wave3 peacetime transit evidence requires hot settlement",
-                    ));
-                }
-                Ok(())
+            self.check_arrival(&job)?;
+            self.complete_transit(&job, maximum, || {
+                material_transit_loss_amount(job.amount, job.distance_km, job.loss_bps)
             })?;
-            self.complete_transit(&job, maximum)?;
         }
-        self.contribute(|ctx| {
-            ctx.charge_work(1, 0)?;
-            Ok(())
-        })?;
-        self.transit.completion.closed = true;
+        self.close_arrivals()?;
         Ok(due.len())
     }
 
-    fn complete_transit(&mut self, job: &MaterialTransitJobState, maximum: usize) -> Result<()> {
+    fn complete_transit(
+        &mut self,
+        job: &MaterialTransitJobState,
+        maximum: usize,
+        loss_amount: impl FnOnce() -> i64,
+    ) -> Result<()> {
         let now = self.clock.time();
         let control = self.control;
         let (body, received, replay) = self.contribute(|ctx| {
             if job.amount < 0 {
                 return Err(invalid());
             }
-            let loss = material_transit_loss_amount(job.amount, job.distance_km, job.loss_bps);
+            let loss = loss_amount();
             let received = job.amount - loss;
             let body = ctx.construct_tick_domain_event_body(
                 DomainEventParts::MaterialTransitCompleted {

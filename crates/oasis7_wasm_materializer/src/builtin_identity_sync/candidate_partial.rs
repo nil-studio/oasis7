@@ -17,12 +17,10 @@ fn preserved_source(
             entry.module_id
         )
     })?;
-    let identity = sha256_hex(
-        format!(
-            "{}:{}:{}",
-            entry.module_id, entry.source_hash, entry.build_manifest_hash
-        )
-        .as_bytes(),
+    let identity = compute_identity_hash(
+        &entry.module_id,
+        &entry.source_hash,
+        &entry.build_manifest_hash,
     );
     if identity != entry.identity_hash {
         return Err("preserved candidate identity mismatch".into());
@@ -55,14 +53,7 @@ pub(super) fn prepare(
     module: &str,
     output: &Path,
 ) -> Result<(), String> {
-    if ci_active(env::var("CI").ok().as_deref())
-        || ci_active(env::var("GITHUB_ACTIONS").ok().as_deref())
-        || env::var("OASIS7_WASM_SYNC_WRITE_ALLOW").as_deref() != Ok("local-dev")
-    {
-        return Err(
-            "candidate partial prepare requires explicit local-dev opt-in outside CI".into(),
-        );
-    }
+    require_local_dev_opt_in("candidate partial prepare")?;
     frozen(root)?;
     known_receipts(root, metadata, false)?;
     let dir = root.join(ARTIFACTS);
@@ -88,10 +79,9 @@ pub(super) fn prepare(
         read_module_manifest_map(&root.join(ARTIFACTS).join("builtin_module_manifest_map.txt"))?;
     let mut all_ids = BTreeSet::new();
     let mut manifests = BTreeMap::new();
-    for name in ["m1", "m4", "m5"] {
+    for name in MODULE_SETS {
         let (identity_name, hash_name) = names(name);
-        let manifest: IdentityManifest =
-            serde_json::from_slice(&bytes(&dir, &identity_name)?).map_err(|e| e.to_string())?;
+        let manifest: IdentityManifest = read_dir_json(&dir, &identity_name)?;
         membership(root, name, &manifest)?;
         if manifest.purpose.as_deref() != Some(PURPOSE)
             || manifest.schema_version != 2
@@ -126,22 +116,17 @@ pub(super) fn prepare(
     if all_ids != baseline.generation_executions.keys().cloned().collect() {
         return Err("partial candidate generation membership mismatch".into());
     }
-    let stage = output.with_extension(format!("prepare-{}", std::process::id()));
-    validate_staging_output(output)?;
-    validate_staging_output(&stage)?;
-    fs::create_dir(&stage).map_err(|e| e.to_string())?;
-    let result = (|| {
+    run_staged_prepare(output, |stage| {
         for record in baseline.module_sets.values() {
             for name in [&record.identity_file, &record.hash_file] {
                 fs::write(stage.join(name), bytes(&dir, name)?).map_err(|e| e.to_string())?;
             }
         }
         let receipt: BuildReceipt =
-            serde_json::from_slice(&bytes(metadata, &format!("{module}.build-receipt.json"))?)
-                .map_err(|e| e.to_string())?;
+            read_dir_json(metadata, &format!("{module}.build-receipt.json"))?;
         let ids_path = stage.join("selected-module.txt");
         fs::write(&ids_path, format!("{module}\n")).map_err(|e| e.to_string())?;
-        let mut selected = options(root, metadata, &set, &stage);
+        let mut selected = options(root, metadata, &set, stage);
         selected.module_ids_path = ids_path.clone();
         let manifest = manifests.get_mut(&set).ok_or("missing selected set")?;
         let hashes: String = manifest
@@ -179,29 +164,21 @@ pub(super) fn prepare(
                 .ok_or("selected actual execution missing")?,
         );
         fs::remove_file(ids_path).map_err(|e| e.to_string())?;
-        let mut encoded = serde_json::to_vec_pretty(&sort_manifest(manifest.clone()))
-            .map_err(|e| e.to_string())?;
-        encoded.push(b'\n');
-        fs::write(&selected.identity_manifest_path, &encoded).map_err(|e| e.to_string())?;
+        let encoded = write_pretty_json(
+            &selected.identity_manifest_path,
+            &sort_manifest(manifest.clone()),
+        )?;
         let record = baseline
             .module_sets
             .get_mut(&set)
             .ok_or("missing selected descriptor")?;
         record.hash_sha256 = sha256_hex(hashes.as_bytes());
         record.identity_sha256 = sha256_hex(&encoded);
-        let mut descriptor_bytes =
-            serde_json::to_vec_pretty(&baseline).map_err(|e| e.to_string())?;
-        descriptor_bytes.push(b'\n');
-        fs::write(stage.join(DESCRIPTOR), descriptor_bytes).map_err(|e| e.to_string())?;
-        descriptor(&stage)?;
+        write_pretty_json(&stage.join(DESCRIPTOR), &baseline)?;
+        descriptor(stage)?;
         frozen(root)?;
-        fs::rename(&stage, output).map_err(|e| e.to_string())?;
         Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(&stage);
-    }
-    result
+    })
 }
 
 #[cfg(test)]
@@ -210,12 +187,9 @@ mod tests {
 
     #[test]
     fn preserved_source_and_identity_must_both_still_match() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = workspace_root();
         let manifest: IdentityManifest =
-            serde_json::from_slice(&bytes(&root.join(ARTIFACTS), &names("m1").0).unwrap()).unwrap();
+            read_dir_json(&root.join(ARTIFACTS), &names("m1").0).unwrap();
         let entry = manifest
             .modules
             .iter()
@@ -241,10 +215,7 @@ mod tests {
 
     #[test]
     fn exact_known_module_selection_rejects_path_injection_and_other_ids() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = workspace_root();
         let baseline = descriptor(&root.join(ARTIFACTS)).unwrap();
         assert_eq!(selected_set(&baseline, "m1.power.storage").unwrap(), "m1");
         for module in [
@@ -259,13 +230,10 @@ mod tests {
     }
     #[test]
     fn corrupted_preserved_module_count_is_rejected() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = workspace_root();
         let mut baseline = descriptor(&root.join(ARTIFACTS)).unwrap();
         let manifest: IdentityManifest =
-            serde_json::from_slice(&bytes(&root.join(ARTIFACTS), &names("m1").0).unwrap()).unwrap();
+            read_dir_json(&root.join(ARTIFACTS), &names("m1").0).unwrap();
         recorded_count(&baseline.module_sets["m1"], &manifest).unwrap();
         baseline.module_sets.get_mut("m1").unwrap().module_count += 1;
         assert!(recorded_count(&baseline.module_sets["m1"], &manifest).is_err());

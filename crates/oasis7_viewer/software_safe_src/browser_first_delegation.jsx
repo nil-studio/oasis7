@@ -68,10 +68,10 @@ export function BrowserFirstDelegation(props) {
   return <section class="stack" aria-label={tr("首厂签名委托", "First factory delegation")}>
     <h3>{tr("使用本机委托建设首厂", "Build your first factory with a local delegation")}</h3>
     <p>{tr("当前世界和 Agent", "World and Agent")}: {props.config.world.world_id} · {approved.agentId}</p>
-    <button type="button" disabled={working()} onClick={inspect}>
+    <button type="button" aria-busy={reading() ? "true" : undefined} disabled={working()} onClick={inspect}>
       {reading() ? tr("核对签名中…", "Verifying signatures…") : tr("读取签名资源快照", "Read signed resources")}
     </button>
-    <Show when={readError()}><p role="status">{tr("无法核实资源。请检查当前账号、委托和网关连接。", "Could not verify resources. Check your account, delegation and gateway connection.")}</p></Show>
+    <Show when={readError()}><p role="alert">{tr("无法核实资源。请检查当前账号、委托和网关连接。", "Could not verify resources. Check your account, delegation and gateway connection.")}</p></Show>
     <Show keyed when={snapshot()}>{({ view, continuation }) =>
       <div role="status">
         <p>{tr("提交时刻", "Commit tick")} {view.commit_tick} · {tr("电力", "Electricity")} {view.electricity} · {tr("数据", "Data")} {view.data}</p>
@@ -92,12 +92,12 @@ export function BrowserFirstDelegation(props) {
           ? tr("确认提交 1 次冶炼厂 MK1 建设（原件可由继续核对重发）。", "Submit one Smelter MK1 build (saved original can resend via Continue).")
           : tr("登记或核对本世界本机委托（不自动建厂）。", "Register or verify local delegation in this world (no auto-build).")}
       </label>
-      <button type="button" disabled={working() || !consent()} onClick={submit}>
+      <button type="button" aria-busy={status() === "working" ? "true" : undefined} disabled={working() || !consent()} onClick={submit}>
         {registered() ? tr("签名并提交冶炼厂建设", "Sign and submit Smelter build")
           : tr("登记或核对首次委托", "Register or verify first delegation")}
       </button>
     </Show>
-    <Show when={status()}><p role="status">{({
+    <Show when={status()}><p role={["working", "registered", "reconciled"].includes(status()) ? "status" : "alert"}>{({
       working: tr("正在核对世界和签名…", "Verifying the world and signatures…"),
       registered: tr("委托已确认。尚未提交建设。", "Delegation verified. This step did not submit a build."),
       reconciled: tr("签名请求已核对。请查看世界中的建设结果。", "Request reconciled. Check the build outcome in the world."),

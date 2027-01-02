@@ -56,9 +56,7 @@
   font-weight: 800;
   cursor: pointer;
 }
-.stack--compact {
-  gap: 4px;
-}
+.stack--compact { gap: 4px; }
 .stack--hero {
   gap: var(--space-section-tight);
 }
@@ -1173,3 +1171,4 @@
 .details-world-scale-footer__row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
 .details-world-scale-footer__title { font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; }
 .details-world-scale-footer__meta { margin: 0; font-size: 11.5px; color: #94a3b8; }
+@media (max-width: 640px), (pointer: coarse) { .inline-help-tip__button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } }

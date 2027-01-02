@@ -379,7 +379,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         viewer::GameplayActionRequest,
     };
     use oasis7_runtime::{
-        Action, ChainResourceDerivationContext,
+        ChainResourceDerivationContext,
         stage_s1::{
             anchored_writer::{AnchorRecoveryWork, WalFence},
             host_contract::HostAdmissionError,

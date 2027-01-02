@@ -465,6 +465,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/capability_backpressure.rs",
     ),
     (
+        "agent.policy_owner_lifecycle",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_world_state_control/src/standing_policy_lifecycle.rs",
+    ),
+    (
+        "agent.policy_selection",
+        "0.1.0",
+        "service_transport",
+        "crates/oasis7_runtime/src/world/standing_policy_submission.rs",
+    ),
+    (
+        "agent.sensor_survey_wear",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime/src/domains/industrial/subsurface_mask.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
@@ -709,6 +727,30 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "0.1.0",
         "gameplay",
         "crates/oasis7_world_state/src/peacetime_coordination_and_season.rs",
+    ),
+    (
+        "industrial.mining_yield",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "industrial.recipe_plan_admission",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
+    ),
+    (
+        "industrial.recipe_path_allocation",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/logistics_path_authority.rs",
+    ),
+    (
+        "industrial.recipe_resources",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
     ),
     (
         "industrial.recipe_inputs",
