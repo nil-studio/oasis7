@@ -69,6 +69,11 @@ impl SignedFullSyncRevocationFenceV1 {
         let key: [u8; 32] = raw_key
             .try_into()
             .map_err(|_| FormalError::Invalid("revocation witness key width".into()))?;
+        if hex::encode(key) != protected_witness_public_key {
+            return Err(FormalError::Invalid(
+                "revocation witness key is not canonical hex".into(),
+            ));
+        }
         if self.signature_hex.len() != 128
             || !self
                 .signature_hex
@@ -85,6 +90,11 @@ impl SignedFullSyncRevocationFenceV1 {
             .map_err(|_| FormalError::Invalid("revocation fence signature width".into()))?;
         let verifying = VerifyingKey::from_bytes(&key)
             .map_err(|_| FormalError::Invalid("revocation witness public key".into()))?;
+        if verifying.is_weak() {
+            return Err(FormalError::Invalid(
+                "revocation witness public key is weak".into(),
+            ));
+        }
         verifying
             .verify_strict(&Self::preimage(&self.body)?, &signature)
             .map_err(|_| {
@@ -313,5 +323,42 @@ mod tests {
             &k,
         );
         gate.verify_for_inventory(&inv, 9, &witness).unwrap();
+    }
+
+    #[test]
+    fn revocation_fence_rejects_weak_and_non_canonical_witness_public_key() {
+        let inv = inventory();
+        let signing_key = SigningKey::from_bytes(&[42u8; 32]);
+        let witness = hex::encode(signing_key.verifying_key().to_bytes());
+        let fence = SignedFullSyncRevocationFenceV1::test_sign(
+            FullSyncRevocationFenceBodyV1 {
+                schema_version: 1,
+                revocation_record_digest: inv.revocation_record_digest.clone(),
+                revocation_anchor: inv.revocation_anchor.clone(),
+                target: inv.target.clone(),
+                revoked_target_generation: 2,
+                original_lease: None,
+                kind: FullSyncFenceKindV1::TargetGateStopped,
+                protected_floor_revision: 9,
+                protected_earliest_unix_ms: 100,
+            },
+            &signing_key,
+        );
+
+        let mut weak_point = [0u8; 32];
+        weak_point[0] = 1;
+        assert!(VerifyingKey::from_bytes(&weak_point).unwrap().is_weak());
+        let weak_witness = hex::encode(weak_point);
+        assert!(matches!(
+            fence.verify_for_inventory(&inv, 9, &weak_witness),
+            Err(FormalError::Invalid(ref msg)) if msg == "revocation witness public key is weak"
+        ));
+
+        let uppercase_witness = witness.to_ascii_uppercase();
+        assert_ne!(uppercase_witness, witness);
+        assert!(matches!(
+            fence.verify_for_inventory(&inv, 9, &uppercase_witness),
+            Err(FormalError::Invalid(ref msg)) if msg == "revocation witness key is not canonical hex"
+        ));
     }
 }
