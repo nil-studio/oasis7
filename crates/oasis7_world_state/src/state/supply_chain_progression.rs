@@ -194,6 +194,12 @@ mod tests {
             RECIPE_ASSEMBLER_HARDWARE_PART,
         ] {
             let plan = crate::builtin_or_progression_recipe_plan(recipe_id, 2).expect("plan");
+            let consume =
+                crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(
+                    &state,
+                    &plan.consume,
+                    &plan.produce,
+                );
             let input = RecipeStart {
                 emergency_power_obligation: Some("ob-1"),
                 committed_recipe_origin: &empty_origin,
@@ -202,7 +208,7 @@ mod tests {
                 factory_id: "factory-1",
                 recipe_id,
                 accepted_batches: plan.accepted_batches,
-                consume: &plan.consume,
+                consume: &consume,
                 produce: &plan.produce,
                 byproducts: &plan.byproducts,
                 power_required: plan.power_required,
