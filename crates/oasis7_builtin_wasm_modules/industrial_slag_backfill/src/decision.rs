@@ -5,7 +5,9 @@
 //!
 //! Runtime captures decode before checking operator, then handles decode error and
 //! reads registry before Outer. Keep its replay flag. Preview and direct execution
-//! start at Request, then derive full target digest and read registry. Direct uses
+//! start at Request. Visit ordered UTF-8 chunks until nonblank or exhausted.
+//! Digest the full target and read the registry with the original untrimmed
+//! request ID only after DigestThenRegistry. Direct execution uses the
 //! supplied optional job. Intern exact strings, typed ledgers and digests injectively.
 //! Replay returns stored receipt, no transfers. BuildFactory still adjusts its spec.
 //!
@@ -87,7 +89,8 @@ pub enum Input {
         prior: Option<Prior>,
     },
     Request {
-        request_id: String,
+        chunk: String,
+        last: bool,
     },
     Receipt {
         target: Target,
@@ -160,6 +163,7 @@ pub enum Decision {
         replay: bool,
         job: Option<u64>,
     },
+    MoreRequest,
     EmptyRequest,
     DigestThenRegistry,
     Conflict,
@@ -238,8 +242,15 @@ pub fn decide(input: Input) -> Decision {
                 None => (target == BuildFactory).then_some(action),
             },
         },
-        I::Request { request_id } if request_id.trim().is_empty() => EmptyRequest,
-        I::Request { .. } => DigestThenRegistry,
+        I::Request { chunk, last } => {
+            if !chunk.trim().is_empty() {
+                DigestThenRegistry
+            } else if last {
+                EmptyRequest
+            } else {
+                MoreRequest
+            }
+        }
         I::Receipt {
             target,
             expected,
@@ -367,6 +378,14 @@ mod tests {
     }
 
     #[test]
+    fn request_uses_the_first_nonblank_chunk() {
+        let part = |chunk: &str, last| wire(json!({"kind":"request","chunk":chunk,"last":last}));
+        assert_eq!(part("\u{3000}\t", false), MoreRequest);
+        assert_eq!(part("  id", false), DigestThenRegistry);
+        assert_eq!(part("", true), EmptyRequest);
+    }
+
+    #[test]
     fn stored_null_job_overrides_action_before_preview() {
         let preview = |prior| {
             decide(I::Outer {
@@ -379,7 +398,7 @@ mod tests {
         assert_eq!(preview(None), Preview { replay: false, job });
         let job = None;
         assert_eq!(preview(Some(Prior { job })), Preview { replay: true, job });
-        let blank = json!({"kind":"request","request_id":" \t"});
+        let blank = json!({"kind":"request","chunk":" \t","last":true});
         assert_eq!(wire(blank), EmptyRequest);
     }
 
