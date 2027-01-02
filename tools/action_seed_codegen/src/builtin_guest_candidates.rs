@@ -441,6 +441,30 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/standing_policy_runtime.rs",
     ),
     (
+        "industrial.output_buffer",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/module_actions/capability_backpressure_runtime.rs",
+    ),
+    (
+        "industrial.output_occupancy",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/capability_backpressure_output.rs",
+    ),
+    (
+        "industrial.recipe_slots",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
+        "agent.sensor_freshness",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/state/capability_backpressure.rs",
+    ),
+    (
         "currency.transfer",
         "0.1.0",
         "currency",
