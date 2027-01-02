@@ -20,6 +20,7 @@ use oasis7_wasm_abi::{
 };
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 // Reuse compiled code, never guest state. One cache entry suffices for the
 // pinned council. The regular executor enforces both time and fuel limits.
@@ -29,6 +30,40 @@ thread_local! {
 
 const UNAVAILABLE: &str = "governance_vote_quote_unavailable";
 
+pub(crate) struct CouncilPreview {
+    pub(crate) passed: [bool; 2],
+    pub(crate) weights: [u64; 2],
+}
+
+// Only the pinned built-in council has this reducer layout. Read before
+// the deadline probe, which removes finalized proposals from its copy.
+fn option_weight(
+    bytes: &[u8],
+    key: &str,
+    option: &str,
+    total: u64,
+    projected: bool,
+) -> Result<u64, &'static str> {
+    #[derive(serde::Deserialize)]
+    struct State {
+        votes: BTreeMap<String, Vote>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Vote {
+        tallies: BTreeMap<String, u64>,
+        total_weight: u64,
+    }
+
+    let state: State = serde_cbor::from_slice(bytes).map_err(|_| UNAVAILABLE)?;
+    let vote = state.votes.get(key).ok_or(UNAVAILABLE)?;
+    let weight = vote.tallies.get(option).copied().unwrap_or(0);
+    if vote.total_weight != total || weight > total || (projected && weight == 0) {
+        return Err(UNAVAILABLE);
+    }
+    Ok(weight)
+}
+
 impl World {
     /// None denotes the native lifecycle selected by process_gameplay_cycles_with_modules.
     /// A missing or ambiguous authority on the module path is an error.
@@ -37,7 +72,7 @@ impl World {
         ballot: DomainEvent,
         deadline: u64,
         totals: [u64; 2],
-    ) -> Result<Option<[bool; 2]>, &'static str> {
+    ) -> Result<Option<CouncilPreview>, &'static str> {
         let mut gameplay = false;
         let mut owner = None;
         for row in self
@@ -145,16 +180,14 @@ impl World {
             if !projected.emits.is_empty() {
                 return Err(UNAVAILABLE);
             }
-            let after = probe.call(
-                executor,
-                projected.new_state.ok_or(UNAVAILABLE)?,
-                deadline,
-                None,
-            )?;
-            Ok(Some([
-                current,
-                decision(after, proposal_key, option, totals[1])?,
-            ]))
+            let next = projected.new_state.ok_or(UNAVAILABLE)?;
+            let weights = [
+                option_weight(state, proposal_key, option, totals[0], false)?,
+                option_weight(&next, proposal_key, option, totals[1], true)?,
+            ];
+            let after = probe.call(executor, next, deadline, None)?;
+            let passed = [current, decision(after, proposal_key, option, totals[1])?];
+            Ok(Some(CouncilPreview { passed, weights }))
         })
     }
 }
@@ -283,6 +316,26 @@ mod tests {
     use super::*;
     use oasis7_wasm_abi::ModuleEmit;
     use serde_json::json;
+
+    #[test]
+    fn council_preview_reads_losing_tallies_and_refuses_inconsistent_state() {
+        let state = serde_cbor::to_vec(&json!({
+            "proposals": {},
+            "votes": {
+                "p": {"total_weight": 8, "tallies": {"yes": 5, "no": 3}},
+                "q": {"total_weight": 1, "tallies": {"no": 2}}
+            }
+        }))
+        .unwrap();
+        let read = |option, total, projected| option_weight(&state, "p", option, total, projected);
+        assert_eq!(read("no", 8, true), Ok(3));
+        assert_eq!(read("new", 8, false), Ok(0));
+        assert_eq!(read("new", 8, true), Err(UNAVAILABLE));
+        assert_eq!(read("no", 9, false), Err(UNAVAILABLE));
+        assert_eq!(option_weight(&state, "q", "no", 1, true), Err(UNAVAILABLE));
+        assert_eq!(option_weight(&state, "x", "no", 8, false), Err(UNAVAILABLE));
+        assert_eq!(option_weight(&[], "p", "no", 8, false), Err(UNAVAILABLE));
+    }
 
     #[test]
     fn council_quote_consumes_only_one_matching_guest_decision() {
