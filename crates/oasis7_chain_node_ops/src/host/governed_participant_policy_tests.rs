@@ -1,6 +1,9 @@
 use super::*;
-use oasis7_client_api::world_service::participant_identity_snapshot::{
-    SnapshotAccount, SnapshotBinding, SnapshotIdentityNamespace, SnapshotRpConfig,
+use oasis7_client_api::world_service::{
+    ExecutionBinding,
+    participant_identity_snapshot::{
+        SnapshotAccount, SnapshotBinding, SnapshotIdentityNamespace, SnapshotRpConfig,
+    },
 };
 use oasis7_proto::storage_profile::StorageProfile;
 use oasis7_runtime::{
@@ -18,10 +21,18 @@ fn public_hex(seed: &[u8; 32]) -> String {
 fn sample_commit(world: &WorldIdentity, position: u64) -> CommitRef {
     CommitRef {
         world: world.clone(),
-        branch_id: "main".into(),
+        binding: ExecutionBinding {
+            provider_world_id: world.world_id.clone(),
+            branch_id: "main".into(),
+            finality_ref: "stage-s1-finality".into(),
+            reorg_generation: 0,
+            governing_manifest_ref: "stage-s1-manifest".into(),
+            authority_generation: 1,
+            permission_generation: 1,
+        },
         position,
-        record_digest: format!("blake3:{}", format!("{position:064x}")),
-        state_root: format!("blake3:{}", "b".repeat(64)),
+        execution_block_hash: format!("blake3:{position:064x}"),
+        state_root_ref: format!("blake3:{}", "b".repeat(64)),
     }
 }
 

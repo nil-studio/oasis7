@@ -64,8 +64,11 @@ mod tests {
     use oasis7_chain_node_ops::governed_participant_policy::{
         DEFAULT_GOVERNED_POLICY_PROPOSAL_AUTHOR, assemble_governed_policy, prepare_governed_policy,
     };
-    use oasis7_client_api::world_service::participant_identity_snapshot::{
-        IdentitySnapshot, SnapshotIdentityNamespace, SnapshotRpConfig,
+    use oasis7_client_api::world_service::{
+        ExecutionBinding,
+        participant_identity_snapshot::{
+            IdentitySnapshot, SnapshotIdentityNamespace, SnapshotRpConfig,
+        },
     };
     use oasis7_distfs::controlled_authority::formal::FormalWorldIdentityV1;
     use oasis7_runtime::{ChainResourceDerivationContext, GovernanceFinalityEpochSnapshot};
@@ -105,8 +108,7 @@ mod tests {
         s
     }
 
-    #[test]
-    fn staged_governed_candidate_passes_formal_initial_closure_under_production_hardened() {
+    fn hardened_bridge_fixture() -> (World, WorldIdentity, BTreeMap<String, [u8; 32]>) {
         let (mut world, _) =
             oasis7_runtime_world_host::bootstrap::bootstrap_formal_release_runtime_world()
                 .expect("bootstrap formal release world");
@@ -158,12 +160,26 @@ mod tests {
             ReleaseSecurityPolicy::production_hardened(),
         )
         .expect("hardened restore");
+        (world, identity, governors)
+    }
+
+    #[test]
+    fn staged_governed_candidate_passes_formal_initial_closure_under_production_hardened() {
+        let (world, identity, governors) = hardened_bridge_fixture();
         let commit = CommitRef {
             world: identity.clone(),
-            branch_id: "main".into(),
+            binding: ExecutionBinding {
+                provider_world_id: identity.world_id.clone(),
+                branch_id: "main".into(),
+                finality_ref: "stage-s1-finality".into(),
+                reorg_generation: 0,
+                governing_manifest_ref: "stage-s1-manifest".into(),
+                authority_generation: 1,
+                permission_generation: 1,
+            },
             position: 1,
-            record_digest: format!("blake3:{}", "1".repeat(64)),
-            state_root: format!("blake3:{}", "2".repeat(64)),
+            execution_block_hash: format!("blake3:{}", "1".repeat(64)),
+            state_root_ref: format!("blake3:{}", "2".repeat(64)),
         };
         let prepared = prepare_governed_policy(&world, &identity, &commit, 0).expect("prepare");
         let issuer = [61u8; 32];
