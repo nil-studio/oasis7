@@ -271,9 +271,9 @@ fn elastic_frontier_summary_tracks_multi_ring_threshold_past_128_and_pioneer_rec
             let factory_id = format!("ordinary-starter-smelter-{idx}");
             state.factory_site_authorities.insert(
                 site_id.clone(),
-                FactorySiteAuthorityV1 {
+                crate::FactorySiteAuthorityV1 {
                     site_id: site_id.clone(),
-                    location_id: LOCATION.into(),
+                    location_id: "yard".into(),
                     owner_agent_id: SUPPLIER.into(),
                     authorized_agent_ids: vec![SUPPLIER.into()],
                     chunk_ready: true,
@@ -294,12 +294,12 @@ fn elastic_frontier_summary_tracks_multi_ring_threshold_past_128_and_pioneer_rec
             );
             state.factory_construction_power_profiles.insert(
                 factory_id.clone(),
-                FactoryConstructionPowerProfileV1 {
+                crate::FactoryConstructionPowerProfileV1 {
                     factory_id: factory_id.clone(),
                     factory_kind: ORDINARY_STARTER_FACTORY_KIND.into(),
                     source_module_id: None,
                     electricity_amount: 10,
-                    mode: FactoryConstructionPowerMode::StartOnlySink,
+                    mode: crate::FactoryConstructionPowerMode::StartOnlySink,
                     authority_revision: 1,
                     active: true,
                 },
