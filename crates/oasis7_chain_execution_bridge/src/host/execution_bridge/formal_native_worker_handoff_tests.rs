@@ -427,11 +427,11 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         raw_world = oasis7_runtime_world_host::world::new_with_state(state)
             .with_release_security_policy(raw_world.release_security_policy().clone());
     }
-    raw_world.submit_action(Action::ClaimStarterOc {
-        agent_id: BUILDER.into(),
-        player_id: PLAYER.into(),
-        public_key: Some(hex::encode(master.verifying_key().to_bytes())),
-    });
+    raw_world.submit_action(Action::claim_starter_oc(
+        BUILDER.into(),
+        PLAYER.into(),
+        Some(hex::encode(master.verifying_key().to_bytes())),
+    ));
     raw_world.step().unwrap();
     raw_world
         .install_capability_agent_identity(BUILDER, PLAYER, 1)

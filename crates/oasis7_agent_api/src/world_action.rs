@@ -8,6 +8,8 @@ mod governance_authorization;
 mod main_token;
 mod ordinary_starter;
 pub use ordinary_starter::*;
+mod starter_sybil_attestation;
+pub use starter_sybil_attestation::*;
 mod support;
 pub use action::*;
 pub use bootstrap_finality_key_rotation::*;

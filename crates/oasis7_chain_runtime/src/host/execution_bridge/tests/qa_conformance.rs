@@ -157,11 +157,11 @@ impl Fixture {
             pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
         });
         world.step().unwrap();
-        world.submit_action(Action::ClaimStarterOc {
-            agent_id: "agent-a".into(),
-            player_id: "owner-a".into(),
-            public_key: Some(public),
-        });
+        world.submit_action(Action::claim_starter_oc(
+            "agent-a".into(),
+            "owner-a".into(),
+            Some(public),
+        ));
         world.step().unwrap();
         world
             .set_agent_resource_balance(

@@ -122,16 +122,12 @@ pub fn build_runtime_action_from_gameplay_request(
                 target_agent_id: Some(request.target_agent_id.clone()),
             });
         }
-        ACTION_CLAIM_STARTER_OC => Some(RuntimeAction::ClaimStarterOc {
-            agent_id: target_agent_id.to_string(),
-            player_id: required_player_id(request)?,
-            public_key: request
+        ACTION_CLAIM_STARTER_OC => Some(RuntimeAction::claim_starter_oc(target_agent_id.to_string(), required_player_id(request)?, request
                 .public_key
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .map(ToOwned::to_owned),
-        }),
+                .map(ToOwned::to_owned))),
         ACTION_BUILD_SMELTER_MK1 => runtime_factory_build_action(
             target_agent_id,
             "site-smelter",

@@ -19,11 +19,11 @@ fn fixture() -> (World, String, String) {
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent".into(),
-        player_id: "owner".into(),
-        public_key: Some(public.clone()),
-    });
+    world.submit_action(Action::claim_starter_oc(
+        "agent".into(),
+        "owner".into(),
+        Some(public.clone()),
+    ));
     world.step().unwrap();
     world
         .install_capability_agent_identity("agent", "owner", 1)

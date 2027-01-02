@@ -30,11 +30,11 @@ fn observer_fixture() -> (PathBuf, RuntimeWorld, String, serde_json::Value) {
         pos: crate::GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(RuntimeAction::ClaimStarterOc {
-        agent_id: "owner-agent".into(),
-        player_id: "owner".into(),
-        public_key: Some(public.clone()),
-    });
+    world.submit_action(RuntimeAction::claim_starter_oc(
+        "owner-agent".into(),
+        "owner".into(),
+        Some(public.clone()),
+    ));
     world.step().unwrap();
     world
         .install_capability_agent_identity("owner-agent", "owner", 1)

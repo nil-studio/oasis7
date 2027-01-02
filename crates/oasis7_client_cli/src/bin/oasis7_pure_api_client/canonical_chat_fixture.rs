@@ -15,11 +15,11 @@ pub(super) fn world_fixture() -> (World, String, WorldIdentity, CommitRef) {
         pos: oasis7_simulator::GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent-0".into(),
-        player_id: "owner".into(),
-        public_key: Some(key),
-    });
+    world.submit_action(Action::claim_starter_oc(
+        "agent-0".into(),
+        "owner".into(),
+        Some(key),
+    ));
     world.step().unwrap();
     world
         .install_capability_agent_identity("agent-0", "owner", 1)

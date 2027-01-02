@@ -61,11 +61,11 @@ fn seed_test_smelter_factory(server: &mut ViewerRuntimeLiveServer) -> Result<(),
     server
         .world
         .test_world_mut()
-        .submit_action(RuntimeAction::ClaimStarterOc {
-            agent_id: agent_id.clone(),
-            player_id: "test-smelter-fixture-player".to_string(),
-            public_key: Some("11".repeat(32)),
-        });
+        .submit_action(RuntimeAction::claim_starter_oc(
+            agent_id.clone(),
+            "test-smelter-fixture-player".to_string(),
+            Some("11".repeat(32)),
+        ));
     server
         .world
         .test_world_mut()
