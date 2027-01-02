@@ -674,6 +674,7 @@ mod tests;
 #[allow(unused_imports)]
 pub use self::driver::NodeRuntimeExecutionDriver;
 
+#[cfg(any(not(test), feature = "test_tier_required", feature = "test_tier_full"))]
 pub use self::driver::load_execution_world;
 #[allow(unused_imports)]
 pub use self::driver::load_execution_world_with_policy;
@@ -699,6 +700,7 @@ pub use self::local_bootstrap::{
     derive_local_execution_bootstrap, derive_service_execution_bootstrap,
     derive_service_execution_bootstrap_with_context,
 };
+#[cfg(any(not(test), feature = "test_tier_required"))]
 pub use self::provider_bootstrap::publish_provider_backed_bootstrap_from_paths;
 
 pub mod controlled_bootstrap_anchor;
