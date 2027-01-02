@@ -51,7 +51,7 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     assert_eq!(historical["binding"], old);
     step!(PROVISION, "read_grant", {"kind":"lease","scope":scope,"row":null});
     let grant = step!(PROVISION, "stage_balance", {
-        "kind":"grant","binding":new,"allowance":request["allowance"],"tick":7
+        "kind":"grant","binding":new,"allowance":request["allowance"],"tick":9
     });
     let seq = step!(PROVISION, "read_parent", {"kind":"sequence","head":1});
     let event = step!(PROVISION, "stage_event", {
@@ -63,6 +63,7 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     );
     let binding = &grant["binding"];
     assert_eq!(grant["binding"], new);
+    assert_eq!(grant["issued_at_tick"], 9);
     assert_eq!(grant["available"], 107);
     assert_eq!(grant["reserved"], 0);
 
@@ -73,7 +74,7 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
             "kind":"fingerprint","fingerprint":fingerprint,"saved":null,"bound":bound
         });
         step!(RESERVE, "read_migration_provision", {
-            "kind":"deadline","tick":8,"valid_until":9,"bound":bound
+            "kind":"deadline","tick":9,"valid_until":9,"bound":bound
         });
         let probe = step!(RESERVE, "read_migration_balance", {
             "kind":"migration_provision","pair":pair
