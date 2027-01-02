@@ -1,6 +1,5 @@
-use oasis7_agent_api::decimal_u64::DecimalU64;
 use oasis7_agent_api::game::{
-    GAME_PARTICIPANT_ADMISSION_DOMAIN, GAME_PARTICIPANT_REGISTER_DOMAIN,
+    DecimalU64, GAME_PARTICIPANT_ADMISSION_DOMAIN, GAME_PARTICIPANT_REGISTER_DOMAIN,
     GameParticipantAdmissionV1, GameParticipantRegisterV1,
 };
 use oasis7_agent_api::world_action::{
