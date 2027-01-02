@@ -8,7 +8,8 @@ use oasis7_wasm_abi::{
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use oasis7_world_state::state::STARTER_ASSEMBLER_FACTORY_ID;
 use serde_json::json;
-use std::sync::{Arc, OnceLock};
+use std::cell::RefCell;
+use std::sync::Arc;
 
 const ID: &str = "industrial.recipe_quote_outcome";
 const VERSION: &str = "0.1.0";
@@ -53,7 +54,7 @@ impl Artifact {
             ..Default::default()
         })
         .map_err(|_| Failure::Unavailable)?;
-        #[cfg(any(test, feature = "wasmtime", feature = "readonly-quote-wasm"))]
+        #[cfg(any(feature = "wasmtime", feature = "readonly-quote-wasm"))]
         executor
             .prepare_module(HASH, bytes)
             .map_err(|_| Failure::Unavailable)?;
@@ -145,36 +146,50 @@ fn consume(mut output: ModuleOutput) -> Result<Affordability, Failure> {
     serde_json::from_value(emit.payload).map_err(|_| Failure::Unavailable)
 }
 
-fn active() -> Result<&'static Artifact, Failure> {
-    // Share immutable code only. A new store is created on every executor call.
-    static ARTIFACT: OnceLock<Option<Artifact>> = OnceLock::new();
-    ARTIFACT
-        .get_or_init(|| Artifact::load(WASM).ok())
-        .as_ref()
-        .ok_or(Failure::Unavailable)
+// A watchdog interrupt advances the whole engine's epoch. Keep engines
+// thread-local so an expired request cannot interrupt another caller.
+thread_local! {
+    static ARTIFACT: RefCell<Option<Artifact>> = const { RefCell::new(None) };
 }
 
 pub(super) fn downstream(
     state: &WorldState,
     electricity_after: Option<i64>,
 ) -> Result<Affordability, Failure> {
-    let artifact = active()?;
-    let request = artifact.request(state, electricity_after)?;
-    let output = artifact
-        .executor
-        .clone()
-        .call(&request)
-        .map_err(|_| Failure::Unavailable)?;
-    consume(output)
+    if !cfg!(any(feature = "wasmtime", feature = "readonly-quote-wasm")) {
+        return Err(Failure::Unavailable);
+    }
+    ARTIFACT.with(|cache| {
+        let mut slot = cache.try_borrow_mut().map_err(|_| Failure::Unavailable)?;
+        if slot.is_none() {
+            *slot = Some(Artifact::load(WASM)?);
+        }
+        let artifact = slot.as_mut().ok_or(Failure::Unavailable)?;
+        let request = artifact.request(state, electricity_after)?;
+        let output = artifact
+            .executor
+            .call(&request)
+            .map_err(|_| Failure::Unavailable)?;
+        consume(output)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleEmit};
+    use oasis7_wasm_abi::ModuleEmit;
 
     #[test]
     fn downstream_consumes_only_the_complete_decision() {
+        let expected = Affordability {
+            next_factory_build_electricity_cost: 29,
+            can_afford_next_factory_build: true,
+            followup_transfer_reserve_electricity: 37,
+            can_afford_followup_transfer: false,
+            can_afford_build_and_transfer: false,
+        };
+        let mut payload = json!(expected);
+        payload["kind"] = json!("affordability");
         let reply = ModuleOutput {
             new_state: None,
             effects: vec![],
@@ -182,32 +197,15 @@ mod tests {
             output_bytes: 0,
             emits: vec![ModuleEmit {
                 kind: format!("{ID}.decision.v1"),
-                payload: json!({
-                    "kind": "affordability",
-                    "next_factory_build_electricity_cost": 29,
-                    "can_afford_next_factory_build": true,
-                    "followup_transfer_reserve_electricity": 37,
-                    "can_afford_followup_transfer": false,
-                    "can_afford_build_and_transfer": false,
-                }),
+                payload,
             }],
         };
-        assert_eq!(
-            consume(reply.clone()).unwrap(),
-            Affordability {
-                next_factory_build_electricity_cost: 29,
-                can_afford_next_factory_build: true,
-                followup_transfer_reserve_electricity: 37,
-                can_afford_followup_transfer: false,
-                can_afford_build_and_transfer: false,
-            }
-        );
-        let mut invalid = reply.clone();
-        invalid.emits[0].payload["kind"] = json!("keep_preview");
-        assert!(consume(invalid).is_err());
-        let mut invalid = reply.clone();
-        invalid.emits[0].payload["extra"] = json!(0);
-        assert!(consume(invalid).is_err());
+        assert_eq!(consume(reply.clone()).unwrap(), expected);
+        for (key, value) in [("kind", json!("keep_preview")), ("extra", json!(0))] {
+            let mut invalid = reply.clone();
+            invalid.emits[0].payload[key] = value;
+            assert!(consume(invalid).is_err());
+        }
         let mut invalid = reply.clone();
         invalid.new_state = Some(vec![]);
         assert!(consume(invalid).is_err());
@@ -216,23 +214,27 @@ mod tests {
         assert!(consume(invalid).is_err());
     }
 
+    #[cfg(any(feature = "wasmtime", feature = "readonly-quote-wasm"))]
     #[test]
     fn embedded_downstream_rejects_missing_bytes_wrong_version_and_exhaustion() {
+        use oasis7_wasm_abi::ModuleCallErrorCode;
+
         assert!(Artifact::load(&[]).is_err());
         assert!(Artifact::load(b"not the reviewed module").is_err());
-        let artifact = active().unwrap();
+        let artifact = Artifact::load(WASM).unwrap();
         let mut req = artifact.request(&WorldState::default(), Some(14)).unwrap();
-        let mut executor = artifact.executor.clone();
+        let mut executor = artifact.executor;
         let mut input: ModuleCallInput = serde_cbor::from_slice(&req.input).unwrap();
         input.ctx.module_version = Some("0.0.0".into());
         let valid = std::mem::replace(&mut req.input, encode_canonical_cbor(&input).unwrap());
         let wrong_version = executor.call(&req).unwrap_err();
         assert_eq!(wrong_version.code, ModuleCallErrorCode::Trap);
         req.input = valid;
-        req.limits.max_gas = 1;
+        let limit = std::mem::replace(&mut req.limits.max_gas, 1);
         let exhausted = executor.call(&req).unwrap_err();
         assert_eq!(exhausted.code, ModuleCallErrorCode::OutOfFuel);
-        let retry = downstream(&WorldState::default(), Some(14)).unwrap();
+        req.limits.max_gas = limit;
+        let retry = consume(executor.call(&req).unwrap()).unwrap();
         assert!(retry.can_afford_build_and_transfer);
     }
 }

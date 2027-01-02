@@ -1,8 +1,8 @@
 use super::*;
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(any(feature = "wasmtime", feature = "readonly-quote-wasm")))]
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(any(feature = "wasmtime", feature = "readonly-quote-wasm")))]
 #[test]
 fn wasm_executor_skeleton_reports_unavailable() {
     let mut sandbox =

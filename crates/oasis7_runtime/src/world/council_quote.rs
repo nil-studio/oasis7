@@ -170,7 +170,7 @@ impl World {
             }
             let executor = slot.as_mut().ok_or(UNAVAILABLE)?;
             // Warm verified code separately from the per-call wall clock.
-            #[cfg(feature = "wasmtime")]
+            #[cfg(any(feature = "wasmtime", feature = "readonly-quote-wasm"))]
             executor
                 .prepare_module(&manifest.wasm_hash, bytes)
                 .map_err(|_| UNAVAILABLE)?;

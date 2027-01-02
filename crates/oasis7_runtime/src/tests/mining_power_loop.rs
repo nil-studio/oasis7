@@ -555,28 +555,21 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     );
     assert_eq!(extract_quote.authorization.cost_units, 3);
 
-    let miner_liquidity = world
-        .builtin_recipe_liquidity_quote(
-            OPERATOR,
-            FACTORY_KIND_MINER_MK1,
-            RECIPE_MINER_EXTRACT_IRON_ORE,
-        )
-        .expect("Miner MK1 3-tier liquidity quote");
-    assert_eq!(miner_liquidity.throughput_quantum_k, 2);
-    assert_eq!(miner_liquidity.preset(BatchPreset::Small).batches, 1);
-    assert!(
-        miner_liquidity
-            .preset(BatchPreset::Small)
-            .rejection
-            .is_none()
+    let result = world.builtin_recipe_liquidity_quote(
+        OPERATOR,
+        FACTORY_KIND_MINER_MK1,
+        RECIPE_MINER_EXTRACT_IRON_ORE,
     );
-    assert_eq!(miner_liquidity.preset(BatchPreset::Balanced).batches, 2);
-    assert!(
-        miner_liquidity
-            .preset(BatchPreset::Balanced)
-            .rejection
-            .is_none()
-    );
+    if cfg!(any(feature = "wasmtime", feature = "readonly-quote-wasm")) {
+        let quote = result.expect("Miner MK1 3-tier liquidity quote");
+        assert_eq!(quote.throughput_quantum_k, 2);
+        for (preset, batches) in [(BatchPreset::Small, 1), (BatchPreset::Balanced, 2)] {
+            assert_eq!(quote.preset(preset).batches, batches);
+            assert!(quote.preset(preset).rejection.is_none());
+        }
+    } else {
+        assert!(result.is_err());
+    }
 
     run_recipe_to_completion(
         &mut world,
