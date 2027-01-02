@@ -132,7 +132,7 @@ impl World {
         let edits = MonetaryEdits::default();
         let policy_epoch = self.current_governance_epoch();
         f(MonetaryRead {
-            base: state,
+            base: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(state),
             now: policy_epoch,
             policy_epoch,
             edits: &edits,

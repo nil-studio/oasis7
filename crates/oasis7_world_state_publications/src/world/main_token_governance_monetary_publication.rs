@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::{
     DomainEvent, MainTokenAccountBalance, MainTokenConfig, MainTokenScheduledPolicyUpdate,
     MainTokenSupplyState, MainTokenTreasuryDistribution, MainTokenTreasuryDistributionRecord,
-    MaterialLedgerId, ProposalId, WorldError, WorldState, WorldTime,
+    MaterialLedgerId, ProposalId, WorldError, WorldTime,
 };
 use super::economy_data_publication::{
     into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
@@ -27,17 +27,18 @@ pub struct PreparedMainTokenGovernanceMonetaryEvent {
 
 impl PreparedMainTokenGovernanceMonetaryEvent {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         Self::evaluate(
             &MonetaryRead {
-                base: state,
+                base: *state,
                 now,
                 policy_epoch: now,
                 edits: &MonetaryEdits::default(),
-                supply: &state.main_token_supply,
+                supply: state.main_token_supply,
                 account: &|key| state.main_token_balances.get(key),
                 treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
                 pending_ledger: false,
@@ -87,7 +88,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                     .material_ledgers
                     .get(&MaterialLedgerId::world())
                     .filter(|ledger| !ledger.is_empty())
-                    .unwrap_or(&state.materials)
+                    .unwrap_or(state.materials)
                     .clone()
             },
         };
@@ -316,7 +317,8 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         &self.event == event
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state
             .main_token_scheduled_policy_updates
             .extend(self.scheduled_updates);
@@ -325,12 +327,12 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             .extend(self.treasury_balances);
         state.main_token_balances.extend(self.balances);
         if let Some(supply) = self.supply {
-            state.main_token_supply = supply;
+            *state.main_token_supply = supply;
         }
         state
             .main_token_treasury_distribution_records
             .extend(self.distribution_records);
-        state.materials = self.world_materials.clone();
+        *state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
@@ -338,55 +340,60 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
 
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field(
             "main_token_supply",
-            self.supply.as_ref().unwrap_or(&state.main_token_supply),
+            self.supply.as_ref().unwrap_or(state.main_token_supply),
         )?;
         serialize_sparse_map(
             out,
             "main_token_balances",
-            &state.main_token_balances,
+            state.main_token_balances,
             &self.balances,
         )
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_main_token_treasury(out, state, &self.treasury_balances)
     }
     pub fn serialize_scheduled<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "main_token_scheduled_policy_updates",
-            &state.main_token_scheduled_policy_updates,
+            state.main_token_scheduled_policy_updates,
             &self.scheduled_updates,
         )
     }
     pub fn serialize_distributions<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "main_token_treasury_distribution_records",
-            &state.main_token_treasury_distribution_records,
+            state.main_token_treasury_distribution_records,
             &self.distribution_records,
         )
     }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::super::{
     DomainEvent, MainTokenAccountBalance, MainTokenEpochIssuanceRecord,
     MainTokenGenesisAllocationBucketState, MainTokenSupplyState, MaterialLedgerId, WorldError,
-    WorldState, WorldTime,
+    WorldTime,
 };
 
 #[inline]
@@ -44,7 +44,7 @@ pub struct MonetaryEdits {
 /// Inputs borrowed only for a single decision. The account and treasury
 /// callbacks include the Tick's earlier starter and terminal settlements.
 pub struct MonetaryRead<'a> {
-    pub base: &'a WorldState,
+    pub base: crate::PublicationWorldView<'a>,
     pub now: WorldTime,
     pub policy_epoch: u64,
     pub edits: &'a MonetaryEdits,
@@ -77,7 +77,7 @@ impl<'a> MonetaryRead<'a> {
             .chain(base)
             .max_by_key(|(id, _)| *id)
             .map(|(_, row)| &row.next_config)
-            .unwrap_or(&self.base.main_token_config)
+            .unwrap_or(self.base.main_token_config)
     }
     pub fn scheduled(&self, epoch: u64) -> bool {
         self.edits.policies.contains_key(&epoch)
@@ -153,25 +153,27 @@ impl<'a> MonetaryRead<'a> {
 }
 impl PreparedMainTokenMonetaryEvent {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         Self::prepare_for_epoch(state, event, now, now)
     }
     pub fn prepare_for_epoch(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
         policy_epoch: u64,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         Self::evaluate(
             &MonetaryRead {
-                base: state,
+                base: *state,
                 now,
                 policy_epoch,
                 edits: &MonetaryEdits::default(),
-                supply: &state.main_token_supply,
+                supply: state.main_token_supply,
                 account: &|key| state.main_token_balances.get(key),
                 treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
                 pending_ledger: false,
@@ -210,7 +212,7 @@ impl PreparedMainTokenMonetaryEvent {
                     .material_ledgers
                     .get(&MaterialLedgerId::world())
                     .filter(|ledger| !ledger.is_empty())
-                    .unwrap_or(&state.materials)
+                    .unwrap_or(state.materials)
                     .clone()
             },
         };
@@ -897,89 +899,6 @@ impl PreparedMainTokenMonetaryEvent {
             },
         );
         Ok(())
-    }
-
-    fn prepare_fee(
-        &mut self,
-        read: &MonetaryRead<'_>,
-        kind: super::super::MainTokenFeeKind,
-        amount: u128,
-        burn: u128,
-        treasury: u128,
-    ) -> Result<(), WorldError> {
-        self.supply =
-            super::main_token_monetary_fee_settlement::settle_main_token_fee_supply_and_treasury(
-                read,
-                &mut self.treasury_balances,
-                kind,
-                amount,
-                burn,
-                treasury,
-                true,
-            )?;
-        Ok(())
-    }
-
-    pub fn matches_event(&self, event: &DomainEvent) -> bool {
-        &self.event == event
-    }
-    fn routed_agents(&self, state: &WorldState) -> BTreeMap<String, super::super::AgentCell> {
-        let id = match &self.event {
-            DomainEvent::MainTokenVestingClaimed { beneficiary, .. } => Some(beneficiary),
-            DomainEvent::MainTokenTransferred {
-                from_account_id, ..
-            } => Some(from_account_id),
-            DomainEvent::MainTokenTreasuryFunded {
-                funder_account_id, ..
-            } => Some(funder_account_id),
-            _ => None,
-        };
-        let mut out = BTreeMap::new();
-        if let Some(id) = id
-            && let Some(mut cell) = state.agents.get(id).cloned()
-        {
-            cell.mailbox.push_back(self.event.clone());
-            out.insert(id.clone(), cell);
-        }
-        out
-    }
-    pub fn install_infallible(self, state: &mut WorldState) {
-        if let Some(supply) = self.supply {
-            state.main_token_supply = supply;
-        }
-        if self.replace_balances {
-            state.main_token_balances = self.balances;
-        } else {
-            if let Some(pruned) = &self.pruned_account {
-                state.main_token_balances.remove(pruned);
-            }
-            state.main_token_balances.extend(self.balances);
-        }
-        if self.replace_genesis_buckets {
-            state.main_token_genesis_buckets = self.genesis_buckets;
-        } else {
-            state
-                .main_token_genesis_buckets
-                .extend(self.genesis_buckets);
-        }
-        state.main_token_claim_nonces.extend(self.claim_nonces);
-        state
-            .main_token_transfer_nonces
-            .extend(self.transfer_nonces);
-        state
-            .main_token_epoch_issuance_records
-            .extend(self.issuance_records);
-        if self.replace_treasury_balances {
-            state.main_token_treasury_balances = self.treasury_balances;
-        } else {
-            state
-                .main_token_treasury_balances
-                .extend(self.treasury_balances);
-        }
-        state.materials = self.world_materials.clone();
-        state
-            .material_ledgers
-            .insert(MaterialLedgerId::world(), self.world_materials);
     }
 }
 

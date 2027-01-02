@@ -18,13 +18,14 @@ impl PreparedGovernanceRegistryEvent {
         &self.event == event
     }
 
-    pub fn install(self, world: &mut WorldState) {
-        world.governance_main_token_controller_registry = self.controller_registry;
-        world.governance_validator_admissions = self.admissions;
-        world.governance_finality_key_rotations = self.rotations;
-        world.governance_bootstrap_finality_key_rotations = self.bootstrap_rotations;
-        world.governance_authorization_nonces = self.authorization_nonces;
-        world.node_identity_bindings = self.identity_bindings;
-        world.node_main_token_account_bindings = self.account_bindings;
+    pub fn install(self, world: &mut impl crate::AsPublicationWorldMut) {
+        let world = world.as_publication_world_mut();
+        *world.governance_main_token_controller_registry = self.controller_registry;
+        *world.governance_validator_admissions = self.admissions;
+        *world.governance_finality_key_rotations = self.rotations;
+        *world.governance_bootstrap_finality_key_rotations = self.bootstrap_rotations;
+        *world.governance_authorization_nonces = self.authorization_nonces;
+        *world.node_identity_bindings = self.identity_bindings;
+        *world.node_main_token_account_bindings = self.account_bindings;
     }
 }

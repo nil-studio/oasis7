@@ -2,8 +2,7 @@ use super::*;
 use oasis7_agent_api::world_action::{OrganizationEstateRightV1, OrganizationEstateScopeV1};
 use oasis7_world_state_rules::world_rules::organization::{
     apply_availability_change, apply_continuity_command,
-    organization_alliance_action_protected_in_rules,
-    organization_alliance_event_protected_in_rules, prepare_unmetered_availability,
+    organization_alliance_action_protected_in_rules, prepare_unmetered_availability,
 };
 use std::collections::BTreeSet;
 
@@ -45,8 +44,12 @@ impl WorldState {
         organization_alliance_action_protected_in_rules(self.world_rules.as_ref(), id, dissolving)
     }
 
+    #[cfg(test)]
     pub(crate) fn organization_alliance_event_protected(&self, event: &DomainEvent) -> bool {
-        organization_alliance_event_protected_in_rules(self.world_rules.as_ref(), event)
+        oasis7_world_state_rules::world_rules::organization_alliance_event_protected_in_rules(
+            self.world_rules.as_ref(),
+            event,
+        )
     }
 }
 

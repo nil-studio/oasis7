@@ -14,7 +14,7 @@ use super::super::main_token::{
 };
 use super::super::{
     AgentCell, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId,
-    WorldError, WorldState, WorldTime,
+    WorldError, WorldTime,
 };
 use super::agent_claim_monetary_replay::{ClaimMonetaryRead, prepare_agent_claim_monetary_replay};
 use super::agent_claim_nonterminal_replay::{
@@ -44,19 +44,21 @@ pub struct PreparedAgentClaimEconomic {
 
 impl PreparedAgentClaimEconomic {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         Self::prepare_with_manufactured(state, event, now, None)
     }
 
     pub fn prepare_with_manufactured(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
         manufactured: Option<(String, AgentCell)>,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         if let DomainEvent::AgentClaimed {
             target_agent_id, ..
         } = event
@@ -265,7 +267,7 @@ impl PreparedAgentClaimEconomic {
                     event,
                     ClaimMonetaryRead {
                         account: state.main_token_balances.get(&account_key),
-                        supply: &state.main_token_supply,
+                        supply: state.main_token_supply,
                         liveops: value(
                             state,
                             &treasury,
@@ -345,7 +347,7 @@ impl PreparedAgentClaimEconomic {
                     ClaimUpkeepRead {
                         claim: raw,
                         account: state.main_token_balances.get(&account_key),
-                        supply: &state.main_token_supply,
+                        supply: state.main_token_supply,
                     },
                     || {
                         Ok::<_, std::convert::Infallible>(value(
@@ -403,14 +405,15 @@ impl PreparedAgentClaimEconomic {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|m| !m.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
         })
     }
     pub fn matches_event(&self, e: &DomainEvent) -> bool {
         &self.event == e
     }
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         if let Some((id, cell)) = self.manufactured {
             state.agents.insert(id, cell);
         }
@@ -426,13 +429,13 @@ impl PreparedAgentClaimEconomic {
         state
             .main_token_balances
             .insert(self.account_key, self.account);
-        state.main_token_supply = self.supply;
+        *state.main_token_supply = self.supply;
         state.main_token_treasury_balances.extend(self.treasury);
         state
             .agent_claims
             .insert(self.claim.target_agent_id.clone(), self.claim);
-        state.agent_claim_last_processed_epoch = self.last_epoch;
-        state.materials = self.materials.clone();
+        *state.agent_claim_last_processed_epoch = self.last_epoch;
+        *state.materials = self.materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.materials);
@@ -442,46 +445,50 @@ impl PreparedAgentClaimEconomic {
     }
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut a = self.agent.clone();
         a.mailbox.push_back(self.event.clone());
         let mut u = BTreeMap::from([(self.actor.clone(), a)]);
         if let Some((id, cell)) = &self.manufactured {
             u.insert(id.clone(), cell.clone());
         }
-        serialize_sparse_map(out, "agents", &state.agents, &u)
+        serialize_sparse_map(out, "agents", state.agents, &u)
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.materials)
     }
     pub fn serialize_claims<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let u = BTreeMap::from([(self.claim.target_agent_id.clone(), self.claim.clone())]);
-        serialize_sparse_map(out, "agent_claims", &state.agent_claims, &u)
+        serialize_sparse_map(out, "agent_claims", state.agent_claims, &u)
     }
     pub fn has_acquisition_sequence_update(&self) -> bool {
         self.acquisition_sequence_update.is_some()
     }
     pub fn serialize_acquisition_sequences<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         if let Some((target, sequence)) = &self.acquisition_sequence_update {
             let updates = BTreeMap::from([(target.clone(), *sequence)]);
             serialize_sparse_map(
                 out,
                 "agent_claim_acquisition_sequences",
-                &state.agent_claim_acquisition_sequences,
+                state.agent_claim_acquisition_sequences,
                 &updates,
             )
         } else if !state.agent_claim_acquisition_sequences.is_empty() {
@@ -498,25 +505,27 @@ impl PreparedAgentClaimEconomic {
     }
     pub fn serialize_token<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field("main_token_supply", &self.supply)?;
         let u = BTreeMap::from([(self.account_key.clone(), self.account.clone())]);
-        serialize_sparse_map(out, "main_token_balances", &state.main_token_balances, &u)
+        serialize_sparse_map(out, "main_token_balances", state.main_token_balances, &u)
     }
     pub fn serialize_nonces<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
         if let Some((key, nonce)) = &self.nonce_update {
             let updates = BTreeMap::from([(key.clone(), *nonce)]);
             serialize_sparse_map(
                 out,
                 "main_token_transfer_nonces",
-                &state.main_token_transfer_nonces,
+                state.main_token_transfer_nonces,
                 &updates,
             )
         } else {
@@ -528,9 +537,10 @@ impl PreparedAgentClaimEconomic {
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_main_token_treasury(out, state, &self.treasury)
     }
 }
@@ -625,7 +635,8 @@ pub fn materialize_acquired_agent_claim(
     })
 }
 
-fn value(s: &WorldState, u: &BTreeMap<String, u128>, k: &str) -> u128 {
+fn value(s: &impl crate::AsPublicationWorldView, u: &BTreeMap<String, u128>, k: &str) -> u128 {
+    let s = &s.as_publication_world_view();
     u.get(k)
         .copied()
         .or_else(|| s.main_token_treasury_balances.get(k).copied())

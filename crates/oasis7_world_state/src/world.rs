@@ -1,30 +1,104 @@
 pub use crate::*;
-use std::collections::BTreeMap;
-pub mod agent_claim_economic_publication;
-pub mod agent_claim_light_lifecycle_publication;
-pub mod agent_claim_monetary_replay;
-pub mod agent_claim_nonterminal_replay;
-pub mod agent_claim_terminal_publication;
-pub mod agent_claim_terminal_replay;
-pub mod agent_intent_publication;
-pub mod alliance_war_publication;
-pub mod economic_contract_publication;
-pub mod economy_data_publication;
-pub mod governance_meta_publication;
-pub mod governance_registry_publication;
-pub mod governance_vote_transition;
-pub mod main_token_governance_monetary_publication;
-pub mod main_token_monetary_fee_settlement;
-pub mod main_token_monetary_publication;
-pub mod main_token_restricted_claim_publication;
-pub mod node_points_settlement_publication;
-pub mod power_redemption_publication;
-pub mod runtime_values;
-pub mod starter_oc_claim_publication;
-pub mod starter_sybil_and_drip_cap;
-pub use runtime_values::*;
+pub use oasis7_world_state_publications::world::{
+    agent_claim_economic_publication, agent_claim_light_lifecycle_publication,
+    agent_claim_monetary_replay, agent_claim_nonterminal_replay, agent_claim_terminal_publication,
+    agent_claim_terminal_replay, agent_intent_publication, governance_registry_publication,
+    main_token_governance_monetary_publication, main_token_monetary_publication,
+    main_token_restricted_claim_publication, node_points_settlement_publication,
+    power_redemption_publication, pure_helpers, starter_oc_claim_publication,
+};
+
+#[path = "world"]
+pub mod alliance_war_publication {
+    pub use oasis7_world_state_publications::world::alliance_war_publication::*;
+    #[cfg(test)]
+    #[path = "alliance_war_publication_tests.rs"]
+    mod alliance_war_publication_tests;
+}
+
+#[path = "world"]
+pub mod economic_contract_publication {
+    #[cfg(test)]
+    use crate::{
+        AgentCell, DomainEvent, EconomicContractFulfillmentKind, EconomicContractState,
+        EconomicContractStatus, WorldError, WorldState,
+    };
+    #[cfg(test)]
+    use oasis7_agent_api::world_action::ResourceKind;
+    pub use oasis7_world_state_publications::world::economic_contract_publication::*;
+
+    #[cfg(test)]
+    #[path = "../../tests/unit/economic_contract_expiry_tests.rs"]
+    mod expiry_tests;
+
+    #[cfg(test)]
+    #[path = "."]
+    mod exchange_tests_scope {
+        pub use super::exchange::*;
+        pub use super::*;
+        #[path = "../../tests/unit/economic_contract_exchange_tests.rs"]
+        mod tests;
+    }
+}
+
+#[path = "world"]
+pub mod economy_data_publication {
+    #[cfg(test)]
+    use crate::{AgentCell, DomainEvent, WorldError, WorldState};
+    #[cfg(test)]
+    use oasis7_agent_api::world_action::ResourceKind;
+    pub use oasis7_world_state_publications::world::economy_data_publication::*;
+
+    #[cfg(test)]
+    #[path = "../../tests/unit/collection_balances_tests.rs"]
+    mod collection_balances_tests;
+}
+
+#[path = "world"]
+pub mod governance_meta_publication {
+    pub use oasis7_world_state_publications::world::governance_meta_publication::*;
+    #[cfg(test)]
+    #[path = "governance_meta_publication_tests.rs"]
+    mod governance_meta_publication_tests;
+    #[cfg(test)]
+    #[path = "."]
+    mod meta_progress_tests_scope {
+        pub use super::meta_progress::*;
+        #[path = "governance_meta_progress_tests.rs"]
+        mod governance_meta_progress_tests;
+    }
+}
+
+#[path = "world"]
+pub mod governance_vote_transition {
+    #[cfg(test)]
+    use crate::*;
+    pub use oasis7_world_state_publications::world::governance_vote_transition::*;
+    #[cfg(test)]
+    #[path = "governance_vote_transition_tests.rs"]
+    mod tests;
+}
+
+#[path = "world"]
+pub mod main_token_monetary_fee_settlement {
+    pub use oasis7_world_state_publications::world::main_token_monetary_fee_settlement::*;
+    #[cfg(test)]
+    #[path = "main_token_monetary_fee_settlement_tests.rs"]
+    mod main_token_monetary_fee_settlement_tests;
+}
+
 pub mod cognition_economy;
+pub mod runtime_values;
+pub mod starter_sybil_and_drip_cap;
 pub use cognition_economy::*;
+pub use pure_helpers::{
+    MATERIAL_TRANSFER_LOSS_PER_KM_BPS, MATERIAL_TRANSFER_MAX_INFLIGHT,
+    MATERIAL_TRANSFER_SPEED_KM_PER_TICK, material_transit_has_capacity,
+    material_transit_loss_bps_for_profile, material_transit_loss_bps_for_state,
+    material_transit_ticks, recipe_preferred_tags_compatible, recipe_stage_gate_allowed,
+};
+pub use runtime_values::*;
+
 #[path = "world"]
 pub mod industrial_control {
     use crate::WorldState;
@@ -84,8 +158,11 @@ pub mod industrial_control {
     mod tests;
 }
 pub use industrial_control::*;
-pub mod pure_helpers;
-pub use pure_helpers::*;
 pub mod logistics {
-    pub use super::pure_helpers::*;
+    pub use super::pure_helpers::{
+        MATERIAL_TRANSFER_LOSS_PER_KM_BPS, MATERIAL_TRANSFER_MAX_INFLIGHT,
+        MATERIAL_TRANSFER_SPEED_KM_PER_TICK, material_transit_has_capacity,
+        material_transit_loss_bps_for_profile, material_transit_loss_bps_for_state,
+        material_transit_ticks, recipe_preferred_tags_compatible, recipe_stage_gate_allowed,
+    };
 }

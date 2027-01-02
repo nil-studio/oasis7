@@ -11,10 +11,15 @@ fn parse_industry_stage(raw: &str) -> Option<crate::IndustryStage> {
     }
 }
 use crate::*;
-pub fn material_transit_has_capacity(state: &crate::WorldState) -> bool {
-    state.pending_material_transits.len() < MATERIAL_TRANSFER_MAX_INFLIGHT
+pub fn material_transit_has_capacity(state: &impl crate::AsPublicationWorldView) -> bool {
+    let state = &state.as_publication_world_view();
+    state.pending_material_transits_len < MATERIAL_TRANSFER_MAX_INFLIGHT
 }
-pub fn material_transit_loss_bps_for_state(state: &crate::WorldState, kind: &str) -> i64 {
+pub fn material_transit_loss_bps_for_state(
+    state: &impl crate::AsPublicationWorldView,
+    kind: &str,
+) -> i64 {
+    let state = &state.as_publication_world_view();
     material_transit_loss_bps_for_profile(state.material_profiles.get(kind))
 }
 pub fn material_transit_loss_bps_for_profile(

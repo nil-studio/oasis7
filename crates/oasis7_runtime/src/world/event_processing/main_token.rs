@@ -23,7 +23,7 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
         state.time
     };
     let read = MonetaryRead {
-        base: state,
+        base: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(state),
         now,
         policy_epoch,
         edits: &MonetaryEdits::default(),

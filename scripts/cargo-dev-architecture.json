@@ -5461,6 +5461,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -5601,6 +5604,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -5762,6 +5768,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -6854,6 +6863,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -7038,6 +7050,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -7379,6 +7394,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -7710,6 +7728,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -8067,6 +8088,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -8529,6 +8553,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -8832,6 +8859,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -9247,6 +9277,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -10167,6 +10200,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -10286,6 +10322,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -11079,6 +11118,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state"
         },
         {
@@ -11279,6 +11321,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state"
@@ -11607,6 +11652,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         }
       ],
       "allows": [
@@ -11933,6 +11981,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -12883,6 +12934,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -13364,6 +13418,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_incremental"
         },
         {
@@ -13753,6 +13810,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -14161,6 +14221,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -14555,6 +14618,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -14911,6 +14977,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -15153,6 +15222,9 @@
           "name": "oasis7_world_state_rules"
         },
         {
+          "name": "oasis7_world_state_publications"
+        },
+        {
           "name": "oasis7_world_state_records"
         },
         {
@@ -15387,6 +15459,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -15881,6 +15956,9 @@
         },
         {
           "name": "oasis7_world_state_rules"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         },
         {
           "name": "oasis7_world_state_records"
@@ -16594,10 +16672,218 @@
         },
         {
           "name": "oasis7_test_support"
+        },
+        {
+          "name": "oasis7_world_state_publications"
         }
       ],
       "allows": [
         "Zero-feature wasm32-compatible L1 oasis7_world_state_rules isolates bottom-closed v1 world-rule state records, authority verification, owner resolution views, supply policy types/readers, and the organization continuity/availability engine from WorldState, Snapshot, oasis7_cas, incremental world state, runtime, DistFS, P2P node, and host crates (#11922)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "wasm32",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "world-state-publications",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "roots": [
+        {
+          "name": "oasis7_world_state_publications",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_cas"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
+        },
+        {
+          "name": "oasis7_runtime_agent_host"
+        },
+        {
+          "name": "oasis7_game_client_identity"
+        },
+        {
+          "name": "oasis7_game_client_dev_test"
+        },
+        {
+          "name": "oasis7_game_client_sdk"
+        },
+        {
+          "name": "oasis7_chain_execution_bridge"
+        },
+        {
+          "name": "oasis7_chain_node_lifecycle"
+        },
+        {
+          "name": "oasis7_chain_http_host"
+        },
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        },
+        {
+          "name": "oasis7_test_support"
+        }
+      ],
+      "allows": [
+        "Zero-feature wasm32-compatible L1 oasis7_world_state_publications isolates bottom-closed domain publication reducers, replay validators, monetary fee settlement, and pure world runtime helpers above oasis7_world_state_rules and below WorldState, Snapshot, oasis7_cas, incremental world state, runtime, DistFS, P2P node, and host crates (#11923)"
       ],
       "exceptions": [],
       "required_profiles": [

@@ -330,7 +330,7 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [AC-WR-AOS-001]
 1. 先选择真实入口 profile，核当前 principal→claimer→target、session/owner/source/identity 和原用途读写权限。`ClaimAgent` 的 [industrial acquisition guard](../../../crates/oasis7_runtime/src/world_rules/industrial.rs) 对已绑定或已有 claim 的主体限制额外非制造取得，制造 actor 不可递归取得；候选可见、primary 已绑定或有余额都不能旁路它。制造交付/后继合法 claim 依各自原来源，首次注册仍不产生经济 claim。
 2. 在同一可发布 parent/staged view 重验目标未被他人认领、原 policy/费用/资金 provenance、[取得情境来源](#claim-purpose-source)、当前去重容量、真实可用资金及相关预留。来源撤销/更正、目标变化、相关条款漂移或资金不足，撤下旧确认并返回当前 blocker/重新读取；不得自动换候选、降费、补省略来源或重领支持。若本入口只重算当前费用而不能绑定此前确认条款，则它尚不满足本确认合同，不能用 accepted 响应代签。
 3. 无关世界推进不是换价依据，但实际 epoch、资格窗口或完整条件已改变时必须依原规则核对。明确已知无来源和未知覆盖分别处理；采用新来源政策的入口不得用 legacy `unwrap_or(0)`、客户端 tier 或历史 receipt 补足未知。
-4. [原 claim publication](../../../crates/oasis7_world_state/src/world/agent_claim_economic_publication.rs) 拥有本次完整资金分拆、原支持发放、bond、claim 及适用控制来源/取得序号的原子结果；任何拒绝无部分 claim、扣款、支持或容量效果。两个合法主体争同一 target、同一主体争最后一个容量/同一份资金时，按 canonical 顺序仅允许满足全部条件的结果；失方保留真实拒绝，不另收费完成一次失败的 claim。
+4. [原 claim publication](../../../crates/oasis7_world_state_publications/src/world/agent_claim_economic_publication.rs) 拥有本次完整资金分拆、原支持发放、bond、claim 及适用控制来源/取得序号的原子结果；任何拒绝无部分 claim、扣款、支持或容量效果。两个合法主体争同一 target、同一主体争最后一个容量/同一份资金时，按 canonical 顺序仅允许满足全部条件的结果；失方保留真实拒绝，不另收费完成一次失败的 claim。
 5. 世界规则/技术调用原本适用的 Data、Electricity 或 capability 计量仍按各自合同结算，不能把“未产生 claim 经济效果”写成所有入口无协议/运行成本。原请求重复查询、重放和新业务请求分开；一次原 claim 成功不会因换 request、重启或 UI 重开而再次产生效果。
 
 <a id="claim-loss-continuity"></a>

@@ -204,13 +204,13 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "data.collection_settlement",
         "0.1.0",
         "data_access",
-        "crates/oasis7_world_state/src/world/economy_data_publication.rs",
+        "crates/oasis7_world_state_publications/src/world/economy_data_publication.rs",
     ),
     (
         "starter.liveops_top_up",
         "0.1.0",
         "starter_claims",
-        "crates/oasis7_world_state/src/world/main_token_restricted_claim_publication.rs",
+        "crates/oasis7_world_state_publications/src/world/main_token_restricted_claim_publication.rs",
     ),
     (
         "agent.claim_due",
@@ -486,13 +486,13 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "currency.transfer",
         "0.1.0",
         "currency",
-        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
+        "crates/oasis7_world_state_publications/src/world/main_token_monetary_publication.rs",
     ),
     (
         "currency.treasury_funding",
         "0.1.0",
         "currency",
-        "crates/oasis7_world_state/src/world/main_token_monetary_publication.rs",
+        "crates/oasis7_world_state_publications/src/world/main_token_monetary_publication.rs",
     ),
     (
         "currency.vesting",
@@ -612,7 +612,7 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "industrial.recipe_compatibility",
         "0.1.0",
         "industrial_work",
-        "crates/oasis7_world_state/src/world/pure_helpers.rs",
+        "crates/oasis7_world_state_publications/src/world/pure_helpers.rs",
     ),
     (
         "organization.enable",

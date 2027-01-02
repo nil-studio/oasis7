@@ -21,6 +21,44 @@ impl WorldState {
     }
 }
 
+impl WorldState {
+    pub fn resolve_agent_owner_account_id(&self, agent_id: &str) -> Result<Option<String>, String> {
+        if let Some(account_id) = self.resolve_bound_starter_owner_account_id(agent_id)? {
+            return Ok(Some(account_id));
+        }
+        for claim in self.agent_claims.values() {
+            if claim.claim_owner_id == agent_id
+                && let Some(account_id) = claim.canonical_owner_account_id()?
+            {
+                return Ok(Some(account_id.to_string()));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn resolve_industrial_funding_account_key(
+        &self,
+        owner_agent_id: &str,
+    ) -> Result<String, WorldError> {
+        if let Some(account_id) = self
+            .resolve_agent_owner_account_id(owner_agent_id)
+            .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?
+        {
+            return Ok(account_id);
+        }
+        if self
+            .main_token_genesis_buckets
+            .contains_key("dev_local_w3_starter_vesting")
+        {
+            let devlocal_key = format!("protocol:devlocal.{}", owner_agent_id.trim());
+            if self.main_token_balances.contains_key(&devlocal_key) {
+                return Ok(devlocal_key);
+            }
+        }
+        Ok(owner_agent_id.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

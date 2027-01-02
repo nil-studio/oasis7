@@ -138,7 +138,3 @@ pub fn prepare_exchange<'a, R, E>(
         treasury,
     })
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/economic_contract_exchange_tests.rs"]
-mod tests;

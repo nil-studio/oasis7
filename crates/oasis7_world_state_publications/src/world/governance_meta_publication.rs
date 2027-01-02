@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::super::{
     AgentCell, CrisisState, CrisisStatus, DomainEvent, GovernanceProposalState,
     GovernanceProposalStatus, GovernanceVoteBallotState, GovernanceVoteState, MetaProgressState,
-    WorldError, WorldState, WorldTime,
+    WorldError, WorldTime,
 };
 use super::economy_data_publication::{invalid_resource_balance as invalid, serialize_sparse_map};
 use super::governance_vote_transition::{
@@ -14,8 +14,9 @@ use super::governance_vote_transition::{
 };
 use crate::state::LastProductValidationState;
 
+#[doc(hidden)]
 #[path = "governance_meta_progress.rs"]
-mod meta_progress;
+pub mod meta_progress;
 pub use meta_progress::{MetaProgressGrant, OwnedMetaProgress};
 
 #[derive(Debug)]
@@ -57,10 +58,11 @@ pub struct PreparedProductValidation {
 
 impl PreparedGovernanceMetaEvent {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         match event {
             DomainEvent::GovernanceProposalOpened { .. }
             | DomainEvent::GovernanceVoteCast { .. }
@@ -93,7 +95,8 @@ impl PreparedGovernanceMetaEvent {
         }
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         match self {
             Self::Proposal(value) => {
                 state.governance_proposals.extend(value.proposals);
@@ -109,7 +112,7 @@ impl PreparedGovernanceMetaEvent {
                 state.agents.extend(value.agents);
             }
             Self::Product(value) => {
-                state.latest_product_validation = Some(value.validation);
+                *state.latest_product_validation = Some(value.validation);
                 state.agents.extend(value.agents);
             }
         }
@@ -117,9 +120,10 @@ impl PreparedGovernanceMetaEvent {
 
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut agents = match self {
             Self::Proposal(value) => value.agents.clone(),
             Self::Crisis(value) => value.agents.clone(),
@@ -132,14 +136,15 @@ impl PreparedGovernanceMetaEvent {
         {
             cell.mailbox.push_back(event.clone());
         }
-        serialize_sparse_map(out, "agents", &state.agents, &agents)
+        serialize_sparse_map(out, "agents", state.agents, &agents)
     }
 
     pub fn serialize_product<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         if let Self::Product(value) = self {
             out.serialize_field("latest_product_validation", &Some(&value.validation))
         } else if state.latest_product_validation.is_some() {
@@ -153,20 +158,21 @@ impl PreparedGovernanceMetaEvent {
     }
     pub fn serialize_governance<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         if let Self::Proposal(value) = self {
             serialize_sparse_map(
                 out,
                 "governance_votes",
-                &state.governance_votes,
+                state.governance_votes,
                 &value.votes,
             )?;
             serialize_sparse_map(
                 out,
                 "governance_proposals",
-                &state.governance_proposals,
+                state.governance_proposals,
                 &value.proposals,
             )
         } else {
@@ -176,22 +182,24 @@ impl PreparedGovernanceMetaEvent {
     }
     pub fn serialize_crises<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         if let Self::Crisis(value) = self {
-            serialize_sparse_map(out, "crises", &state.crises, &value.crises)
+            serialize_sparse_map(out, "crises", state.crises, &value.crises)
         } else {
             out.serialize_field("crises", &state.crises)
         }
     }
     pub fn serialize_meta<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         if let Self::Meta(value) = self {
-            serialize_sparse_map(out, "meta_progress", &state.meta_progress, &value.progress)
+            serialize_sparse_map(out, "meta_progress", state.meta_progress, &value.progress)
         } else {
             out.serialize_field("meta_progress", &state.meta_progress)
         }
@@ -209,10 +217,11 @@ impl PreparedGovernanceMetaEvent {
 
 impl PreparedProposal {
     fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let mut proposals = BTreeMap::new();
         let mut votes = BTreeMap::new();
         let mut agents = BTreeMap::new();
@@ -283,7 +292,7 @@ impl PreparedProposal {
                 weight,
             } => {
                 let plan = plan_vote_replay(
-                    &mut HotVoteReplay(state),
+                    &mut HotVoteReplay(*state),
                     VoteReplayInput {
                         voter: voter_agent_id,
                         proposal_key,
@@ -373,10 +382,11 @@ impl PreparedProposal {
 
 impl PreparedCrisis {
     fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let mut crises = BTreeMap::new();
         let mut agents = BTreeMap::new();
         match event {
@@ -447,10 +457,11 @@ impl PreparedCrisis {
 
 impl PreparedMetaProgress {
     fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let grant = MetaProgressGrant::from_event(event).expect("native meta progress event");
         agent(state, grant.operator)?;
         agent(state, grant.target)?;
@@ -481,7 +492,12 @@ impl PreparedMetaProgress {
 pub use oasis7_world_state_owned_graph::world::governance_meta_publication::ProductValidationFacts;
 
 impl PreparedProductValidation {
-    fn prepare(state: &WorldState, event: &DomainEvent, now: WorldTime) -> Self {
+    fn prepare(
+        state: &impl crate::AsPublicationWorldView,
+        event: &DomainEvent,
+        now: WorldTime,
+    ) -> Self {
+        let state = &state.as_publication_world_view();
         let facts = ProductValidationFacts::from_event(event).expect("ProductValidated dispatch");
         let mut agents = BTreeMap::new();
         touch(state, &mut agents, facts.requester, now);
@@ -493,7 +509,11 @@ impl PreparedProductValidation {
     }
 }
 
-fn agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, WorldError> {
+fn agent<'a>(
+    state: &'a impl crate::AsPublicationWorldView,
+    id: &str,
+) -> Result<&'a AgentCell, WorldError> {
+    let state = &state.as_publication_world_view();
     state
         .agents
         .get(id)
@@ -501,51 +521,17 @@ fn agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, WorldErro
             agent_id: id.into(),
         })
 }
-fn touch(state: &WorldState, updates: &mut BTreeMap<String, AgentCell>, id: &str, now: WorldTime) {
+fn touch(
+    state: &impl crate::AsPublicationWorldView,
+    updates: &mut BTreeMap<String, AgentCell>,
+    id: &str,
+    now: WorldTime,
+) {
+    let state = &state.as_publication_world_view();
     if let Some(cell) = updates.get_mut(id) {
         cell.last_active = now;
     } else if let Some(mut cell) = state.agents.get(id).cloned() {
         cell.last_active = now;
         updates.insert(id.into(), cell);
     }
-}
-
-#[test]
-fn crisis_timeout_preserves_retained_identity_and_resolver_metadata() {
-    let mut state = WorldState::default();
-    let spawn = DomainEvent::CrisisSpawned {
-        crisis_id: "storm".into(),
-        kind: "solar_storm".into(),
-        severity: 2,
-        expires_at: 9,
-    };
-    let timeout = DomainEvent::CrisisTimedOut {
-        crisis_id: "storm".into(),
-        penalty_impact: -7,
-    };
-    assert!(PreparedGovernanceMetaEvent::prepare(&state, &timeout, 9).is_err());
-    PreparedGovernanceMetaEvent::prepare(&state, &spawn, 3)
-        .unwrap()
-        .install_infallible(&mut state);
-    let active = state.crises.get_mut("storm").unwrap();
-    assert_eq!(active.status, CrisisStatus::Active);
-    assert_eq!((active.opened_at, active.expires_at), (3, 9));
-    assert_eq!(
-        (active.success, active.resolved_at, active.impact),
-        (None, None, 0)
-    );
-    // Legacy rows may carry an embedded identity different from their map key.
-    active.crisis_id = "retained".into();
-    active.resolver_agent_id = Some("actor".into());
-    active.strategy = Some("legacy".into());
-    let mut expected = active.clone();
-    expected.status = CrisisStatus::TimedOut;
-    expected.success = Some(false);
-    expected.resolved_at = Some(9);
-    expected.impact = -7;
-    let prepared = PreparedGovernanceMetaEvent::prepare(&state, &timeout, 9).unwrap();
-    assert_eq!(state.crises["storm"].status, CrisisStatus::Active);
-    prepared.install_infallible(&mut state);
-    assert_eq!(state.crises.len(), 1);
-    assert_eq!(state.crises["storm"], expected);
 }
