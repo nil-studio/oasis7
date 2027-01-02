@@ -207,8 +207,7 @@ fn ordinary_starter_initialize_seeds_ring1_parcels_ring0_micro_depot_and_expands
         [5, 160]
     );
     let replayed = World::from_snapshot(pre_expansion_snap, published.journal().clone()).unwrap();
-    assert_eq!(
-        replayed.current_state_root_hash().unwrap(),
-        published.current_state_root_hash().unwrap()
-    );
+    replayed.verify_tick_consensus_chain().unwrap();
+    assert_eq!(replayed.state(), published.state());
+    assert_eq!(persisted(&replayed), persisted(&published));
 }
