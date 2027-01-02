@@ -1,7 +1,7 @@
 //! Explicit, fresh-only DevLocal provider and canonical owner provisioning.
 use super::{Options, encode, files};
 use oasis7_runtime::{
-    Action, LocalTestProviderAuthorityConfig, LocalTestProviderSessionMode,
+    LocalTestProviderAuthorityConfig, LocalTestProviderSessionMode,
     ProviderBackedBootstrapAuthorityV1, World, blake3_hex,
 };
 use oasis7_world_service::{WorldIdentity, sign_read_request};
