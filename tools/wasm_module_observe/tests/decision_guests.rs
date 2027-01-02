@@ -294,6 +294,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/activity_census_energy.rs"]
     mod activity_census_energy;
     register(activity_census_energy::cases());
+    #[path = "decision_guests/configuration_readiness.rs"]
+    mod configuration_readiness;
+    register(configuration_readiness::cases());
     #[path = "decision_guests/mining_schedule.rs"]
     mod mining_schedule;
     register(mining_schedule::cases());
