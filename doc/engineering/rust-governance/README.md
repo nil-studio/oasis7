@@ -11,7 +11,7 @@
 `scripts/ci-tests.sh required --group rust_baseline`（或完整 `required`）调用该脚本；本地也可直接运行该脚本（`check-local.py --profile quick` 仅含通用 `baseline`，不含 `rust_baseline`）。文档不复制扫描清单或完成任务
 ledger，避免一次性 burn-down 记录重新成为当前规则。
 
-Workspace 与协议治理按设计中的实施范围逐步落地，当前能力与缺口见专题基线。`Cargo.toml` 现含 102 个活跃 workspace 成员（98 `crates/*` + 4 `tools/*`），按 `scripts/check-pr-boundaries.sh` `crate_to_ring_static()` 静态分布为 `L0=35, L1=22, L2=21, L3=24; unmapped=0`；`oasis7_runtime_host` 与 `oasis7_game_client` 五切片拆包（`oasis7_runtime_world_host`、`oasis7_runtime_agent_host` 归 `L1`；`oasis7_game_client_identity`、`oasis7_game_client_sdk`、`oasis7_game_client_dev_test` 归 `L3`）均已完成且在全工作区均为 0 反向依赖。
+Workspace 与协议治理按设计中的实施范围逐步落地，当前能力与缺口见专题基线。`Cargo.toml` 现含 105 个活跃 workspace 成员（101 `crates/*` + 4 `tools/*`），按 `scripts/check-pr-boundaries.sh` `crate_to_ring_static()` 静态分布为 `L0=35, L1=22, L2=24, L3=24; unmapped=0`；`oasis7_runtime_host` 与 `oasis7_game_client` 五切片拆包（`oasis7_runtime_world_host`、`oasis7_runtime_agent_host` 归 `L1`；`oasis7_game_client_identity`、`oasis7_game_client_sdk`、`oasis7_game_client_dev_test` 归 `L3`）均已完成且在全工作区均为 0 反向依赖。
 通用开发和合入条件仍由[开发流程规范](../workflow/source-of-truth.md)主责；
 交付事实保留在 PR、实际 CI 与评审记录。
 
