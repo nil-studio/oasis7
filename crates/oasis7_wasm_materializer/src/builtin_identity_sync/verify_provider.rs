@@ -35,10 +35,9 @@ pub(super) fn run_builtin(args: &[String]) -> Result<(), String> {
     ) {
         return Err("unsupported builtin test module".into());
     }
-    let map = fs::read_to_string(
-        root.join("crates/oasis7_runtime/src/world/artifacts/builtin_module_manifest_map.txt"),
-    )
-    .map_err(|e| e.to_string())?;
+    let artifacts = root.join(candidate::ARTIFACTS);
+    let map = fs::read_to_string(artifacts.join("builtin_module_manifest_map.txt"))
+        .map_err(|e| e.to_string())?;
     let mut manifests = map.lines().filter_map(|line| {
         let mut fields = line.split_whitespace();
         (fields.next() == Some(module))
@@ -52,10 +51,8 @@ pub(super) fn run_builtin(args: &[String]) -> Result<(), String> {
         return Err("duplicate builtin test module manifest".into());
     }
     verify(&root, module, manifest, &args[3..])?;
-    let hashes = fs::read_to_string(
-        root.join("crates/oasis7_runtime/src/world/artifacts/m1_builtin_modules.sha256"),
-    )
-    .map_err(|e| e.to_string())?;
+    let hashes = fs::read_to_string(artifacts.join("m1_builtin_modules.sha256"))
+        .map_err(|e| e.to_string())?;
     let mut entries = hashes.lines().filter_map(|line| {
         let mut fields = line.split_whitespace();
         (fields.next() == Some(module)).then_some(fields)
@@ -82,12 +79,9 @@ fn verify(root: &Path, module: &str, manifest: &str, paths: &[String]) -> Result
     let receipt_bytes = fs::read(&paths[2]).map_err(|e| e.to_string())?;
     validate_builder_field_presence(&metadata_bytes, true)?;
     validate_builder_field_presence(&receipt_bytes, true)?;
-    let metadata: serde_json::Value =
-        serde_json::from_slice(&metadata_bytes).map_err(|e| e.to_string())?;
-    let raw_receipt: serde_json::Value =
-        serde_json::from_slice(&receipt_bytes).map_err(|e| e.to_string())?;
-    let receipt: BuildReceipt =
-        serde_json::from_slice(&receipt_bytes).map_err(|e| e.to_string())?;
+    let metadata: serde_json::Value = decode_json(&metadata_bytes)?;
+    let raw_receipt: serde_json::Value = decode_json(&receipt_bytes)?;
+    let receipt: BuildReceipt = decode_json(&receipt_bytes)?;
     if receipt.module_id != module
         || receipt.profile != "release"
         || receipt.purpose.as_deref() != Some("candidate-build")

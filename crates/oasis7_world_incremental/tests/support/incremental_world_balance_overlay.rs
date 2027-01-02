@@ -9,12 +9,13 @@ use oasis7_world_incremental::incremental_field_overlay::{
 };
 use std::path::Path;
 
-fn main_balance(id: &str, [a, b, c]: [u128; 3]) -> WorldBalanceRefV1<'_> {
+fn main_balance(id: &str, [a, b, c, d]: [u128; 4]) -> WorldBalanceRefV1<'_> {
     WorldBalanceRefV1::MainToken {
         account_id: id,
         liquid_balance: a,
         vested_balance: b,
         restricted_starter_claim_balance: c,
+        restricted_fee_grant_balance: d,
     }
 }
 
@@ -34,11 +35,13 @@ fn expected_summary(balance: WorldBalanceRefV1<'_>) -> WorldBalanceReadV1 {
             liquid_balance,
             vested_balance,
             restricted_starter_claim_balance,
+            restricted_fee_grant_balance,
         } => WorldBalanceReadV1::MainToken {
             identity_utf8_bytes: account_id.len() as u64,
             liquid_balance,
             vested_balance,
             restricted_starter_claim_balance,
+            restricted_fee_grant_balance,
         },
         WorldBalanceRefV1::NodeAsset {
             node_id,
@@ -64,15 +67,15 @@ fn expected_identity(balance: Option<WorldBalanceRefV1<'_>>) -> &str {
 
 pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u8>]) {
     use WorldBalanceFieldV1 as F;
-    let original_main = main_balance(" 原\0é ", [0, u128::from(u64::MAX), 17]);
-    let original_empty = main_balance("", [u128::from(u64::MAX), 0, 1]);
+    let original_main = main_balance(" 原\0é ", [0, u128::from(u64::MAX), 17, 29]);
+    let original_empty = main_balance("", [u128::from(u64::MAX), 0, 1, 3]);
     let original_node = node_balance("账户", [u64::MAX, 17, 0]);
     let original_zero = node_balance("", [0, 0, 0]);
-    let new_main = main_balance("owner-é", [7, u128::MAX, 9]);
-    let final_main = main_balance("", [0, 0, 0]);
+    let new_main = main_balance("owner-é", [7, u128::MAX, 9, 11]);
+    let final_main = main_balance("", [0, 0, 0, 0]);
     let new_node = node_balance("fresh-node", [17, 18, 19]);
     let inserted_node = node_balance("inner-node\0", [u64::MAX, u64::MAX, 1]);
-    let inserted_main = main_balance("inner-main", [u128::MAX, 7, 8]);
+    let inserted_main = main_balance("inner-main", [u128::MAX, 7, 8, 9]);
     let after = {
         let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
         let _requests = memory.reserve(64 << 10, MemoryClass::Ordinary).unwrap();
@@ -302,11 +305,11 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                         0 => None,
                         1 => Some(main_balance(
                             same_length_wrong_identity,
-                            [0, u128::from(u64::MAX), 17],
+                            [0, u128::from(u64::MAX), 17, 29],
                         )),
-                        2 => Some(main_balance(" 原\0é ", [1, u128::from(u64::MAX), 17])),
-                        3 => Some(main_balance(" 原", [0, u128::from(u64::MAX), 17])),
-                        4 => Some(main_balance(" 原\0é extra", [0, u128::from(u64::MAX), 17])),
+                        2 => Some(main_balance(" 原\0é ", [1, u128::from(u64::MAX), 17, 29])),
+                        3 => Some(main_balance(" 原", [0, u128::from(u64::MAX), 17, 29])),
+                        4 => Some(main_balance(" 原\0é extra", [0, u128::from(u64::MAX), 17, 29])),
                         5 => Some(node_balance(" 原\0é ", [0, u64::MAX, 17])),
                         _ => Some(original_main),
                     };

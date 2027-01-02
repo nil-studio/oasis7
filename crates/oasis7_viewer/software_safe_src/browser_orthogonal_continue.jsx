@@ -31,10 +31,10 @@ export function BrowserOrthogonalContinue(props) {
   return <section class="stack">
     <p>{tr("核对当前账号在此设备上的待发请求，必要时重发原件。不会创建新动作。",
       "Check this account’s saved requests on this device and resend originals if needed. No new actions will be created.")}</p>
-    <button type="button" disabled={status() === "working"} onClick={resume}>
+    <button type="button" aria-busy={status() === "working" ? "true" : undefined} disabled={status() === "working"} onClick={resume}>
       {tr("继续核对待发请求", "Continue saved requests")}
     </button>
-    <Show when={status()}><p role="status">{({
+    <Show when={status()}><p role={["working", "reconciled"].includes(status()) ? "status" : "alert"}>{({
       working: tr("正在核对签名回执…", "Checking signed receipts…"),
       reconciled: tr("已核对，当前没有待发请求。", "Reconciled. No requests remain in the queue."),
       pending: tr("仍有原件等待服务端确认。", "Some originals still need server confirmation."),

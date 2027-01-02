@@ -214,6 +214,7 @@ where
                     liquid: a.liquid_balance,
                     vested: a.vested_balance,
                     restricted: a.restricted_starter_claim_balance,
+                    fee_grant: a.restricted_fee_grant_balance,
                     supply,
                     ecosystem: delivered.map(|d| d.ecosystem),
                     // Manufacturing reserves liquid only. Preserve an absent LiveOps bucket.

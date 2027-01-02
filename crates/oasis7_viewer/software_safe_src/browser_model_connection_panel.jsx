@@ -21,6 +21,7 @@ export function BrowserModelConnectionPanel(props) {
   const [showKey, setShowKey] = createSignal(false);
   const [confirmForget, setConfirmForget] = createSignal(false);
   let session, previousAccount, unsubscribe, input, alive = true, context = 0;
+  let forgetConnTriggerRef, cancelForgetConnRef;
   const ready = () => Boolean(read(props.accountId)) && read(props.executionReady) === true;
   const notice = (code) => {
     if (code === "budget_exhausted") return tr("检查子预算或共享总预算已用尽，未发出新调用。", "The check allowance or shared total budget is exhausted; no new call was sent.");
@@ -193,7 +194,20 @@ export function BrowserModelConnectionPanel(props) {
         <button type="button" disabled={!session} onClick={stopDecisions}>{tr("停止新决策", "Stop new decisions")}</button>
         <Show
           when={confirmForget()}
-          fallback={<button type="button" disabled={busy() || !session} onClick={() => setConfirmForget(true)}>{tr("断开并忘记", "Disconnect and forget")}</button>}
+          fallback={
+            <button
+              ref={forgetConnTriggerRef}
+              type="button"
+              data-testid="byok-arm-forget-connection"
+              disabled={busy() || !session}
+              onClick={() => {
+                setConfirmForget(true);
+                queueMicrotask(() => cancelForgetConnRef?.focus?.());
+              }}
+            >
+              {tr("断开并忘记", "Disconnect and forget")}
+            </button>
+          }
         >
           <button
             type="button"
@@ -206,7 +220,16 @@ export function BrowserModelConnectionPanel(props) {
           >
             {tr("确认断开并清除", "Confirm forget")}
           </button>
-          <button type="button" data-testid="byok-cancel-forget-connection" disabled={busy()} onClick={() => setConfirmForget(false)}>
+          <button
+            ref={cancelForgetConnRef}
+            type="button"
+            data-testid="byok-cancel-forget-connection"
+            disabled={busy()}
+            onClick={() => {
+              setConfirmForget(false);
+              queueMicrotask(() => forgetConnTriggerRef?.focus?.());
+            }}
+          >
             {tr("取消", "Cancel")}
           </button>
         </Show>

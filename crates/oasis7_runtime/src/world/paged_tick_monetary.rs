@@ -438,6 +438,7 @@ impl StarterRows<'_> {
                     liquid: value.liquid_balance,
                     vested: value.vested_balance,
                     restricted: value.restricted_starter_claim_balance,
+                    fee_grant: value.restricted_fee_grant_balance,
                     supply,
                     ecosystem: None,
                     liveops: None,

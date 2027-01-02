@@ -78,6 +78,7 @@ export function PixelWorldObjectiveProgressMeter(props) {
         class="pixel-world-objective-meter"
         data-testid="pixel-world-objective-meter"
         role="progressbar"
+        aria-label={tr(props.locale?.(), "目标推进进度", "Objective progress")}
         aria-valuemin="0"
         aria-valuemax="100"
         aria-valuenow={pct()}

@@ -314,6 +314,7 @@ fn main_token_snapshot_roundtrip_persists_state() {
             liquid_balance: 1_250_000,
             vested_balance: 350_000,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         })
     );
     assert_eq!(

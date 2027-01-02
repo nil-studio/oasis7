@@ -76,6 +76,7 @@ fn restricted_oc_blocked_storm_pool_conserves_u128_and_chapter_finalizes_without
             liquid_balance: 150 * OC,
             restricted_starter_claim_balance: 50 * OC,
             vested_balance: 0,
+            restricted_fee_grant_balance: 0,
         },
     );
     w.state.main_token_balances.insert(
@@ -85,6 +86,7 @@ fn restricted_oc_blocked_storm_pool_conserves_u128_and_chapter_finalizes_without
             liquid_balance: 50 * OC,
             restricted_starter_claim_balance: 0,
             vested_balance: 0,
+            restricted_fee_grant_balance: 0,
         },
     );
     w.state.main_token_balances.insert(
@@ -94,6 +96,7 @@ fn restricted_oc_blocked_storm_pool_conserves_u128_and_chapter_finalizes_without
             liquid_balance: 50 * OC,
             restricted_starter_claim_balance: 0,
             vested_balance: 0,
+            restricted_fee_grant_balance: 0,
         },
     );
     w.state

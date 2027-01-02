@@ -34,6 +34,7 @@ pub struct AgentClaimMonetaryPlan<'a> {
     pub liquid: u128,
     pub vested: u128,
     pub restricted: u128,
+    pub fee_grant: u128,
     pub supply: MainTokenSupplyState,
     pub liveops_after: Option<u128>,
     pub ecosystem_after: u128,
@@ -443,6 +444,9 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         liquid,
         vested: read.account.map_or(0, |row| row.vested_balance),
         restricted,
+        fee_grant: read
+            .account
+            .map_or(0, |row| row.restricted_fee_grant_balance),
         supply,
         liveops_after,
         ecosystem_after,

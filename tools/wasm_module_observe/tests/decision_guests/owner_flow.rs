@@ -61,7 +61,8 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     assert_eq!(both["ambiguous"], true);
     let row = scan(&both["first"], true, candidate(6, &json!("revoked")));
     let end = step!(CHOOSE, "next", row);
-    let done = scan(&end["first"], end["ambiguous"].as_bool().unwrap(), Value::Null);
+    let ambiguous = end["ambiguous"].as_bool().unwrap();
+    let done = scan(&end["first"], ambiguous, Value::Null);
     step!(CHOOSE, "policy_selection_ambiguous", done);
 
     let resume = json!({
@@ -96,8 +97,8 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
             "settled":active["settled"],"reserved":reserved,"cap":active["cap"],
             "planned":3,"min_quantum":1,"input_sufficient":true,
             "limit":8,"spent":6,"quoted":2,"batches":2,"max_batches":guard["max_batch_per_job"],
-            "electricity":9,"cost":4,"floor":guard["electricity_floor"],
-            "loss_bps":7,"max_loss_bps":guard["max_transit_loss_bps"],
+            "electricity":9,"cost":2,"floor":guard["electricity_floor"],
+            "loss_bps":0,"max_loss_bps":guard["max_transit_loss_bps"],
             "durability_ppm":100,"min_durability_ppm":guard["min_durability_ppm"]
         })
     };

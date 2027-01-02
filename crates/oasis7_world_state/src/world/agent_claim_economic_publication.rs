@@ -292,6 +292,7 @@ impl PreparedAgentClaimEconomic {
                 next_account.liquid_balance = tokens.liquid;
                 next_account.vested_balance = tokens.vested;
                 next_account.restricted_starter_claim_balance = tokens.restricted;
+                next_account.restricted_fee_grant_balance = tokens.fee_grant;
                 account = Some(next_account);
                 supply = tokens.supply;
                 if let Some(next) = tokens.liveops_after {
@@ -365,6 +366,7 @@ impl PreparedAgentClaimEconomic {
                     liquid_balance: plan.liquid,
                     vested_balance: plan.vested,
                     restricted_starter_claim_balance: plan.restricted,
+                    restricted_fee_grant_balance: plan.fee_grant,
                 });
                 supply = plan.supply;
                 treasury.insert(

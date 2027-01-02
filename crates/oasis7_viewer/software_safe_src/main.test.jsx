@@ -608,8 +608,8 @@ describe("viewer web ui automation baseline", () => {
 
     expect(within(identityCard).getByText("Current Identity")).toBeInTheDocument();
     expect(within(identityCard).getByText("Local Test Identity")).toBeInTheDocument();
-    expect(within(identityCard).getByText(/player=local-test-player-visible/)).toBeInTheDocument();
-    expect(within(identityCard).getByText(/pubkey=abcdef012345/)).toBeInTheDocument();
+    expect(within(identityCard).getByText(/Player: local-test-player-visible/)).toBeInTheDocument();
+    expect(within(identityCard).getByText(/Key: abcdef012345/)).toBeInTheDocument();
     expect(within(identityCard).getByText(/not an email login account/)).toBeInTheDocument();
     expect(identityCard).not.toHaveTextContent("07".repeat(32));
   }, HEAVY_UI_TEST_TIMEOUT_MS);

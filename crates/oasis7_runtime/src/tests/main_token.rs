@@ -317,6 +317,7 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
             liquid_balance: 5_000_000_000,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         },
     );
     world.state.main_token_supply.circulating_supply = 5_000_000_000;
@@ -577,6 +578,7 @@ fn fee_paying_transfer_preserves_unrelated_treasuries_and_uses_governance_epoch_
             liquid_balance: 100_000_000,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         },
     );
     world.state.main_token_supply = MainTokenSupplyState {
@@ -660,6 +662,7 @@ fn hardened_cutover_enforces_real_fees_existential_deposit_pruning_and_snapshot_
             liquid_balance: 30_000_000,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         },
     );
     world.state.main_token_supply = MainTokenSupplyState {

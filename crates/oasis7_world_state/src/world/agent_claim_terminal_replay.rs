@@ -32,6 +32,7 @@ pub struct TerminalClaimAccount<'a> {
     pub liquid: u128,
     pub vested: u128,
     pub restricted: u128,
+    pub fee_grant: u128,
 }
 
 #[derive(Debug)]
@@ -358,6 +359,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
                 liquid: row.liquid_balance,
                 vested: row.vested_balance,
                 restricted: row.restricted_starter_claim_balance,
+                fee_grant: row.restricted_fee_grant_balance,
             }),
             supply: read.supply.clone(),
             treasury: [None; 3],
@@ -581,6 +583,7 @@ impl<'a> AgentClaimTerminalPlan<'a> {
             liquid: 0,
             vested: 0,
             restricted: 0,
+            fee_grant: 0,
         })
     }
 }

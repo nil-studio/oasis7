@@ -66,6 +66,8 @@ pub struct MainTokenAccountBalance {
     pub vested_balance: u128,
     #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
     pub restricted_starter_claim_balance: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub restricted_fee_grant_balance: u128,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
