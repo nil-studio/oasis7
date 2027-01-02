@@ -1,5 +1,9 @@
 //! Paid transit continuation checks with a real sealed worker.
 use super::*;
+
+#[path = "paid_transit_replay.rs"]
+mod replay;
+
 #[test]
 fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
     check_paged_paid_tail(Tail::Complete);
@@ -101,11 +105,13 @@ fn check_paged_paid_tail(tail: Tail) {
         }
     }
 
+    let mut saved = None;
     with_installed_worker(|memory, file| {
         let stop = AtomicBool::new(false);
         let mut worker = raw_worker(file, &stop);
         worker.limits.max_output_bytes = 65_536;
         let mut world = world_with_due_jobs();
+        let base = (tail == Tail::Complete).then(|| replay::checkpoint(&world));
         let action = world.submit_action(crate::Action::RegisterAgent {
             agent_id: "post-fifo".into(),
             pos: GeoPos::new(0, 0, 0),
@@ -308,6 +314,9 @@ fn check_paged_paid_tail(tail: Tail) {
                 assert_eq!(candidate, Some(()));
                 assert_eq!(actual.used().calls, 3);
                 assert_eq!(actual.used().original_events, 4);
+                let originals = stage.indexed_lifecycle_fields_for_test().2.to_vec();
+                let root = (*frame.prefix_state_root(MAX_OWNED).unwrap()).clone();
+                saved = Some((base.unwrap(), action, originals, root));
             }
         }
         assert_eq!(owner.roots(), &before);
@@ -323,4 +332,11 @@ fn check_paged_paid_tail(tail: Tail) {
             pending.into_iter().collect::<Vec<_>>()
         );
     });
+    // Drop the worker, its pool and the producer's pages before recovery.
+    if tail == Tail::Complete {
+        let (base, action, originals, root) = saved.unwrap();
+        replay::check(base, action, &originals, &root);
+    } else {
+        assert!(saved.is_none());
+    }
 }
