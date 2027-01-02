@@ -291,6 +291,7 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
                 liquid: plan.liquid,
                 vested: plan.vested,
                 restricted: plan.restricted,
+                fee_grant: plan.fee_grant,
                 supply: plan.supply,
                 ecosystem: Some(plan.ecosystem),
                 liveops: None,

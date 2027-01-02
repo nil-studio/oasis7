@@ -163,34 +163,29 @@ where
         payload_bytes: max_value_bytes,
         record_bytes: max_value_bytes,
     };
-    let (decoded_info, expected_codec) = if field.name == WorldBalanceFieldV1::MainToken.name() {
-        (
-            read_identity_u128_amounts_record_v1(
-                &entry.value,
-                &key,
-                values,
-                limits,
-                &mut key_probe,
-                &mut discarded,
-                cancelled,
-            )
-            .map(|(info, _, _)| info),
-            MemberPayloadCodecV1::IdentityU128Triple,
+    let is_main_token = field.name == WorldBalanceFieldV1::MainToken.name();
+    let decoded_info = if is_main_token {
+        read_identity_u128_amounts_record_v1(
+            &entry.value,
+            &key,
+            values,
+            limits,
+            &mut key_probe,
+            &mut discarded,
+            cancelled,
         )
+        .map(|(info, _, _)| info)
     } else {
-        (
-            read_identity_amounts_record_v1(
-                &entry.value,
-                &key,
-                values,
-                limits,
-                &mut key_probe,
-                &mut discarded,
-                cancelled,
-            )
-            .map(|(info, _, _)| info),
-            MemberPayloadCodecV1::IdentityU64Triple,
+        read_identity_amounts_record_v1(
+            &entry.value,
+            &key,
+            values,
+            limits,
+            &mut key_probe,
+            &mut discarded,
+            cancelled,
         )
+        .map(|(info, _, _)| info)
     };
     if key_probe.invalid {
         return Err(WorldStateOwnerError::Invalid(
@@ -203,7 +198,15 @@ where
             "world balance semantic key profile",
         ));
     }
-    if info.codec != expected_codec {
+    let valid_codec = if is_main_token {
+        matches!(
+            info.codec,
+            MemberPayloadCodecV1::IdentityU128Quad | MemberPayloadCodecV1::IdentityU128Triple
+        )
+    } else {
+        info.codec == MemberPayloadCodecV1::IdentityU64Triple
+    };
+    if !valid_codec {
         return Err(WorldStateOwnerError::Invalid("world balance payload codec"));
     }
     Ok(())

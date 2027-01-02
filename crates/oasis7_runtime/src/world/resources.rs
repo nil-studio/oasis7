@@ -61,6 +61,14 @@ impl World {
             .unwrap_or(0)
     }
 
+    pub fn main_token_restricted_fee_grant_balance(&self, account_id: &str) -> u128 {
+        self.state
+            .main_token_balances
+            .get(account_id)
+            .map(|balance| balance.restricted_fee_grant_balance)
+            .unwrap_or(0)
+    }
+
     pub fn main_token_claim_eligible_balance(&self, account_id: &str, slot_index: u8) -> u128 {
         match slot_index {
             1 => self
@@ -115,6 +123,7 @@ impl World {
                 liquid_balance,
                 vested_balance,
                 restricted_starter_claim_balance,
+                restricted_fee_grant_balance: 0,
             },
         );
         Ok(())

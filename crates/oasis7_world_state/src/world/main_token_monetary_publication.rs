@@ -461,9 +461,8 @@ impl PreparedMainTokenMonetaryEvent {
                     recipient.clone(),
                     MainTokenAccountBalance {
                         account_id: recipient,
-                        liquid_balance: 0,
                         vested_balance,
-                        restricted_starter_claim_balance: 0,
+                        ..MainTokenAccountBalance::default()
                     },
                 )
             })

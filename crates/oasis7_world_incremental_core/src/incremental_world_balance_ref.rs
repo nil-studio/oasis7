@@ -7,6 +7,7 @@ pub enum WorldBalanceRefV1<'a> {
         liquid_balance: u128,
         vested_balance: u128,
         restricted_starter_claim_balance: u128,
+        restricted_fee_grant_balance: u128,
     },
     NodeAsset {
         node_id: &'a str,
@@ -22,12 +23,14 @@ impl<'a> From<&'a MainTokenAccountBalance> for WorldBalanceRefV1<'a> {
             liquid_balance,
             vested_balance,
             restricted_starter_claim_balance,
+            restricted_fee_grant_balance,
         } = value;
         Self::MainToken {
             account_id,
             liquid_balance: into_u128(*liquid_balance),
             vested_balance: into_u128(*vested_balance),
             restricted_starter_claim_balance: into_u128(*restricted_starter_claim_balance),
+            restricted_fee_grant_balance: into_u128(*restricted_fee_grant_balance),
         }
     }
 }
@@ -67,12 +70,14 @@ impl<'a> WorldBalanceRefV1<'a> {
                 liquid_balance,
                 vested_balance,
                 restricted_starter_claim_balance,
-            } => MemberPayloadRefV1::IdentityU128Triple {
+                restricted_fee_grant_balance,
+            } => MemberPayloadRefV1::IdentityU128Quad {
                 identity: account_id,
                 amounts: [
                     liquid_balance,
                     vested_balance,
                     restricted_starter_claim_balance,
+                    restricted_fee_grant_balance,
                 ],
             },
             Self::NodeAsset {
@@ -97,11 +102,13 @@ impl<'a> WorldBalanceRefV1<'a> {
                 liquid_balance,
                 vested_balance,
                 restricted_starter_claim_balance,
+                restricted_fee_grant_balance,
             } => WorldBalanceReadV1::MainToken {
                 identity_utf8_bytes: account_id.len() as u64,
                 liquid_balance,
                 vested_balance,
                 restricted_starter_claim_balance,
+                restricted_fee_grant_balance,
             },
             Self::NodeAsset {
                 node_id,

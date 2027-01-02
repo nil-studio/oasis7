@@ -55,6 +55,7 @@ fn fixture(treasury: bool) -> World {
             liquid_balance: 0,
             vested_balance: if treasury { 5 } else { 0 },
             restricted_starter_claim_balance: if treasury { 3 } else { 0 },
+            restricted_fee_grant_balance: 0,
         },
     );
     world.state.materials.insert("legacy-ore".into(), 3);

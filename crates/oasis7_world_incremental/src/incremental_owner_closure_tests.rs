@@ -310,9 +310,9 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                         field,
                         WorldFieldRecordKindV1::Entry,
                         &43u64,
-                        MemberPayloadRefV1::IdentityU128Triple {
+                        MemberPayloadRefV1::IdentityU128Quad {
                             identity,
-                            amounts: [0, u128::MAX, 17],
+                            amounts: [0, u128::MAX, 17, 29],
                         },
                     );
                 } else if issue == Some(FixtureIssue::WrongWorldBalanceCodec) && main {
@@ -328,9 +328,9 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                         WorldFieldRecordKindV1::Entry,
                         if main { "main-map-key" } else { "node-map-key" },
                         if main {
-                            MemberPayloadRefV1::IdentityU128Triple {
+                            MemberPayloadRefV1::IdentityU128Quad {
                                 identity,
-                                amounts: [0, u128::MAX, 17],
+                                amounts: [0, u128::MAX, 17, 29],
                             }
                         } else {
                             MemberPayloadRefV1::IdentityU64Triple {
@@ -339,6 +339,17 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                             }
                         },
                     );
+                    if main {
+                        fixture_writer!().append_member(
+                            field,
+                            WorldFieldRecordKindV1::Entry,
+                            "main-legacy-triple-key",
+                            MemberPayloadRefV1::IdentityU128Triple {
+                                identity: "inner-legacy-main",
+                                amounts: [11, u128::MAX, 23],
+                            },
+                        );
+                    }
                 }
             }
         }

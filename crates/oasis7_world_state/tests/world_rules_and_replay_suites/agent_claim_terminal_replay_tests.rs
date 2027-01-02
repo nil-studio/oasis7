@@ -52,6 +52,7 @@ fn fixture() -> WorldState {
             liquid_balance: 60,
             vested_balance: 7,
             restricted_starter_claim_balance: 8,
+            restricted_fee_grant_balance: 9,
         },
     );
     state
@@ -176,6 +177,7 @@ fn reclaim_rolls_forward_each_unique_bucket_and_native_install_matches() {
             liquid_balance: account.liquid,
             vested_balance: account.vested,
             restricted_starter_claim_balance: account.restricted,
+            restricted_fee_grant_balance: account.fee_grant,
         };
         state.apply_domain_event(&event, 11).unwrap();
         assert!(!state.agent_claims.contains_key(TARGET));
