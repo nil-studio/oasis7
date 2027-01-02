@@ -30,6 +30,9 @@ pub(super) fn with_worker(run: impl FnOnce(&MemoryBudget, &File)) {
 
 #[test]
 fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
+    if cold_reader() {
+        return;
+    }
     let Some((_, mut req)) = guest() else {
         return;
     };
@@ -138,13 +141,91 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
     replay_tail(snapshot, &hot);
 
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
-    recover_from_disk(&disk, &memory, &before, &hot);
+    recover_from_disk(disk.path(), &memory, &before, &hot, 0);
     assert_eq!(memory.used(), 0);
+    cold_restarts(disk.path(), &after);
+}
+
+// Only an explicitly selected test child may exit without unwinding.
+// Keep the source files in the parent-owned directory. The child can
+// rebuild the Hot oracle only from the prefix, never from the suffix.
+const CHILD: &str = "__oasis7_expiry_cold_reader__";
+const DISK: &str = "OASIS7_TEST_EXPIRY_REPLAY_DIR";
+const STOP: &str = "OASIS7_TEST_EXPIRY_REPLAY_CUT";
+const BEFORE_INSTALL: i32 = 73;
+const AFTER_INSTALL: i32 = 74;
+
+fn cold_reader() -> bool {
+    let args: Vec<_> = std::env::args_os().collect();
+    if !args
+        .windows(2)
+        .any(|pair| pair[0] == "--skip" && pair[1] == CHILD)
+    {
+        return false;
+    }
+    let disk = std::path::PathBuf::from(std::env::var_os(DISK).unwrap());
+    let cut = std::env::var(STOP).unwrap().parse::<i32>().unwrap();
+    assert!(matches!(cut, 0 | BEFORE_INSTALL | AFTER_INSTALL));
+    let base = crate::Snapshot::load_json(disk.join("base.json")).unwrap();
+    let prefix = Journal::load_json(disk.join("prefix.json")).unwrap();
+    let mut hot = crate::World::from_snapshot(base, prefix).unwrap();
+    let before = hot.current_state_root_hash().unwrap();
+    let events = hot.prepared_economic_contract_expiry_events_for_test(1);
+    assert_eq!(events.len(), 2);
+    for event in events {
+        hot.append_event(WorldEventBody::Domain(event), None)
+            .unwrap();
+    }
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    recover_from_disk(&disk, &memory, &before, &hot, cut);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(cut, 0);
+    let after = hot.current_state_root_hash().unwrap();
+    eprintln!("expiry replay verified {after}");
+    true
+}
+
+fn cold_restarts(disk: &std::path::Path, after: &str) {
+    let current = std::thread::current();
+    let name = current.name().expect("named exact-test thread");
+    let paths = ["base.json", "prefix.json", "complete.json"];
+    let read = || paths.map(|file| std::fs::read(disk.join(file)).unwrap());
+    let originals = read();
+    for cut in [BEFORE_INSTALL, AFTER_INSTALL, 0] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                name,
+                "--nocapture",
+                "--test-threads=1",
+                "--skip",
+                CHILD,
+            ])
+            .env(DISK, disk)
+            .env(STOP, cut.to_string())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(cut), "{stdout}\n{stderr}");
+        assert!(stdout.contains("running 1 test"), "{stdout}");
+        if cut == 0 {
+            let receipt = format!("expiry replay verified {after}");
+            assert!(stderr.lines().any(|line| line == receipt), "{stderr}");
+        }
+        assert_eq!(read(), originals);
+    }
 }
 
 // Exercise complete-Journal recovery on a fresh owner, without issuing a
 // Stage S1 durability claim or re-running the candidate during recovery.
-fn recover_from_disk(disk: &TestTempDir, memory: &MemoryBudget, before: &str, hot: &crate::World) {
+fn recover_from_disk(
+    disk: &std::path::Path,
+    memory: &MemoryBudget,
+    before: &str,
+    hot: &crate::World,
+    cut: i32,
+) {
     use crate::world::paged_actions::tests::{limits, no_stop, owner_world, parent, quota, work};
     use crate::{PagedCommandLimits, PagedReplayLimits, Snapshot, World};
     use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
@@ -217,6 +298,9 @@ fn recover_from_disk(disk: &TestTempDir, memory: &MemoryBudget, before: &str, ho
             )
             .unwrap();
         }
+        if pass == 0 && cut == BEFORE_INSTALL {
+            std::process::exit(BEFORE_INSTALL);
+        }
         cold = prepared
             .qualify(
                 sealed.binding(),
@@ -235,5 +319,8 @@ fn recover_from_disk(disk: &TestTempDir, memory: &MemoryBudget, before: &str, ho
             live.current_state_root_hash().unwrap(),
             hot.current_state_root_hash().unwrap()
         );
+        if pass == 0 && cut == AFTER_INSTALL {
+            std::process::exit(AFTER_INSTALL);
+        }
     }
 }
