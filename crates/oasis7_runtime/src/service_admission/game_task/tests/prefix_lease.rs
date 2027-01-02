@@ -821,12 +821,7 @@ fn task_failure_outcome_fails_closed_on_lineage_drift_future_tick_and_same_tick_
     }
 }
 
-#[test]
-fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
-    let (mut world, private, context, cognition) = prepared_task_cognition_commit();
-    let subject = sign_read_request("key", (), &private)
-        .unwrap()
-        .subject_public_key;
+fn install_post_prefix_native_grant(world: &mut World) {
     let source = world.current_agent_owner("agent").unwrap();
     world
         .install_test_native_delegation_grant(
@@ -849,9 +844,17 @@ fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
             },
         )
         .unwrap();
+}
+
+#[test]
+fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
+    let (mut world, private, context, cognition) = prepared_task_cognition_commit();
+    let subject = sign_read_request("key", (), &private)
+        .unwrap()
+        .subject_public_key;
+    install_post_prefix_native_grant(&mut world);
     advance_to(&mut world, world.state().time + 1);
 
-    // Private read capture and Cognition commit must still fail closed on grant root drift.
     assert_eq!(
         validate_task_context_capture(&world, &context, &subject).unwrap_err(),
         "native task authority definition changed"
@@ -862,11 +865,11 @@ fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
             sign_read_request("cognition", cognition, &private).unwrap(),
             &[],
         )
-        .unwrap_err();
+        .err()
+        .expect("grant-drifted cognition commit must fail closed");
     assert_eq!(cognition_err, "native task action authority root changed");
     assert_eq!(world.snapshot(), before_cognition);
 
-    // Premature context_expired before valid_until_tick and late executor_aborted after expiry still fail closed.
     let current_base = world.current_cognition_base_binding().unwrap();
     let premature_expired = task_failure_intent(&context, current_base.clone(), "context_expired");
     assert_eq!(
@@ -893,7 +896,6 @@ fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
         "task context expired or exceeds canonical grant expiry"
     );
 
-    // Unexpired executor_aborted succeeds immediately and unlocks the next prefix under the new grant root.
     let abort = task_failure_intent(&context, current_base, "executor_aborted");
     world
         .apply_authenticated_scheduler(sign_read_request("scheduler", abort, &private).unwrap())
@@ -906,7 +908,7 @@ fn task_failure_outcome_closes_unexpired_context_after_native_grant_change() {
         Some(&refreshed_authority.native_authorization_root),
         context.native_authorization_root.as_ref()
     );
-    let mut next_context = context.clone();
+    let mut next_context = context;
     next_context.native_authorization_root = Some(refreshed_authority.native_authorization_root);
     next_context.agent_turn_id = "turn-after-grant-drift".into();
     next_context.decision_request_id = "decision-after-grant-drift".into();
