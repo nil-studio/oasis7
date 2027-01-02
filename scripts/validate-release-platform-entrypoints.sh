@@ -185,7 +185,7 @@ fi
 require_path "$BUNDLE_DIR/bin" dir
 require_path "$BUNDLE_DIR/web/index.html" file
 require_path "$BUNDLE_DIR/web/viewer.js" file
-for required in viewer.html viewer.js viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js browser-game-client/oasis7_browser_game_client_bg.wasm; do
+for required in viewer.html viewer.js viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css viewer_base_visual_fixtures.css viewer_base_shell_surfaces.css viewer_base_cards.css viewer_base_layout.css viewer_base_stage_controls.css viewer_base_components.css viewer_base_overlays.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js browser-game-client/oasis7_browser_game_client_bg.wasm; do
   require_path "$BUNDLE_DIR/web/$required" file
 done
 # Even a fully canonical-looking entrypoint can be an alias to an

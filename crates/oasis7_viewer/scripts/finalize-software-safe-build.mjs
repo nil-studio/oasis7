@@ -214,7 +214,7 @@ const wasmBindgenCommand = await resolveWasmBindgenCommand();
 const gameProtocolDir = resolve(viewerDistDir, "browser-game-client");
 await mkdir(gameProtocolDir, { recursive: true });
 await runChecked(wasmBindgenCommand, ["--target", "web", "--out-dir", gameProtocolDir, "--out-name", "oasis7_browser_game_client", resolve(workspaceRoot, "target", "wasm32-unknown-unknown", "release", "oasis7_browser_game_client.wasm")]);
-if (visualTest || buildPaths.local) await Promise.all(["viewer_base.css", "viewer_base_tokens.css", "viewer_base_layout.css", "viewer_base_components.css", "viewer_terminal_shell.css", "viewer_terminal_shell_base.css", "viewer_terminal_shell_panels.css", "favicon.ico", "viewer_first_agent_claim_evidence.html"].map(name => copyFile(resolve(viewerRoot, name), resolve(viewerDistDir, name))));
+if (visualTest || buildPaths.local) await Promise.all(["viewer_base.css", "viewer_base_tokens.css", "viewer_base_visual_fixtures.css", "viewer_base_shell_surfaces.css", "viewer_base_cards.css", "viewer_base_layout.css", "viewer_base_stage_controls.css", "viewer_base_components.css", "viewer_base_overlays.css", "viewer_terminal_shell.css", "viewer_terminal_shell_base.css", "viewer_terminal_shell_panels.css", "favicon.ico", "viewer_first_agent_claim_evidence.html"].map(name => copyFile(resolve(viewerRoot, name), resolve(viewerDistDir, name))));
 if (!visualTest && !buildPaths.local) await Promise.all([
   rm(staleRootCompatHtmlPath, { force: true }),
   rm(staleRootCompatBundlePath, { force: true }),

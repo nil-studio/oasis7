@@ -33,8 +33,7 @@ cat >"$TMP_DIR/web/index.html" <<'EOF'
 EOF
 cp "$TMP_DIR/web/index.html" "$TMP_DIR/web/viewer.html"
 printf 'export const viewer = true;\n' >"$TMP_DIR/web/viewer.js"
-for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
-  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+for css in viewer_base.css viewer_base_tokens.css viewer_base_visual_fixtures.css viewer_base_shell_surfaces.css viewer_base_cards.css viewer_base_layout.css viewer_base_stage_controls.css viewer_base_components.css viewer_base_overlays.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
   printf '/* %s */\n' "$css" >"$TMP_DIR/web/$css"
 done
 printf 'claim\n' >"$TMP_DIR/web/viewer_first_agent_claim_evidence.html"

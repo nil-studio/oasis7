@@ -16,8 +16,7 @@ printf 'client\n' > "$TMP/web/browser-game-client/oasis7_browser_game_client.js"
 printf 'wasm\n' > "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 printf 'bridge\n' > "$TMP/web/pixel-world-bridge/pixel_world_bridge.js"
 printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
-for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
-  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+for css in viewer_base.css viewer_base_tokens.css viewer_base_visual_fixtures.css viewer_base_shell_surfaces.css viewer_base_cards.css viewer_base_layout.css viewer_base_stage_controls.css viewer_base_components.css viewer_base_overlays.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
   printf '/* %s */\n' "$css" > "$TMP/web/$css"
 done
 printf 'claim\n' > "$TMP/web/viewer_first_agent_claim_evidence.html"
