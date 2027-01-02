@@ -394,6 +394,9 @@ pub fn validate_task_failure_context(
     if expired && world.state().time <= context.valid_until_tick.0 {
         return Err("task context has not expired".into());
     }
+    if !expired && world.state().time > context.valid_until_tick.0 {
+        return Err("task context expired or exceeds canonical grant expiry".into());
+    }
     if context
         .fence
         .executor_binding
@@ -402,5 +405,8 @@ pub fn validate_task_failure_context(
     {
         return Err("task failure delegation generation mismatch".into());
     }
-    validate_context_capture_inner(world, context, subject, staged, expired, None, None)
+    // Terminal failure closure retires an already-committed prefix slot without
+    // executing any game action; post-capture native delegation grant or provider
+    // catalog drift must not deadlock early closure while the fence and lease hold.
+    validate_context_capture_inner(world, context, subject, staged, true, None, None)
 }
