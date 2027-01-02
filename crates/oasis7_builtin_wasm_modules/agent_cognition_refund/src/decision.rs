@@ -212,8 +212,8 @@ pub enum Decision {
 }
 
 pub fn decide(input: Input) -> Decision {
-    use Decision as D;
-    use Input::*;
+    use self::Decision as D;
+    use self::Input::*;
     match input {
         Compatibility { operation_found } => {
             if operation_found {
