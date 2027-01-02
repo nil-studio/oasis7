@@ -705,7 +705,7 @@ def lock_inventory(source, manifests, out, end, expected, *, stage, fixed_deadli
     report = {'source': str(source), 'expected_head': expected, 'stage': stage,
               'fixed_job_deadline': fixed_deadline, 'status': 'PARTIAL', 'locks': [],
               'origin': 'UNKNOWN', 'dependency_resolution_impact': 'UNKNOWN'}
-    if len(paths) > 256:
+    if len(paths) > 512:
         raise RuntimeError('lock candidate count bound')
     remaining = 16 * 1024**2
     for name in paths:

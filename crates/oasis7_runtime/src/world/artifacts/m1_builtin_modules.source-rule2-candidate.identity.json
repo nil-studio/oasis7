@@ -20,7 +20,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "33fb5326e799a401a0890036103822aae8cc2487ed920fcd26bddc89ac8ecc92",
+      "producer_recipe_hash": "e827ef24bb0a15a404faaec525b98ec20ccf5559f14c50ea6a05779b4f1d5a89",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -66,6 +66,11 @@
         },
         {
           "kind": "source-file",
+          "path": "crates/oasis7_wasm_build/src/guest_source_inputs_tests.rs",
+          "sha256": "4b87123fd40aa271803a1f259992ca2557565d06df4325d3048fb61c827bfe93"
+        },
+        {
+          "kind": "source-file",
           "path": "crates/oasis7_wasm_build/src/lib.rs",
           "sha256": "c16e90dbe194c7ea81d48de4f9fbdc9b863bf2d5d0600d18bed14b2038e4eb89"
         },
@@ -92,7 +97,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_build/src/source_inputs_tests.rs",
-          "sha256": "a3da7eeb568ed4e51b91e7e2a6e7f2deb49facff3465555643a1c6a54e8c54be"
+          "sha256": "4fb9abaa7bfd22ce166a29fb9c2e6a14f5cd8e1fc7c351328ab6a6b0c70a7c26"
         },
         {
           "kind": "source-file",
@@ -222,8 +227,8 @@
         }
       ],
       "source_hash": "07fd59847660085191700c024fb97a269d562607adf224c0ffa1e6a19c979c83",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "712064966e104e33d50aa3203916d8a6bd81fdb2095ab39956b8daf002d3d414"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "f8517ef7e34b9c97f27730425beb2c0f54572b42d2d8f70f8916a61dbd9e82d9"
     },
     {
       "module_id": "m1.memory.core",
@@ -259,8 +264,8 @@
         }
       ],
       "source_hash": "6060a827ee40c9de43917912fe63104d795532cf22a71468193c6e6fbde92631",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "4ec1f08bc7c33f0564a436a70762949c63a3e79fb0ccf54ec92703f107d1511d"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "31b684484432453ee4f0459c722bb479a04f4e31bbc75b185629815eab2a063a"
     },
     {
       "module_id": "m1.mobility.basic",
@@ -296,8 +301,8 @@
         }
       ],
       "source_hash": "e8fa2a49ec5bfd9cfa7fe34b96639625d86fd66bdec66c73acb213d79d107ded",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "816d2bfd6e0e137fce0d2cec92b924d3cd5eb22533b94a60d8dc1f71799e04fa"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "209756e0a1f3fc986af8e99f28ecb16ed2fbd9d1781eca0c0ac633630fcd2b6a"
     },
     {
       "module_id": "m1.power.radiation_harvest",
@@ -333,8 +338,8 @@
         }
       ],
       "source_hash": "d012270e24b94fc26598c4d9b47de1bdadbd214825834d3f68cc80a418cf9001",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "e5e445d584704cb5a27e8ab28b7691682d94ccf647029f29b96ea5fd5cf8814e"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "46a3a92dd1888d104271c5ab4ffbf8fd59d05be809967c380b7db5bbbc9326d9"
     },
     {
       "module_id": "m1.power.storage",
@@ -370,8 +375,8 @@
         }
       ],
       "source_hash": "620364384b2ceb87ca25df8a95ca8444c8e7e0b868d328f22af94f98376f1d38",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "de16b1de0f8c967f1906f6cd833d8838e3d55db19a93f7900417d280faae3314"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "fceef7efa52334ebdab308803efc938f75d05819b13bd26f01a00ba9cc921341"
     },
     {
       "module_id": "m1.rule.move",
@@ -407,8 +412,8 @@
         }
       ],
       "source_hash": "966971752ccfcab544f7b3b45fffa4f13841a20ce6c8ae6cfa5380e4ec9832cb",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "897834ab598a61e6df5ed3d66ab68209083b383e1bd001280aead6b4c7c3c537"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "d825a6c4e4d5d63fd70160c015b4160e51aa226c2574596cc2c3482e9c5f12a6"
     },
     {
       "module_id": "m1.rule.transfer",
@@ -444,8 +449,8 @@
         }
       ],
       "source_hash": "0f964ae1dc4b4017692e976505f335d11f0bb95c4bdafccdbce9d00273581ff6",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "6ff17f64444eda410189bcbb6af07937acbb2f2f0b85fcb7f6684f5105491464"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "7665f2507f11cd43c6e3aa5d93fd0a1c6f1c6f0c55f197eb17f7385a7f0174ca"
     },
     {
       "module_id": "m1.rule.visibility",
@@ -481,8 +486,8 @@
         }
       ],
       "source_hash": "6837342742286d9b2d499206c90829318b9b64d376bccbe69f71e49885ddd8f8",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "5ee1921fa45584ae5c026c1bd9ad00fed820f5f07656367916bcefb00a14b69e"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "03b48a4d2e386f8f1a41d04d10aca2ed73a878662b259fa4cb5d6a61c01c4abd"
     },
     {
       "module_id": "m1.sensor.basic",
@@ -518,8 +523,8 @@
         }
       ],
       "source_hash": "3dcfcbc5a0a9678146e3095213b297af32e676df6b26e829a8d4ce564b116e22",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "5613525ef8300489bc68028c4303ace617b0e097f55a2a1db147fc352c9ccd14"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "fb72594c8c0ee3f34dd94d05a6ad15ee5615fa7ca7bae0d2f06d23b0bb4488ac"
     },
     {
       "module_id": "m1.storage.cargo",
@@ -555,8 +560,8 @@
         }
       ],
       "source_hash": "1177f5540694bb981a4179313773958d88751d29842acc165161386ac4fac6da",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "2a7815b5863fada81d4ccd28db1fd72da47715425a8c85534986405448ce0926"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "975f728077f02c7b12d5366784e70154afe7ba58cfb399525ef919d1dc753d66"
     }
   ]
 }

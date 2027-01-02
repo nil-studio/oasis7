@@ -221,12 +221,20 @@ fn cache_archive_unpack_restores_mtime_on_restrictive_modes() {
         .unwrap()
         .set_times(fs::FileTimes::new().set_accessed(ts).set_modified(ts))
         .unwrap();
+    struct RestorePathMode<'a>(&'a std::path::Path, u32);
+    impl Drop for RestorePathMode<'_> {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(self.1));
+        }
+    }
     fs::set_permissions(&ro_file, fs::Permissions::from_mode(0o400)).unwrap();
+    let _ro_file_guard = RestorePathMode(&ro_file, 0o644);
     fs::File::open(&deps_dir)
         .unwrap()
         .set_times(fs::FileTimes::new().set_accessed(ts).set_modified(ts))
         .unwrap();
     fs::set_permissions(&deps_dir, fs::Permissions::from_mode(0o111)).unwrap();
+    let _deps_dir_guard = RestorePathMode(&deps_dir, 0o755);
 
     let sha = sha256_hex(&payload);
     let manifest = format!(
@@ -263,8 +271,8 @@ fn cache_archive_unpack_restores_mtime_on_restrictive_modes() {
         ])
         .output()
         .unwrap();
-    let _ = fs::set_permissions(&deps_dir, fs::Permissions::from_mode(0o755));
-    let _ = fs::set_permissions(&ro_file, fs::Permissions::from_mode(0o644));
+    drop(_deps_dir_guard);
+    drop(_ro_file_guard);
     assert!(
         pack_out.status.success(),
         "{}",

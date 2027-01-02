@@ -20,7 +20,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "33fb5326e799a401a0890036103822aae8cc2487ed920fcd26bddc89ac8ecc92",
+      "producer_recipe_hash": "e827ef24bb0a15a404faaec525b98ec20ccf5559f14c50ea6a05779b4f1d5a89",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -66,6 +66,11 @@
         },
         {
           "kind": "source-file",
+          "path": "crates/oasis7_wasm_build/src/guest_source_inputs_tests.rs",
+          "sha256": "4b87123fd40aa271803a1f259992ca2557565d06df4325d3048fb61c827bfe93"
+        },
+        {
+          "kind": "source-file",
           "path": "crates/oasis7_wasm_build/src/lib.rs",
           "sha256": "c16e90dbe194c7ea81d48de4f9fbdc9b863bf2d5d0600d18bed14b2038e4eb89"
         },
@@ -92,7 +97,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_build/src/source_inputs_tests.rs",
-          "sha256": "a3da7eeb568ed4e51b91e7e2a6e7f2deb49facff3465555643a1c6a54e8c54be"
+          "sha256": "4fb9abaa7bfd22ce166a29fb9c2e6a14f5cd8e1fc7c351328ab6a6b0c70a7c26"
         },
         {
           "kind": "source-file",
@@ -222,8 +227,8 @@
         }
       ],
       "source_hash": "ef8f179bd09530e88e1c790d639e90a3278ac88a90167b0f564c3554d47ccac0",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "1531207c3b2fc6bb4f78ed1374dfe99d4e095961b7b72aec1abd78b6bab4ede4"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "cace39b805156f8efb10f269884828e9605310d18b579405a4d631b7fae6ebe8"
     },
     {
       "module_id": "m5.gameplay.economic.overlay",
@@ -259,8 +264,8 @@
         }
       ],
       "source_hash": "812cbacaff5e450d1c6ed5a5183e43827a6abe675e74ef5ec91a8c3e862f45a0",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "d991652696370ad9259600b95bd564c82e1adbc6226961457dac4114113a0a2c"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "12dac03e784558031337d78bcbff90c95bcf4742211379a615c19be29bdc4fd0"
     },
     {
       "module_id": "m5.gameplay.governance.council",
@@ -296,8 +301,8 @@
         }
       ],
       "source_hash": "2581f4e7786d3f66663e0374dbb75b2778f4d27c87d9e83924b0679a8918a705",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "fffb70fa8c7f00d1efdce118a297f56770277fc32f0c9c993849a65fe10522bb"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "72434c9bc9c53b66a3f6f301f026c2269c962fed2ad3db086197040c025ed450"
     },
     {
       "module_id": "m5.gameplay.meta.progression",
@@ -333,8 +338,8 @@
         }
       ],
       "source_hash": "6965e496e14caadd5fc04d9f76bc6b897c594f36cdfebad6bb78ae0d15f50798",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "f1984d1b6367db1a792d47d522e6cd52bf3e77d9e0f87f5ac152122f5c7aeb13"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "fc35e9b3d245ff0d52fa3a2e1efb20e535e8db18a308dc5006e19514a7d8bc20"
     },
     {
       "module_id": "m5.gameplay.war.core",
@@ -370,8 +375,8 @@
         }
       ],
       "source_hash": "d4d530a161b73c9e916af51bcbeb40f27fff96703d89c32b0afd24647b6d9594",
-      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
-      "identity_hash": "23a9cb929ab31a1b3a8a8c790a2d2d658bb5cd001cc768c0a1bb631f2920c457"
+      "build_manifest_hash": "688b537c45a37007c7807a344282995da560f9cec1bd2204112632a2527a2380",
+      "identity_hash": "d6248325674b05fbc13151a2a41d0d16ec93990c4eb3d809ac7e21f5d514b5a6"
     }
   ]
 }

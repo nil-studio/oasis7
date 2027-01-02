@@ -336,7 +336,8 @@ fn check(root: &Path, metadata: &Path, set: &str) -> Result<(), String> {
     let actual: IdentityManifest = read_dir_json(&dir, &record.identity_file)?;
     membership(root, set, &expected)?;
     actual_wasm(metadata, &expected)?;
-    if expected != sort_manifest(actual)
+    let actual_sorted = sort_manifest(actual);
+    if expected != actual_sorted
         || expected.build_recipe != baseline.build_recipe
         || expected.modules.len() != record.module_count
         || expected
@@ -344,7 +345,22 @@ fn check(root: &Path, metadata: &Path, set: &str) -> Result<(), String> {
             .iter()
             .any(|entry| entry.build_manifest_hash != record.build_manifest_hash)
     {
-        return Err("candidate source/build/identity freshness mismatch".into());
+        let detail = if expected.build_recipe != baseline.build_recipe {
+            "build_recipe"
+        } else if expected.modules.len() != record.module_count {
+            "module_count"
+        } else if expected
+            .modules
+            .iter()
+            .any(|entry| entry.build_manifest_hash != record.build_manifest_hash)
+        {
+            "build_manifest_hash"
+        } else {
+            "identity_manifest"
+        };
+        return Err(format!(
+            "candidate source/build/identity freshness mismatch ({set}: {detail})"
+        ));
     }
     println!("candidate baseline check ok: {set}");
     Ok(())
