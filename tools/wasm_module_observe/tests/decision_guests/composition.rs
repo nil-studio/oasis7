@@ -2,70 +2,71 @@
 //! These are isolated wire checks, without production selection or writes.
 use super::*;
 
-const QUOTE: &str = "currency.tx_fee";
-const TRANSFER: &str = "currency.transfer";
-const FUND: &str = "currency.treasury_funding";
-const OPEN: &str = "organization.case_open";
-const CENSUS: &str = "organization.continuity";
-const CANDIDATE: &str = "industrial.substitution_candidate";
-const CONFIRM: &str = "industrial.substitution_confirmation";
-const GRANT: &str = "starter.grant_policy";
-const ISSUE: &str = "starter.grant_admission";
+// Keep the invocation constants and the linked request set in lockstep.
+macro_rules! guests {
+    ($($name:ident => $id:literal),+ $(,)?) => {
+        $(const $name: &str = $id;)+
+        pub(super) const IDS: &[&str] = &[$($name),+];
+    };
+}
 
-const SUPPLY: &str = "gameplay.checkpoint_supply";
-const WAR: &str = "gameplay.war_quote";
-
-const CONTAINER: &str = "industrial.output_container";
-const REVEAL: &str = "industrial.subsurface_reveal";
-const DECLARE: &str = "gameplay.war_admission";
-
-const CONDITIONS: &str = "agent.wake_conditions";
-const SELECT: &str = "agent.wake_selection";
-
-const CHARTER: &str = "industrial.regional_charter";
-const RECOGNITION: &str = "supply.regional_recognition";
-
-const FRONTIER: &str = "gameplay.frontier_window";
-const CARDS: &str = "agent.veteran_doctrine";
-const CORRIDOR: &str = "logistics.corridor_settlement";
-
-const ACTIVATE: &str = "logistics.corridor_activation";
-const RESEARCH: &str = "industrial.duo_research";
-const STORM: &str = "gameplay.storm_mutual_aid";
-
-const CLOSURE: &str = "industrial.research_closure";
-const RIGHTS: &str = "industrial.blueprint_rights";
-const BOUNTY: &str = "gameplay.outcome_bounty";
-
-const DELIVERY: &str = "logistics.corridor_delivery";
-const COLLAB: &str = "organization.collaborative_recognition";
-const CHAPTER: &str = "gameplay.peacetime_chapter";
-
-const LEASE: &str = "agent.cognition_lease_close";
-const REFUND: &str = "agent.cognition_refund";
-const CHAT: &str = "agent.chat_intent_transition";
-
-const PROVISION: &str = "agent.cognition_provision";
-const RESERVE: &str = "agent.cognition_reserve";
-const REVALIDATE: &str = "agent.wake_revalidation";
-const BUDGET: &str = "agent.continuation_budget";
-
-const ADMISSION: &str = "agent.continuation_admission";
-const DISPATCH: &str = "agent.provider_dispatch";
-const RESUME: &str = "agent.wake_resume";
-
-const BACKFILL: &str = "industrial.slag_backfill";
-const CLEAR: &str = "industrial.byproduct_clearance";
-const HANDOFF: &str = "logistics.material_handoff";
-const RECONCILE: &str = "agent.policy_reconciliation";
-const SETTLE: &str = "agent.policy_settlement";
-
-const BUFFER: &str = "industrial.output_buffer";
-const OCCUPANCY: &str = "industrial.output_occupancy";
-const ORDER: &str = "industrial.order_confirmation";
-const SENSOR: &str = "agent.sensor_freshness";
-const SERVICE: &str = "industrial.factory_service";
-const SLOTS: &str = "industrial.recipe_slots";
+guests! {
+    QUOTE => "currency.tx_fee",
+    TRANSFER => "currency.transfer",
+    FUND => "currency.treasury_funding",
+    OPEN => "organization.case_open",
+    CENSUS => "organization.continuity",
+    CANDIDATE => "industrial.substitution_candidate",
+    CONFIRM => "industrial.substitution_confirmation",
+    GRANT => "starter.grant_policy",
+    ISSUE => "starter.grant_admission",
+    SUPPLY => "gameplay.checkpoint_supply",
+    WAR => "gameplay.war_quote",
+    CONTAINER => "industrial.output_container",
+    REVEAL => "industrial.subsurface_reveal",
+    DECLARE => "gameplay.war_admission",
+    CONDITIONS => "agent.wake_conditions",
+    SELECT => "agent.wake_selection",
+    CHARTER => "industrial.regional_charter",
+    RECOGNITION => "supply.regional_recognition",
+    FRONTIER => "gameplay.frontier_window",
+    CARDS => "agent.veteran_doctrine",
+    CORRIDOR => "logistics.corridor_settlement",
+    ACTIVATE => "logistics.corridor_activation",
+    RESEARCH => "industrial.duo_research",
+    STORM => "gameplay.storm_mutual_aid",
+    CLOSURE => "industrial.research_closure",
+    RIGHTS => "industrial.blueprint_rights",
+    BOUNTY => "gameplay.outcome_bounty",
+    DELIVERY => "logistics.corridor_delivery",
+    COLLAB => "organization.collaborative_recognition",
+    CHAPTER => "gameplay.peacetime_chapter",
+    LEASE => "agent.cognition_lease_close",
+    REFUND => "agent.cognition_refund",
+    CHAT => "agent.chat_intent_transition",
+    PROVISION => "agent.cognition_provision",
+    RESERVE => "agent.cognition_reserve",
+    REVALIDATE => "agent.wake_revalidation",
+    BUDGET => "agent.continuation_budget",
+    DISPATCH => "agent.provider_dispatch",
+    ADMISSION => "agent.continuation_admission",
+    RESUME => "agent.wake_resume",
+    BACKFILL => "industrial.slag_backfill",
+    CLEAR => "industrial.byproduct_clearance",
+    HANDOFF => "logistics.material_handoff",
+    RECONCILE => "agent.policy_reconciliation",
+    SETTLE => "agent.policy_settlement",
+    BUFFER => "industrial.output_buffer",
+    OCCUPANCY => "industrial.output_occupancy",
+    ORDER => "industrial.order_confirmation",
+    SENSOR => "agent.sensor_freshness",
+    SERVICE => "industrial.factory_service",
+    SLOTS => "industrial.recipe_slots",
+    OWNER => "agent.policy_owner_lifecycle",
+    CHOOSE => "agent.policy_selection",
+    POLICY => "agent.standing_policy",
+    WEAR => "agent.sensor_survey_wear",
+}
 
 #[path = "admission_flow.rs"]
 mod admission_flow;
@@ -79,6 +80,8 @@ mod cognition_flow;
 mod industrial_flow;
 #[path = "occupancy_flow.rs"]
 mod occupancy_flow;
+#[path = "owner_flow.rs"]
+mod owner_flow;
 #[path = "paged_slots_flow.rs"]
 mod paged_slots_flow;
 #[path = "policy_flow.rs"]
@@ -87,62 +90,10 @@ mod policy_flow;
 mod resume_flow;
 #[path = "slots_sensor_flow.rs"]
 mod slots_sensor_flow;
+#[path = "survey_wear_flow.rs"]
+mod survey_wear_flow;
 #[path = "wake_flow.rs"]
 mod wake_flow;
-
-pub(super) const IDS: [&str; 51] = [
-    QUOTE,
-    TRANSFER,
-    FUND,
-    OPEN,
-    CENSUS,
-    CANDIDATE,
-    CONFIRM,
-    GRANT,
-    ISSUE,
-    SUPPLY,
-    WAR,
-    CONTAINER,
-    REVEAL,
-    DECLARE,
-    CONDITIONS,
-    SELECT,
-    CHARTER,
-    RECOGNITION,
-    FRONTIER,
-    CARDS,
-    CORRIDOR,
-    ACTIVATE,
-    RESEARCH,
-    STORM,
-    CLOSURE,
-    RIGHTS,
-    BOUNTY,
-    DELIVERY,
-    COLLAB,
-    CHAPTER,
-    LEASE,
-    REFUND,
-    CHAT,
-    PROVISION,
-    RESERVE,
-    REVALIDATE,
-    BUDGET,
-    DISPATCH,
-    ADMISSION,
-    RESUME,
-    BACKFILL,
-    CLEAR,
-    HANDOFF,
-    RECONCILE,
-    SETTLE,
-    BUFFER,
-    OCCUPANCY,
-    ORDER,
-    SENSOR,
-    SERVICE,
-    SLOTS,
-];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     assert_eq!(requests.len(), IDS.len());
@@ -196,7 +147,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     occupancy_flow::check(&mut invoke);
     paged_slots_flow::check(&mut invoke);
     slots_sensor_flow::check(&mut invoke);
-    assert_eq!(calls, 691);
+    owner_flow::check(&mut invoke);
+    survey_wear_flow::check(&mut invoke);
+    assert_eq!(calls, 726);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
