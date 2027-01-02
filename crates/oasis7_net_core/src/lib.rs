@@ -71,20 +71,22 @@ pub mod observer_replay_flow {
     pub use super::replay_flow::load_manifest_and_segments;
 }
 
-pub mod distributed_storage {
-    pub use oasis7_proto::distributed_storage::{ExecutionWriteConfig, ExecutionWriteResult};
+mod distributed_storage {
+    pub(crate) use oasis7_proto::distributed_storage::ExecutionWriteResult;
 }
 
 pub mod error {
     pub use oasis7_proto::world_error::WorldError;
 }
 
-pub mod modules {
-    pub use oasis7_wasm_abi::{ModuleArtifact, ModuleManifest};
+mod modules {
+    pub(crate) use oasis7_wasm_abi::{ModuleArtifact, ModuleManifest};
 }
 
 pub use client::DistributedClient;
-pub use dht::{DistributedDht, InMemoryDht};
+pub use dht::DistributedDht;
+#[cfg(test)]
+pub(crate) use dht::InMemoryDht;
 pub use dht_cache::{CachedDht, DhtCacheConfig};
 pub use diagnostics::{
     ConnectionBudgetSnapshot, DiscoveryWorkMetricsSnapshot, Libp2pControlPlaneMetricsSnapshot,
@@ -97,7 +99,8 @@ pub use diagnostics::{
     TrafficDirectionMetricsSnapshot, TrafficLaneMetricsSnapshot, TrafficMetricsSource,
     WireByteDirectionMetricsSnapshot, WireByteLaneMetricsSnapshot, derive_ed25519_libp2p_peer_id,
 };
-pub use distributed_storage::{ExecutionWriteConfig, ExecutionWriteResult};
+#[cfg(test)]
+pub(crate) use distributed_storage::ExecutionWriteResult;
 pub use encoded_exchange::{EncodedExchangeBudget, EncodedIoDirection, EncodedIoReservation};
 pub use error::WorldError;
 pub use error_mapping::{
@@ -111,13 +114,16 @@ pub use index::{
     publish_world_head, query_providers,
 };
 pub use index_store::{DistributedIndexStore, HeadIndexRecord, InMemoryIndexStore};
-pub use modules::{ModuleArtifact, ModuleManifest};
+#[cfg(test)]
+pub(crate) use modules::ModuleManifest;
 pub use network::{DistributedNetwork, InMemoryNetwork};
 pub use oasis7_proto::distributed_dht as proto_dht;
 pub use oasis7_proto::distributed_net as proto_net;
 pub use peer_manager_policy::PeerManagerPolicy;
 pub use proto_dht::{MembershipDirectorySnapshot, ProviderRecord};
-pub use proto_net::{NetworkMessage, NetworkRequest, NetworkResponse, NetworkSubscription};
+#[cfg(test)]
+pub(crate) use proto_net::NetworkSubscription;
+pub use proto_net::{NetworkMessage, NetworkRequest};
 pub use provider_cache::{ProviderCache, ProviderCacheConfig};
 pub use provider_distribution::{
     ProviderDistributionAudit, ProviderDistributionPolicy, audit_provider_distribution,

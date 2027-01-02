@@ -21,13 +21,15 @@ pub mod distributed_dht {
 }
 
 pub mod distributed_net {
-    pub use super::network::{DistributedNetwork, InMemoryNetwork, NetworkSubscription};
+    pub(crate) use super::network::NetworkSubscription;
+    pub use super::network::{DistributedNetwork, InMemoryNetwork};
 }
 
 pub mod distributed_consensus {
-    pub use super::quorum::{
+    pub use super::quorum::QuorumConsensus;
+    pub(crate) use super::quorum::{
         ConsensusMembershipChange, ConsensusMembershipChangeRequest,
-        ConsensusMembershipChangeResult, QuorumConsensus,
+        ConsensusMembershipChangeResult,
     };
 }
 
@@ -247,10 +249,9 @@ pub use membership_recovery::{
     StoreBackedMembershipRevocationScheduleCoordinator,
 };
 pub use quorum::{
-    CONSENSUS_SNAPSHOT_VERSION, ConsensusConfig, ConsensusDecision, ConsensusMembershipChange,
-    ConsensusMembershipChangeRequest, ConsensusMembershipChangeResult, ConsensusStatus,
-    ConsensusVote, HeadConsensusRecord, QuorumConsensus, ensure_lease_holder_validator,
-    propose_world_head_with_quorum, vote_world_head_with_quorum,
+    CONSENSUS_SNAPSHOT_VERSION, ConsensusConfig, ConsensusDecision, HeadConsensusRecord,
+    QuorumConsensus, ensure_lease_holder_validator, propose_world_head_with_quorum,
+    vote_world_head_with_quorum,
 };
 pub use signature::{Ed25519SignatureSigner, HmacSha256Signer};
 

@@ -416,7 +416,6 @@ dependencies = [
  "oasis7_proto",
  "serde",
  "serde_cbor_2",
- "serde_json",
 ]
 
 [[package]]
