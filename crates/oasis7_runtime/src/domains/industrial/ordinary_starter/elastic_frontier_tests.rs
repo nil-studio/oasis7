@@ -1,11 +1,19 @@
+use oasis7_agent_api::decimal_u64::DecimalU64;
+use oasis7_agent_api::game::{
+    GAME_PARTICIPANT_ADMISSION_DOMAIN, GAME_PARTICIPANT_REGISTER_DOMAIN,
+    GameParticipantAdmissionV1, GameParticipantRegisterV1,
+};
 use oasis7_agent_api::world_action::{
-    Action, GeoPos, ORDINARY_STARTER_PROFILE_ID, OrdinaryStarterCommandV1, WorldRuleCommandV1,
+    Action, GeoPos, MaterialLedgerId, ORDINARY_STARTER_PROFILE_ID, OrdinaryStarterCommandV1,
+    WorldRuleCommandV1,
 };
 use oasis7_world_state::world_rules::{
     inspect_elastic_frontier_rings, ordinary_starter_offer_digest,
 };
 
-use crate::world::participant_tests::{fixture, policy, request};
+use crate::service_admission::participant::business_digest;
+use crate::service_admission::{SignedReadRequest, sign_read_request};
+use crate::world::participant_tests::{fixture, policy};
 use crate::{
     LocationAnchorV1, World, default_progression_mining_recipe_profiles,
     default_progression_supply_chain_material_profiles,
@@ -14,6 +22,54 @@ use crate::{
 
 const SUPPLIER: &str = "ordinary-starter-supplier-v1";
 const LOCATION: &str = "ordinary-starter-yard-v1";
+
+fn pioneer_request_at_tick(
+    account: &str,
+    op: &str,
+    now_tick: u64,
+) -> (
+    SignedReadRequest<GameParticipantRegisterV1>,
+    SignedReadRequest<GameParticipantAdmissionV1>,
+) {
+    let pol = policy();
+    let private = hex::encode([72; 32]);
+    let public = sign_read_request("test", (), &private)
+        .expect("sign key probe")
+        .subject_public_key;
+    let reg = GameParticipantRegisterV1 {
+        api_rev: 1,
+        client_operation_id: op.into(),
+        identity_namespace: pol.identity_namespace.clone(),
+        account_id: account.into(),
+        world_id: pol.world_id.clone(),
+        genesis_digest: pol.genesis_digest.clone(),
+        owner_public_key: public,
+        owner_key_version: DecimalU64(1),
+    };
+    let adm = GameParticipantAdmissionV1 {
+        api_rev: 1,
+        business_digest: business_digest(&reg).expect("business digest"),
+        identity_namespace: pol.identity_namespace,
+        account_id: account.into(),
+        world_id: reg.world_id.clone(),
+        genesis_digest: reg.genesis_digest.clone(),
+        owner_public_key: reg.owner_public_key.clone(),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(0),
+        policy_generation: DecimalU64(1),
+        valid_from_tick: DecimalU64(now_tick),
+        valid_until_tick: DecimalU64(now_tick + 16),
+    };
+    (
+        sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, reg, &private).expect("sign register"),
+        sign_read_request(
+            GAME_PARTICIPANT_ADMISSION_DOMAIN,
+            adm,
+            &hex::encode([71; 32]),
+        )
+        .expect("sign admission"),
+    )
+}
 
 fn seed_ring1_world() -> World {
     let mut world = fixture();
@@ -59,8 +115,20 @@ fn seed_ring1_world() -> World {
 }
 
 #[test]
-fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapshot() {
+fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
     let mut world = seed_ring1_world();
+    // Capture H0 snapshot BEFORE any dynamic Ring 2..5 expansion occurs!
+    let pre_expansion_snapshot = world.snapshot();
+    assert_eq!(
+        inspect_elastic_frontier_rings(
+            &pre_expansion_snapshot.state,
+            world.world_rule_binding().as_deref(),
+            pre_expansion_snapshot.state.time,
+        )
+        .expect("initial Ring 1 summary")
+        .materialized_rings,
+        1
+    );
     let ring1_digest = ordinary_starter_offer_digest(
         &world
             .state
@@ -72,7 +140,6 @@ fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapsh
     )
     .expect("ring 1 digest");
 
-    // With 32 slots available (>= 4), expand_frontier_ring_if_needed is a no-op.
     assert!(
         world
             .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
@@ -80,9 +147,8 @@ fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapsh
             .is_none()
     );
 
-    // Register and claim across Ring 1 -> Ring 5 (130 claims > 128 legacy ceiling!).
-    let mut next_pioneer = 1_usize;
-    while next_pioneer <= 130 {
+    // Register and claim across Ring 1 -> Ring 5 (130 claims > 128 legacy ceiling).
+    for next_pioneer in 1..=130_usize {
         let status = world.ordinary_starter_status(None);
         let (offer_id, offered) = status
             .offers
@@ -92,7 +158,7 @@ fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapsh
         let slot_id = offered.available_slots[0].clone();
         let account = format!("pioneer-dyn-{next_pioneer}");
         let op = format!("reg-dyn-{next_pioneer}");
-        let (owner_req, adm_req) = request(&account, &op);
+        let (owner_req, adm_req) = pioneer_request_at_tick(&account, &op, world.state.time);
         let receipt = world
             .apply_participant_registration(&owner_req, &adm_req, "main", 0)
             .expect("register pioneer");
@@ -114,7 +180,6 @@ fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapsh
         let _ = world
             .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
             .expect("maybe expand frontier ring");
-        next_pioneer += 1;
     }
 
     let binding = world.world_rule_binding();
@@ -123,13 +188,11 @@ fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapsh
             .expect("summary at Ring 5");
     assert_eq!(summary.materialized_rings, 5);
     assert_eq!(summary.ready_available_slots, 30);
-    assert!(
-        world
-            .state
-            .factory_site_authorities
-            .contains_key("ordinary-starter-site-160")
-    );
-    // Ring 1 offer_digest never drifted across 4 dynamic ring expansions!
+    let expected_site_160_veins =
+        world.state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-160")].clone();
+    assert!(!expected_site_160_veins.is_empty());
+
+    // Ring 1 offer_digest never drifted across 4 dynamic ring expansions.
     let ring1_after = ordinary_starter_offer_digest(
         &world
             .state
@@ -142,15 +205,39 @@ fn dynamic_frontier_expands_from_ring1_through_ring5_past_128_and_replays_snapsh
     .expect("ring 1 digest after expansion");
     assert_eq!(ring1_after, ring1_digest);
 
-    // Cold snapshot + journal replay produces identical state root and ring offers.
-    let restored = World::from_snapshot_with_release_security_policy(
-        world.snapshot(),
+    // Replay from pre-expansion Snapshot(H0) + Journal(0..H1) must reproduce identical state root,
+    // outer-ring site mineral veins, outer-ring factory profiles, and frontier ring summary!
+    let replayed_from_pre_expansion = World::from_snapshot_with_release_security_policy(
+        pre_expansion_snapshot,
         world.journal().clone(),
         world.release_security_policy().clone(),
     )
-    .expect("cold restore dynamically expanded world");
+    .expect("replay Ring 2..5 dynamic expansions from Ring 1 pre-expansion snapshot");
     assert_eq!(
-        inspect_elastic_frontier_rings(&restored.state, binding.as_deref(), restored.state.time),
+        replayed_from_pre_expansion
+            .current_state_root_hash()
+            .expect("replayed state root"),
+        world
+            .current_state_root_hash()
+            .expect("expected state root")
+    );
+    assert_eq!(
+        replayed_from_pre_expansion.state.material_ledgers
+            [&MaterialLedgerId::site("ordinary-starter-site-160")],
+        expected_site_160_veins
+    );
+    assert!(
+        replayed_from_pre_expansion
+            .state
+            .factory_profiles
+            .contains_key("ordinary-starter-smelter-160")
+    );
+    assert_eq!(
+        inspect_elastic_frontier_rings(
+            &replayed_from_pre_expansion.state,
+            binding.as_deref(),
+            replayed_from_pre_expansion.state.time
+        ),
         Some(summary)
     );
 }

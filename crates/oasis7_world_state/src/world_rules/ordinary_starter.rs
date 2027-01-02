@@ -131,7 +131,7 @@ pub fn compute_unlocked_ring(
     unlocked
 }
 
-fn package_for_batches(
+pub(super) fn package_for_batches(
     state: &WorldState,
     input_batches: u32,
 ) -> Result<(BTreeMap<String, i64>, i64, String), WorldError> {
@@ -596,6 +596,9 @@ impl PreparedWorldRule {
                     })
                 }) {
                     return Err(invalid("ordinary_starter_slot_already_published"));
+                }
+                if request.starts_with(super::ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX) {
+                    return self.apply_frontier_ring_publish(state, offer, request, now);
                 }
                 validate_offer(state, offer, now)?;
                 self.rules

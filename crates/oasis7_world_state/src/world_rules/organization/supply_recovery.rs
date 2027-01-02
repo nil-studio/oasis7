@@ -781,6 +781,8 @@ fn draft(event: &DomainEvent, rules: WorldRulesStateV1) -> PreparedWorldRule {
         agents: Default::default(),
         locations: Default::default(),
         sites: Default::default(),
+        factory_profiles: Default::default(),
+        construction_power_profiles: Default::default(),
         token_accounts: Default::default(),
         removed_alliance: None,
         industry: None,

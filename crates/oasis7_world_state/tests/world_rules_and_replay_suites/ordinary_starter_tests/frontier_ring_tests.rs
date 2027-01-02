@@ -409,6 +409,79 @@ fn elastic_frontier_summary_tracks_multi_ring_threshold_past_128_and_pioneer_rec
     assert_eq!(after_reclaim.next_ring_to_materialize, None);
 }
 
+#[test]
+fn journaled_frontier_ring_publish_projects_veins_profiles_and_rejects_ring_gap() {
+    let mut state = WorldState::default();
+    state.agents.insert(
+        SUPPLIER.into(),
+        AgentCell::new(AgentState::new(SUPPLIER, GeoPos::new(0, 0, 0)), 0),
+    );
+    state.location_anchors.insert(
+        "yard".into(),
+        crate::LocationAnchorV1 {
+            location_id: "yard".into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        },
+    );
+    let ring1 = state
+        .build_frontier_ring_offer(1, SUPPLIER, "yard", WORLD, 2, 0)
+        .expect("build Ring 1 offer");
+    let ring1_digest = ordinary_starter_offer_digest(&ring1).expect("ring1 digest");
+    let ring1_ev = event(
+        SUPPLIER,
+        &format!("{ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX}1:{ring1_digest}"),
+        OrdinaryStarterCommandV1::Publish { offer: ring1 },
+        true,
+    );
+    apply(&mut state, &ring1_ev, 0);
+    assert!(
+        state
+            .factory_profiles
+            .contains_key("ordinary-starter-smelter-32")
+    );
+    assert!(
+        !state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-32")].is_empty()
+    );
+
+    // Skipping Ring 2 and attempting Ring 3 must fail closed.
+    let ring3 = state
+        .build_frontier_ring_offer(3, SUPPLIER, "yard", WORLD, 2, 1)
+        .expect("build Ring 3 offer");
+    let ring3_digest = ordinary_starter_offer_digest(&ring3).expect("ring3 digest");
+    let gap_ev = event(
+        SUPPLIER,
+        &format!("{ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX}3:{ring3_digest}"),
+        OrdinaryStarterCommandV1::Publish { offer: ring3 },
+        true,
+    );
+    reject_unchanged(
+        &mut state,
+        &gap_ev,
+        "ordinary_starter_frontier_ring_predecessor_missing",
+    );
+
+    // Publishing Ring 2 in sequence projects identically through WorldStateProjection.
+    let ring2 = state
+        .build_frontier_ring_offer(2, SUPPLIER, "yard", WORLD, 2, 1)
+        .expect("build Ring 2 offer");
+    let ring2_digest = ordinary_starter_offer_digest(&ring2).expect("ring2 digest");
+    let ring2_ev = event(
+        SUPPLIER,
+        &format!("{ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX}2:{ring2_digest}"),
+        OrdinaryStarterCommandV1::Publish { offer: ring2 },
+        true,
+    );
+    apply(&mut state, &ring2_ev, 1);
+    assert_eq!(
+        inspect_elastic_frontier_rings(&state, Some(WORLD), 1)
+            .expect("2-ring summary")
+            .materialized_rings,
+        2
+    );
+}
+
 pub(super) fn assert_ordinary_starter_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: impl std::fmt::Display,
