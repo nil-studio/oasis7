@@ -213,6 +213,20 @@ fn ring_has_claim_or_structure(state: &WorldState, status: &OrdinaryStarterOffer
     })
 }
 
+pub fn is_canonical_frontier_ring_offer(offer: &OrdinaryStarterOfferV1, ring: u32) -> bool {
+    let Some(slot_range) = ordinary_starter_ring_slot_range(ring) else {
+        return false;
+    };
+    offer.slots.len() == ORDINARY_STARTER_RING_SLOTS
+        && slot_range.into_iter().all(|idx| {
+            let slot_id = format!("ordinary-starter-slot-{idx}");
+            offer.slots.get(&slot_id).is_some_and(|slot| {
+                slot.site_id == format!("ordinary-starter-site-{idx}")
+                    && slot.factory_id == format!("ordinary-starter-smelter-{idx}")
+            })
+        })
+}
+
 pub fn inspect_elastic_frontier_rings(
     state: &WorldState,
     world_binding: Option<&str>,
@@ -221,7 +235,9 @@ pub fn inspect_elastic_frontier_rings(
     let offers = ordinary_starter_public_offers(state, world_binding, now);
     let mut by_ring = BTreeMap::<u32, OrdinaryStarterOfferStatusV1>::new();
     for (offer_id, status) in offers {
-        if let Some(ring) = ordinary_starter_offer_ring_index(&offer_id) {
+        if let Some(ring) = ordinary_starter_offer_ring_index(&offer_id)
+            && is_canonical_frontier_ring_offer(&status.offer, ring)
+        {
             by_ring.insert(ring, status);
         }
     }

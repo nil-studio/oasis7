@@ -39,7 +39,7 @@ mod supply_chain_flywheel_tests;
 pub const SUPPLIER_ID: &str = "ordinary-starter-supplier-v1";
 pub const LOCATION_ID: &str = "ordinary-starter-yard-v1";
 pub const CIVIC_MICRO_DEPOT_SITE_ID: &str = "civic-micro-depot-0";
-pub const SLOT_COUNT: usize = 128;
+pub const SLOT_COUNT: usize = 32;
 pub const SLOTS_PER_RING: usize = 32;
 pub const INPUT_BATCHES: u32 = 5;
 const CONSTRUCTION_POWER: i64 = 10;
@@ -49,7 +49,7 @@ pub fn parcel_facility_id(role: &str, index: usize) -> String {
 }
 
 pub fn parcel_ring(index: usize) -> usize {
-    (index.saturating_sub(1) / SLOTS_PER_RING + 1).min(SLOT_COUNT / SLOTS_PER_RING)
+    index.saturating_sub(1) / SLOTS_PER_RING + 1
 }
 
 pub fn parcel_biome(index: usize) -> (FragmentMaterialKind, ChunkCoord, [(&'static str, i64); 4]) {

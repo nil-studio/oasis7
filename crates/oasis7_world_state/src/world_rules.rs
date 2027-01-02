@@ -55,7 +55,6 @@ use serde::Serialize;
 use serde::ser::SerializeStruct;
 use std::collections::BTreeMap;
 
-// dark: #11985 switches canonical frontier genesis and expansion onto dynamic per-ring offers in PR 2/3.
 pub mod elastic_frontier;
 pub use elastic_frontier::*;
 pub mod ordinary_starter;

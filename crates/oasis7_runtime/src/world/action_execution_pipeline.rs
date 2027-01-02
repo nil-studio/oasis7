@@ -398,6 +398,8 @@ impl World {
         )?;
         let rule_events = self.process_world_rule_lifecycle()?;
         self.route_events_to_optional_sandbox(rule_events, &mut sandbox)?;
+        let frontier_events = self.expand_canonical_frontier_ring_if_needed();
+        self.route_events_to_optional_sandbox(frontier_events, &mut sandbox)?;
         let gameplay_events = match sandbox.as_mut() {
             Some(sb) => self.process_gameplay_cycles_with_modules(*sb)?,
             None => self.process_gameplay_cycles()?,
