@@ -1,5 +1,6 @@
 //! Conditional native production preview; never applies events or reserves assets.
 use super::*;
+use super::downstream_quote::{Failure, downstream};
 use crate::{
     Action, AgentDecisionCausalContextV1, DomainEvent, RejectReason, WorldEventBody,
     builtin_or_progression_recipe_plan,
@@ -20,7 +21,7 @@ pub use oasis7_agent_api::world_quote::{
 };
 pub use oasis7_world_state::state::industry_transition::batch_durability::{
     build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
-    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    evaluate_world_factory_durability_for_recipe,
     resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 
@@ -170,6 +171,31 @@ impl World {
         factory: &str,
         recipe: &str,
     ) -> Result<NativeBuiltinRecipeLiquidityQuote, WorldError> {
+        self.recipe_liquidity_presets(agent, factory, recipe)
+            .map_err(Into::into)
+    }
+
+    /// A missing preset table is permitted on the viewer's base quote.
+    /// A failed downstream decision must instead fail the whole response.
+    pub fn optional_recipe_liquidity_quote(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+    ) -> Result<Option<NativeBuiltinRecipeLiquidityQuote>, WorldError> {
+        match self.recipe_liquidity_presets(agent, factory, recipe) {
+            Ok(quote) => Ok(Some(quote)),
+            Err(Failure::Quote(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn recipe_liquidity_presets(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+    ) -> Result<NativeBuiltinRecipeLiquidityQuote, Failure> {
         let invalid = |reason: &str| WorldError::DistributedValidationFailed {
             reason: reason.into(),
         };
@@ -231,7 +257,7 @@ impl World {
         let has_agent_grants = !self.agent_delegation_authorizations(agent)?.is_empty();
 
         let evaluate_option = |spec: oasis7_agent_api::world_quote::RecipeBatchPresetSpec|
-         -> Result<BuiltinRecipePresetOptionQuote, WorldError> {
+         -> Result<BuiltinRecipePresetOptionQuote, Failure> {
             let base_plan = builtin_or_progression_recipe_plan(recipe, spec.batches)
                 .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
             let paced_plan = builtin_or_progression_paced_recipe_plan(recipe, spec.batches, pacing)
@@ -252,8 +278,7 @@ impl World {
                 ) {
                     Ok(quote) => {
                         let electricity_after = quote.electricity_after;
-                        let downstream_affordability =
-                            evaluate_world_downstream_affordability(&self.state, electricity_after);
+                        let downstream_affordability = downstream(&self.state, electricity_after)?;
                         Ok(BuiltinRecipePresetOptionQuote {
                             preset: spec.preset,
                             batches: spec.batches,
@@ -283,8 +308,7 @@ impl World {
                                 notes: vec![format!("delegation denied: {err:?}")],
                             })
                         });
-                        let downstream_affordability =
-                            evaluate_world_downstream_affordability(&self.state, None);
+                        let downstream_affordability = downstream(&self.state, None)?;
                         Ok(BuiltinRecipePresetOptionQuote {
                             preset: spec.preset,
                             batches: spec.batches,
@@ -310,8 +334,7 @@ impl World {
                     &paced_plan,
                     electricity_before,
                 )?;
-                let downstream_affordability =
-                    evaluate_world_downstream_affordability(&self.state, electricity_after);
+                let downstream_affordability = downstream(&self.state, electricity_after)?;
                 Ok(BuiltinRecipePresetOptionQuote {
                     preset: spec.preset,
                     batches: spec.batches,

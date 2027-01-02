@@ -37,7 +37,7 @@ pub use industrial::{
     FactoryDurabilityStepEvaluation, FactoryDurabilityTier, LogisticsTransferQuote,
     NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
     ProductValidationQuote, ResolvedAgentOwnerV1, build_world_paced_builtin_recipe_plan,
-    build_world_preset_builtin_recipe_plan, evaluate_world_downstream_affordability,
+    build_world_preset_builtin_recipe_plan,
     evaluate_world_factory_durability_for_recipe, resolve_world_liquidity_preset_pacing_params,
     resolve_world_recipe_pacing_params,
 };

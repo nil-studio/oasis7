@@ -98,6 +98,8 @@ impl PreparedWorldRule {
             agents: BTreeMap::from([(actor.to_owned(), AgentCell::clone(&state.agents[actor]))]),
             locations: BTreeMap::new(),
             sites: BTreeMap::new(),
+            factory_profiles: BTreeMap::new(),
+            construction_power_profiles: BTreeMap::new(),
             token_accounts: BTreeMap::new(),
             removed_alliance: None,
             industry: None,

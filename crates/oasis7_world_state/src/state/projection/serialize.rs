@@ -599,6 +599,16 @@ where
                     changes: &replay.industry.factories,
                 },
             )?;
+        } else if let Some(overlay) = world_rule_overlay.filter(|o| !o.factory_profiles.is_empty())
+        {
+            output.serialize_field(
+                "factory_profiles",
+                &crate::world::economy_data_publication::SparseMapProjection {
+                    base: &state.factory_profiles,
+                    updates: &overlay.factory_profiles,
+                    deletion: None,
+                },
+            )?;
         } else {
             output.serialize_field("factory_profiles", &state.factory_profiles)?;
         }
@@ -631,7 +641,13 @@ where
         )?;
         output.serialize_field(
             "factory_construction_power_profiles",
-            &state.factory_construction_power_profiles,
+            &crate::world::economy_data_publication::SparseMapProjection {
+                base: &state.factory_construction_power_profiles,
+                updates: &world_rule_overlay
+                    .map(|overlay| overlay.construction_power_profiles.clone())
+                    .unwrap_or_default(),
+                deletion: None,
+            },
         )?;
     }
     if let Some(overlay) = industry_overlay {

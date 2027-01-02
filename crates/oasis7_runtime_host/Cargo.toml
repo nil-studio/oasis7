@@ -27,7 +27,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["readonly-quote-wasm"] }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 blake3 = "1"
 hex = "0.4"

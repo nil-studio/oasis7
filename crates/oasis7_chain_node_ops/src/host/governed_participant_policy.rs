@@ -410,10 +410,11 @@ pub fn assemble_governed_policy(
         legacy_owner_state_digest: prepared.legacy_owner_state_digest.clone(),
         entries,
     };
+    let issuer_hex = ZeroizedString::from_hex_seed(issuer_seed);
     let signed_manifest = sign_read_request(
         PARTICIPANT_MIGRATION_MANIFEST_DOMAIN,
         manifest_body,
-        &hex::encode(issuer_seed),
+        issuer_hex.as_str(),
     )?;
     let commitment = policy_proposal_commitment(&policy, &signed_manifest)?;
     let mut candidate = detached_hardened_clone(world)?;
@@ -445,6 +446,29 @@ pub fn assemble_governed_policy(
         policy,
         proof,
     })
+}
+
+struct ZeroizedString(String);
+
+impl ZeroizedString {
+    fn from_hex_seed(seed: &[u8; 32]) -> Self {
+        Self(hex::encode(seed))
+    }
+
+    fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl Drop for ZeroizedString {
+    fn drop(&mut self) {
+        let len = self.0.len();
+        if len > 0 {
+            self.0.replace_range(.., &"0".repeat(len));
+            std::hint::black_box(self.0.as_bytes());
+            self.0.clear();
+        }
+    }
 }
 
 fn sign_governed_proof(
@@ -501,7 +525,8 @@ fn sign_governed_proof(
         PARTICIPANT_POLICY_UPDATE_DOMAIN
     };
     for (node_id, seed) in governor_seeds {
-        let signed = sign_read_request(domain, signing_payload.clone(), &hex::encode(seed))?;
+        let governor_hex = ZeroizedString::from_hex_seed(seed);
+        let signed = sign_read_request(domain, signing_payload.clone(), governor_hex.as_str())?;
         proof
             .signatures
             .insert(node_id.clone(), signed.signature_hex);

@@ -96,6 +96,7 @@ libc = "0.2"
 [features]
 default = ["wasmtime"]
 wasmtime = ["oasis7_wasm_executor/wasmtime"]
+readonly-quote-wasm = ["oasis7_wasm_executor/wasmtime"]
 test_tier_required = []
 test_tier_full = ["test_tier_required"]
 

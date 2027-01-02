@@ -257,6 +257,231 @@ fn ordinary_starter_300_tick_pioneer_lease_reclaims_unbuilt_stock_and_allows_rec
     );
 }
 
+#[test]
+fn elastic_frontier_summary_tracks_multi_ring_threshold_past_128_and_pioneer_reclaim() {
+    let (mut state, _) = fixture_with_batches(ORDINARY_STARTER_RING_SLOTS, 5);
+    // Publish Ring 1..=5 (160 total parcels, surpassing legacy 128 ceiling).
+    let mut ring_offers = Vec::new();
+    for ring in 1..=5_u32 {
+        let offer_id = ordinary_starter_ring_offer_id(ring).expect("ring offer id");
+        let range = ordinary_starter_ring_slot_range(ring).expect("slot range");
+        let mut inputs = Vec::with_capacity(ORDINARY_STARTER_RING_SLOTS);
+        for idx in range {
+            let site_id = format!("ordinary-starter-site-{idx}");
+            let factory_id = format!("ordinary-starter-smelter-{idx}");
+            state.factory_site_authorities.insert(
+                site_id.clone(),
+                crate::FactorySiteAuthorityV1 {
+                    site_id: site_id.clone(),
+                    location_id: "yard".into(),
+                    owner_agent_id: SUPPLIER.into(),
+                    authorized_agent_ids: vec![SUPPLIER.into()],
+                    chunk_ready: true,
+                    active: true,
+                    authority_revision: 1,
+                    registered_at: 0,
+                },
+            );
+            let spec = builtin_factory_spec(ORDINARY_STARTER_FACTORY_KIND, &factory_id).unwrap();
+            state.factory_profiles.insert(
+                factory_id.clone(),
+                FactoryProfileV1 {
+                    factory_id: factory_id.clone(),
+                    tier: spec.tier,
+                    recipe_slots: spec.recipe_slots,
+                    tags: spec.tags,
+                },
+            );
+            state.factory_construction_power_profiles.insert(
+                factory_id.clone(),
+                crate::FactoryConstructionPowerProfileV1 {
+                    factory_id: factory_id.clone(),
+                    factory_kind: ORDINARY_STARTER_FACTORY_KIND.into(),
+                    source_module_id: None,
+                    electricity_amount: 10,
+                    mode: crate::FactoryConstructionPowerMode::StartOnlySink,
+                    authority_revision: 1,
+                    active: true,
+                },
+            );
+            inputs.push(OrdinaryStarterSlotInputV1 {
+                slot_id: format!("ordinary-starter-slot-{idx}"),
+                site_id,
+                factory_id,
+            });
+        }
+        let (mats, pwr, _) = state.ordinary_starter_package_for_batches(5).unwrap();
+        let ledger = state
+            .material_ledgers
+            .entry(MaterialLedgerId::agent(SUPPLIER))
+            .or_default();
+        for (k, v) in &mats {
+            *ledger.entry(k.clone()).or_default() += v * 32;
+        }
+        state
+            .agents
+            .get_mut(SUPPLIER)
+            .unwrap()
+            .state
+            .resources
+            .add(ResourceKind::Electricity, (pwr + 10) * 32)
+            .unwrap();
+        let ring_offer = state
+            .ordinary_starter_offer_with_batches(&offer_id, SUPPLIER, WORLD, &inputs, 5, 0)
+            .unwrap();
+        publish(&mut state, &ring_offer);
+        ring_offers.push(ring_offer);
+    }
+
+    let initial = inspect_elastic_frontier_rings(&state, Some(WORLD), 1).expect("summary");
+    assert_eq!(initial.materialized_rings, 5);
+    assert_eq!(initial.unlocked_ring, 1);
+    assert_eq!(initial.ready_available_slots, 160);
+    assert!(!initial.needs_next_ring);
+    assert_eq!(initial.next_ring_to_materialize, None);
+
+    // Claim 157 of 160 slots -> 3 (< 4) remaining triggers needs_next_ring = Ring 6!
+    for claim_idx in 0..157_usize {
+        let ring_zero = claim_idx / 32;
+        let slot_num = claim_idx + 1;
+        let actor = format!("pioneer-ef-{claim_idx}");
+        let owner = format!("owner-ef-{claim_idx}");
+        state.agents.insert(
+            actor.clone(),
+            AgentCell::new(AgentState::new(&actor, GeoPos::new(0, 0, 0)), 0),
+        );
+        let offer = &ring_offers[ring_zero];
+        let digest = ordinary_starter_offer_digest(offer).unwrap();
+        let ev = DomainEvent::WorldRuleCommitted {
+            action_id: (claim_idx + 1) as u64,
+            actor_id: actor,
+            request_id: format!("req-ef-{claim_idx}"),
+            command: WorldRuleCommandV1::OrdinaryStarter {
+                command: Box::new(OrdinaryStarterCommandV1::Claim {
+                    offer_id: offer.offer_id.clone(),
+                    offer_revision: offer.revision,
+                    slot_id: format!("ordinary-starter-slot-{slot_num}"),
+                    offer_digest: digest,
+                    owner_binding: owner,
+                    owner_generation: 1,
+                }),
+            },
+            governance_epoch: 0,
+            world_binding: Some(WORLD.into()),
+        };
+        apply(&mut state, &ev, 10);
+    }
+
+    let low = inspect_elastic_frontier_rings(&state, Some(WORLD), 10).expect("low summary");
+    assert_eq!(low.ready_available_slots, 3);
+    assert_eq!(low.unlocked_ring, 5);
+    assert!(low.needs_next_ring);
+    assert_eq!(low.next_ring_to_materialize, Some(6));
+
+    // Reclaiming 2 expired Pioneer Leases restores ready_available_slots to 5 (>= 4), clearing needs_next_ring.
+    for claim_idx in 0..2_usize {
+        let slot_num = claim_idx + 1;
+        let offer = &ring_offers[0];
+        let digest = ordinary_starter_offer_digest(offer).unwrap();
+        let reclaim = DomainEvent::WorldRuleCommitted {
+            action_id: 0,
+            actor_id: format!("pioneer-ef-{claim_idx}"),
+            request_id: format!("reclaim-ef-{claim_idx}"),
+            command: WorldRuleCommandV1::OrdinaryStarter {
+                command: Box::new(OrdinaryStarterCommandV1::Claim {
+                    offer_id: offer.offer_id.clone(),
+                    offer_revision: offer.revision,
+                    slot_id: format!("ordinary-starter-slot-{slot_num}"),
+                    offer_digest: digest,
+                    owner_binding: format!("owner-ef-{claim_idx}"),
+                    owner_generation: 1,
+                }),
+            },
+            governance_epoch: 0,
+            world_binding: Some(WORLD.into()),
+        };
+        apply(&mut state, &reclaim, 320);
+    }
+    let after_reclaim =
+        inspect_elastic_frontier_rings(&state, Some(WORLD), 320).expect("post-reclaim summary");
+    assert_eq!(after_reclaim.ready_available_slots, 5);
+    assert!(!after_reclaim.needs_next_ring);
+    assert_eq!(after_reclaim.next_ring_to_materialize, None);
+}
+
+#[test]
+fn journaled_frontier_ring_publish_projects_veins_profiles_and_rejects_ring_gap() {
+    let mut state = WorldState::default();
+    state.agents.insert(
+        SUPPLIER.into(),
+        AgentCell::new(AgentState::new(SUPPLIER, GeoPos::new(0, 0, 0)), 0),
+    );
+    state.location_anchors.insert(
+        "yard".into(),
+        crate::LocationAnchorV1 {
+            location_id: "yard".into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        },
+    );
+    let ring1 = state
+        .build_frontier_ring_offer(1, SUPPLIER, "yard", WORLD, 2, 0)
+        .expect("build Ring 1 offer");
+    let ring1_digest = ordinary_starter_offer_digest(&ring1).expect("ring1 digest");
+    let ring1_ev = event(
+        SUPPLIER,
+        &format!("{ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX}1:{ring1_digest}"),
+        OrdinaryStarterCommandV1::Publish { offer: ring1 },
+        true,
+    );
+    apply(&mut state, &ring1_ev, 0);
+    assert!(
+        state
+            .factory_profiles
+            .contains_key("ordinary-starter-smelter-32")
+    );
+    assert!(
+        !state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-32")].is_empty()
+    );
+
+    // Skipping Ring 2 and attempting Ring 3 must fail closed.
+    let ring3 = state
+        .build_frontier_ring_offer(3, SUPPLIER, "yard", WORLD, 2, 1)
+        .expect("build Ring 3 offer");
+    let ring3_digest = ordinary_starter_offer_digest(&ring3).expect("ring3 digest");
+    let gap_ev = event(
+        SUPPLIER,
+        &format!("{ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX}3:{ring3_digest}"),
+        OrdinaryStarterCommandV1::Publish { offer: ring3 },
+        true,
+    );
+    reject_unchanged(
+        &mut state,
+        &gap_ev,
+        "ordinary_starter_frontier_ring_predecessor_missing",
+    );
+
+    // Publishing Ring 2 in sequence projects identically through WorldStateProjection.
+    let ring2 = state
+        .build_frontier_ring_offer(2, SUPPLIER, "yard", WORLD, 2, 1)
+        .expect("build Ring 2 offer");
+    let ring2_digest = ordinary_starter_offer_digest(&ring2).expect("ring2 digest");
+    let ring2_ev = event(
+        SUPPLIER,
+        &format!("{ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX}2:{ring2_digest}"),
+        OrdinaryStarterCommandV1::Publish { offer: ring2 },
+        true,
+    );
+    apply(&mut state, &ring2_ev, 1);
+    assert_eq!(
+        inspect_elastic_frontier_rings(&state, Some(WORLD), 1)
+            .expect("2-ring summary")
+            .materialized_rings,
+        2
+    );
+}
+
 pub(super) fn assert_ordinary_starter_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: impl std::fmt::Display,

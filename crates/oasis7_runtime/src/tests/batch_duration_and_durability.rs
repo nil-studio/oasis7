@@ -281,6 +281,63 @@ fn starter_three_tier_liquidity_quote_is_read_only_and_matches_frozen_execution_
 }
 
 #[test]
+fn downstream_quote_uses_the_snapshot_profile_across_presets() {
+    let mut world = starter_smelter_world(108, 2);
+    let quote = |w: &World| {
+        let snapshot = w.snapshot();
+        let result = w
+            .optional_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.snapshot(), snapshot);
+        result
+    };
+    let initial = quote(&world);
+    for (preset, after, both) in [
+        (BatchPreset::Small, 92, true),
+        (BatchPreset::Balanced, 60, true),
+        (BatchPreset::FullLoad, 12, false),
+    ] {
+        let row = initial.preset(preset);
+        let decision = row.downstream_affordability;
+        assert_eq!(row.electricity_after, Some(after));
+        assert_eq!(decision.next_factory_build_electricity_cost, 10);
+        assert_eq!(decision.followup_transfer_reserve_electricity, 4);
+        assert!(decision.can_afford_next_factory_build);
+        assert!(decision.can_afford_followup_transfer);
+        assert_eq!(decision.can_afford_build_and_transfer, both);
+    }
+    let full = |w: &World| quote(w).preset(BatchPreset::FullLoad).downstream_affordability;
+    for (active, cost, expected) in [
+        (true, 8, 8),
+        (false, 8, 10),
+        (true, -1, 10),
+        (true, i64::MAX, i64::MAX),
+    ] {
+        let row = world
+            .state
+            .factory_construction_power_profiles
+            .get_mut(ASSEMBLER_ID)
+            .unwrap();
+        row.active = active;
+        row.electricity_amount = cost;
+        let reply = full(&world);
+        assert_eq!(reply.next_factory_build_electricity_cost, expected);
+        assert_eq!(reply.can_afford_build_and_transfer, expected == 8);
+    }
+    world
+        .state
+        .factory_construction_power_profiles
+        .remove(ASSEMBLER_ID);
+    assert_eq!(full(&world).next_factory_build_electricity_cost, 10);
+    install_recipe_delegation(&mut world, 60);
+    let denied = full(&world);
+    assert!(!denied.can_afford_next_factory_build);
+    assert!(!denied.can_afford_followup_transfer);
+    assert!(!denied.can_afford_build_and_transfer);
+}
+
+#[test]
 fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance_recovery() {
     let mut world = starter_smelter_world(200, 2);
     world.state.recipe_profiles.insert(

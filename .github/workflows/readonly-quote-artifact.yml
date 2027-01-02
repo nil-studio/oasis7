@@ -1,0 +1,102 @@
+name: Read-only quote artifact
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/readonly-quote-artifact.yml
+      - crates/oasis7_builtin_wasm_modules/industrial_recipe_quote_outcome/**
+      - crates/oasis7_builtin_wasm_modules/_templates/business_decision_v1.rs
+      - crates/oasis7_wasm_sdk/**
+      - crates/oasis7_wasm_build/**
+      - tools/wasm_build_suite/**
+      - docker/wasm-builder/**
+      - scripts/build-wasm-module.sh
+      - .github/actions/setup-linux-mold/setup.py
+      - .dockerignore
+      - rust-toolchain.toml
+
+permissions:
+  contents: read
+
+jobs:
+  package-quote:
+    if: github.ref == 'refs/heads/main' && github.repository == 'nil-studio/oasis7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the read-only module from this exact revision
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e quote-bundle
+          scripts/build-wasm-module.sh \
+            --module-id industrial.recipe_quote_outcome \
+            --manifest-path crates/oasis7_builtin_wasm_modules/industrial_recipe_quote_outcome/Cargo.toml \
+            --out-dir quote-bundle
+          git diff --exit-code HEAD --
+      - name: Verify release-mode files and record the post-build image tag observation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import hashlib, json, os, re, subprocess, tomllib
+          from pathlib import Path
+
+          root = Path("quote-bundle")
+          module = "industrial.recipe_quote_outcome"
+          version = "0.1.0"
+          src = Path("crates/oasis7_builtin_wasm_modules/industrial_recipe_quote_outcome")
+          manifest = src / "Cargo.toml"
+          def check(value, reason):
+              if not value:
+                  raise SystemExit(reason)
+
+          paths = {suffix: root / (module + suffix) for suffix in (".wasm", ".metadata.json", ".build-receipt.json")}
+          check(set(root.iterdir()) == set(paths.values()), "unexpected bundle members")
+          check(all(p.is_file() and not p.is_symlink() for p in paths.values()), "expected regular files")
+          wasm = paths[".wasm"].read_bytes()
+          receipt = json.loads(paths[".build-receipt.json"].read_bytes())
+          meta = json.loads(paths[".metadata.json"].read_bytes())
+          check(tomllib.loads(manifest.read_text())["package"]["version"] == version, "review the new version")
+          check(receipt["schema_version"] == 3, "expected the release build receipt")
+          check(wasm.startswith(b"\0asm\1\0\0\0"), "expected a wasm module")
+          expected = dict(module_id=module, target="wasm32-unknown-unknown", profile="release",
+                          wasm_toolchain="nightly-2025-12-11", wasm_build_std="1",
+                          wasm_deterministic_guard="1", container_platform="linux-x86_64",
+                          source_input_rule_version=2, wasm_size_bytes=len(wasm),
+                          wasm_hash_sha256=hashlib.sha256(wasm).hexdigest(),
+                          builder_image_ref="oasis7/wasm-builder:nightly-2025-12-11")
+          for row in (meta, receipt):
+              check(all(row[k] == v for k, v in expected.items()), "artifact identity mismatch")
+              check(not {"purpose", "builder_recipe", "builder_execution", "build_manifest_schema_version"} & row.keys(),
+                    "candidate evidence cannot be used here")
+              for key in ("source_hash", "build_manifest_hash"):
+                  check(re.fullmatch("[0-9a-f]{64}", row[key]), key)
+          for key in ("source_inputs", "source_hash", "build_manifest_hash", "builder_image_digest",
+                      "source_manifest_path", "packaged_wasm_path", "canonicalizer_version"):
+              check(receipt[key] == meta[key], "metadata mismatch: " + key)
+          check(Path(receipt["source_manifest_path"]) == Path("/workspace") / manifest, "source manifest mismatch")
+          check(receipt["source_inputs"], "empty source closure")
+          image = subprocess.check_output(
+              ["docker", "image", "inspect", "--format", "{{.Id}}", expected["builder_image_ref"]], text=True
+          ).strip()
+          check(re.fullmatch("sha256:[0-9a-f]{64}", image), "invalid image ID")
+          evidence = dict(source_commit=os.environ["GITHUB_SHA"], run_id=os.environ["GITHUB_RUN_ID"],
+                          attempt=os.environ["GITHUB_RUN_ATTEMPT"], version=version, post_build_tag_image_id=image,
+                          files={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths.values()})
+          (root / "evidence.json").write_text(json.dumps(evidence, sort_keys=True, indent=2) + "\n")
+          print(json.dumps(evidence, sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readonly-quote-${{ github.sha }}-${{ github.run_attempt }}
+          path: quote-bundle/
+          if-no-files-found: error
+          retention-days: 14

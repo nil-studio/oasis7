@@ -336,6 +336,43 @@ fn directory() -> PathBuf {
 }
 #[test]
 #[cfg(unix)]
+fn issuer_lock_releases_only_owner_with_inherited_description_alive() {
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let directory = Cleanup(directory());
+    let acquire = || acquire_exclusive_lock(&directory.0, "issuer.lock", "issuer fixture locked");
+    let owner = acquire().unwrap();
+    let inherited = owner.file.try_clone().unwrap();
+
+    // A copied descriptor still refers to the same open file description.
+    // Model non-owner cleanup without running Rust code in a fork child.
+    drop(IssuerStoreLock {
+        file: inherited.try_clone().unwrap(),
+        owner_pid: 0,
+    });
+    assert!(matches!(
+        acquire(),
+        Err(FormalError::Conflict(ref message)) if message == "issuer fixture locked"
+    ));
+
+    // The original owner has gone, but the inherited descriptor has not.
+    drop(owner);
+    let successor = acquire().unwrap();
+    drop(inherited);
+    assert!(matches!(
+        acquire(),
+        Err(FormalError::Conflict(ref message)) if message == "issuer fixture locked"
+    ));
+    drop(successor);
+    assert!(acquire().is_ok(), "successor must release its own lock");
+}
+
+#[test]
+#[cfg(unix)]
 fn original_intent_survives_lost_witness_reply_and_local_store_reopen() {
     let intent = crate::controlled_authority::formal::tests::recovery_fixture().0;
     let policy = intent.policy().clone();

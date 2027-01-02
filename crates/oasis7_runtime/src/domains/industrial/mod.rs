@@ -16,6 +16,7 @@ pub(crate) mod bootstrap_economy;
 // dark: #11602
 #[allow(dead_code)]
 pub(crate) mod collection_decision;
+mod downstream_quote;
 pub(crate) mod economy;
 pub(crate) mod economy_product_validation;
 mod economy_scheduling;
@@ -62,7 +63,7 @@ pub use recipe_quote::{
     BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,
     NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
     build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
-    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    evaluate_world_factory_durability_for_recipe,
     resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 pub use subsurface_mask::{

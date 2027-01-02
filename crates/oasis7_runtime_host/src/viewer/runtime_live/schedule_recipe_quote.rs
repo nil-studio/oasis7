@@ -322,8 +322,18 @@ impl ViewerRuntimeLiveServer {
             base_electricity_cost,
         );
         let pacing = crate::runtime::resolve_world_recipe_pacing_params(st, fid, rid);
-        let (throughput_quantum_k, batch_presets) = match self.world.read_world().builtin_recipe_liquidity_quote(&base.owner_agent_id, fid, rid) {
-            Ok(liquidity) => (
+        let presets = self
+            .world
+            .read_world()
+            .optional_recipe_liquidity_quote(&base.owner_agent_id, fid, rid)
+            .map_err(|_| GameplayActionError {
+                code: "recipe_quote_decision_unavailable".into(),
+                message: "Recipe affordability is unavailable".into(),
+                action_id: Some("quote_schedule_recipe".into()),
+                target_agent_id: Some(base.owner_agent_id.clone()),
+            })?;
+        let (throughput_quantum_k, batch_presets) = match presets {
+            Some(liquidity) => (
                 Some(liquidity.throughput_quantum_k),
                 liquidity
                     .presets
@@ -363,7 +373,7 @@ impl ViewerRuntimeLiveServer {
                     })
                     .collect(),
             ),
-            Err(_) => (pacing.throughput_quantum_k, Vec::new()),
+            None => (pacing.throughput_quantum_k, Vec::new()),
         };
         let (durability_ppm, durability_tier, unlocked_slots, effective_slots) = match step {
             Some(summary) => (

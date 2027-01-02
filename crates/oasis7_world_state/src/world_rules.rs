@@ -55,6 +55,9 @@ use serde::Serialize;
 use serde::ser::SerializeStruct;
 use std::collections::BTreeMap;
 
+// dark: #11985 switches canonical frontier genesis and expansion onto dynamic per-ring offers in PR 2/3.
+pub mod elastic_frontier;
+pub use elastic_frontier::*;
 pub mod ordinary_starter;
 pub use ordinary_starter::*;
 
@@ -205,6 +208,8 @@ pub struct PreparedWorldRule {
     pub agents: BTreeMap<String, AgentCell>,
     pub locations: BTreeMap<String, crate::AgentLocationAuthorityV1>,
     pub sites: BTreeMap<String, crate::FactorySiteAuthorityV1>,
+    pub factory_profiles: BTreeMap<String, oasis7_agent_api::FactoryProfileV1>,
+    pub construction_power_profiles: BTreeMap<String, crate::FactoryConstructionPowerProfileV1>,
     pub token_accounts: BTreeMap<String, crate::MainTokenAccountBalance>,
     pub removed_alliance: Option<String>,
     pub industry: Option<crate::state::industry_transition::PreparedIndustryEvent>,
@@ -246,6 +251,8 @@ impl PreparedWorldRule {
             token_accounts: BTreeMap::new(),
             locations: BTreeMap::new(),
             sites: BTreeMap::new(),
+            factory_profiles: BTreeMap::new(),
+            construction_power_profiles: BTreeMap::new(),
             industry: None,
             claim: None,
         };
@@ -437,6 +444,10 @@ impl PreparedWorldRule {
         }
         state.agent_location_authorities.extend(self.locations);
         state.factory_site_authorities.extend(self.sites);
+        state.factory_profiles.extend(self.factory_profiles);
+        state
+            .factory_construction_power_profiles
+            .extend(self.construction_power_profiles);
         state.main_token_balances.extend(self.token_accounts);
         state.material_ledgers.extend(self.ledgers);
         if let Some(id) = self.removed_alliance {

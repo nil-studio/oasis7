@@ -62,7 +62,7 @@ fn starter_world_state(durability_ppm: i64) -> WorldState {
 }
 
 #[test]
-fn starter_electricity_comparison_across_three_presets_differentiates_downstream_affordability() {
+fn starter_electricity_comparison_preserves_three_distinct_power_remainders() {
     // Initial 132 Electricity minus 10 Electricity to build Smelter MK1 leaves 122,
     // or starting from 108 Electricity after an exploration/transfer step:
     // Small (b=2 => 16E), Balanced (b=6 => 48E), FullLoad (b=12 => 96E).
@@ -75,12 +75,7 @@ fn starter_electricity_comparison_across_three_presets_differentiates_downstream
     assert_eq!(small.accepted_batches, 2);
     assert_eq!(small.duration_ticks, 1);
     assert_eq!(small.power_required, 16);
-    let small_after = evaluate_world_downstream_affordability(
-        &state,
-        electricity_before.checked_sub(small.power_required),
-    );
-    assert!(small_after.can_afford_next_factory_build);
-    assert!(small_after.can_afford_build_and_transfer);
+    assert_eq!(electricity_before.checked_sub(small.power_required), Some(92));
 
     let balanced =
         build_world_preset_builtin_recipe_plan(&state, SMELTER, IRON_RECIPE, BatchPreset::Balanced)
@@ -88,12 +83,7 @@ fn starter_electricity_comparison_across_three_presets_differentiates_downstream
     assert_eq!(balanced.accepted_batches, 6);
     assert_eq!(balanced.duration_ticks, 3);
     assert_eq!(balanced.power_required, 48);
-    let balanced_after = evaluate_world_downstream_affordability(
-        &state,
-        electricity_before.checked_sub(balanced.power_required),
-    );
-    assert!(balanced_after.can_afford_next_factory_build);
-    assert!(balanced_after.can_afford_build_and_transfer);
+    assert_eq!(electricity_before.checked_sub(balanced.power_required), Some(60));
 
     let full_load =
         build_world_preset_builtin_recipe_plan(&state, SMELTER, IRON_RECIPE, BatchPreset::FullLoad)
@@ -101,13 +91,7 @@ fn starter_electricity_comparison_across_three_presets_differentiates_downstream
     assert_eq!(full_load.accepted_batches, 12);
     assert_eq!(full_load.duration_ticks, 6);
     assert_eq!(full_load.power_required, 96);
-    // 108 - 96 = 12: affords 10E build alone, but not 10E build + 4E follow-up transfer (14E)!
-    let full_after = evaluate_world_downstream_affordability(
-        &state,
-        electricity_before.checked_sub(full_load.power_required),
-    );
-    assert!(full_after.can_afford_next_factory_build);
-    assert!(!full_after.can_afford_build_and_transfer);
+    assert_eq!(electricity_before.checked_sub(full_load.power_required), Some(12));
 }
 
 #[test]

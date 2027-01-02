@@ -7,11 +7,12 @@ use oasis7_agent_api::world_action::{
     WorldRuleCommandV1,
 };
 use oasis7_client_api::world_service::participant_discovery::*;
+use oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_DELIVERY_DRIFT;
 use oasis7_client_gateway::world_service::{task_factory_quote::*, task_recipe_quote::*};
 use oasis7_game_client_sdk::TaskQuoteClient as _;
 use oasis7_world_service::{
-    private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
-    private_goal_store::PrivateGoalStore, private_task_context::*,
+    client::WorldServiceClientError, private_goal_prepare::sign_goal_prepare,
+    private_goal_read::publication, private_goal_store::PrivateGoalStore, private_task_context::*,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -40,6 +41,67 @@ fn agent_client(
         max_response_bytes: 2 * 1024 * 1024,
     })
     .unwrap()
+}
+
+// Match the SDK's bounded, same-proof read retry for the exact delivery drift
+// response. Never repeat preparation, the committed prefix, or an action.
+fn read_context_with_delivery_retry<T, P>(
+    original: &P,
+    mut read: impl FnMut(&P) -> Result<T, WorldServiceClientError>,
+) -> Result<T, WorldServiceClientError> {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut last_error =
+        WorldServiceClientError::Transport("context read retry window exhausted".into());
+    for _ in 0..3 {
+        if Instant::now() >= deadline {
+            break;
+        }
+        match read(original) {
+            Ok(captured) => return Ok(captured),
+            Err(error) => {
+                if !matches!(&error, WorldServiceClientError::Rejected { status:409, message } if message == TASK_CONTEXT_READ_DELIVERY_DRIFT)
+                {
+                    return Err(error);
+                }
+                last_error = error;
+            }
+        }
+    }
+    Err(last_error)
+}
+
+#[test]
+fn ordinary_context_read_retries_only_exact_drift_with_same_original() {
+    let original = "original-signed-context";
+    for (status, code, recover, expected_calls) in [
+        (409, TASK_CONTEXT_READ_DELIVERY_DRIFT, true, 2),
+        (409, TASK_CONTEXT_READ_DELIVERY_DRIFT, false, 3),
+        (409, "private_goal_conflict", false, 1),
+        (403, TASK_CONTEXT_READ_DELIVERY_DRIFT, false, 1),
+        (409, "context_expired", false, 1),
+    ] {
+        let mut calls = 0;
+        let result = read_context_with_delivery_retry(&original, |proof| {
+            assert!(std::ptr::eq(proof, &original));
+            calls += 1;
+            if recover && calls == 2 {
+                Ok("captured-original-context")
+            } else {
+                Err(WorldServiceClientError::Rejected {
+                    status,
+                    message: code.into(),
+                })
+            }
+        });
+        assert_eq!(calls, expected_calls);
+        if recover {
+            assert_eq!(result.unwrap(), "captured-original-context");
+        } else {
+            assert!(matches!(result,
+                Err(WorldServiceClientError::Rejected { status: observed, message })
+                    if observed == status && message == code));
+        }
+    }
 }
 
 fn settled_outcome(
@@ -383,10 +445,10 @@ impl Execution<'_> {
                 self.delegate,
             )
             .unwrap();
-            let mut captured = self
-                .client
-                .read_task_context(&get)
-                .expect("read committed native context");
+            let mut captured = read_context_with_delivery_retry(&get, |original| {
+                self.client.read_task_context(original)
+            })
+            .expect("read committed native context");
             let action = make(&get, &mut captured);
             let original = request(
                 self.identity,
@@ -647,7 +709,10 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                         status: 409,
                         ..
                     }) => {
-                        *captured = executor_client.read_task_context(get).unwrap();
+                        *captured = read_context_with_delivery_retry(get, |original| {
+                            executor_client.read_task_context(original)
+                        })
+                        .unwrap();
                     }
                     Err(error) => panic!("ordinary factory quote: {error}"),
                 }
@@ -766,7 +831,10 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                         status: 409,
                         ..
                     }) => {
-                        *captured = executor_client.read_task_context(get).unwrap();
+                        *captured = read_context_with_delivery_retry(get, |original| {
+                            executor_client.read_task_context(original)
+                        })
+                        .unwrap();
                     }
                     Err(error) => panic!("ordinary recipe quote: {error}"),
                 }

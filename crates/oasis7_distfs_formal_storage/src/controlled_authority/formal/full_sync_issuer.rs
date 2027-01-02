@@ -5,7 +5,9 @@
 //! or a test double cannot establish that property.
 use super::{
     FormalError,
-    issuer::{acquire_exclusive_lock, atomic_bounded, private_options, private_regular},
+    issuer::{
+        IssuerStoreLock, acquire_exclusive_lock, atomic_bounded, private_options, private_regular,
+    },
 };
 use ed25519_dalek::SigningKey;
 pub use oasis7_formal_protocol::controlled_authority::formal::full_sync_issuer::*;
@@ -49,7 +51,7 @@ pub struct DurableFullSyncIssuerV2 {
     policy: VerifiedFullSyncIssuerPolicyV2,
     key: SigningKey,
     minimum_anchor: FullSyncIssuerAnchorV2,
-    _lock: File,
+    _lock: IssuerStoreLock,
     poisoned: bool,
     #[cfg(test)]
     ledger_byte_limit: usize,
