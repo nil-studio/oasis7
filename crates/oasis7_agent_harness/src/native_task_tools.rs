@@ -117,9 +117,7 @@ impl NativeTaskTool {
             Self::QuoteBuild(v) | Self::Build(v)
                 if !id(&v.site)
                     || !id(&v.factory)
-                    || !oasis7_game_client_sdk::native_tools::is_quotable_factory_kind_id(
-                        &v.kind,
-                    ) =>
+                    || !oasis7_game_client_sdk::native_tools::is_quotable_factory_kind(&v.kind) =>
             {
                 Err("invalid build selection".into())
             }

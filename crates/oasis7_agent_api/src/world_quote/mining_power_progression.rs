@@ -733,10 +733,12 @@ mod tests {
         assert_eq!(
             ORDINARY_STARTER_PARCEL_FACILITY_ROLES,
             &[
+                ("smelter-2", FACTORY_KIND_SMELTER_MK1),
                 ("smelter", FACTORY_KIND_SMELTER_MK1),
                 ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
                 ("miner", FACTORY_KIND_MINER_MK1),
                 ("thermal-power", FACTORY_KIND_THERMAL_POWER_MK1),
+                ("assembler-2", FACTORY_KIND_ASSEMBLER_MK1),
                 ("assembler", FACTORY_KIND_ASSEMBLER_MK1),
             ]
         );
