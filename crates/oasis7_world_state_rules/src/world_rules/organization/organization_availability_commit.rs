@@ -120,22 +120,24 @@ pub(in super::super) fn member_matches(
     )
 }
 
-pub(in super::super) struct CommitKey {
-    pub(in super::super) key: String,
+#[doc(hidden)]
+pub struct CommitKey {
+    pub key: String,
     pub(in super::super) fee: Option<MemoryReservation>,
 }
 
 #[derive(Clone, Copy)]
-pub(in super::super) struct RuleCommitInput<'a> {
-    pub(in super::super) action_id: u64,
-    pub(in super::super) actor: &'a str,
-    pub(in super::super) request_id: &'a str,
-    pub(in super::super) command: &'a WorldRuleCommandV1,
-    pub(in super::super) world_binding: Option<&'a str>,
+#[doc(hidden)]
+pub struct RuleCommitInput<'a> {
+    pub action_id: u64,
+    pub actor: &'a str,
+    pub request_id: &'a str,
+    pub command: &'a WorldRuleCommandV1,
+    pub world_binding: Option<&'a str>,
 }
 
 impl<'a> RuleCommitInput<'a> {
-    pub(in super::super) fn read(event: &'a DomainEvent) -> Option<Self> {
+    pub fn read(event: &'a DomainEvent) -> Option<Self> {
         let DomainEvent::WorldRuleCommitted {
             action_id,
             actor_id,
@@ -175,7 +177,8 @@ pub(in super::super) fn prepare_commit(
     )
 }
 
-pub(in super::super) fn prepare_rule_commit(
+#[doc(hidden)]
+pub fn prepare_rule_commit(
     read: OrganizationAvailabilityRead<'_>,
     event: RuleCommitInput<'_>,
     meter: &mut Meter<'_>,
@@ -216,7 +219,8 @@ pub(in super::super) fn prepare_rule_commit(
     }
     if event.action_id != 0 {
         let base_starter = read.rules.map(|r| &r.ordinary_starter);
-        let total_claims = base_starter.map_or(0, |s| s.claims.len()) + read.recovery.len();
+        let total_claims = base_starter.map_or(0, |s| s.claims.len())
+            + read.recovery.map_or(0, |r| r.recovery_len());
         if total_claims > 0 {
             let btree_bytes = oasis7_proto::memory_budget::requested_btree_bytes::<
                 &str,
@@ -228,14 +232,14 @@ pub(in super::super) fn prepare_rule_commit(
                 total_claims.saturating_add(1),
                 total_claims.saturating_mul(event.actor.len().saturating_add(64)),
             )?;
-            let merged = crate::world_rules::ordinary_starter::effective_starter_claims(
-                base_starter,
-                read.recovery,
-            );
+            let merged =
+                crate::world_rules::effective_starter_claims_from_list(base_starter, read.recovery);
             for claim in merged.values() {
                 meter.charge(1, event.actor.len().saturating_add(claim.agent_id.len()))?;
                 if claim.agent_id == event.actor
-                    && crate::world_rules::is_pioneer_claim_in_unbuilt_escrow(read.world, claim)
+                    && crate::world_rules::is_pioneer_claim_in_unbuilt_escrow_in_view(
+                        read.world, claim,
+                    )
                 {
                     return Err(
                         invalid("pioneer_lease_escrow_requires_starter_factory_built").into(),
@@ -313,7 +317,7 @@ pub(in super::super) fn prepare_rule_commit(
     if observation && !system {
         return Err(invalid("runtime_observation_is_system_only").into());
     }
-    crate::world_rules::supply::check_terminal_supply(read.rules, event.command, meter)?;
+    crate::world_rules::check_terminal_supply(read.rules, event.command, meter)?;
     Ok(Some(CommitKey { key, fee: key_fee }))
 }
 

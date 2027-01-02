@@ -1,76 +1,125 @@
 use super::*;
 use oasis7_agent_api::world_action::{OrganizationEstateRightV1, OrganizationEstateScopeV1};
+use oasis7_world_state_rules::world_rules::organization::{
+    apply_availability_change, apply_continuity_command,
+    organization_alliance_action_protected_in_rules,
+    organization_alliance_event_protected_in_rules, prepare_unmetered_availability,
+};
 use std::collections::BTreeSet;
 
-mod organization_continuity;
-#[cfg(test)]
-pub use organization_continuity::economic_contract_terms_hash;
-pub use organization_continuity::*;
-pub use organization_continuity::{activity_catalog_root, activity_close_commitment};
+#[path = "organization/supply_recovery.rs"]
+mod recovery;
+pub(crate) use recovery::Replaced;
+pub use recovery::{
+    Delivery, IndustrialStart, IndustrialStop, MinimumRegistration, OrderChange, OrderFiles,
+    OwnedSupplyRecovery, StarterGrant, SupplyInputs, SupplyRecovery, TickSupplyChanges,
+    escrow_command,
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OrganizationProtectionPhaseV1 {
-    Active,
-    Notice,
-    Protected,
-    Limited,
-    Resolved,
+impl StagedStarterRecoveryItem for SupplyRecovery {
+    fn staged_starter_grant(
+        &self,
+    ) -> Option<(
+        &str,
+        &oasis7_agent_api::world_action::OrdinaryStarterClaimV1,
+    )> {
+        let grant = self.starter.as_deref()?;
+        Some((grant.owner.as_str(), &grant.claim))
+    }
+
+    fn staged_agent_location(&self, agent: &str) -> Option<&crate::AgentLocationAuthorityV1> {
+        if let Some(d) = self.order.as_ref().and_then(|o| o.delivery.as_ref())
+            && d.claim.target_agent_id == agent
+        {
+            return Some(&d.location);
+        }
+        self.starter
+            .as_ref()
+            .filter(|g| g.location.0 == agent)
+            .map(|g| &g.location.1)
+    }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OrganizationDispositionPhaseV1 {
-    None,
-    Frozen,
-    Obligations,
-    Business,
-    Residual,
-    Complete,
+
+impl WorldState {
+    pub fn organization_alliance_action_protected(&self, id: &str, dissolving: bool) -> bool {
+        organization_alliance_action_protected_in_rules(self.world_rules.as_ref(), id, dissolving)
+    }
+
+    pub(crate) fn organization_alliance_event_protected(&self, event: &DomainEvent) -> bool {
+        organization_alliance_event_protected_in_rules(self.world_rules.as_ref(), event)
+    }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrganizationEstateDepositV1 {
-    pub id: String,
-    pub organization_id: String,
-    pub contributor_id: String,
-    pub material: String,
-    pub amount: i64,
-    pub held_in_trust: bool,
-    pub disposed: bool,
-    pub effect_receipt: Option<String>,
+
+impl PreparedWorldRule {
+    #[allow(clippy::too_many_arguments)]
+    pub fn organization_continuity(
+        &mut self,
+        state: &WorldState,
+        actor: &str,
+        key: &str,
+        command: &WorldRuleCommandV1,
+        now: u64,
+        world_binding: &str,
+        is_system_event: bool,
+    ) -> Result<String, WorldError> {
+        let mut continuity = self.rules.organization_continuity.clone();
+        let result = apply_continuity_command(
+            state,
+            &mut self.rules,
+            &mut continuity,
+            actor,
+            key,
+            command,
+            now,
+            world_binding,
+            is_system_event,
+            &mut self.ledgers,
+        )?;
+        self.rules.organization_continuity = continuity;
+        Ok(result)
+    }
+
+    pub(in crate::world_rules) fn prepare_hot_availability(
+        state: &WorldState,
+        event: &DomainEvent,
+        now: u64,
+    ) -> Option<Result<Self, WorldError>> {
+        let (actor, delta) = match prepare_unmetered_availability(state, event, now)? {
+            Ok(outcome) => outcome,
+            Err(error) => return Some(Err(error)),
+        };
+        let mut next = Self {
+            event: event.clone(),
+            rules: state.world_rules.clone().unwrap_or_default(),
+            ledgers: BTreeMap::new(),
+            agents: BTreeMap::from([(actor.to_owned(), AgentCell::clone(&state.agents[actor]))]),
+            locations: BTreeMap::new(),
+            sites: BTreeMap::new(),
+            token_accounts: BTreeMap::new(),
+            removed_alliance: None,
+            industry: None,
+            claim: None,
+        };
+        if let Some(delta) = delta {
+            apply_availability_change(
+                &mut next.rules.organization_continuity,
+                &delta.organization_id,
+                delta.change,
+            );
+            if let Some((actor_id, last_active)) = delta.activity {
+                next.agents
+                    .get_mut(&actor_id)
+                    .expect("validated actor")
+                    .last_active = last_active;
+            }
+            if let Some((key, receipt)) = delta.receipt {
+                next.rules.requests.insert(key, receipt);
+            }
+        }
+        Some(Ok(next))
+    }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrganizationGrantV1 {
-    pub id: String,
-    pub delegate_id: String,
-    pub scopes: BTreeSet<OrganizationEstateScopeV1>,
-    pub revision: u64,
-    pub expires_at: u64,
-    pub source_proposal: String,
-    pub replaces: Option<String>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrganizationRecoveryRequestV1 {
-    pub requester_id: String,
-    pub appeal: bool,
-    pub approved: Option<bool>,
-    pub resolved_by: Option<String>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrganizationCaseV1 {
-    pub id: String,
-    pub organization_id: String,
-    pub founder_id: String,
-    pub members: BTreeSet<String>,
-    pub policy_version: u32,
-    pub revision: u64,
-    pub phase: OrganizationProtectionPhaseV1,
-    pub disposition: OrganizationDispositionPhaseV1,
-    pub notified_at: Option<u64>,
-    pub protected_at: Option<u64>,
-    pub grants: BTreeMap<String, OrganizationGrantV1>,
-    pub requests: BTreeMap<String, OrganizationRecoveryRequestV1>,
-    pub stage_receipts: Vec<String>,
-}
+
 fn current_case(rules: &WorldRulesStateV1, organization: &str) -> bool {
     rules.organization_cases.values().any(|c| {
         c.organization_id == organization
@@ -122,9 +171,10 @@ impl PreparedWorldRule {
         use OrganizationProtectionPhaseV1 as P;
         match command {
             WorldRuleCommandV1::DepositOrganizationEstate { .. } => {
-                organization_continuity::apply_hot_estate_deposit(
-                    self,
+                oasis7_world_state_rules::world_rules::organization::apply_hot_estate_deposit(
                     state,
+                    &mut self.rules,
+                    &mut self.ledgers,
                     actor,
                     key,
                     command,
@@ -534,3 +584,7 @@ impl PreparedWorldRule {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "organization/tests_mount.rs"]
+mod organization_tests_mount;

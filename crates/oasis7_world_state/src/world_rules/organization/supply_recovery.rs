@@ -8,9 +8,16 @@ use crate::world_rules::{
     SupplyAuthorizationV1 as Auth, SupplyBatchV1 as Batch, SupplyLineageV1 as Line,
     SupplyShipmentV1 as Shipment, WorldRuleReceiptV1, lineage,
 };
-use availability::{RuleCommitInput, checked_sum, prepare_rule_commit};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
-use registration::Funding;
+use oasis7_world_state_rules::world_rules::organization::{
+    Funding, RuleCommitInput, checked_sum, prepare_rule_commit,
+};
+use oasis7_world_state_rules::world_rules::organization::{availability, registration};
+
+pub(super) fn world<'a>(read: OrganizationAvailabilityRead<'a>) -> &'a WorldState {
+    read.host_world::<WorldState>()
+        .expect("WorldState-backed availability read")
+}
 use std::mem::size_of;
 type Result<T> = availability_work::Result<T>;
 
@@ -457,7 +464,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     source.register(read, input, &mut change, &mut meter, &mut fund, command)
                 }
                 WorldRuleCommandV1::SettleSupply { job_id } => {
-                    source.settle(read.world, *job_id, &mut change, &mut meter, &mut fund)
+                    source.settle(world(read), *job_id, &mut change, &mut meter, &mut fund)
                 }
                 WorldRuleCommandV1::CloseSupply { authorization_id } => {
                     source.close(read, authorization_id, &mut change, &mut meter, &mut fund)
@@ -580,7 +587,7 @@ impl Source<'_> {
         let owner = read
             .owner(read.rules, agent, meter)?
             .ok_or_else(unavailable)?;
-        let state = read.world;
+        let state = world(read);
         let base = self.rules.map(|rules| &rules.emergency_supply);
         let prior = || self.prior.iter().filter_map(|d| d.minimum.as_ref());
         let retained = base.map_or(0, |s| s.minimum_services.len());
@@ -686,6 +693,7 @@ impl Source<'_> {
                 .ok_or_else(allocation_limit)?,
         )?;
         meter.charge(payload, payload.saturating_mul(4))?;
+        let _ = (&availability::checked_sum, &registration::check_approval);
         let hash = minimum_service_authority_manifest(input.actor, r, line, binding, now)
             .map_err(|_| invalid("invalid_evidence"))?;
         if u64::from_str_radix(&hash[..16], 16).ok() != Some(certificate.proposal_id) {

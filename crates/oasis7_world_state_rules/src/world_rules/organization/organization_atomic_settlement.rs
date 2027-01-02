@@ -7,7 +7,8 @@ use availability::{binding_matches, checked_sum};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
 use registration::{Funding, borrowed_owner, counterparty_external};
 
-const PAUSE: &str = "activity_source_integrity_failed";
+#[doc(hidden)]
+pub const PAUSE: &str = "activity_source_integrity_failed";
 const RECEIPT_PREFIX: &str = "economic-contract-settlement:";
 const MAX_RECEIPT_REF: usize = 256;
 
@@ -150,7 +151,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 pub(super) fn observe_hot(
     continuity: &mut OrganizationContinuityStateV1,
-    state: &WorldState,
+    state: OrganizationWorldView<'_>,
     contract: &EconomicContractState,
     now: u64,
     world_binding: Option<&str>,
@@ -469,7 +470,3 @@ fn source_valid(
         Err(Failure::Control(error)) => Err(error),
     }
 }
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "organization_atomic_settlement_tests.rs"]
-mod tests;

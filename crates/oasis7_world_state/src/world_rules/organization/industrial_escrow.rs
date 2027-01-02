@@ -106,7 +106,7 @@ impl Transition<'_> {
         meter: &mut Meter<'_>,
         fund: &mut Funding,
     ) -> Result<()> {
-        let state = self.read.world;
+        let state = super::world(self.read);
         let actor = self.input.actor;
         let world = self
             .input

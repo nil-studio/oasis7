@@ -45,7 +45,7 @@
 | [MaintainFactory][r1]、[factory reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | 仅 builder 可维护；按 hardware_part 每份 25,000 ppm、最大 1,000,000 恢复；先检查请求量，按实际恢复向上取整消费。prepared 层重验 builder/retired/material，但没有服务绑定/归责/付款 | 新服务 adapter 必须验证 exact 资产授权与 source sink；不能把供方 ID 冒充 builder 或由当前 condition 回填完成 |
 | [TransferMaterial](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)、[logistics due](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs)、[transit reducer][r5] | 明确路径选择、源扣减、tariff、电力、在途和单次完成；完成核原 job 与 loss，记物流 receipt | 单独接入 custody/title/terminal 与服务 unit；tariff 和 arrival 不是商业服务完成 |
 | [recipe 完成][r10]、[工作图][r4]、[制造](agent-industrial-manufacturing.design.md#des-agent-mfg-003)、[RD 贡献][r6] | 已有原工作/结果合同及有限实际子能力，生产不等于交付，RD fact 不自动判劳务责任 | 以精确原 role/effect 和 declared predicate 接入协作；不新增归因权或免费工作 |
-| [组织处置][r2]、[清单](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs) | ExistingContracts、ClaimsAndCosts、BusinessTransfer、Residual 分别有 adapter_unavailable；material 清单只来自真实 estate deposit，有限 held-in-trust 返还 | 服务提供完整 obligation/hold/claim inventory 和合法 disposition，原组织 consumer 再按原顺序执行 |
+| [组织处置][r2]、[清单](../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_continuity_helpers.rs) | ExistingContracts、ClaimsAndCosts、BusinessTransfer、Residual 分别有 adapter_unavailable；material 清单只来自真实 estate deposit，有限 held-in-trust 返还 | 服务提供完整 obligation/hold/claim inventory 和合法 disposition，原组织 consumer 再按原顺序执行 |
 | [metering][r8]、[算术][r9] | 实际 artifact owner 的 Data/Electricity 预检/收费和 treasury；缺 owner 跳过不是新服务免费 authority | 精确 fee hold、payer/current source 和全部真实 graph；不能只适配服务入口 |
 | [Agent delegation][r11] | Move/TransferMaterial/Build/Schedule 等已有 action scope；维护没有完整现成 delegated action scope | 正式 adapter 按共同 mandate 与原物理授权正向接线，旧 API/CLI 不因文档自动支持 |
 
@@ -452,7 +452,7 @@ party读自己的原正文/付款/责任所需完整事实；原方即使已退�
 本次设计关闭的是原采纳服务全范围的具体政策、执行接口、有限责任/救济、费用、继受与恢复缺口；旧实现状态和历史证据不被抬高。设计完成以四类+组织多方完整义务、CR001/CR003精确接缝及独立非作者审读成立为条件；实际业务完成还须真实实现、合法激活、运行和玩家证据。
 
 [r1]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs
-[r2]: ../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs
+[r2]: ../../../crates/oasis7_world_state_rules/src/world_rules/organization/organization_estate_replay.rs
 [r3]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs
 [r4]: industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal
 [r5]: ../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs

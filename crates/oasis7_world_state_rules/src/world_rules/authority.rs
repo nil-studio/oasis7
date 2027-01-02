@@ -1,7 +1,7 @@
 //! Shared verification for world-rule facts certified by the live finality set.
 
 use super::availability_work::{self, Meter, allocation_limit};
-use crate::{GovernanceFinalitySignerRegistry, WorldError, WorldState};
+use crate::{GovernanceFinalitySignerRegistry, WorldError, world_rules::OrganizationWorldView};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use oasis7_agent_api::world_action::GovernanceFinalityCertificate;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,22 +9,24 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Verify a full finality certificate against the current trusted validator
 /// registry and node identity bindings. Callers bind domain-specific facts in
 /// `manifest_hash` and enforce purpose-specific replay/expiry rules separately.
-pub fn verify_world_rule_authority(
-    state: &WorldState,
+pub fn verify_world_rule_authority<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
     manifest_hash: &str,
     consensus_height: u64,
     certificate: &GovernanceFinalityCertificate,
 ) -> Result<(), WorldError> {
+    let view = state.into();
     verify_world_rule_authority_from_facts(
-        state.governance_finality_signer_registry.as_ref(),
-        &state.node_identity_bindings,
+        view.governance_finality_signer_registry,
+        view.node_identity_bindings,
         manifest_hash,
         consensus_height,
         certificate,
     )
 }
 
-pub(super) fn verify_world_rule_authority_paid(
+#[doc(hidden)]
+pub fn verify_world_rule_authority_paid(
     registry: Option<&GovernanceFinalitySignerRegistry>,
     bindings: &BTreeMap<String, String>,
     manifest_hash: &str,
@@ -95,7 +97,7 @@ pub(super) fn verify_world_rule_authority_paid(
     .map_err(Into::into)
 }
 
-fn verify_world_rule_authority_from_facts(
+pub fn verify_world_rule_authority_from_facts(
     registry: Option<&GovernanceFinalitySignerRegistry>,
     bindings: &BTreeMap<String, String>,
     manifest_hash: &str,

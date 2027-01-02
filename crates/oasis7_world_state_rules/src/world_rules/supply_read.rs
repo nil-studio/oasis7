@@ -1,4 +1,4 @@
-use super::policy::{evidence_end, fresh};
+use super::supply_policy_types::{evidence_end, fresh};
 use super::*;
 
 impl EmergencySupplyStateV1 {
@@ -23,7 +23,12 @@ impl EmergencySupplyStateV1 {
                 })
                 .any(|candidate| self.validate_observations(candidate, now, false) == Ok(true))
     }
-    pub fn authorization_is_valid_for_world(&self, state: &WorldState, id: &str, now: u64) -> bool {
+    pub fn authorization_is_valid_for_world<'a>(
+        &self,
+        state: impl Into<OrganizationWorldView<'a>>,
+        id: &str,
+        now: u64,
+    ) -> bool {
         self.authorization_is_valid(id, now)
             && self
                 .authorizations

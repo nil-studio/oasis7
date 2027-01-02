@@ -1406,6 +1406,15 @@
         "elapsed_ms": 6000
       },
       {
+        "package": "oasis7_world_state_rules",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_state_rules",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 450
+      },
+      {
         "package": "scenario_test_runner",
         "target_kind": "lib",
         "target_name": "scenario_test_runner",

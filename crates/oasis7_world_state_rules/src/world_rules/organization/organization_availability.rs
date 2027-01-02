@@ -1,11 +1,11 @@
 //! Sparse preparation of the two organization availability commands.
 use super::*;
+use crate::DomainEvent;
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
 use crate::state::TickMaterialLedgerEdits;
 use crate::util::measure_json_with_work_v1;
 use crate::world_rules::availability_work::{self, Failure, Meter, allocation_limit};
 use crate::world_rules::{WorldRuleReceiptV1, request_key, validate_id};
-use crate::{AgentCell, DomainEvent};
 use commands::availability_commands::{
     AvailabilityFacts, AvailabilityRequest, AvailabilitySelection, IntervalSelection,
     LastAvailability, select_availability,
@@ -17,32 +17,36 @@ use std::mem::size_of;
 mod latest_inputs;
 pub use latest_inputs::OrganizationActorFiles;
 pub(super) use latest_inputs::for_each_effective;
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "organization_latest_input_tests.rs"]
-mod latest_input_tests;
 
 #[path = "organization_availability_commit.rs"]
-mod commit;
+#[doc(hidden)]
+pub mod commit;
 #[path = "organization_availability_read.rs"]
 mod read;
 pub(super) use commit::{
-    CommitKey, RuleCommitInput, binding_matches, check_organization_binding, member_matches,
-    prepare_commit, prepare_rule_commit,
+    CommitKey, binding_matches, check_organization_binding, member_matches, prepare_commit,
 };
+#[doc(hidden)]
+pub use commit::{RuleCommitInput, prepare_rule_commit};
 /// Borrowed latest world-rule data. The retained world supplies unchanged
 /// actor, ownership and validator facts; the rules view can be more recent
 /// than its embedded world-rule state.
 #[derive(Clone, Copy)]
 pub struct OrganizationAvailabilityRead<'a> {
-    pub(super) world: &'a WorldState,
-    pub(super) rules: Option<&'a WorldRulesStateV1>,
+    #[doc(hidden)]
+    pub world: OrganizationWorldView<'a>,
+    #[doc(hidden)]
+    pub rules: Option<&'a WorldRulesStateV1>,
     staged: &'a [&'a OrganizationAvailabilityDelta],
     registrations: &'a [&'a OrganizationRegistrationDelta],
-    pub(super) activity: &'a [OrganizationActivityStage<'a>],
-    pub(super) recovery: &'a [&'a SupplyRecovery],
+    #[doc(hidden)]
+    pub activity: &'a [OrganizationActivityStage<'a>],
+    #[doc(hidden)]
+    pub recovery: Option<&'a dyn crate::world_rules::StagedStarterRecoveryList>,
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
     pub(super) settlement_alliances: &'a [(&'a str, Option<&'a crate::AllianceState>)],
-    pub(super) blocked: &'a [String],
+    #[doc(hidden)]
+    pub blocked: &'a [String],
     material_edits: Option<&'a TickMaterialLedgerEdits>,
 }
 
@@ -101,7 +105,8 @@ pub enum OrganizationAvailabilityError {
     Control(ControlPageError),
 }
 
-pub(in crate::world_rules) fn apply_availability_change(
+#[doc(hidden)]
+pub fn apply_availability_change(
     continuity: &mut OrganizationContinuityStateV1,
     organization_id: &str,
     change: OrganizationAvailabilityChange,
@@ -250,7 +255,8 @@ impl Plan<'_> {
     }
 }
 
-pub(super) fn checked_sum(bytes: &[usize]) -> Result<usize, ControlPageError> {
+#[doc(hidden)]
+pub fn checked_sum(bytes: &[usize]) -> Result<usize, ControlPageError> {
     bytes
         .iter()
         .copied()
@@ -409,66 +415,29 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
-impl PreparedWorldRule {
-    pub(in crate::world_rules) fn prepare_hot_availability(
-        state: &WorldState,
-        event: &DomainEvent,
-        now: u64,
-    ) -> Option<Result<Self, WorldError>> {
-        let input = Event::read(event)?;
-        let request = AvailabilityRequest::from_command(input.inner)?;
-        let mut work = |_, _| Ok(());
-        let mut meter = Meter {
-            work: &mut work,
-            memory: None,
-        };
-        let plan = match prepare(
-            OrganizationAvailabilityRead::from_world(state),
-            input,
-            request,
-            now,
-            &mut meter,
-        ) {
-            Ok(plan) => plan,
-            Err(Failure::Rule(error)) => return Some(Err(error)),
-            Err(Failure::Control(_)) => unreachable!("unmetered availability preparation"),
-        };
-        let mut next = Self {
-            event: event.clone(),
-            rules: state.world_rules.clone().unwrap_or_default(),
-            ledgers: BTreeMap::new(),
-            agents: BTreeMap::from([(
-                input.actor.to_owned(),
-                AgentCell::clone(&state.agents[input.actor]),
-            )]),
-            locations: BTreeMap::new(),
-            sites: BTreeMap::new(),
-            token_accounts: BTreeMap::new(),
-            removed_alliance: None,
-            industry: None,
-            claim: None,
-        };
-        if let Some(plan) = plan {
-            let delta = plan.materialize();
-            apply_availability_change(
-                &mut next.rules.organization_continuity,
-                &delta.organization_id,
-                delta.change,
-            );
-            if let Some((actor, last_active)) = delta.activity {
-                next.agents
-                    .get_mut(&actor)
-                    .expect("validated actor")
-                    .last_active = last_active;
-            }
-            if let Some((key, receipt)) = delta.receipt {
-                next.rules.requests.insert(key, receipt);
-            }
-        }
-        Some(Ok(next))
-    }
+#[doc(hidden)]
+pub fn prepare_unmetered_availability<'a>(
+    state: impl Into<OrganizationWorldView<'a>>,
+    event: &'a DomainEvent,
+    now: u64,
+) -> Option<Result<(&'a str, Option<OrganizationAvailabilityDelta>), WorldError>> {
+    let input = Event::read(event)?;
+    let request = AvailabilityRequest::from_command(input.inner)?;
+    let mut work = |_, _| Ok(());
+    let mut meter = Meter {
+        work: &mut work,
+        memory: None,
+    };
+    let plan = match prepare(
+        OrganizationAvailabilityRead::from_world(state),
+        input,
+        request,
+        now,
+        &mut meter,
+    ) {
+        Ok(plan) => plan,
+        Err(Failure::Rule(error)) => return Some(Err(error)),
+        Err(Failure::Control(_)) => unreachable!("unmetered availability preparation"),
+    };
+    Some(Ok((input.actor, plan.map(Plan::materialize))))
 }
-
-#[cfg(test)]
-#[path = "organization_availability_tests.rs"]
-pub(super) mod tests;

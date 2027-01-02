@@ -1,64 +1,6 @@
 use super::*;
 use oasis7_agent_api::world_action::ResourceKind;
-use std::collections::BTreeSet;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SupplyAuthorizationV1 {
-    pub id: String,
-    pub provider_id: String,
-    pub crisis_id: String,
-    pub crisis_evidence: crate::CrisisState,
-    pub material: String,
-    pub beneficiaries: BTreeSet<String>,
-    pub policy_version: u32,
-    pub starts_at: u64,
-    pub expires_at: u64,
-    pub review_proposal: String,
-    pub remaining_escrow: i64,
-    pub requests: BTreeMap<String, i64>,
-    pub revision: u64,
-    pub active: bool,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct SupplyLineageV1 {
-    pub target: i64,
-    pub fulfilled: i64,
-    pub reserved: i64,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SupplyBatchV1 {
-    pub id: String,
-    pub authorization_id: String,
-    pub frozen_at: u64,
-    pub authorization_revision: u64,
-    pub frozen_escrow: i64,
-    pub frozen_lineages: BTreeMap<String, SupplyLineageV1>,
-    pub demands: BTreeMap<String, i64>,
-    pub allocation: BTreeMap<String, i64>,
-    pub allocated: bool,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SupplyShipmentV1 {
-    pub authorization_id: String,
-    pub batch_id: String,
-    pub beneficiary_id: String,
-    pub lineage_id: String,
-    pub input_amount: i64,
-    pub delivered_amount: i64,
-    pub settled: bool,
-}
-pub fn lineage(auth: &SupplyAuthorizationV1, beneficiary: &str) -> String {
-    // Length-delimited components avoid user-controlled separator collisions.
-    format!(
-        "{}:{}{}:{}{}",
-        auth.crisis_id.len(),
-        auth.crisis_id,
-        auth.material.len(),
-        auth.material,
-        beneficiary
-    )
-}
-const MATERIAL_TRANSIT_AUTHORITY: bool = false;
 fn valid(_state: &WorldState, _auth: &SupplyAuthorizationV1, _now: u64) -> bool {
     // The unactivated draft material contract is not an Electricity authority.
     MATERIAL_TRANSIT_AUTHORITY
@@ -66,7 +8,6 @@ fn valid(_state: &WorldState, _auth: &SupplyAuthorizationV1, _now: u64) -> bool 
 
 #[path = "supply_policy.rs"]
 mod policy;
-pub use policy::*;
 
 impl PreparedWorldRule {
     pub fn supply(
@@ -426,83 +367,12 @@ impl PreparedWorldRule {
     }
 }
 
-impl SupplyAuthorizationV1 {
-    pub fn is_valid(&self, state: &WorldState, now: u64) -> bool {
-        valid(state, self, now)
-    }
-}
-
 #[path = "supply_minimum_service.rs"]
 mod minimum_service;
 pub use minimum_service::*;
 
 #[path = "supply_observation.rs"]
 mod observation;
-
-#[path = "supply_read.rs"]
-mod read;
-
-/// Legacy material transfers cannot satisfy the electricity obligation.
-/// Existing shipments and escrow still have independent recovery paths.
-pub(super) fn terminal_supply(command: &WorldRuleCommandV1) -> bool {
-    !MATERIAL_TRANSIT_AUTHORITY
-        && matches!(
-            command,
-            WorldRuleCommandV1::AuthorizeSupply { .. }
-                | WorldRuleCommandV1::RequestSupply { .. }
-                | WorldRuleCommandV1::FreezeSupply { .. }
-                | WorldRuleCommandV1::AllocateSupply { .. }
-                | WorldRuleCommandV1::DispatchSupply { .. }
-        )
-}
-
-pub(super) fn check_terminal_supply(
-    rules: Option<&WorldRulesStateV1>,
-    command: &WorldRuleCommandV1,
-    meter: &mut availability_work::Meter<'_>,
-) -> availability_work::Result<()> {
-    use WorldRuleCommandV1 as C;
-    if !terminal_supply(command) {
-        return Ok(());
-    }
-    let (id, reason) = match command {
-        C::AuthorizeSupply { material, .. } => {
-            meter.charge(1, material.len())?;
-            return Err(invalid(if material == "Electricity" {
-                "unsupported_resource_path"
-            } else {
-                "scope_mismatch"
-            })
-            .into());
-        }
-        C::RequestSupply {
-            authorization_id, ..
-        } => (authorization_id, "authorization_or_collection_closed"),
-        C::FreezeSupply { authorization_id } => {
-            (authorization_id, "batch_not_ready_or_already_frozen")
-        }
-        C::AllocateSupply { batch_id } | C::DispatchSupply { batch_id, .. } => {
-            meter.lookup(rules.map_or(0, |r| r.supply_batches.len()), batch_id.len())?;
-            let batch = rules
-                .and_then(|r| r.supply_batches.get(batch_id))
-                .ok_or_else(|| invalid("batch_missing"))?;
-            (
-                &batch.authorization_id,
-                if matches!(command, C::AllocateSupply { .. }) {
-                    "batch_not_executable"
-                } else {
-                    "allocation_or_dispatch_invalid"
-                },
-            )
-        }
-        _ => return Ok(()),
-    };
-    meter.lookup(rules.map_or(0, |r| r.supply_authorizations.len()), id.len())?;
-    if !rules.is_some_and(|r| r.supply_authorizations.contains_key(id)) {
-        return Err(invalid("authorization_missing").into());
-    }
-    Err(invalid(reason).into())
-}
 
 type OwnerCheck<'a> = dyn FnMut(&str, &str, &str, Option<&str>) -> bool + 'a;
 pub(in crate::world_rules) struct SupplyFacts<'a> {

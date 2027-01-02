@@ -11,7 +11,8 @@ type Selection<T> = availability_work::Result<T>;
 #[derive(Debug)]
 pub struct OrganizationActivityCloseTarget {
     actor_id: String,
-    organization_id: String,
+    #[doc(hidden)]
+    pub organization_id: String,
     world_binding: String,
     registration_receipt: String,
     previous_close_hash: Option<String>,
@@ -237,7 +238,3 @@ fn select_target(
         through_world_tick: now,
     }))
 }
-
-#[cfg(test)]
-#[path = "organization_activity_close_producer_tests.rs"]
-mod tests;

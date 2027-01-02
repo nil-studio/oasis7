@@ -1765,26 +1765,6 @@
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_world_state/src/world_rules/organization/organization_atomic_settlement.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_world_state/src/world_rules/organization/organization_availability.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_world_state/src/world_rules/organization/organization_cases.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_world_state/src/world_rules/organization/organization_deposit.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     }
   },
   "schema_version": 1

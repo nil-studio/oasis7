@@ -206,7 +206,8 @@ impl OwnedOrganizationCaseDelta {
 }
 
 impl OrganizationCaseChange {
-    fn install(self, continuity: &mut OrganizationContinuityStateV1, key: String) {
+    #[doc(hidden)]
+    pub fn install(self, continuity: &mut OrganizationContinuityStateV1, key: String) {
         match self {
             Self::Open(row) => {
                 continuity.cases.insert(key, *row);
@@ -550,7 +551,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_hot_case(
-    state: &WorldState,
+    state: OrganizationWorldView<'_>,
     rules: &mut WorldRulesStateV1,
     continuity: &mut OrganizationContinuityStateV1,
     actor: &str,
@@ -569,7 +570,7 @@ pub(super) fn apply_hot_case(
         CaseFacts {
             read: OrganizationAvailabilityRead::from_rules(state, Some(rules)),
             continuity: Some(continuity),
-            manifest_rules: state.world_rules.as_ref(),
+            manifest_rules: state.world_rules,
         },
         request,
         Some(ledgers),
@@ -607,19 +608,3 @@ pub(super) fn apply_hot_case(
     change.install(continuity, request.case_key().to_owned());
     Ok(request.result_id().to_owned())
 }
-
-#[cfg(test)]
-#[path = "organization_cases_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "organization_successor_tests.rs"]
-pub(super) mod successor_tests;
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "organization_remedy_tests.rs"]
-mod remedy_tests;
-
-#[cfg(all(test, feature = "test_tier_full"))]
-#[path = "organization_estate_tests.rs"]
-mod estate_tests;
