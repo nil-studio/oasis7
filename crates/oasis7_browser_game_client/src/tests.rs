@@ -385,10 +385,66 @@ fn assert_browser_game_client_err<T, E: std::fmt::Debug>(
     }
 }
 
-#[test]
-fn retire_context_enforces_reason_specific_tick_window() {
+fn retire_context_view_at(
+    control: &oasis7_agent_api::game::GameTaskControlV1,
+    tick: u64,
+) -> String {
+    let commit = ws::CommitRef {
+        world: ws::WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        },
+        binding: ws::ExecutionBinding {
+            provider_world_id: "world".into(),
+            branch_id: "main".into(),
+            finality_ref: "finality".into(),
+            reorg_generation: 0,
+            governing_manifest_ref: "manifest".into(),
+            authority_generation: 1,
+            permission_generation: 1,
+        },
+        position: tick,
+        execution_block_hash: "block".into(),
+        state_root_ref: "root".into(),
+    };
+    serde_json::to_string(&ws::ReadWorldViewResponse::<Value> {
+        formal_profile: None,
+        formal_proof: None,
+        contract_version: 1,
+        execution_evidence_scope: None,
+        version: ws::ProjectionVersion {
+            commit: commit.clone(),
+            projection_revision: "v1".into(),
+            visibility_scope: "agent:a".into(),
+        },
+        logical_tick: tick,
+        continuation: ws::EventCursor {
+            stream_id: "events".into(),
+            scope_id: "agent:a".into(),
+            era: 0,
+            sequence: 0,
+            commit,
+        },
+        view: serde_json::json!({
+            "game_task_control": control,
+            "runtime_binding": {
+                "world_id": "world",
+                "branch_id": "main",
+                "finality_epoch": 0,
+                "finality_block_hash": null,
+                "finality_status": "pending",
+                "base_tick": tick,
+                "base_world_hash": format!("blake3:{}", "1".repeat(64)),
+                "reorg_epoch": 0,
+                "runtime_manifest_hash": format!("blake3:{}", "2".repeat(64))
+            }
+        }),
+    })
+    .unwrap()
+}
+
+fn retire_context_fixture() -> (String, String, String) {
     use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, TaskContextIdentityV1};
-    use oasis7_client_api::world_service_wire::{TaskSchedulerIntentV1, TaskSchedulerOperationV1};
     let public = ws::sign_read_request("key", (), &"07".repeat(32))
         .unwrap()
         .subject_public_key;
@@ -439,64 +495,18 @@ fn retire_context_enforces_reason_specific_tick_window() {
         "valid_until_tick": "16"
     }))
     .unwrap();
-    let view_at = |tick: u64| {
-        let commit = ws::CommitRef {
-            world: ws::WorldIdentity {
-                world_id: "world".into(),
-                genesis_digest: "genesis".into(),
-            },
-            binding: ws::ExecutionBinding {
-                provider_world_id: "world".into(),
-                branch_id: "main".into(),
-                finality_ref: "finality".into(),
-                reorg_generation: 0,
-                governing_manifest_ref: "manifest".into(),
-                authority_generation: 1,
-                permission_generation: 1,
-            },
-            position: tick,
-            execution_block_hash: "block".into(),
-            state_root_ref: "root".into(),
-        };
-        ws::ReadWorldViewResponse::<Value> {
-            formal_profile: None,
-            formal_proof: None,
-            contract_version: 1,
-            execution_evidence_scope: None,
-            version: ws::ProjectionVersion {
-                commit: commit.clone(),
-                projection_revision: "v1".into(),
-                visibility_scope: "agent:a".into(),
-            },
-            logical_tick: tick,
-            continuation: ws::EventCursor {
-                stream_id: "events".into(),
-                scope_id: "agent:a".into(),
-                era: 0,
-                sequence: 0,
-                commit,
-            },
-            view: serde_json::json!({
-                "game_task_control": control,
-                "runtime_binding": {
-                    "world_id": "world",
-                    "branch_id": "main",
-                    "finality_epoch": 0,
-                    "finality_block_hash": null,
-                    "finality_status": "pending",
-                    "base_tick": tick,
-                    "base_world_hash": format!("blake3:{}", "1".repeat(64)),
-                    "reorg_epoch": 0,
-                    "runtime_manifest_hash": format!("blake3:{}", "2".repeat(64))
-                }
-            }),
-        }
-    };
-    let context_json = serde_json::to_string(&context).unwrap();
-    let unexpired_view = serde_json::to_string(&view_at(4)).unwrap();
-    let expired_view = serde_json::to_string(&view_at(17)).unwrap();
+    (
+        serde_json::to_string(&context).unwrap(),
+        retire_context_view_at(&control, 4),
+        retire_context_view_at(&control, 17),
+    )
+}
 
-    // Unexpired executor_aborted succeeds at tick 4 and fails after tick 16.
+#[test]
+fn retire_context_enforces_reason_specific_tick_window() {
+    use oasis7_client_api::world_service_wire::{TaskSchedulerIntentV1, TaskSchedulerOperationV1};
+    let (context_json, unexpired_view, expired_view) = retire_context_fixture();
+
     let aborted: TaskSchedulerIntentV1 = serde_json::from_str(
         &build::build(
             "retire_context",
@@ -526,8 +536,6 @@ fn retire_context_enforces_reason_specific_tick_window() {
         ),
         Err("contract_mismatch")
     );
-
-    // Default (omitted reason) remains context_expired and requires tick > 16.
     assert_eq!(
         build::build(
             "retire_context",

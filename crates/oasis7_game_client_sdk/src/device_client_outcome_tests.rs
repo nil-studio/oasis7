@@ -451,16 +451,142 @@ fn active_public_closure_requires_unexpired_lease_and_current_active_fence() {
     );
 }
 
+#[cfg(any(unix, windows))]
+fn read_http_test_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
+    use std::io::Read;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut bytes = Vec::new();
+    let mut buf = [0_u8; 4096];
+    loop {
+        let n = stream.read(&mut buf).unwrap();
+        assert!(n > 0);
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(end) = bytes.windows(4).position(|v| v == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&bytes[..end]);
+            let path = head
+                .lines()
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .to_string();
+            let length: usize = head
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse().unwrap())
+                })
+                .unwrap();
+            if bytes.len() >= end + 4 + length {
+                return (path, bytes[end + 4..end + 4 + length].to_vec());
+            }
+        }
+    }
+}
+
+#[cfg(any(unix, windows))]
+fn fallback_409_step_reply(
+    step: usize,
+    path: &str,
+    body: &[u8],
+    expected_prefix_correlation: &RequestCorrelation,
+    view_response: &ReadWorldViewResponse<Value>,
+    service_key: &str,
+) -> (u16, Vec<u8>) {
+    let commit = Box::new(view_response.version.commit.clone());
+    match (step, path) {
+        (0, TASK_CONTEXT_READ_PATH) => (
+            409,
+            serde_json::to_vec(&json!({"error":"capability_authorization_root_changed"})).unwrap(),
+        ),
+        (1, LOOKUP_PATH) => {
+            let req: AuthenticatedLookup = serde_json::from_slice(body).unwrap();
+            assert_eq!(req.request.key, expected_prefix_correlation.key);
+            let reply = IntentResponse::<Value> {
+                gameplay_submit_tick: None,
+                terminal_recovery_authority: None,
+                contract_version: 1,
+                formal_profile: None,
+                execution_evidence_scope: None,
+                correlation: expected_prefix_correlation.clone(),
+                outcome: IntentOutcome::Committed {
+                    commit,
+                    receipt: json!({"captured": true}),
+                },
+            };
+            let signed = authority::sign_service_response(
+                LOOKUP_PATH,
+                authority::request_digest(LOOKUP_PATH, &req).unwrap(),
+                reply,
+                service_key,
+            )
+            .unwrap();
+            (200, serde_json::to_vec(&signed).unwrap())
+        }
+        (2, VIEW_JSON_PATH) => {
+            let req: SignedReadRequest<ReadWorldViewRequest> =
+                serde_json::from_slice(body).unwrap();
+            let signed = authority::sign_service_response(
+                VIEW_JSON_PATH,
+                authority::request_digest(VIEW_JSON_PATH, &req).unwrap(),
+                view_response.clone(),
+                service_key,
+            )
+            .unwrap();
+            (200, serde_json::to_vec(&signed).unwrap())
+        }
+        (3, SUBMIT_PATH) => {
+            let req: SubmitIntentRequest<WorldServicePayloadV1> =
+                serde_json::from_slice(body).unwrap();
+            let WorldServicePayloadV1::Scheduler(ref signed_sched) = req.signed_payload else {
+                panic!("expected scheduler outcome");
+            };
+            assert_eq!(signed_sched.request.captured_base_binding.base_tick, 4);
+            let SchedulerOperationV1::TaskProviderFailure { ref reason, .. } =
+                signed_sched.request.operation
+            else {
+                panic!("expected TaskProviderFailure");
+            };
+            assert_eq!(reason, "executor_aborted");
+            let reply = IntentResponse::<Value> {
+                gameplay_submit_tick: None,
+                terminal_recovery_authority: None,
+                contract_version: 1,
+                formal_profile: None,
+                execution_evidence_scope: None,
+                correlation: req.correlation.clone(),
+                outcome: IntentOutcome::Committed {
+                    commit,
+                    receipt: json!({"failed": true}),
+                },
+            };
+            let signed = authority::sign_service_response(
+                SUBMIT_PATH,
+                authority::request_digest(SUBMIT_PATH, &req).unwrap(),
+                reply,
+                service_key,
+            )
+            .unwrap();
+            (200, serde_json::to_vec(&signed).unwrap())
+        }
+        other => panic!("unexpected step/path: {other:?}"),
+    }
+}
+
 #[test]
 #[cfg(any(unix, windows))]
 fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_read_409() {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     let (mut client, root, payload) = fixture();
     let prefix = client
         .cache_intent(ClientStateKind::Prefix, "ctx", payload)
         .unwrap();
-    let expected_prefix_correlation = prefix.correlation.clone();
+    let expected_prefix_correlation = prefix.correlation;
     let (_, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
     view_response.view["game_task_control"] = serde_json::to_value(control()).unwrap();
     view_response.view["runtime_binding"] = json!({
@@ -474,118 +600,21 @@ fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_r
         "reorg_epoch": 0,
         "runtime_manifest_hash": format!("blake3:{}", "2".repeat(64)),
     });
-    let commit = Box::new(view_response.version.commit.clone());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let service_key = hex::encode([9; 32]);
     let server = std::thread::spawn(move || {
         for step in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            let mut bytes = Vec::new();
-            let mut buf = [0_u8; 4096];
-            let (path, body) = loop {
-                let n = stream.read(&mut buf).unwrap();
-                assert!(n > 0);
-                bytes.extend_from_slice(&buf[..n]);
-                if let Some(end) = bytes.windows(4).position(|v| v == b"\r\n\r\n") {
-                    let head = String::from_utf8_lossy(&bytes[..end]);
-                    let first = head.lines().next().unwrap();
-                    let path = first.split_whitespace().nth(1).unwrap().to_string();
-                    let length: usize = head
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse().unwrap())
-                        })
-                        .unwrap();
-                    if bytes.len() >= end + 4 + length {
-                        break (path, bytes[end + 4..end + 4 + length].to_vec());
-                    }
-                }
-            };
-            let (status, reply_bytes) = match (step, path.as_str()) {
-                (0, TASK_CONTEXT_READ_PATH) => (
-                    409,
-                    serde_json::to_vec(&json!({"error":"capability_authorization_root_changed"}))
-                        .unwrap(),
-                ),
-                (1, LOOKUP_PATH) => {
-                    let req: AuthenticatedLookup = serde_json::from_slice(&body).unwrap();
-                    assert_eq!(req.request.key, expected_prefix_correlation.key);
-                    let reply = IntentResponse::<Value> {
-                        gameplay_submit_tick: None,
-                        terminal_recovery_authority: None,
-                        contract_version: 1,
-                        formal_profile: None,
-                        execution_evidence_scope: None,
-                        correlation: expected_prefix_correlation.clone(),
-                        outcome: IntentOutcome::Committed {
-                            commit: commit.clone(),
-                            receipt: json!({"captured": true}),
-                        },
-                    };
-                    let signed = authority::sign_service_response(
-                        LOOKUP_PATH,
-                        authority::request_digest(LOOKUP_PATH, &req).unwrap(),
-                        reply,
-                        &service_key,
-                    )
-                    .unwrap();
-                    (200, serde_json::to_vec(&signed).unwrap())
-                }
-                (2, VIEW_JSON_PATH) => {
-                    let req: SignedReadRequest<ReadWorldViewRequest> =
-                        serde_json::from_slice(&body).unwrap();
-                    let signed = authority::sign_service_response(
-                        VIEW_JSON_PATH,
-                        authority::request_digest(VIEW_JSON_PATH, &req).unwrap(),
-                        view_response.clone(),
-                        &service_key,
-                    )
-                    .unwrap();
-                    (200, serde_json::to_vec(&signed).unwrap())
-                }
-                (3, SUBMIT_PATH) => {
-                    let req: SubmitIntentRequest<WorldServicePayloadV1> =
-                        serde_json::from_slice(&body).unwrap();
-                    let WorldServicePayloadV1::Scheduler(ref signed_sched) = req.signed_payload
-                    else {
-                        panic!("expected scheduler outcome");
-                    };
-                    assert_eq!(signed_sched.request.captured_base_binding.base_tick, 4);
-                    let SchedulerOperationV1::TaskProviderFailure { ref reason, .. } =
-                        signed_sched.request.operation
-                    else {
-                        panic!("expected TaskProviderFailure");
-                    };
-                    assert_eq!(reason, "executor_aborted");
-                    let reply = IntentResponse::<Value> {
-                        gameplay_submit_tick: None,
-                        terminal_recovery_authority: None,
-                        contract_version: 1,
-                        formal_profile: None,
-                        execution_evidence_scope: None,
-                        correlation: req.correlation.clone(),
-                        outcome: IntentOutcome::Committed {
-                            commit: commit.clone(),
-                            receipt: json!({"failed": true}),
-                        },
-                    };
-                    let signed = authority::sign_service_response(
-                        SUBMIT_PATH,
-                        authority::request_digest(SUBMIT_PATH, &req).unwrap(),
-                        reply,
-                        &service_key,
-                    )
-                    .unwrap();
-                    (200, serde_json::to_vec(&signed).unwrap())
-                }
-                other => panic!("unexpected step/path: {other:?}"),
-            };
+            let (path, body) = read_http_test_request(&mut stream);
+            let (status, reply_bytes) = fallback_409_step_reply(
+                step,
+                &path,
+                &body,
+                &expected_prefix_correlation,
+                &view_response,
+                &service_key,
+            );
             write!(
                 stream,
                 "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
