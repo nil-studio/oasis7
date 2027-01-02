@@ -479,6 +479,7 @@ impl RuntimeGameplayBridge {
         })
     }
 
+    // tier_full(io): supports tracked on-disk baseline state_01 world fixture reload tests
     #[cfg(all(test, feature = "test_tier_full"))]
     pub(crate) fn seed_agent_resource_balance(
         &mut self,
@@ -557,6 +558,7 @@ impl RuntimeGameplayBridge {
         })
     }
 
+    // tier_full(io): supports tracked on-disk baseline state_01 world fixture reload tests
     #[cfg(all(test, feature = "test_tier_full"))]
     pub(crate) fn state(&self) -> &oasis7_runtime::WorldState {
         self.world.state()

@@ -27,6 +27,7 @@ export function BrowserByokSurface(props) {
   const [sourceChoice, setSourceChoice] = createSignal(null);
   const [confirmForgetKey, setConfirmForgetKey] = createSignal(false);
   let contextKey, entryKey, entryIdentityKey, entryController, previousAccount, previousModelLogout, unsubscribe, alive = true, entryGeneration = 0;
+  let forgetKeyTriggerRef, cancelForgetKeyRef;
   const config = () => read(props.config);
   const byokEnabled = () => config()?.byokEnabled === true;
   const modelSource = () => {
@@ -221,7 +222,7 @@ export function BrowserByokSurface(props) {
         <p role="status">{tr("账号入口状态", "Account entry state")}: {entryBusy() ? tr("只读核对或处理原件中", "Checking entry or original operation") : entryLabel()}</p>
         <button type="button" disabled={(!entry() && !entryBusy()) || entryState()?.state === "stopped"} onClick={stopEntry}>{tr("停止入口准备", "Stop entry preparation")}</button>
         <Show when={entryState()?.state === "stopped"}><p role="status">{tr("已提交原件仍可能生效；后续写入已取消，重开仅只读核对。", "Already submitted originals may still commit; further writes cancelled, reopen inspects read-only.")}</p><button type="button" onClick={resumeEntryReadOnly}>{tr("重新打开并只读核对入口原件", "Reopen and inspect entry originals")}</button></Show>
-        <Show when={entryState()?.agentId}><p>{tr("实际绑定 Agent", "Canonical Agent")}: {entryState()?.agentId} · Task={entryState()?.taskId || "—"}</p></Show>
+        <Show when={entryState()?.agentId}><p>{tr("实际绑定 Agent", "Canonical Agent")}: {entryState()?.agentId} · {tr("任务：", "Task=")}{entryState()?.taskId || "—"}</p></Show>
         <Show when={projectionPending()}><p role="status">{tr("世界已确认实际 Agent（Viewer 投影同步中，以下操作使用正式绑定）。", "Canonical Agent confirmed (Viewer projection is still syncing; operations below use the confirmed binding).")}</p></Show>
         <Show when={entry() && entryState()?.state !== "ready"}>
           <Show when={entryState()?.formalTask}>
@@ -304,7 +305,7 @@ export function BrowserByokSurface(props) {
             </div>
           )}
         </Show>
-        <button type="button" disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
+        <button type="button" aria-busy={state()?.phase === "preparing" ? "true" : undefined} disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
         <Show when={!entryState()?.formalInspection || entryState()?.state === "formal_executor_setup"}>
         <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{entryState()?.formalInspection ? tr("确认任务并首次登记本机执行身份（不接管其他设备）。", "Confirm this task and register this browser without replacing another executor.") : tr("确认既有任务并授权此浏览器执行身份（如有旧执行方则明确切换）。", "Confirm the existing task and authorize this browser executor (explicitly switching if bound elsewhere).")}</label>
         <button type="button" aria-describedby={(!["running", "preparing"].includes(state()?.phase) && (!state()?.fence || !confirm())) ? registerExecutorHintId : undefined} disabled={!state()?.fence || !confirm() || ["running", "preparing"].includes(state()?.phase)} onClick={() => { const confirmedFence = state()?.fence; setConfirm(false); void act((session) => session.prepare({ takeover: !entryState()?.formalInspection, confirmedFence }), "executor_prepare"); }}>{tr("核对任务并登记执行身份", "Check task and register executor")}</button>
@@ -351,10 +352,32 @@ export function BrowserByokSurface(props) {
           <Show when={modelSource() === "byok" && byokEnabled()}>
             <Show
               when={confirmForgetKey()}
-              fallback={<button type="button" onClick={() => setConfirmForgetKey(true)}>{tr("忘记本机 Key", "Forget local key")}</button>}
+              fallback={
+                <button
+                  ref={forgetKeyTriggerRef}
+                  type="button"
+                  data-testid="byok-arm-forget-local-key"
+                  onClick={() => {
+                    setConfirmForgetKey(true);
+                    queueMicrotask(() => cancelForgetKeyRef?.focus?.());
+                  }}
+                >
+                  {tr("忘记本机 Key", "Forget local key")}
+                </button>
+              }
             >
               <button type="button" data-testid="byok-confirm-forget-local-key" onClick={() => { setConfirmForgetKey(false); void act((session) => session.forget(), "executor_forget"); }}>{tr("确认清除本机密钥", "Confirm forget key")}</button>
-              <button type="button" data-testid="byok-cancel-forget-local-key" onClick={() => setConfirmForgetKey(false)}>{tr("取消", "Cancel")}</button>
+              <button
+                ref={cancelForgetKeyRef}
+                type="button"
+                data-testid="byok-cancel-forget-local-key"
+                onClick={() => {
+                  setConfirmForgetKey(false);
+                  queueMicrotask(() => forgetKeyTriggerRef?.focus?.());
+                }}
+              >
+                {tr("取消", "Cancel")}
+              </button>
             </Show>
           </Show>
         </div>

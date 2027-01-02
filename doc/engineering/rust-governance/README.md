@@ -7,7 +7,7 @@
 - [Rust 工程契约系统设计](rust-engineering-contracts.design.md)：配置等价、方向矩阵、五层净室拓扑、编译单元拆包、Feature 事实策略、生成生命周期及验证；目标设计不表示未接线检查已自动启用。
 - [Rust 工程契约验证手册](rust-engineering-contracts.manual.md)：工具就绪后的逐项验收方法、真实正反例和证据范围；不记录执行完成态。
 
-文件体量的扫描结果由 `scripts/check-rust-file-size.sh` 产生，required gate 在选中 `rust_baseline` 组时通过
+文件体量的扫描结果由 `scripts/check-rust-file-size.sh` 产生（除 `1200` 行硬上限与结构切片扫描外，传入 `--base/--head` 时同步执行 `950` 行增量软棘轮 `RUST_FILE_SOFT_LINE_LIMIT=950` 与单行 `< 5` 顶层/块级分号拦截），required gate 在选中 `rust_baseline` 组时通过
 `scripts/ci-tests.sh required --group rust_baseline`（或完整 `required`）调用该脚本；本地也可直接运行该脚本（`check-local.py --profile quick` 仅含通用 `baseline`，不含 `rust_baseline`）。文档不复制扫描清单或完成任务
 ledger，避免一次性 burn-down 记录重新成为当前规则。
 

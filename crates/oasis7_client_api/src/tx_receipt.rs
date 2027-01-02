@@ -16,17 +16,13 @@ use crate::chain_transfer_wire::{
 use crate::consensus_action_wire::{ConsensusActionAuthEnvelope, RuntimePayloadProjectionV1};
 use crate::signing::{MainTokenActionAuthProof, MainTokenActionAuthScheme};
 
-// dark: #11204
 pub const TX_HASH_HEX_PREFIX: &str = "0x";
-// dark: #11204
 pub const TX_HASH_RAW_HEX_LEN: usize = 64;
-// dark: #11204
 pub const TX_HASH_WITH_PREFIX_LEN: usize = 66;
 /// Mask deterministic `action_id` into IEEE-754 / JS `Number.MAX_SAFE_INTEGER` (`2^53 - 1`).
 const JS_MAX_SAFE_INTEGER_MASK: u64 = (1_u64 << 53) - 1;
 
 /// Compute deterministic `tx_hash = "0x" + hex(blake3(canonical_signed_envelope_cbor))`.
-// dark: #11204
 pub fn compute_consensus_envelope_tx_hash(canonical_signed_envelope_cbor: &[u8]) -> String {
     format!(
         "{TX_HASH_HEX_PREFIX}{}",
@@ -35,7 +31,6 @@ pub fn compute_consensus_envelope_tx_hash(canonical_signed_envelope_cbor: &[u8])
 }
 
 /// Derive a deterministic restart-safe `action_id` (`1..=2^53-1`) from the signed envelope CBOR.
-// dark: #11204
 pub fn derive_deterministic_transfer_action_id(canonical_signed_envelope_cbor: &[u8]) -> u64 {
     let digest = blake3::hash(canonical_signed_envelope_cbor);
     let head = digest.as_bytes()[..8].try_into().unwrap_or([0u8; 8]);
@@ -44,7 +39,6 @@ pub fn derive_deterministic_transfer_action_id(canonical_signed_envelope_cbor: &
 }
 
 /// Validate and normalize a hex `tx_hash` (`0x<64-hex>` or `<64-hex>`) to `0x<64-lowercase-hex>`.
-// dark: #11204
 pub fn normalize_tx_hash_hex(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -70,7 +64,6 @@ pub fn normalize_tx_hash_hex(raw: &str) -> Result<String, String> {
 }
 
 /// Serialize `(Action, MainTokenActionAuthProof)` into canonical `ConsensusActionPayloadEnvelope` CBOR.
-// dark: #11204
 pub fn encode_signed_runtime_action_envelope_cbor(
     action: Action,
     proof: MainTokenActionAuthProof,
@@ -84,7 +77,6 @@ pub fn encode_signed_runtime_action_envelope_cbor(
 }
 
 /// Encode `ChainTransferSubmitRequest` offline into canonical signed consensus envelope CBOR (`oc1...` normalized).
-// dark: #11204
 pub fn encode_transfer_submit_envelope_cbor(
     request: &ChainTransferSubmitRequest,
 ) -> Result<Vec<u8>, String> {
@@ -148,7 +140,6 @@ pub fn encode_transfer_submit_envelope_cbor(
 
 /// Precompute `tx_hash = blake3(canonical_signed_envelope_cbor)` offline directly from
 /// a signed `ChainTransferSubmitRequest` before submitting it to any node.
-// dark: #11204
 pub fn compute_transfer_submit_tx_hash(
     request: &ChainTransferSubmitRequest,
 ) -> Result<String, String> {
@@ -156,7 +147,6 @@ pub fn compute_transfer_submit_tx_hash(
     Ok(compute_consensus_envelope_tx_hash(cbor.as_slice()))
 }
 
-// dark: #11204
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTxReceiptEvent {
     pub event_type: String,
@@ -164,7 +154,6 @@ pub struct ChainTxReceiptEvent {
     pub attributes: BTreeMap<String, String>,
 }
 
-// dark: #11204
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTxReceipt {
     pub tx_hash: String,
@@ -200,7 +189,6 @@ pub struct ChainTxReceipt {
     pub error: Option<String>,
 }
 
-// dark: #11204
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTxReceiptResponse {
     pub ok: bool,
@@ -216,7 +204,6 @@ pub struct ChainTxReceiptResponse {
 }
 
 impl ChainTxReceiptResponse {
-    // dark: #11204
     pub fn success(observed_at_unix_ms: i64, receipt: ChainTxReceipt) -> Self {
         let tx_hash = receipt.tx_hash.clone();
         Self {
@@ -229,7 +216,6 @@ impl ChainTxReceiptResponse {
         }
     }
 
-    // dark: #11204
     pub fn error(
         observed_at_unix_ms: i64,
         tx_hash: Option<String>,

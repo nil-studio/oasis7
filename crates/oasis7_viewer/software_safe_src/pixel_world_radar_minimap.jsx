@@ -4,7 +4,7 @@ import { readSafeStorageItem, writeSafeStorageItem } from "./runtime_primitives/
 import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
 import * as core from "./domain_models/viewer_state_selectors.js";
 import {
@@ -538,6 +538,7 @@ export function PixelWorldRadarSvg(props) {
 const RADAR_COLLAPSED_STORAGE_KEY = "oasis7.viewer.hud.radar_collapsed";
 
 export function PixelWorldTacticalRadar(props) {
+  const radarBodyId = `pixel-world-tactical-radar-body-${createUniqueId()}`;
   const initialStored = readSafeStorageItem(globalThis, RADAR_COLLAPSED_STORAGE_KEY);
   const [userCollapsed, setUserCollapsed] = createSignal(initialStored === "1" ? true : initialStored === "0" ? false : null);
   const collapsed = () => (userCollapsed() !== null ? userCollapsed() : Boolean(props.autoCollapseInFocus?.()));
@@ -582,52 +583,55 @@ export function PixelWorldTacticalRadar(props) {
             class="pixel-world-tactical-radar__toggle"
             data-testid="pixel-world-tactical-radar-toggle"
             aria-expanded={collapsed() ? "false" : "true"}
+            aria-controls={radarBodyId}
             onClick={toggleCollapsed}
           >
             {collapsed() ? tr(props.locale(), "展开", "Show") : tr(props.locale(), "收起", "Hide")}
           </button>
         </div>
         <Show when={!collapsed()}>
-          <PixelWorldRadarSvg
-            locale={props.locale}
-            renderState={props.renderState}
-            selection={props.selection}
-            cameraState={props.cameraState}
-            onPanToRatio={props.onPanToRatio}
-            onSetZoom={props.onSetZoom}
-            onSelect={props.onSelect}
-            onHoverNode={setRadarHover}
-            testId="tactical-radar-svg"
-          />
-          <Show when={radarHover()}>
-            {(info) => (
-              <div
-                class={`pixel-world-tactical-radar__hover pixel-world-tactical-radar__hover--${info().tone || "accent"}`}
-                data-testid="tactical-radar-hover-readout"
-              >
-                <span class="pixel-world-tactical-radar__hover-badge">{info().badge}</span>
-                <strong>{info().label}</strong>
-              </div>
-            )}
-          </Show>
-          <PixelWorldRadarVitalStrip locale={props.locale} renderState={props.renderState} />
-          <div class="pixel-world-tactical-radar__meta">
-            {(() => {
-              const st = () => resolveWorldDevelopmentStage(rs(), core.isLocaleZh(props.locale()));
-              return (
-                <span
-                  class={`pixel-world-stage-badge pixel-world-stage-badge--${st().stage}`}
-                  data-testid="pixel-world-stage-badge"
-                  data-world-stage={st().stage}
+          <div id={radarBodyId} style="display:contents">
+            <PixelWorldRadarSvg
+              locale={props.locale}
+              renderState={props.renderState}
+              selection={props.selection}
+              cameraState={props.cameraState}
+              onPanToRatio={props.onPanToRatio}
+              onSetZoom={props.onSetZoom}
+              onSelect={props.onSelect}
+              onHoverNode={setRadarHover}
+              testId="tactical-radar-svg"
+            />
+            <Show when={radarHover()}>
+              {(info) => (
+                <div
+                  class={`pixel-world-tactical-radar__hover pixel-world-tactical-radar__hover--${info().tone || "accent"}`}
+                  data-testid="tactical-radar-hover-readout"
                 >
-                  {st().label}
-                </span>
-              );
-            })()}
-            <span class="sr-only">{trPlural(props.locale(), rs().locations?.length || 0, { zh: "# 地点", one: "# loc", other: "# locs" })}</span>
-            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{trPlural(props.locale(), rs().agents?.length || 0, { zh: "# 行动体", one: "# agent", other: "# agents" })}</span>
-            <span class="sr-only">{trPlural(props.locale(), rs().links?.length || 0, { zh: "# 路线", one: "# route", other: "# routes" })}</span>
-            <span>{trPlural(props.locale(), rs().fragment_terrain?.length || 0, { zh: "# 矿脉", one: "# ore", other: "# ores" })}</span>
+                  <span class="pixel-world-tactical-radar__hover-badge">{info().badge}</span>
+                  <strong>{info().label}</strong>
+                </div>
+              )}
+            </Show>
+            <PixelWorldRadarVitalStrip locale={props.locale} renderState={props.renderState} />
+            <div class="pixel-world-tactical-radar__meta">
+              {(() => {
+                const st = () => resolveWorldDevelopmentStage(rs(), core.isLocaleZh(props.locale()));
+                return (
+                  <span
+                    class={`pixel-world-stage-badge pixel-world-stage-badge--${st().stage}`}
+                    data-testid="pixel-world-stage-badge"
+                    data-world-stage={st().stage}
+                  >
+                    {st().label}
+                  </span>
+                );
+              })()}
+              <span class="sr-only">{trPlural(props.locale(), rs().locations?.length || 0, { zh: "# 地点", one: "# loc", other: "# locs" })}</span>
+              <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{trPlural(props.locale(), rs().agents?.length || 0, { zh: "# 行动体", one: "# agent", other: "# agents" })}</span>
+              <span class="sr-only">{trPlural(props.locale(), rs().links?.length || 0, { zh: "# 路线", one: "# route", other: "# routes" })}</span>
+              <span>{trPlural(props.locale(), rs().fragment_terrain?.length || 0, { zh: "# 矿脉", one: "# ore", other: "# ores" })}</span>
+            </div>
           </div>
         </Show>
       </aside>

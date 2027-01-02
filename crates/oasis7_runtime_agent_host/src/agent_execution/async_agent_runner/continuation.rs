@@ -937,10 +937,9 @@ impl AsyncAgentRunner {
         Ok(handle)
     }
 
-    /// Rebuild a fresh runner's exact Harness continuation from the
-    /// Runtime-owned projection.  The Harness is cloned and all validation is
-    /// performed against the clone before replacing local state, so a stale or
-    /// mismatched restart checkpoint cannot partially mutate the new runner.
+    /// Rebuild a fresh runner's Harness continuation from the Runtime-owned projection.
+    /// Validation runs against a cloned Harness before replacing local state so stale
+    /// restart checkpoints cannot partially mutate the runner.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn hydrate_runtime_continuation_with_authority(
         &mut self,
@@ -990,6 +989,7 @@ impl AsyncAgentRunner {
     }
 }
 
+// tier_full(slow): multi-step async runner continuation and rejected wait state suite
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "rejected_wait_tests.rs"]
 mod rejected_wait_tests;

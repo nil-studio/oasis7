@@ -7,19 +7,14 @@
 
 use std::fmt;
 
-// dark: #11204
 pub const OC_BECH32_HRP: &str = "oc";
-// dark: #11204
 pub const OC_CANONICAL_USER_ACCOUNT_PREFIX: &str = "oc:pk:";
-// dark: #11204
 pub const OC_PUBKEY_BYTES_LEN: usize = 32;
-// dark: #11204
 pub const OC_PUBKEY_HEX_LEN: usize = 64;
 const OC_BECH32_DATA_WORDS_LEN: usize = 52;
 const OC_BECH32_CHECKSUM_WORDS_LEN: usize = 6;
 const OC_BECH32_PAYLOAD_WORDS_LEN: usize = OC_BECH32_DATA_WORDS_LEN + OC_BECH32_CHECKSUM_WORDS_LEN;
 /// Total length of a valid `oc1...` address: `"oc"` (2) + `'1'` (1) + 52 data + 6 checksum = 61.
-// dark: #11204
 pub const OC_BECH32_ADDRESS_LEN: usize = 2 + 1 + OC_BECH32_PAYLOAD_WORDS_LEN;
 
 const BECH32_CHARSET: &[u8; 32] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -27,7 +22,6 @@ const BECH32_GENERATOR: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233
 const BECH32_CHECKSUM_CONST: u32 = 1;
 const HRP_EXPAND_OC: [u8; 5] = [b'o' >> 5, b'c' >> 5, 0, b'o' & 31, b'c' & 31];
 
-// dark: #11204
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OcBech32AddressError {
     Empty,
@@ -141,14 +135,12 @@ fn format_oc_bech32_words(
 }
 
 /// Encode a 32-byte Ed25519 public key into a lowercase BIP-0173 `oc1...` Bech32 address.
-// dark: #11204
 pub fn encode_oc_bech32_address_from_pubkey_bytes(pubkey: &[u8; OC_PUBKEY_BYTES_LEN]) -> String {
     let data_words = convert_bits_8_to_5(pubkey);
     format_oc_bech32_words(&data_words, &bech32_create_checksum(&data_words))
 }
 
 /// Decode and strictly verify a BIP-0173 `oc1...` Bech32 address into its 32-byte Ed25519 public key.
-// dark: #11204
 pub fn decode_oc_bech32_address_to_pubkey_bytes(
     address: &str,
 ) -> Result<[u8; OC_PUBKEY_BYTES_LEN], OcBech32AddressError> {
@@ -201,7 +193,6 @@ pub fn decode_oc_bech32_address_to_pubkey_bytes(
 }
 
 /// Convert canonical `oc:pk:<64-lowercase-hex>` into a 61-char `oc1...` Bech32 display address.
-// dark: #11204
 pub fn encode_canonical_account_id_to_bech32(
     account_id: &str,
 ) -> Result<String, OcBech32AddressError> {
@@ -230,7 +221,6 @@ pub fn encode_canonical_account_id_to_bech32(
 }
 
 /// Convert a verified `oc1...` Bech32 address losslessly back into canonical `oc:pk:<64-lowercase-hex>`.
-// dark: #11204
 pub fn decode_bech32_to_canonical_account_id(
     address: &str,
 ) -> Result<String, OcBech32AddressError> {
@@ -243,7 +233,6 @@ pub fn decode_bech32_to_canonical_account_id(
 
 /// Returns `true` when `raw` (after trimming) uses the `oc1...` / `OC1...` Bech32 prefix
 /// (and is not a colon-delimited `oc:pk:...` identifier).
-// dark: #11204
 pub fn looks_like_oc_bech32_address(raw: &str) -> bool {
     raw.trim()
         .get(..3)
@@ -251,7 +240,6 @@ pub fn looks_like_oc_bech32_address(raw: &str) -> bool {
 }
 
 /// Normalize an external RPC or client account string (`oc1...` -> `oc:pk:<64-hex>`).
-// dark: #11204
 pub fn normalize_account_id_or_bech32(raw: &str) -> Result<String, OcBech32AddressError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

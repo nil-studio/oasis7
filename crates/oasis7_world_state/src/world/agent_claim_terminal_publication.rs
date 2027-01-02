@@ -84,6 +84,7 @@ impl PreparedAgentClaimTerminal {
                 liquid_balance: row.liquid,
                 vested_balance: row.vested,
                 restricted_starter_claim_balance: row.restricted,
+                restricted_fee_grant_balance: row.fee_grant,
             }),
             supply: plan.supply,
             treasury: plan

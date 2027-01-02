@@ -96,7 +96,8 @@ pub fn main_token_account_total_balance(account: &MainTokenAccountBalance) -> Op
     account
         .liquid_balance
         .checked_add(account.vested_balance)?
-        .checked_add(account.restricted_starter_claim_balance)
+        .checked_add(account.restricted_starter_claim_balance)?
+        .checked_add(account.restricted_fee_grant_balance)
 }
 
 pub fn validate_main_token_recipient_existential_deposit(
@@ -127,6 +128,7 @@ pub fn is_zero_balance_ordinary_main_token_account(account: &MainTokenAccountBal
         && account.liquid_balance == 0
         && account.vested_balance == 0
         && account.restricted_starter_claim_balance == 0
+        && account.restricted_fee_grant_balance == 0
 }
 
 #[cfg(test)]
@@ -236,6 +238,7 @@ mod tests {
             liquid_balance: DEFAULT_HARDENED_MAIN_TOKEN_MIN_ACCOUNT_EXISTENTIAL_DEPOSIT,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         };
         assert!(
             validate_main_token_recipient_existential_deposit(
@@ -252,8 +255,24 @@ mod tests {
             liquid_balance: 0,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         };
         assert!(is_zero_balance_ordinary_main_token_account(&drained_user));
+
+        let fee_grant_only_user = MainTokenAccountBalance {
+            account_id: USER_PK_ACCT.to_string(),
+            liquid_balance: 0,
+            vested_balance: 0,
+            restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 100_000_000,
+        };
+        assert_eq!(
+            main_token_account_total_balance(&fee_grant_only_user),
+            Some(100_000_000)
+        );
+        assert!(!is_zero_balance_ordinary_main_token_account(
+            &fee_grant_only_user
+        ));
         assert!(
             validate_main_token_recipient_existential_deposit(
                 USER_PK_ACCT,
@@ -269,6 +288,7 @@ mod tests {
             liquid_balance: 0,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         };
         assert!(!is_zero_balance_ordinary_main_token_account(&system_zero));
     }

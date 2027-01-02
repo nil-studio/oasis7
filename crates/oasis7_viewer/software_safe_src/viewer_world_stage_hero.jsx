@@ -21,7 +21,6 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-
 function clampProgressPercent(raw) {
   const numeric = Number(raw);
   if (!Number.isFinite(numeric)) {
@@ -93,33 +92,56 @@ export function WorldStageHero(props) {
     core.state.auth.publicKey
       ? `${String(core.state.auth.publicKey).slice(0, 12)}...`
       : "-";
-  const localizeIdentitySource = (rawSource) => {
+  const localizeIdentitySource = (rawSource, isEn = false) => {
     const src = String(rawSource || "").trim();
-    const labels = {
-      "-": "无",
-      none: "无",
-      unavailable: "未启用",
-      hosted_browser_storage: "托管浏览器存储",
-      hosted_player_session_issue: "托管会话签发",
-      hosted_account_cookie: "托管账号会话",
-      local_test_api_ephemeral: "本地临时测试会话",
-      [LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE]: "本地引导身份",
-      visual_fixture_projection: "视觉夹具投影",
-    };
-    return labels[src] || src || "无";
+    const labels = isEn
+      ? {
+        "-": "None",
+        none: "None",
+        unavailable: "Unavailable",
+        hosted_browser_storage: "Hosted browser storage",
+        hosted_player_session_issue: "Hosted session issue",
+        hosted_account_cookie: "Hosted account session",
+        local_test_api_ephemeral: "Local ephemeral test session",
+        [LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE]: "Local bootstrap identity",
+        visual_fixture_projection: "Visual fixture projection",
+      }
+      : {
+        "-": "无",
+        none: "无",
+        unavailable: "未启用",
+        hosted_browser_storage: "托管浏览器存储",
+        hosted_player_session_issue: "托管会话签发",
+        hosted_account_cookie: "托管账号会话",
+        local_test_api_ephemeral: "本地临时测试会话",
+        [LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE]: "本地引导身份",
+        visual_fixture_projection: "视觉夹具投影",
+      };
+    return labels[src] || src || (isEn ? "None" : "无");
   };
-  const localizeSessionStatus = (rawStatus) => {
+  const localizeSessionStatus = (rawStatus, isEn = false) => {
     const status = String(rawStatus || "").trim();
-    const labels = {
-      "-": "-",
-      ready: "就绪",
-      bound: "已绑定",
-      registered: "已注册",
-      guest: "访客",
-      pending: "待确认",
-      unverified: "未核验",
-      missing: "缺失",
-    };
+    const labels = isEn
+      ? {
+        "-": "-",
+        ready: "Ready",
+        bound: "Bound",
+        registered: "Registered",
+        guest: "Guest",
+        pending: "Pending",
+        unverified: "Unverified",
+        missing: "Missing",
+      }
+      : {
+        "-": "-",
+        ready: "就绪",
+        bound: "已绑定",
+        registered: "已注册",
+        guest: "访客",
+        pending: "待确认",
+        unverified: "未核验",
+        missing: "缺失",
+      };
     return labels[status] || status || "-";
   };
   const identityDetail = () => {
@@ -136,21 +158,25 @@ export function WorldStageHero(props) {
       [
         `玩家：${core.state.auth.playerId || "-"}`,
         `公钥：${publicKeyShort()}`,
-        `会话：${localizeSessionStatus(rawSession)}`,
+        `会话：${localizeSessionStatus(rawSession, false)}`,
         `行动体：${core.state.auth.boundAgentId || "-"}`,
       ].join(" · "),
       [
-        `player=${core.state.auth.playerId || "-"}`,
-        `pubkey=${publicKeyShort()}`,
-        `session=${rawSession}`,
-        `agent=${core.state.auth.boundAgentId || "-"}`,
+        `Player: ${core.state.auth.playerId || "-"}`,
+        `Key: ${publicKeyShort()}`,
+        `Session: ${localizeSessionStatus(rawSession, true)}`,
+        `Agent: ${core.state.auth.boundAgentId || "-"}`,
       ].join(" · "),
     );
   };
   const identityMeta = () => {
     const source = authSurface().source || core.state.auth.source || "-";
     if (!core.state.auth.available) {
-      return tr(locale(), `来源：${localizeIdentitySource(source)}`, `source=${source}`);
+      return tr(
+        locale(),
+        `来源：${localizeIdentitySource(source, false)}`,
+        `Source: ${localizeIdentitySource(source, true)}`,
+      );
     }
     const loginNote = String(source) === "hosted_browser_storage"
       || String(source) === "hosted_player_session_issue"
@@ -159,8 +185,8 @@ export function WorldStageHero(props) {
       : tr(locale(), "非邮箱登录账号", "not an email login account");
     return tr(
       locale(),
-      `来源：${localizeIdentitySource(source)} · ${loginNote}`,
-      `source=${source} · ${loginNote}`,
+      `来源：${localizeIdentitySource(source, false)} · ${loginNote}`,
+      `Source: ${localizeIdentitySource(source, true)} · ${loginNote}`,
     );
   };
   const selectionHint = () =>
@@ -232,7 +258,7 @@ export function WorldStageHero(props) {
                 locale(),
                 "首屏聚焦世界与关键动作；诊断与治理按需展开。",
                 "Keeps world and primary actions up front; diagnostics stay on demand.",
-            )}
+              )}
           </div>
         </div>
         <ViewerEntryMenu />
@@ -336,7 +362,18 @@ export function WorldStageHero(props) {
                   reprioritize: "目标重排",
                   gameplay_action: "玩法动作",
                 })[action().executeKind] || "就绪",
-                action().executeKind || "ready",
+                ({
+                  claim_first_agent: "First Claim",
+                  claim_starter_oc: "Starter Grant",
+                  claim_agent: "Claim",
+                  request_snapshot: "Refresh",
+                  step: "Step",
+                  play: "Live",
+                  pause: "Pause",
+                  agent_chat: "Chat",
+                  reprioritize: "Reprioritize",
+                  gameplay_action: "Action",
+                })[action().executeKind] || "Ready",
               )}
               badgeClass="badge badge--good"
             >

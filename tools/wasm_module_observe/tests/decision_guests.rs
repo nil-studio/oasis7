@@ -288,6 +288,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/organization_continuity_checks.rs"]
     mod organization_continuity_checks;
     register(organization_continuity_checks::cases());
+    #[path = "decision_guests/policy_selection_survey.rs"]
+    mod policy_selection_survey;
+    register(policy_selection_survey::cases());
     #[path = "decision_guests/mining_schedule.rs"]
     mod mining_schedule;
     register(mining_schedule::cases());

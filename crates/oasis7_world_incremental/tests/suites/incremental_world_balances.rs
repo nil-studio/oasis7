@@ -58,6 +58,7 @@ fn source() -> WorldState {
                     liquid_balance: 0,
                     vested_balance: u64::MAX.into(),
                     restricted_starter_claim_balance: 17,
+                    restricted_fee_grant_balance: 29,
                 },
             ),
             (
@@ -67,6 +68,7 @@ fn source() -> WorldState {
                     liquid_balance: u64::MAX.into(),
                     vested_balance: 0,
                     restricted_starter_claim_balance: 1,
+                    restricted_fee_grant_balance: 3,
                 },
             ),
         ]
@@ -116,7 +118,7 @@ fn prepare(
             },
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 1024,
-                payload_bytes: max + 56,
+                payload_bytes: max + 72,
                 record_bytes: max + 8192,
             },
             cancelled: || false,
@@ -228,8 +230,8 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                     "main_token_balances",
                     "main-map",
                     " 原\0é ",
-                    13u8,
-                    [0u128, u128::from(u64::MAX), 17u128]
+                    15u8,
+                    [0u128, u128::from(u64::MAX), 17u128, 29u128]
                         .into_iter()
                         .flat_map(u128::to_be_bytes)
                         .collect::<Vec<_>>(),
@@ -331,7 +333,7 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                     .unwrap();
             }
             let identity = " 原\0é ";
-            let payload_start = raw.len() - 56 - identity.len();
+            let payload_start = raw.len() - 72 - identity.len();
             let domain = b"oasis7.iws.field-member.v1\0";
             let malformed = (0..7)
                 .map(|case| {
@@ -344,19 +346,19 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                         3 => {
                             bytes.push(0);
                             bytes[domain.len() + 11..domain.len() + 19]
-                                .copy_from_slice(&((57 + identity.len()) as u64).to_be_bytes());
+                                .copy_from_slice(&((73 + identity.len()) as u64).to_be_bytes());
                         }
                         4 => {
                             bytes.pop();
                             bytes[domain.len() + 11..domain.len() + 19]
-                                .copy_from_slice(&((55 + identity.len()) as u64).to_be_bytes());
+                                .copy_from_slice(&((71 + identity.len()) as u64).to_be_bytes());
                         }
                         5 => bytes[payload_start..payload_start + 8]
                             .copy_from_slice(&u64::MAX.to_be_bytes()),
                         _ => {
-                            bytes.truncate(payload_start + 55);
+                            bytes.truncate(payload_start + 71);
                             bytes[domain.len() + 11..domain.len() + 19]
-                                .copy_from_slice(&55u64.to_be_bytes());
+                                .copy_from_slice(&71u64.to_be_bytes());
                         }
                     };
                     write_value(
@@ -437,6 +439,7 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                         liquid_balance: 0,
                         vested_balance: u128::from(u64::MAX),
                         restricted_starter_claim_balance: 17,
+                        restricted_fee_grant_balance: 29,
                     }),
                     " 原\0é ",
                 ),
@@ -448,6 +451,7 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                         liquid_balance: u128::from(u64::MAX),
                         vested_balance: 0,
                         restricted_starter_claim_balance: 1,
+                        restricted_fee_grant_balance: 3,
                     }),
                     "",
                 ),
@@ -733,6 +737,7 @@ fn exercise_large_inner_identity_streams(compressions: &[PageCompression]) {
                         liquid_balance: u64::MAX.into(),
                         vested_balance: 0,
                         restricted_starter_claim_balance: 17,
+                        restricted_fee_grant_balance: 29,
                     },
                 )]
                 .into(),
@@ -795,7 +800,8 @@ fn exercise_large_inner_identity_streams(compressions: &[PageCompression]) {
                     identity_utf8_bytes: length as u64,
                     liquid_balance: u128::from(u64::MAX),
                     vested_balance: 0,
-                    restricted_starter_claim_balance: 17
+                    restricted_starter_claim_balance: 17,
+                    restricted_fee_grant_balance: 29,
                 })
             );
             assert_eq!(output.bytes, length as u64);

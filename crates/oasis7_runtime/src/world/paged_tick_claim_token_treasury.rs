@@ -149,6 +149,7 @@ impl StarterRows<'_> {
                         liquid: account.liquid,
                         vested: account.vested,
                         restricted: account.restricted,
+                        fee_grant: account.fee_grant,
                         supply: plan.supply,
                         ecosystem: None,
                         liveops: None,

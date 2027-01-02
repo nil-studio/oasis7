@@ -66,6 +66,7 @@ pub(super) struct ClaimTokenWrite<'a> {
     pub liquid: u128,
     pub vested: u128,
     pub restricted: u128,
+    pub fee_grant: u128,
     pub supply: MainTokenSupplyState,
     pub ecosystem: Option<u128>,
     pub liveops: Option<u128>,
@@ -422,6 +423,7 @@ impl<'a> StarterRows<'a> {
                 liquid: token.liquid,
                 vested: account.map_or(0, |row| row.vested_balance),
                 restricted: account.map_or(0, |row| row.restricted_starter_claim_balance),
+                fee_grant: account.map_or(0, |row| row.restricted_fee_grant_balance),
                 supply: token.supply,
                 ecosystem: token.treasury,
                 liveops: None,
@@ -481,6 +483,7 @@ impl<'a> StarterRows<'a> {
             liquid_balance: write.liquid,
             vested_balance: write.vested,
             restricted_starter_claim_balance: write.restricted,
+            restricted_fee_grant_balance: write.fee_grant,
         });
         let account = Update::new(write.key, Admitted::new(row, fee), ctx)?;
         Ok(PreparedTokens {

@@ -325,6 +325,7 @@ mod tests {
             liquid_balance: 0,
             vested_balance: 0,
             restricted_starter_claim_balance: 0,
+            restricted_fee_grant_balance: 0,
         };
         let edits = MonetaryEdits::default();
         let check = |s: &WorldState, enabled: bool| {

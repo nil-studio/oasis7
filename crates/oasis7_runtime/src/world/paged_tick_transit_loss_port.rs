@@ -172,6 +172,13 @@ pub(in crate::world) struct MultiStagePagedRulePort<'a> {
 }
 
 impl<'a> MultiStagePagedRulePort<'a> {
+    #[cfg(test)]
+    pub(in super::super) fn take_transit_adapter(
+        &mut self,
+    ) -> Result<TransitLossDomainAdapter<'a>, PortError> {
+        self.transit_loss.adapter.take().ok_or(PortError::Refused)
+    }
+
     fn port_mut<R, W, C>(
         &mut self,
         kind: Option<KnownRuleGroupKind>,

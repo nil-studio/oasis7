@@ -38,15 +38,40 @@ pub fn read_member_record_profile_v1<R: ValueNodeReader>(
     payload_output: &mut impl Write,
     cancelled: impl FnMut() -> bool,
 ) -> Result<MemberRecordInfoV1, ValueTreeError> {
+    read_member_record_codecs_v1(
+        expected_root,
+        expected_key,
+        context,
+        profile.limits,
+        std::slice::from_ref(&profile.codec),
+        profile.semantic_bytes,
+        key_output,
+        payload_output,
+        cancelled,
+    )
+}
+/// Checks an accepted set of declared codecs (e.g. versioned payload evolution)
+/// and key length before byte admission or output.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit root, key, limits, accepted codecs, semantic length, and provisional outputs."
+)]
+pub(crate) fn read_member_record_codecs_v1<R: ValueNodeReader>(
+    expected_root: &[u8; 32],
+    expected_key: &WorldFieldKeyV1,
+    context: &mut ValueReadContext<'_, R>,
+    limits: MemberRecordLimitsV1,
+    codecs: &[MemberPayloadCodecV1],
+    semantic_bytes: u64,
+    key_output: &mut impl Write,
+    payload_output: &mut impl Write,
+    cancelled: impl FnMut() -> bool,
+) -> Result<MemberRecordInfoV1, ValueTreeError> {
     read_record(
         expected_root,
         expected_key,
         context,
-        (
-            profile.limits,
-            Some((profile.codec, profile.semantic_bytes)),
-            true,
-        ),
+        (limits, Some((codecs, semantic_bytes)), true),
         key_output,
         payload_output,
         cancelled,
@@ -98,7 +123,7 @@ fn read_record<R: ValueNodeReader>(
     context: &mut ValueReadContext<'_, R>,
     admission: (
         MemberRecordLimitsV1,
-        Option<(MemberPayloadCodecV1, u64)>,
+        Option<(&[MemberPayloadCodecV1], u64)>,
         bool,
     ),
     key_output: &mut impl Write,
@@ -141,10 +166,9 @@ fn read_record<R: ValueNodeReader>(
     if total != root.0.logical_len {
         return Err(ValueTreeError::Invalid("member record length"));
     }
-    if admission
-        .1
-        .is_some_and(|(codec, bytes)| info.codec != codec || info.semantic_bytes != bytes)
-    {
+    if admission.1.is_some_and(|(codecs, bytes)| {
+        !codecs.contains(&info.codec) || info.semantic_bytes != bytes
+    }) {
         return Err(ValueTreeError::Invalid("member expected profile"));
     }
     let binding =

@@ -205,12 +205,12 @@ export function PixelWorldWorldViewExplorer(props) {
         <button type="button" onClick={()=>{setSearch('');setKindFilter('all');setFollowing(null);props.onFollow?.(null);props.onReturnTarget?.();}}>{text('返回主目标','Return to target')}</button>
       </div>
     </form>
-    <p class="pixel-world-exploration__status" role="status">{props.queryStatus==='pending' ? text('搜索已接收；等待当前读取结束…','Search accepted; waiting for the current read…') : props.queryStatus==='unavailable' ? text('搜索不可用，请重新提交','Search unavailable; submit again') : props.state?.loading ? text('正在读取授权范围…','Reading authorized scope…') : props.state?.stale ? text('最近已知；当前范围读取失败','Last known; scope refresh failed') : view()?.completeness === 'complete' ? text('当前查询范围完整','Current query scope complete') : view()?.completeness === 'partial' ? text('当前查询范围不完整','Current query scope partial') : text('查询范围完整性未知','Query scope completeness unknown')}
+    <p class="pixel-world-exploration__status" role={props.queryStatus === 'unavailable' || Boolean(props.state?.error) ? 'alert' : 'status'}>{props.queryStatus==='pending' ? text('搜索已接收；等待当前读取结束…','Search accepted; waiting for the current read…') : props.queryStatus==='unavailable' ? text('搜索不可用，请重新提交','Search unavailable; submit again') : props.state?.loading ? text('正在读取授权范围…','Reading authorized scope…') : props.state?.stale ? text('最近已知；当前范围读取失败','Last known; scope refresh failed') : view()?.completeness === 'complete' ? text('当前查询范围完整','Current query scope complete') : view()?.completeness === 'partial' ? text('当前查询范围不完整','Current query scope partial') : text('查询范围完整性未知','Query scope completeness unknown')}
       <Show when={view()?.budget_limited}> · {text('当前范围对象过密，请缩小视口或搜索。','This area is dense. Narrow the viewport or search.')}</Show>
       <Show when={view()?.source_frozen}> · {text('同一来源切点的历史视图','Historical view at one source cut')}</Show>
       <Show when={props.state?.error}> · {text('读取不可用，请重试','Read unavailable; retry')}</Show>
     </p>
-    <Show when={props.overviewStatus}><p class="pixel-world-exploration__status" role="status" data-query-overview-status={props.overviewStatus}>
+    <Show when={props.overviewStatus}><p class="pixel-world-exploration__status" role={props.overviewStatus === 'pending' || props.overviewStatus === 'applying' ? 'status' : 'alert'} data-query-overview-status={props.overviewStatus}>
       {props.overviewStatus==='pending'
         ? text('查询尚未完成；保留当前视角，等待完整结果后总览。','Query incomplete; keeping the current camera until complete results arrive.')
         : props.overviewStatus==='applying'

@@ -217,6 +217,7 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
         Ok(ClaimFunding {
             liquid: account.map_or(0, |row| row.liquid_balance),
             restricted: account.map_or(0, |row| row.restricted_starter_claim_balance),
+            fee_grant: account.map_or(0, |row| row.restricted_fee_grant_balance),
             active_grant,
             liveops,
         })
@@ -786,6 +787,7 @@ fn prepare_writes<C: FnMut() -> bool>(
             liquid: token.liquid,
             vested: token.vested,
             restricted: token.restricted,
+            fee_grant: token.fee_grant,
             supply: token.supply,
             ecosystem: Some(token.ecosystem_after),
             liveops: token.liveops_after,
