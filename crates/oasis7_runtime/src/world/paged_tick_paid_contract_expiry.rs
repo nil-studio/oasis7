@@ -5,7 +5,8 @@ use super::*;
 use crate::domains::institutions::economic_contract_expiry::Candidate;
 use crate::world::capability_authorization_command_stage::RawCommandWorker;
 use crate::world::paid_rule_budget_scope::PaidRuleBudgetScope;
-use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure, history::Evidence};
+use crate::world::paid_rule_budget_scope::decision_batch::history::{CommitControl, Evidence};
+use crate::world::paid_rule_budget_scope::decision_batch::{Batch, Failure};
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_wasm_abi::ModuleCallRequest;
 use oasis7_wasm_executor::bounded_worker::WorkerExecutableV1;
@@ -25,6 +26,37 @@ pub(in super::super::super) enum Error {
     Scan(PagedActionError),
     Publication(PagedActionError),
     AfterPublication(Failure),
+    Preparation(PagedActionError),
+}
+
+pub(super) struct Staged {
+    pub(super) ledger: ReservedValue<LogicalBudgetArithmetic>,
+    floor: CommitControl,
+    start: usize,
+    end: usize,
+}
+
+/// Borrow the exact originals from this frame. Neither the state root nor
+/// the logical ledger alone grants authority to install or replay a batch.
+#[must_use]
+pub(in super::super::super) struct Prepared<'frame> {
+    originals: &'frame [crate::WorldEvent],
+    root: ReservedValue<String>,
+    ledger: ReservedValue<LogicalBudgetArithmetic>,
+}
+
+impl Prepared<'_> {
+    pub(in super::super::super) fn originals(&self) -> &[crate::WorldEvent] {
+        self.originals
+    }
+
+    pub(in super::super::super) fn root(&self) -> &str {
+        &self.root
+    }
+
+    pub(in super::super::super) fn ledger(&self) -> &ReservedValue<LogicalBudgetArithmetic> {
+        &self.ledger
+    }
 }
 
 // One original event per frozen expiry. Only the delta appended to the
@@ -94,17 +126,73 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// A publication failure can follow earlier private writes. Discard the
-    /// whole candidate on error. No native fallback and no public install.
-    /// Keep the returned ledger and same-pool commit reserve together until
-    /// the private owner discards the candidate. No commit is installed.
-    pub(in super::super::super) fn stage_paid_expiries(
+    /// Project the configured root while the original commit reservation
+    /// is still held. Use the same indexed control and check its remaining
+    /// allowance after both the projection and the paid original read.
+    pub(in super::super::super) fn prepare_paid_expiries(
         &mut self,
         maximum: usize,
         ledger: LogicalBudgetArithmetic,
         delivery: Delivery<'_>,
         #[cfg(test)] probe: &mut super::tests::PaidProbe<'_>,
-    ) -> std::result::Result<ReservedValue<LogicalBudgetArithmetic>, Error> {
+    ) -> std::result::Result<Prepared<'_>, Error> {
+        let stop = delivery.worker.cancelled;
+        let staged = self.stage_paid_expiries(
+            maximum,
+            ledger,
+            delivery,
+            #[cfg(test)]
+            probe,
+        )?;
+        let control = self.control;
+        let abort = |error| {
+            control.with_io(|tx, _, _, ctx| {
+                let err = || ControlPageError::Invalid("private expiry preparation failed");
+                let _ = tx.contribute::<(), _>(|_| Err(err()));
+                let _ = ctx.contribute::<(), _>(|_| Err(err()));
+            });
+            error
+        };
+        let root = self
+            .prefix_state_root(maximum)
+            .map_err(|err| abort(Error::Preparation(err)))?;
+        #[cfg(test)]
+        if probe.cancel_after_projection {
+            stop.store(true, std::sync::atomic::Ordering::Release);
+        }
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .ok_or_else(|| abort(Error::Preparation(invalid())))?;
+        let events = stage
+            .private_batch_events(control)
+            .map_err(|err| abort(Error::Preparation(err)))?;
+        let originals = events
+            .get(staged.start..)
+            .filter(|_| events.len() == staged.end)
+            .ok_or_else(|| abort(Error::Preparation(invalid())))?;
+        control
+            .with_io(|_, _, _, ctx| staged.floor.verify(ctx, stop))
+            .map_err(|err| abort(Error::AfterPublication(err)))?;
+        Ok(Prepared {
+            originals,
+            root,
+            ledger: staged.ledger,
+        })
+    }
+
+    /// A publication failure can follow earlier private writes. Discard the
+    /// whole candidate on error. No native fallback and no public install.
+    /// Keep the returned ledger and same-pool commit reserve together until
+    /// the private owner discards the candidate. No commit is installed.
+    pub(super) fn stage_paid_expiries(
+        &mut self,
+        maximum: usize,
+        ledger: LogicalBudgetArithmetic,
+        delivery: Delivery<'_>,
+        #[cfg(test)] probe: &mut super::tests::PaidProbe<'_>,
+    ) -> std::result::Result<Staged, Error> {
         let Delivery {
             evidence,
             request,
@@ -228,7 +316,12 @@ where
             Ok::<_, Failure>(next)
         });
         match result {
-            Ok(next) => Ok(protected.commit_memory.retain(next)),
+            Ok(next) => Ok(Staged {
+                ledger: protected.commit_memory.retain(next),
+                floor,
+                start,
+                end,
+            }),
             Err(error) => {
                 // A mismatch or stop after private writes invalidates both owners.
                 abort();

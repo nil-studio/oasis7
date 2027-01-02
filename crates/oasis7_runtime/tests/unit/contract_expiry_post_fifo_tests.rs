@@ -399,8 +399,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 assert_eq!(memory.used(), baseline);
             }
 
-            // Once the correct version is back, even an empty selection must
-            // settle. Cancel after scanning and retry on the very same frame.
+            // Cancel an empty scan, then retry on the same frame.
             let before = frame.prefix_state_root(MAX).unwrap();
             let baseline = memory.used();
             let stale = paid::Delivery {
@@ -437,7 +436,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                         ))) if code == expected
                     ));
                 } else {
-                    let settled = result.unwrap();
+                    let settled = result.unwrap().ledger;
                     assert!(settled.uses_budget(memory));
                     assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
                     assert_eq!(memory.used(), baseline + COMMIT_BYTES);
@@ -448,8 +447,7 @@ fn decision_batch_reopens_on_the_current_overlay_before_any_row() {
                 assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
             }
 
-            // An empty candidate still crosses the publication boundary.
-            // Unlike the pre-finish stop above, this invalidates both owners.
+            // A late stop invalidates both owners even with no events.
             let delivery = paid::Delivery {
                 evidence: evidence(&fixture, MAX),
                 request: &req,
@@ -490,6 +488,7 @@ pub(in super::super::super) struct PaidProbe<'a> {
     memory: &'a MemoryBudget,
     pub(super) cancel_before_finish: bool,
     pub(super) cancel_after_publication: bool,
+    pub(super) cancel_after_projection: bool,
     cut: Option<usize>,
     attempts: usize,
     selected: usize,
@@ -510,6 +509,7 @@ impl<'a> PaidProbe<'a> {
             memory,
             cancel_before_finish: false,
             cancel_after_publication: false,
+            cancel_after_projection: false,
             cut,
             attempts: 0,
             selected: 0,
@@ -645,7 +645,7 @@ fn exercise_sealed(
             assert_eq!(stage.private_event_count(), offset);
             assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &*before);
         } else {
-            let settled = result.unwrap();
+            let settled = result.unwrap().ledger;
             assert_eq!((attempts, selected, total.calls), (4, 2, 4));
             assert!(settled.uses_budget(memory));
             assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
