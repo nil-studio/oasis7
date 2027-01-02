@@ -319,11 +319,29 @@ pub fn handle_explorer_txs(
         }
     };
 
-    let account_filter = params
-        .get("account_id")
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
+    let account_filter = match super::transfer_submit_api::transfer_submit_api_support::normalize_optional_account_filter(
+        params.get("account_id").map(String::as_str),
+    ) {
+        Ok(filter) => filter,
+        Err(err) => {
+            let response = ExplorerTxsResponse {
+                ok: false,
+                observed_at_unix_ms: super::now_unix_ms(),
+                account_filter: params.get("account_id").cloned(),
+                status_filter: None,
+                action_filter: None,
+                limit,
+                cursor,
+                total: 0,
+                next_cursor: None,
+                items: Vec::new(),
+                error_code: Some(EXPLORER_ERROR_INVALID_REQUEST.to_string()),
+                error: Some(err),
+            };
+            write_json(stream, 400, &response, head_only)?;
+            return Ok(true);
+        }
+    };
     let action_filter = params
         .get("action_id")
         .and_then(|raw| raw.parse::<u64>().ok())
@@ -340,7 +358,7 @@ pub fn handle_explorer_txs(
                 let response = ExplorerTxsResponse {
                     ok: false,
                     observed_at_unix_ms: super::now_unix_ms(),
-                    account_filter: account_filter.map(ToOwned::to_owned),
+                    account_filter,
                     status_filter: None,
                     action_filter,
                     limit,
@@ -363,7 +381,13 @@ pub fn handle_explorer_txs(
 
     let mut store = lock_store();
     store.refresh_lifecycle_by_time(super::now_unix_ms());
-    let response = store.query_txs(account_filter, status_filter, action_filter, limit, cursor);
+    let response = store.query_txs(
+        account_filter.as_deref(),
+        status_filter,
+        action_filter,
+        limit,
+        cursor,
+    );
     write_json(stream, 200, &response, head_only)?;
     Ok(true)
 }
@@ -380,7 +404,10 @@ pub fn handle_explorer_tx(
         .get("tx_hash")
         .map(String::as_str)
         .map(str::trim)
-        .filter(|value| !value.is_empty());
+        .filter(|value| !value.is_empty())
+        .map(|raw| {
+            oasis7_client_api::normalize_tx_hash_hex(raw).unwrap_or_else(|_| raw.to_string())
+        });
     let action_id = params
         .get("action_id")
         .and_then(|raw| raw.parse::<u64>().ok())
@@ -402,7 +429,7 @@ pub fn handle_explorer_tx(
 
     let mut store = lock_store();
     store.refresh_lifecycle_by_time(super::now_unix_ms());
-    let response = store.query_tx(tx_hash, action_id);
+    let response = store.query_tx(tx_hash.as_deref(), action_id);
     write_json(stream, 200, &response, head_only)?;
     Ok(true)
 }
@@ -450,9 +477,31 @@ pub fn handle_explorer_search(
         return Ok(true);
     }
 
+    let search_key = if oasis7_client_api::looks_like_oc_bech32_address(q) {
+        match oasis7_client_api::decode_bech32_to_canonical_account_id(q) {
+            Ok(canonical) => canonical,
+            Err(err) => {
+                let response = ExplorerSearchResponse {
+                    ok: false,
+                    observed_at_unix_ms: super::now_unix_ms(),
+                    q: q.to_string(),
+                    total: 0,
+                    items: Vec::new(),
+                    error_code: Some(EXPLORER_ERROR_INVALID_REQUEST.to_string()),
+                    error: Some(format!("invalid oc1 bech32 search query: {err}")),
+                };
+                write_json(stream, 400, &response, head_only)?;
+                return Ok(true);
+            }
+        }
+    } else {
+        q.to_string()
+    };
+
     let mut store = lock_store();
     store.refresh_lifecycle_by_time(super::now_unix_ms());
-    let response = store.query_search(q);
+    let mut response = store.query_search(search_key.as_str());
+    response.q = q.to_string();
     write_json(stream, 200, &response, head_only)?;
     Ok(true)
 }

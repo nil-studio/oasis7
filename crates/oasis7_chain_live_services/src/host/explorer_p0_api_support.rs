@@ -36,6 +36,8 @@ pub fn reset_store_for_tests() {
     store.blocks_by_height.clear();
     store.txs_by_hash.clear();
     store.tx_hash_by_action_id.clear();
+    drop(store);
+    crate::tx_receipt_store::reset_store_for_tests();
 }
 
 pub(crate) fn parse_page_params(
