@@ -6,6 +6,9 @@ mod replay;
 
 #[test]
 fn paged_paid_tail_stages_only_complete_outputs_at_the_private_read_point() {
+    if replay::cold_reader() {
+        return;
+    }
     check_paged_paid_tail(Tail::Complete);
 }
 

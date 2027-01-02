@@ -9,6 +9,7 @@ use crate::{
 use oasis7_formal_protocol::incremental_value::ValueNodeWriter;
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_test_support::TestTempDir;
+use std::path::{Path, PathBuf};
 
 pub(super) struct Checkpoint {
     disk: TestTempDir,
@@ -29,17 +30,37 @@ pub(super) fn checkpoint(world: &World) -> Checkpoint {
     }
 }
 
+struct Recovery<'a> {
+    disk: &'a Path,
+    root: &'a str,
+    cut: i32,
+}
+
 pub(super) fn check(base: Checkpoint, action: ActionId, events: &[WorldEvent], root: &str) {
-    let disk = &base.disk;
+    let disk = base.disk.path();
     let mut complete = Journal::load_json(disk.join("prefix.json")).unwrap();
+    complete.events.extend_from_slice(events);
+    complete.save_json(disk.join("complete.json")).unwrap();
+    let input = Recovery {
+        disk,
+        root: &base.root,
+        cut: 0,
+    };
+    let replayed = verify(&input, &complete, root);
+    assert_eq!(replayed, action);
+    cold_restarts(disk, &base.root, root, action);
+}
+
+fn verify(base: &Recovery<'_>, complete: &Journal, root: &str) -> ActionId {
+    let disk = base.disk;
+    let checkpoint = Snapshot::load_json(disk.join("base.json")).unwrap();
+    let action = checkpoint.next_action_id;
+    let events = &complete.events[checkpoint.journal_len..];
     assert_eq!(events.len(), 4);
     assert_eq!(events[0].caused_by, Some(CausedBy::Action(action)));
     assert!(events.iter().all(|e| e.time == 10));
-    complete.events.extend_from_slice(events);
-    complete.save_json(disk.join("complete.json")).unwrap();
     let read = || Journal::load_json(disk.join("complete.json")).unwrap();
-    assert_eq!(read(), complete);
-    let snapshot = || Snapshot::load_json(disk.join("base.json")).unwrap();
+    assert_eq!(&read(), complete);
     let mut changed = read();
     // Preserve identity, timestamp and conservation. Only the loss computed
     // from the last pending commitment can catch this on first replay.
@@ -56,26 +77,28 @@ pub(super) fn check(base: Checkpoint, action: ActionId, events: &[WorldEvent], r
     assert_eq!((*received_amount, *loss_amount), (767, 233));
     *received_amount -= 1;
     *loss_amount += 1;
-    let error = World::from_snapshot(snapshot(), changed.clone())
+    let snapshot = Snapshot::load_json(disk.join("base.json")).unwrap();
+    let error = World::from_snapshot(snapshot, changed.clone())
         .expect_err("Hot accepted a wrong terminal loss");
     assert!(matches!(
         error,
         WorldError::ResourceBalanceInvalid { reason }
             if reason.contains("pending commitment: job_id=30")
     ));
-    let hot = World::from_snapshot(snapshot(), read()).unwrap();
+    let hot = World::from_snapshot(checkpoint, read()).unwrap();
     assert_ne!(base.root, root);
-    assert_eq!(hot.journal, complete);
+    assert_eq!(&hot.journal, complete);
     assert_eq!(hot.next_action_id, action + 1);
     assert_eq!(hot.next_event_id, events[3].id + 1);
     assert!(hot.pending_actions.is_empty());
     check_arrivals(&hot, root);
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     for reject_first in [true, false] {
-        recover(&base, &memory, &hot, &changed, reject_first);
+        recover(base, &memory, &hot, &changed, reject_first);
         assert_eq!(memory.used(), 0);
-        assert_eq!(read(), complete);
+        assert_eq!(&read(), complete);
     }
+    action
 }
 
 fn check_arrivals(world: &World, root: &str) {
@@ -105,7 +128,7 @@ fn check_arrivals(world: &World, root: &str) {
 }
 
 fn recover(
-    base: &Checkpoint,
+    base: &Recovery<'_>,
     memory: &MemoryBudget,
     hot: &World,
     changed: &Journal,
@@ -175,6 +198,9 @@ fn recover(
             )
             .unwrap();
         }
+        if pass == 0 && base.cut == BEFORE_INSTALL {
+            std::process::exit(BEFORE_INSTALL);
+        }
         cold = prepared
             .qualify(
                 sealed.binding(),
@@ -194,5 +220,77 @@ fn recover(
         assert!(indexed.pending_actions.is_empty());
         assert_eq!(indexed.next_action_id, hot.next_action_id);
         assert_eq!(indexed.action_id_era, hot.next_action_id_era);
+        if pass == 0 && base.cut == AFTER_INSTALL {
+            std::process::exit(AFTER_INSTALL);
+        }
+    }
+}
+
+// The parent owns the only temporary directory. Child roots are comparison
+// witnesses from the producer, never inputs to reconstruction or installation.
+const CHILD: &str = "__oasis7_transit_cold_reader__";
+const DISK: &str = "OASIS7_TEST_TRANSIT_REPLAY_DIR";
+const STOP: &str = "OASIS7_TEST_TRANSIT_REPLAY_CUT";
+const BEFORE: &str = "OASIS7_TEST_TRANSIT_PREFIX_ROOT";
+const AFTER: &str = "OASIS7_TEST_TRANSIT_FRAME_ROOT";
+const BEFORE_INSTALL: i32 = 75;
+const AFTER_INSTALL: i32 = 76;
+
+pub(super) fn cold_reader() -> bool {
+    let args: Vec<_> = std::env::args_os().collect();
+    if !args
+        .windows(2)
+        .any(|pair| pair[0] == "--skip" && pair[1] == CHILD)
+    {
+        return false;
+    }
+    let disk = PathBuf::from(std::env::var_os(DISK).unwrap());
+    let cut = std::env::var(STOP).unwrap().parse::<i32>().unwrap();
+    assert!(matches!(cut, 0 | BEFORE_INSTALL | AFTER_INSTALL));
+    let before = std::env::var(BEFORE).unwrap();
+    let after = std::env::var(AFTER).unwrap();
+    let input = Recovery {
+        disk: &disk,
+        root: &before,
+        cut,
+    };
+    let complete = Journal::load_json(disk.join("complete.json")).unwrap();
+    let action = verify(&input, &complete, &after);
+    assert_eq!(cut, 0);
+    eprintln!("transit replay verified {before} {after} {action}");
+    true
+}
+
+fn cold_restarts(disk: &Path, before: &str, after: &str, action: ActionId) {
+    let current = std::thread::current();
+    let name = current.name().expect("named exact-test thread");
+    let paths = ["base.json", "prefix.json", "complete.json"];
+    let read = || paths.map(|file| std::fs::read(disk.join(file)).unwrap());
+    let originals = read();
+    for cut in [BEFORE_INSTALL, AFTER_INSTALL, 0] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                name,
+                "--nocapture",
+                "--test-threads=1",
+                "--skip",
+                CHILD,
+            ])
+            .env(DISK, disk)
+            .env(STOP, cut.to_string())
+            .env(BEFORE, before)
+            .env(AFTER, after)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(cut), "{stdout}\n{stderr}");
+        assert!(stdout.contains("running 1 test"), "{stdout}");
+        if cut == 0 {
+            let receipt = format!("transit replay verified {before} {after} {action}");
+            assert!(stderr.lines().any(|line| line == receipt), "{stderr}");
+        }
+        assert_eq!(read(), originals);
     }
 }
