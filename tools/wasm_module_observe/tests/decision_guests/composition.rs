@@ -62,6 +62,11 @@ guests! {
     SENSOR => "agent.sensor_freshness",
     SERVICE => "industrial.factory_service",
     SLOTS => "industrial.recipe_slots",
+    INPUTS => "industrial.recipe_inputs",
+    PATHS => "industrial.recipe_path_allocation",
+    RESOURCES => "industrial.recipe_resources",
+    PLAN => "industrial.recipe_plan_admission",
+    YIELD => "industrial.mining_yield",
     OWNER => "agent.policy_owner_lifecycle",
     CHOOSE => "agent.policy_selection",
     POLICY => "agent.standing_policy",
@@ -78,6 +83,8 @@ mod buffer_flow;
 mod cognition_flow;
 #[path = "industrial_flow.rs"]
 mod industrial_flow;
+#[path = "mining_flow.rs"]
+mod mining_flow;
 #[path = "occupancy_flow.rs"]
 mod occupancy_flow;
 #[path = "owner_flow.rs"]
@@ -86,6 +93,10 @@ mod owner_flow;
 mod paged_slots_flow;
 #[path = "policy_flow.rs"]
 mod policy_flow;
+#[path = "recipe_path_flow.rs"]
+mod recipe_path_flow;
+#[path = "resource_flow.rs"]
+mod resource_flow;
 #[path = "resume_flow.rs"]
 mod resume_flow;
 #[path = "slots_sensor_flow.rs"]
@@ -149,7 +160,10 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     slots_sensor_flow::check(&mut invoke);
     owner_flow::check(&mut invoke);
     survey_wear_flow::check(&mut invoke);
-    assert_eq!(calls, 726);
+    mining_flow::check(&mut invoke);
+    recipe_path_flow::check(&mut invoke);
+    resource_flow::check(&mut invoke);
+    assert_eq!(calls, 863);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
