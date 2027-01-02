@@ -12,7 +12,6 @@ url = { version = "2", optional = true }
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_world_projection = { path = "../oasis7_world_projection" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
-oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_hosted_access = { path = "../oasis7_hosted_access" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
@@ -20,7 +19,6 @@ oasis7_consensus = { path = "../oasis7_consensus" }
 oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
-oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
 hex = "0.4"
@@ -49,7 +47,6 @@ zeroize = "1"
 libc = "0.2"
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
-oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false }
 oasis7_observability = { path = "../oasis7_observability" }
 oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false, optional = true }
