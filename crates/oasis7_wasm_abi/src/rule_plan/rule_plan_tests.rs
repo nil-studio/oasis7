@@ -28,20 +28,18 @@ fn batch_fixed_vector_and_strict_bounds() {
     let bytes = [
         0x85, 1, 0x61, b'g', 0x61, b'n', 0, 0x82, 0x81, 23, 0x81, 0x18, 24,
     ];
-    let input = decode_rule_batch_input_v1(&bytes, BOUNDS).unwrap();
+    let exact = RuleWireBoundsV1 {
+        max_bytes: bytes.len(),
+        max_items: 10,
+    };
+    let input = decode_rule_batch_input_v1(&bytes, exact).unwrap();
     assert_eq!(input.rows, vec![vec![23], vec![24]]);
     assert_eq!(input.first, 0);
     assert_eq!(encode_rule_batch_input_v1(&input, BOUNDS).unwrap(), bytes);
     for end in 0..bytes.len() {
         assert!(decode_rule_batch_input_v1(&bytes[..end], BOUNDS).is_err());
     }
-    assert_bounds_rejected(
-        RuleWireBoundsV1 {
-            max_bytes: bytes.len(),
-            max_items: 3,
-        },
-        |bounds| decode_rule_batch_input_v1(&bytes, bounds),
-    );
+    assert_bounds_rejected(exact, |bounds| decode_rule_batch_input_v1(&bytes, bounds));
     let mut overlong = bytes.to_vec();
     overlong.splice(9..10, [0x18, 23]);
     assert_eq!(
