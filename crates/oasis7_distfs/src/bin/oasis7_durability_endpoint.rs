@@ -108,22 +108,18 @@ mod tests {
         assert!(run(&["--help".into()]).is_ok());
         assert!(run(&[]).is_err());
         assert!(run(&["--config".into(), "--help".into()]).is_err());
-        let cfg = std::env::temp_dir().join(format!(
-            "oasis7-endpoint-schema-v1-test-{}.json",
-            std::process::id()
-        ));
+        let temp = oasis7_test_support::TestTempDir::new("oasis7-endpoint-schema-v1-test");
+        let cfg = temp.path().join("config.json");
         std::fs::write(&cfg, br#"{"schema_version":1}"#).unwrap();
         let err = run(&["--config".into(), cfg.display().to_string()]).unwrap_err();
-        std::fs::remove_file(&cfg).unwrap();
         assert!(err.contains("schema_version 2 is required"), "{err}");
     }
     #[test]
     #[cfg(unix)]
     fn signer_requires_private_regular_file_and_data_dir() {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let directory =
-            std::env::temp_dir().join(format!("oasis7-endpoint-key-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
+        let temp = oasis7_test_support::TestTempDir::new("oasis7-endpoint-key-test");
+        let directory = temp.path().join("data");
         std::fs::create_dir(&directory).unwrap();
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
         let path = directory.join("key");
@@ -145,6 +141,5 @@ mod tests {
         let link = directory.join("link");
         std::os::unix::fs::symlink(&path, &link).unwrap();
         assert!(key(&link).is_err());
-        std::fs::remove_dir_all(directory).unwrap();
     }
 }

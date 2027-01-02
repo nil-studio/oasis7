@@ -240,10 +240,25 @@ mod tests {
         let path = root();
         let local = LocalFlockSequencer::acquire(&path).unwrap();
         let mut wal = CommandWal::create(&path, 1, 0).unwrap();
-        assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).is_err());
+        let contention = EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10)
+            .err()
+            .unwrap();
+        assert_eq!(contention.kind(), io::ErrorKind::Other);
+        assert!(matches!(
+            contention
+                .get_ref()
+                .and_then(|err| err.downcast_ref::<std::fs::TryLockError>()),
+            Some(std::fs::TryLockError::WouldBlock)
+        ));
         local.commit(&mut wal, &frame(1)).unwrap();
         drop(local);
-        assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).is_err());
+        assert!(
+            EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("RecoveryRequired: WAL fence identity")
+        );
         assert!(!path.join("LEASE").exists());
         LocalFlockSequencer::acquire(&path)
             .unwrap()
@@ -258,8 +273,20 @@ mod tests {
             if replace {
                 fs::write(path.join("LOCK"), []).unwrap();
             }
-            assert!(LocalFlockSequencer::acquire(&path).is_err());
-            assert!(local.commit(&mut wal, &frame(1)).is_err());
+            let acquire_err = LocalFlockSequencer::acquire(&path).err().unwrap();
+            let commit_err = local.commit(&mut wal, &frame(1)).unwrap_err();
+            if replace {
+                assert!(
+                    acquire_err
+                        .to_string()
+                        .contains("RecoveryRequired: WAL fence identity"),
+                    "{acquire_err}"
+                );
+                assert!(commit_err.to_string().contains("WAL fence"), "{commit_err}");
+            } else {
+                assert_eq!(acquire_err.kind(), io::ErrorKind::NotFound);
+                assert_eq!(commit_err.kind(), io::ErrorKind::NotFound);
+            }
             assert_eq!(
                 fs::metadata(path.join("wal_00000000000000000001.seg"))
                     .unwrap()
@@ -274,15 +301,41 @@ mod tests {
         let path = root();
         let epoch = EpochFencedSequencer::acquire(&path.join("LEASE_A"), [1; 16], 0, 10).unwrap();
         let mut wal = CommandWal::create(&path, 1, 0).unwrap();
-        assert!(EpochFencedSequencer::acquire(&path.join("LEASE_B"), [1; 16], 0, 10).is_err());
-        assert!(LocalFlockSequencer::acquire(&path).is_err());
+        assert!(
+            EpochFencedSequencer::acquire(&path.join("LEASE_B"), [1; 16], 0, 10)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("RecoveryRequired: WAL fence identity")
+        );
+        assert!(
+            LocalFlockSequencer::acquire(&path)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("RecoveryRequired: WAL fence identity")
+        );
         epoch.commit(&mut wal, &frame(1), 1).unwrap();
         let mut saw = false;
         epoch
             .commit_with_sync(&mut wal, &frame(2), 1, |file| {
                 saw = true;
-                assert!(LocalFlockSequencer::acquire(&path).is_err());
-                assert!(coordinate(&path).is_err());
+                let local_err = LocalFlockSequencer::acquire(&path).err().unwrap();
+                assert_eq!(local_err.kind(), io::ErrorKind::Other);
+                assert!(matches!(
+                    local_err
+                        .get_ref()
+                        .and_then(|err| err.downcast_ref::<std::fs::TryLockError>()),
+                    Some(std::fs::TryLockError::WouldBlock)
+                ));
+                let coord_err = coordinate(&path).err().unwrap();
+                assert_eq!(coord_err.kind(), io::ErrorKind::Other);
+                assert!(matches!(
+                    coord_err
+                        .get_ref()
+                        .and_then(|err| err.downcast_ref::<std::fs::TryLockError>()),
+                    Some(std::fs::TryLockError::WouldBlock)
+                ));
                 file.sync_data()
             })
             .unwrap();
@@ -326,10 +379,27 @@ mod tests {
             }
             let damaged_lease = fs::read(path.join("LEASE")).ok();
             committed.tick = 2;
-            assert!(epoch.commit(&mut wal, &committed, 12).is_err());
+            let commit_err = epoch.commit(&mut wal, &committed, 12).unwrap_err();
+            assert!(
+                matches!(
+                    commit_err.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::Other
+                ),
+                "unexpected commit error for damage={damage}: {commit_err:?}"
+            );
             if damage != 2 {
+                let reacquire_err =
+                    EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 21, 30)
+                        .err()
+                        .unwrap();
                 assert!(
-                    EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 21, 30).is_err()
+                    matches!(
+                        reacquire_err.kind(),
+                        io::ErrorKind::NotFound
+                            | io::ErrorKind::Other
+                            | io::ErrorKind::InvalidInput
+                    ),
+                    "unexpected reacquire error for damage={damage}: {reacquire_err:?}"
                 );
             }
             assert_eq!(fs::read(path.join("LEASE")).ok(), damaged_lease);
@@ -338,7 +408,13 @@ mod tests {
         }
         let path = root();
         fs::write(path.join("wal_00000000000000000001.seg"), b"old").unwrap();
-        assert!(LocalFlockSequencer::acquire(&path).is_err());
+        assert!(
+            LocalFlockSequencer::acquire(&path)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("RecoveryRequired: WAL fence identity")
+        );
         assert!(!path.join("BINDING").exists());
         assert!(!path.join("LOCK").exists());
         assert_eq!(
@@ -355,7 +431,10 @@ mod tests {
             Binding::acquire_with_sync(&path, None, &_lock, |_| Err(io::Error::other(
                 "injected directory sync"
             )))
-            .is_err()
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("injected directory sync")
         );
         // Complete the uncertain prior rename under the same coordination lock.
         let binding = Binding::acquire(&path, None, &_lock).unwrap();
@@ -367,7 +446,13 @@ mod tests {
             &bytes[4..12],
             &_lock.metadata().unwrap().ino().to_le_bytes()
         );
-        assert!(Binding::acquire(&path, Some("LEASE"), &_lock).is_err());
+        assert!(
+            Binding::acquire(&path, Some("LEASE"), &_lock)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("RecoveryRequired: WAL fence identity")
+        );
         fs::remove_dir_all(path).unwrap();
     }
     #[test]
@@ -388,7 +473,11 @@ mod tests {
         let lock = coordinate(&path).unwrap();
         for bad in [".", "..", "a/b", "a\\b", "LEASE\0", "LEASE\n", "LEASE\x7f"] {
             assert!(
-                Binding::acquire(&path, Some(bad), &lock).is_err(),
+                Binding::acquire(&path, Some(bad), &lock)
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains("RecoveryRequired: WAL fence identity"),
                 "expected {bad:?} to be rejected"
             );
             assert!(!path.join("BINDING").exists());

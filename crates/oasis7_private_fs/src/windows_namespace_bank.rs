@@ -42,7 +42,10 @@ fn create(dir: &PrivateDirectory, name: &str, role: FileRole) -> crate::windows:
 pub fn namespace() {
     let root = Root::new();
     let dir = directory(&root);
-    assert!(PrivateDirectory::create(&root.0).is_err());
+    assert_eq!(
+        PrivateDirectory::create(&root.0).err().unwrap().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
     let original = dir.security_facts().unwrap().identity;
     assert_eq!(original.len(), 24);
     let mut stage = create(&dir, "stage", FileRole::Data);
@@ -73,7 +76,12 @@ pub fn namespace() {
         .read(true)
         .open("published")
         .unwrap();
-    assert!(dir.remove_file(Path::new("published")).is_err());
+    let remove_err = dir.remove_file(Path::new("published")).err().unwrap();
+    assert!(
+        remove_err.raw_os_error() == Some(32)
+            || remove_err.kind() == std::io::ErrorKind::PermissionDenied,
+        "expected sharing violation or permission denied, got {remove_err:?}"
+    );
     assert!(dir.exists(Path::new("published")).unwrap());
     drop(blocker);
     dir.remove_file(Path::new("published")).unwrap();
@@ -110,8 +118,14 @@ pub fn namespace() {
     );
     // Reading a held inode is allowed; old name-bound capabilities must not
     // attest the replacement's identity or flush it as the old named object.
-    assert!(previous.security_facts().is_err());
-    assert!(previous.sync_all().is_err());
+    assert_eq!(
+        previous.security_facts().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        previous.sync_all().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     drop((previous, current, replacement));
     dir.remove_file(Path::new(name)).unwrap();
     let files: Vec<_> = (0..16)
@@ -135,12 +149,19 @@ pub fn namespace() {
         "name ",
         "\\\\server\\share",
     ] {
+        let bad_err = dir
+            .options(FileRole::Data)
+            .write(true)
+            .create_new(true)
+            .open(name)
+            .err()
+            .unwrap();
         assert!(
-            dir.options(FileRole::Data)
-                .write(true)
-                .create_new(true)
-                .open(name)
-                .is_err()
+            matches!(
+                bad_err.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::InvalidInput
+            ),
+            "unexpected error for {name:?}: {bad_err:?}"
         );
     }
     assert!(!root.0.parent().unwrap().join("escape").exists());
@@ -148,20 +169,37 @@ pub fn namespace() {
     dir.create_directory(Path::new("occupied")).unwrap();
     let mut pending = create(&dir, "pending", FileRole::Data);
     pending.write_all(b"keep-on-error").unwrap();
-    assert!(dir.replace(&mut pending, Path::new("occupied")).is_err());
+    assert_eq!(
+        dir.replace(&mut pending, Path::new("occupied"))
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     assert_eq!(fs::read(root.0.join("pending")).unwrap(), b"keep-on-error");
     pending.sync_all().unwrap();
     drop(pending);
     let blocked = create(&dir, "blocked", FileRole::Lease);
     let mut attempted = create(&dir, "attempted", FileRole::Data);
     attempted.write_all(b"retain-after-flush").unwrap();
-    assert!(dir.replace(&mut attempted, Path::new("blocked")).is_err());
+    let blocked_err = dir
+        .replace(&mut attempted, Path::new("blocked"))
+        .err()
+        .unwrap();
+    assert!(
+        blocked_err.raw_os_error() == Some(32)
+            || blocked_err.kind() == std::io::ErrorKind::PermissionDenied,
+        "expected sharing violation or permission denied, got {blocked_err:?}"
+    );
     assert_eq!(
         fs::read(root.0.join("attempted")).unwrap(),
         b"retain-after-flush"
     );
     assert_eq!(fs::read(root.0.join("blocked")).unwrap(), b"");
-    assert!(attempted.sync_all().is_err());
+    assert_eq!(
+        attempted.sync_all().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     drop(attempted);
     drop(blocked);
     let alias = Root::new();
@@ -175,7 +213,10 @@ pub fn namespace() {
             .status
             .success()
     );
-    assert!(PrivateDirectory::open(&alias.0).is_err());
+    assert_eq!(
+        PrivateDirectory::open(&alias.0).err().unwrap().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     assert_eq!(dir.security_facts().unwrap().identity, original);
     fs::remove_dir(&alias.0).unwrap();
     let mut held = dir
@@ -254,18 +295,33 @@ pub fn security() {
     assert_eq!(facts.links, 1);
     let path = root.0.join("secret");
     set_acl(&path, "D:P(A;;FA;;;WD)");
-    assert!(file.security_facts().is_err());
-    assert!(
+    assert_eq!(
+        file.security_facts().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
         dir.options(FileRole::Data)
             .read(true)
             .open("secret")
-            .is_err()
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
     );
     let mut replacement = create(&dir, "replacement", FileRole::Data);
     replacement.write_all(b"do-not-heal").unwrap();
-    assert!(dir.replace(&mut replacement, Path::new("secret")).is_err());
+    assert_eq!(
+        dir.replace(&mut replacement, Path::new("secret"))
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     replacement.sync_all().unwrap();
-    assert!(file.security_facts().is_err());
+    assert_eq!(
+        file.security_facts().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     assert_eq!(
         fs::read(root.0.join("replacement")).unwrap(),
         b"do-not-heal"
@@ -317,7 +373,10 @@ pub fn security() {
         &path,
         &format!("D:P(OA;;FR;00000000-0000-0000-0000-000000000001;;WD)(A;;FA;;;{sid})"),
     );
-    assert!(file.security_facts().is_err());
+    assert_eq!(
+        file.security_facts().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     set_acl(&path, &format!("D:P(A;;FA;;;{sid})"));
 }
 struct Running(Child);
@@ -377,7 +436,12 @@ pub fn process() {
     // Lock ownership alone does not prove Windows handle non-inheritance.
     // A leaked NoDELETE handle would still block these namespace operations.
     dir.remove_file(Path::new("lease")).unwrap();
-    assert!(fs::remove_dir(&root.0).is_err());
+    let rmdir_err = fs::remove_dir(&root.0).unwrap_err();
+    assert!(
+        matches!(rmdir_err.raw_os_error(), Some(5 | 32 | 145))
+            || rmdir_err.kind() == std::io::ErrorKind::PermissionDenied,
+        "expected held directory handle to block remove_dir, got {rmdir_err:?}"
+    );
     drop(dir);
     fs::remove_dir(&root.0).unwrap();
     assert!(child.0.try_wait().unwrap().is_none());
@@ -395,13 +459,16 @@ pub fn process() {
     let mut data = Vec::new();
     file.read_to_end(&mut data).unwrap();
     assert_eq!(data, b"after-kill");
-    assert!(
+    assert_eq!(
         recovered
             .options(FileRole::Data)
             .write(true)
             .create_new(true)
             .open("durable")
-            .is_err()
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::AlreadyExists
     );
 }
 pub fn child() {
