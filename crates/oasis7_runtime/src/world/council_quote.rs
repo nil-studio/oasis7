@@ -333,7 +333,10 @@ mod tests {
         assert_eq!(read("new", 8, true), Err(UNAVAILABLE));
         assert_eq!(read("no", 9, false), Err(UNAVAILABLE));
         assert_eq!(option_support(&state, "q", "no", 1, true), Err(UNAVAILABLE));
-        assert_eq!(option_support(&state, "x", "no", 8, false), Err(UNAVAILABLE));
+        assert_eq!(
+            option_support(&state, "x", "no", 8, false),
+            Err(UNAVAILABLE)
+        );
         assert_eq!(option_support(&[], "p", "no", 8, false), Err(UNAVAILABLE));
     }
 
