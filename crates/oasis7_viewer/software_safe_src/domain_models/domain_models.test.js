@@ -268,7 +268,8 @@ describe("L2 domain_models: viewer_state_selectors & explicit intents", () => {
     expect("injectPowerSaleQuoteForTest" in viewerSelectorsNamespace).toBe(false);
     expect("disposeViewerTransportForTest" in viewerSelectorsNamespace).toBe(false);
     expect("expirePendingAgentChatOverallTimeoutForTest" in viewerSelectorsNamespace).toBe(false);
-    expect("acceptScopeSnapshot" in viewerSelectorsNamespace).toBe(false);
+    expect("injectSnapshot" in viewerSelectorsNamespace).toBe(false);
+    expect("registerPlayerSessionForTest" in viewerSelectorsNamespace).toBe(false);
     expect("handleControlCompletionAck" in viewerSelectorsNamespace).toBe(false);
   });
 });

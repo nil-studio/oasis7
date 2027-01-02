@@ -10,6 +10,7 @@ import { createScopedTimerRegistry } from "../runtime_primitives/scoped_timers_p
  * and control-plane plumbing never leak across the L2 domain facade into L3 JSX.
  */
 export {
+  acceptScopeSnapshot,
   applySelection,
   buildAuthSurfaceModel,
   buildGameplaySummary,
@@ -39,6 +40,7 @@ export {
   joinHostedAccountWorld,
   logoutHostedPlayerSession,
   modelLists,
+  readWorldViewTransportStatistics,
   refreshPromptControlBinding,
   reloadWorldFeedFromAuthoritativeSnapshot,
   reportFatalError,
@@ -51,9 +53,11 @@ export {
   requestRefineQuote,
   requestRender,
   requestScheduleRecipeQuote,
+  requestScopeSnapshot,
   requestTransferMaterialQuote,
   requestWarDeclarationQuote,
   requestWorldFeed,
+  requestWorldView,
   resourceSummary,
   select,
   selectedAgentBindingInfo,
@@ -64,6 +68,7 @@ export {
   sendControl,
   sendGameplayAction,
   sendPromptControl,
+  setPromptOverridesVisible,
   setRenderHook,
   setSelectedSearch,
   setViewerLocale,
