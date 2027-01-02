@@ -67,6 +67,12 @@ const SENSOR: &str = "agent.sensor_freshness";
 const SERVICE: &str = "industrial.factory_service";
 const SLOTS: &str = "industrial.recipe_slots";
 
+const INPUTS: &str = "industrial.recipe_inputs";
+const PATHS: &str = "industrial.recipe_path_allocation";
+const RESOURCES: &str = "industrial.recipe_resources";
+const PLAN: &str = "industrial.recipe_plan_admission";
+const YIELD: &str = "industrial.mining_yield";
+
 #[path = "admission_flow.rs"]
 mod admission_flow;
 #[path = "bound_lease_flow.rs"]
@@ -77,12 +83,18 @@ mod buffer_flow;
 mod cognition_flow;
 #[path = "industrial_flow.rs"]
 mod industrial_flow;
+#[path = "mining_flow.rs"]
+mod mining_flow;
 #[path = "occupancy_flow.rs"]
 mod occupancy_flow;
 #[path = "paged_slots_flow.rs"]
 mod paged_slots_flow;
 #[path = "policy_flow.rs"]
 mod policy_flow;
+#[path = "recipe_path_flow.rs"]
+mod recipe_path_flow;
+#[path = "resource_flow.rs"]
+mod resource_flow;
 #[path = "resume_flow.rs"]
 mod resume_flow;
 #[path = "slots_sensor_flow.rs"]
@@ -90,7 +102,7 @@ mod slots_sensor_flow;
 #[path = "wake_flow.rs"]
 mod wake_flow;
 
-pub(super) const IDS: [&str; 51] = [
+pub(super) const IDS: [&str; 56] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -142,6 +154,11 @@ pub(super) const IDS: [&str; 51] = [
     SENSOR,
     SERVICE,
     SLOTS,
+    INPUTS,
+    PATHS,
+    RESOURCES,
+    PLAN,
+    YIELD,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -196,7 +213,10 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     occupancy_flow::check(&mut invoke);
     paged_slots_flow::check(&mut invoke);
     slots_sensor_flow::check(&mut invoke);
-    assert_eq!(calls, 691);
+    mining_flow::check(&mut invoke);
+    recipe_path_flow::check(&mut invoke);
+    resource_flow::check(&mut invoke);
+    assert_eq!(calls, 828);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
