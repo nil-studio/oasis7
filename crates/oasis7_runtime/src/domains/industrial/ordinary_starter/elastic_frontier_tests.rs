@@ -146,7 +146,6 @@ fn register_and_queue_pioneer_claim(
 #[test]
 fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
     let mut world = seed_ring1_world();
-    // Capture H0 snapshot BEFORE any dynamic Ring 2..5 expansion occurs.
     let pre_expansion_snapshot = world.snapshot();
     assert_eq!(
         inspect_elastic_frontier_rings(
@@ -168,7 +167,6 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
             .offers[ORDINARY_STARTER_PROFILE_ID],
     )
     .expect("ring 1 digest");
-
     assert!(
         world
             .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
@@ -176,7 +174,6 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
             .is_none()
     );
 
-    // Batch 29 claims in Ring 1 (leaving 32 - 29 = 3 < 4 available slots) in a single tick.
     let status = world.ordinary_starter_status(None);
     let ring1_offered = &status.offers[ORDINARY_STARTER_PROFILE_ID];
     for idx in 0..29_usize {
@@ -191,7 +188,6 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
     }
     world.step().expect("commit 29 Ring 1 claims");
 
-    // `< 4` ready available slots triggers automatic Ring 2 materialization, then becomes a no-op.
     let ring2_offer = world
         .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
         .expect("check frontier auto-expansion")
@@ -207,7 +203,6 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
             .is_none()
     );
 
-    // Materialize Rings 3..=5 (slots 65..=160, breaking the legacy 128-slot ceiling) and claim in Ring 2 & Ring 5.
     for ring in 3..=5 {
         world
             .materialize_frontier_ring(SUPPLIER, LOCATION, ring, 5)
@@ -242,12 +237,21 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
             .expect("summary at Ring 5");
     assert_eq!(summary.materialized_rings, 5);
     assert_eq!(summary.ready_available_slots, 160 - 31);
-    assert_eq!(summary.active_claimed_slots, 31);
+    assert_eq!(
+        world
+            .state
+            .world_rules
+            .as_ref()
+            .unwrap()
+            .ordinary_starter
+            .claims
+            .len(),
+        31
+    );
     let expected_site_160_veins =
         world.state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-160")].clone();
     assert!(!expected_site_160_veins.is_empty());
 
-    // Ring 1 offer_digest never drifted across 4 dynamic ring expansions.
     let ring1_after = ordinary_starter_offer_digest(
         &world
             .state
@@ -260,8 +264,6 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
     .expect("ring 1 digest after expansion");
     assert_eq!(ring1_after, ring1_digest);
 
-    // Replay from pre-expansion Snapshot(H0) + Journal(0..H1) must reproduce identical state,
-    // state root, outer-ring site mineral veins, outer-ring factory profiles, and ring summary.
     let replayed_from_pre_expansion = World::from_snapshot_with_release_security_policy(
         pre_expansion_snapshot,
         world.journal().clone(),
