@@ -1164,4 +1164,4 @@ body:has(.auth-gate) [data-viewer-overlay="world-summary"], body:has(.auth-gate)
 .pixel-world-radar-vital-pill--warn { color: #fed7aa; border-color: rgba(251, 146, 60, 0.44); background: rgba(124, 45, 18, 0.3); }
 .pixel-world-radar-vital-pill--bad { color: #fecaca; border-color: rgba(248, 113, 113, 0.5); background: rgba(127, 29, 29, 0.34); }
 .pixel-world-radar-vital-pill--accent { color: #bae6fd; border-color: rgba(56, 189, 248, 0.4); background: rgba(12, 74, 110, 0.28); }
-@media (max-width: 640px), (pointer: coarse) { .world-feed__collapse-btn, .subsurface-action-btn { min-height: 44px; padding-inline: 12px; } }
+@media (max-width: 640px), (pointer: coarse) { .chat-quick-prompt-chip, .chat-clear-draft-btn, .world-feed__collapse-btn, .subsurface-action-btn { min-height: 44px; padding-inline: 12px; } }
