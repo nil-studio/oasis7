@@ -134,10 +134,8 @@ mod tests {
     use super::*;
     #[test]
     fn restored_backing_file_identity_is_independent_of_inode() {
-        let directory =
-            std::env::temp_dir().join(format!("oasis-native-inode-{}", std::process::id()));
-        std::fs::create_dir(&directory).unwrap();
-        let path = directory.join("library.so");
+        let directory = oasis7_test_support::TestTempDir::new("oasis-native-inode");
+        let path = directory.path().join("library.so");
         let bytes = b"original native dependency";
         std::fs::write(&path, bytes).unwrap();
         let executable = File::open("/proc/self/exe").unwrap().metadata().unwrap();
@@ -171,6 +169,5 @@ mod tests {
         let first = serde_cbor::to_vec(&capture(&mut first)).unwrap();
         let second = serde_cbor::to_vec(&capture(&mut second)).unwrap();
         assert_eq!(first, second);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 }

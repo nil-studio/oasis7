@@ -37,14 +37,8 @@ const VERSION: &str = "0.1.0";
 fn build_guest() -> Vec<u8> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../oasis7_builtin_wasm_modules/economic_contract_expiry/Cargo.toml");
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let name = format!("worker-expiry-{}-{nonce}", std::process::id());
-    // keep(raw_temp_dir): exclusive target removed before checking build results.
-    let target = std::env::temp_dir().join(name);
-    fs::create_dir(&target).unwrap();
+    let target_dir = oasis7_test_support::TestTempDir::new("worker-expiry");
+    let target = target_dir.path();
     let mut cargo = Command::new(env!("CARGO"));
     if let Some(toolchain) = std::env::var_os("RUST_TOOLCHAIN") {
         cargo.env("RUSTUP_TOOLCHAIN", toolchain);
@@ -54,13 +48,12 @@ fn build_guest() -> Vec<u8> {
         .arg("--manifest-path")
         .arg(manifest)
         .env("RUSTUP_AUTO_INSTALL", "0")
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target)
         .status();
     let file = target
         .join(TARGET)
         .join("release/oasis7_builtin_wasm_economic_contract_expiry.wasm");
     let bytes = fs::read(file);
-    fs::remove_dir_all(target).unwrap();
     assert!(status.unwrap().success());
     bytes.unwrap()
 }

@@ -10,7 +10,6 @@ use oasis7_agent_api::{
 use oasis7_simulator::Action;
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 #[path = "tests_agent_chat.rs"]
 mod tests_agent_chat;
 #[path = "tests_continuous_identity.rs"]
@@ -31,15 +30,11 @@ impl AgentInvoker for FakeInvoker {
     }
 }
 
-fn bridge_env_guard() -> MutexGuard<'static, ()> {
-    static GUARD: OnceLock<Mutex<()>> = OnceLock::new();
-    GUARD
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
+fn bridge_env_guard() -> oasis7_test_support::EnvLockGuard {
+    oasis7_test_support::env_lock()
 }
 
-fn timeout_env_guard() -> MutexGuard<'static, ()> {
+fn timeout_env_guard() -> oasis7_test_support::EnvLockGuard {
     bridge_env_guard()
 }
 

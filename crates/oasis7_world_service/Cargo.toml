@@ -35,6 +35,7 @@ cap-std = "4"
 oasis7_simulator = { path = "../oasis7_simulator", default-features = false }
 
 [dev-dependencies]
+oasis7_test_support = { path = "../oasis7_test_support" }
 oasis7_game_client_sdk = { path = "../oasis7_game_client_sdk" }
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
