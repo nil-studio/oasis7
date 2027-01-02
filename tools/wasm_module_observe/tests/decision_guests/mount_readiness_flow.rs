@@ -19,9 +19,7 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     });
     let (item, target) = (&selected["item"], &selected["target"]);
     assert_eq!(target, &json!({"class":"site","id":7}));
-    let slot = |status: &str, units: Value| {
-        json!({"item":item,"target":target,"status":status,"remaining_service_units":units})
-    };
+    let slot = |status: &str, units: Value| json!({"item":item,"target":target,"status":status,"remaining_service_units":units});
     let rows = [slot("retired", json!(0)), slot("active", json!(2))];
     let mut totals = json!({"total":0,"active":0,"remaining":0});
     macro_rules! scan {
@@ -52,7 +50,10 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     }
     let first = label!("check_service");
     assert_eq!(first["disabled_by_cap"], false);
-    assert_eq!(first["life"], json!({"remaining_service_units":2,"retired":1}));
+    assert_eq!(
+        first["life"],
+        json!({"remaining_service_units":2,"retired":1})
+    );
 
     let mut ledger = Value::Null;
     for (path, expected) in [("menu", "enabled"), ("command", "use_ledger")] {
@@ -119,7 +120,10 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     scan!(added);
     let full = label!("slot_cap");
     assert_eq!(full["disabled_by_cap"], true);
-    assert_eq!(full["life"], json!({"remaining_service_units":5,"retired":1}));
+    assert_eq!(
+        full["life"],
+        json!({"remaining_service_units":5,"retired":1})
+    );
 
     // Independently probe the unavailable endpoint on the uncapped snapshot.
     step!(READINESS, "requires_colocated_material", {
@@ -128,6 +132,9 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
     let fallback = step!(READINESS, "use_ledger", {
         "kind":"endpoint","path":"command","location":null
     });
-    assert_eq!(fallback, json!({"kind":"use_ledger","ledger":"agent","fallback":true}));
+    assert_eq!(
+        fallback,
+        json!({"kind":"use_ledger","ledger":"agent","fallback":true})
+    );
     assert_eq!(calls, 39);
 }
