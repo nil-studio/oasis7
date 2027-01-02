@@ -1,4 +1,4 @@
-//! Expired Context retirement uses only a fresh public observation.
+//! Public Context retirement/closure uses only a fresh public observation.
 use super::{Value, encode, parse, ws};
 use oasis7_agent_api::game::{
     GameTaskControlV1, GameTaskFenceV1, GameTaskStatusV1, TaskContextIdentityV1,
@@ -12,9 +12,18 @@ use serde::Deserialize;
 struct Input {
     context_json: String,
     view_json: String,
+    #[serde(default)]
+    reason: Option<String>,
 }
 pub(super) fn retire(json: &str) -> Result<String, &'static str> {
     let input: Input = parse(json)?;
+    let reason = input.reason.as_deref().unwrap_or("context_expired");
+    if !matches!(
+        reason,
+        "context_expired" | "executor_aborted" | "provider_failed" | "transport_exhausted"
+    ) {
+        return Err("contract_mismatch");
+    }
     let context: TaskContextIdentityV1 = parse(&input.context_json)?;
     context.validate().map_err(|_| "contract_mismatch")?;
     let view: ws::ReadWorldViewResponse<Value> = parse(&input.view_json)?;
@@ -38,9 +47,14 @@ pub(super) fn retire(json: &str) -> Result<String, &'static str> {
     )
     .map_err(|_| "contract_mismatch")?;
     binding.validate().map_err(|_| "contract_mismatch")?;
+    let tick_window_ok = if reason == "context_expired" {
+        view.logical_tick > context.valid_until_tick.0
+    } else {
+        view.logical_tick <= context.valid_until_tick.0
+    };
     if fence != context.fence
         || fence.task_status != GameTaskStatusV1::Active
-        || view.logical_tick <= context.valid_until_tick.0
+        || !tick_window_ok
         || view.logical_tick != binding.base_tick
         || binding.world_id != fence.world_id
         || binding.branch_id != fence.branch_id
@@ -66,7 +80,7 @@ pub(super) fn retire(json: &str) -> Result<String, &'static str> {
         reorg_epoch: binding.reorg_epoch,
         runtime_manifest_hash: binding.runtime_manifest_hash.to_string(),
     };
-    let outcome: TaskSchedulerIntentV1 = public_outcome_intent(&context, base, "context_expired")
-        .map_err(|_| "contract_mismatch")?;
+    let outcome: TaskSchedulerIntentV1 =
+        public_outcome_intent(&context, base, reason).map_err(|_| "contract_mismatch")?;
     encode(&outcome)
 }

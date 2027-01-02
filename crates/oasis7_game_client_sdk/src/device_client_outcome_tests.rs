@@ -434,3 +434,251 @@ fn operation_storage_obeys_the_existing_platform_contract() {
     }
     assert!(!root.exists());
 }
+
+#[test]
+fn active_public_closure_requires_unexpired_lease_and_current_active_fence() {
+    let context = context();
+    for tick in [0, 4, 16] {
+        assert!(validate_active_public_closure(&context, Some(&context.fence), tick).is_ok());
+    }
+    assert_non_empty_debug_err(
+        &validate_active_public_closure(&context, Some(&context.fence), 17),
+        "expired lease must not use unexpired active closure",
+    );
+    assert_non_empty_debug_err(
+        &validate_active_public_closure(&context, None, 4),
+        "missing task fence",
+    );
+}
+
+#[cfg(any(unix, windows))]
+fn read_http_test_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
+    use std::io::Read;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut bytes = Vec::new();
+    let mut buf = [0_u8; 4096];
+    loop {
+        let n = stream.read(&mut buf).unwrap();
+        assert!(n > 0);
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(end) = bytes.windows(4).position(|v| v == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&bytes[..end]);
+            let path = head
+                .lines()
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .to_string();
+            let length: usize = head
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse().unwrap())
+                })
+                .unwrap();
+            if bytes.len() >= end + 4 + length {
+                return (path, bytes[end + 4..end + 4 + length].to_vec());
+            }
+        }
+    }
+}
+
+#[cfg(any(unix, windows))]
+fn fallback_409_step_reply(
+    step: usize,
+    path: &str,
+    body: &[u8],
+    expected_prefix_correlation: &RequestCorrelation,
+    view_response: &ReadWorldViewResponse<Value>,
+    service_key: &str,
+) -> (u16, Vec<u8>) {
+    let commit = Box::new(view_response.version.commit.clone());
+    match (step, path) {
+        (0, TASK_CONTEXT_READ_PATH) => (
+            409,
+            serde_json::to_vec(&json!({"error":"capability_authorization_root_changed"})).unwrap(),
+        ),
+        (1, LOOKUP_PATH) => {
+            let req: AuthenticatedLookup = serde_json::from_slice(body).unwrap();
+            assert_eq!(req.request.key, expected_prefix_correlation.key);
+            let reply = IntentResponse::<Value> {
+                gameplay_submit_tick: None,
+                terminal_recovery_authority: None,
+                contract_version: 1,
+                formal_profile: None,
+                execution_evidence_scope: None,
+                correlation: expected_prefix_correlation.clone(),
+                outcome: IntentOutcome::Committed {
+                    commit,
+                    receipt: json!({"captured": true}),
+                },
+            };
+            let signed = authority::sign_service_response(
+                LOOKUP_PATH,
+                authority::request_digest(LOOKUP_PATH, &req).unwrap(),
+                reply,
+                service_key,
+            )
+            .unwrap();
+            (200, serde_json::to_vec(&signed).unwrap())
+        }
+        (2, VIEW_JSON_PATH) => {
+            let req: SignedReadRequest<Value> = serde_json::from_slice(body).unwrap();
+            let signed = authority::sign_service_response(
+                VIEW_JSON_PATH,
+                authority::request_digest(VIEW_JSON_PATH, &req).unwrap(),
+                view_response.clone(),
+                service_key,
+            )
+            .unwrap();
+            (200, serde_json::to_vec(&signed).unwrap())
+        }
+        (3, SUBMIT_PATH) => {
+            let req: SubmitIntentRequest<WorldServicePayloadV1> =
+                serde_json::from_slice(body).unwrap();
+            let WorldServicePayloadV1::Scheduler(ref signed_sched) = req.signed_payload else {
+                panic!("expected scheduler outcome");
+            };
+            assert_eq!(signed_sched.request.captured_base_binding.base_tick, 4);
+            let SchedulerOperationV1::TaskProviderFailure { ref reason, .. } =
+                signed_sched.request.operation
+            else {
+                panic!("expected TaskProviderFailure");
+            };
+            assert_eq!(reason, "executor_aborted");
+            let reply = IntentResponse::<Value> {
+                gameplay_submit_tick: None,
+                terminal_recovery_authority: None,
+                contract_version: 1,
+                formal_profile: None,
+                execution_evidence_scope: None,
+                correlation: req.correlation.clone(),
+                outcome: IntentOutcome::Committed {
+                    commit,
+                    receipt: json!({"failed": true}),
+                },
+            };
+            let signed = authority::sign_service_response(
+                SUBMIT_PATH,
+                authority::request_digest(SUBMIT_PATH, &req).unwrap(),
+                reply,
+                service_key,
+            )
+            .unwrap();
+            (200, serde_json::to_vec(&signed).unwrap())
+        }
+        other => panic!("unexpected step/path: {other:?}"),
+    }
+}
+
+#[cfg(any(unix, windows))]
+fn fallback_409_view_fixture(
+    delegated_control: &GameTaskControlV1,
+) -> ReadWorldViewResponse<Value> {
+    let (mut sample_req, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
+    sample_req.min_commit = None;
+    let manifest_hash = format!("blake3:{}", "2".repeat(64));
+    let finality_ref =
+        authority::request_digest("finality", &(0_u64, "pending", Option::<String>::None)).unwrap();
+    view_response.version.commit.binding.governing_manifest_ref = manifest_hash.clone();
+    view_response.version.commit.binding.finality_ref = finality_ref.clone();
+    view_response
+        .continuation
+        .commit
+        .binding
+        .governing_manifest_ref = manifest_hash.clone();
+    view_response.continuation.commit.binding.finality_ref = finality_ref;
+    view_response.view["game_task_control"] = serde_json::to_value(delegated_control).unwrap();
+    view_response.view["runtime_binding"] = json!({
+        "world_id": "world",
+        "branch_id": "main",
+        "finality_epoch": 0,
+        "finality_block_hash": null,
+        "finality_status": "pending",
+        "base_tick": 4,
+        "base_world_hash": format!("blake3:{}", "1".repeat(64)),
+        "reorg_epoch": 0,
+        "runtime_manifest_hash": manifest_hash,
+    });
+    crate::VerifiedTaskWorldView::new(view_response.clone(), &sample_req).unwrap();
+    view_response
+}
+
+#[test]
+#[cfg(any(unix, windows))]
+fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_read_409() {
+    use std::io::Write;
+    use std::net::TcpListener;
+    let (mut client, root, payload) = fixture();
+    let mut delegated_control = control();
+    delegated_control.owner_public_key =
+        authority::sign_read_request("key", (), &hex::encode([8; 32]))
+            .unwrap()
+            .subject_public_key;
+    let WorldServicePayloadV1::Scheduler(prefix_signed) = payload else {
+        unreachable!()
+    };
+    let mut delegated_context = context();
+    delegated_context.fence = GameTaskFenceV1::from_control(&delegated_control);
+    let delegated_payload = WorldServicePayloadV1::Scheduler(
+        authority::sign_read_request(
+            "scheduler",
+            SchedulerIntentV1 {
+                operation: SchedulerOperationV1::TaskProviderPrefix {
+                    context: delegated_context,
+                },
+                ..prefix_signed.request
+            },
+            &client.key_hex,
+        )
+        .unwrap(),
+    );
+    let prefix = client
+        .cache_intent(ClientStateKind::Prefix, "ctx", delegated_payload)
+        .unwrap();
+    let expected_prefix_correlation = prefix.correlation;
+    let view_response = fallback_409_view_fixture(&delegated_control);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let service_key = hex::encode([9; 32]);
+    let server = std::thread::spawn(move || {
+        for step in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (path, body) = read_http_test_request(&mut stream);
+            let (status, reply_bytes) = fallback_409_step_reply(
+                step,
+                &path,
+                &body,
+                &expected_prefix_correlation,
+                &view_response,
+                &service_key,
+            );
+            write!(
+                stream,
+                "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                reply_bytes.len()
+            )
+            .unwrap();
+            stream.write_all(&reply_bytes).unwrap();
+        }
+    });
+    let mut cfg = crate::tests::config(endpoint);
+    cfg.max_response_bytes = 16 * 1024;
+    client.remote = crate::WorldServiceTaskClient::new(cfg).unwrap();
+    let result = client.outcome("ctx", "executor_aborted").unwrap();
+    assert!(matches!(result.outcome, IntentOutcome::Committed { .. }));
+    assert!(
+        client
+            .cached_intent(ClientStateKind::Outcome, "ctx")
+            .unwrap()
+            .is_some()
+    );
+    server.join().unwrap();
+    drop(client);
+    std::fs::remove_dir_all(root).unwrap();
+}

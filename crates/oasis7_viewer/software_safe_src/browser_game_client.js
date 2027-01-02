@@ -148,7 +148,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    await mutationGate?.();
    if (signal?.aborted) fail("stopped");
    response = await fetchImpl(`${config.endpoint}${gateway.path}`, { method: "POST", credentials: "same-origin", mode: "same-origin", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store", headers: { "Content-Type": "application/json", "X-Oasis7-CSRF": csrf }, body: json(gateway.body), signal });
-   if (!response.ok) fail("game_request_failed");
+   if (!response.ok) fail("game_request_failed", { httpStatus: response.status });
    signed = await readBoundedUtf8Stream(response?.body, {
     maxBytes: 2 * 1024 * 1024,
     createInvalidStreamError: () => new BrowserGameError("game_response_invalid"),
@@ -470,9 +470,28 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    await recovery.settle(prior.operationId, { state: result.state, receipt: { rawJson: json(result.receipt) } });
    return result.receipt;
   }
-  const current = await readContext(operationId, captured.prepared.identity);
-  const request = build("outcome", { captured_json: json(current), reason });
-  return submit(operationId, "outcome", { kind: "scheduler", payload: await sign("scheduler", request) }, current.prepared.identity, runBudget);
+  let identity = captured.prepared.identity, request;
+  try {
+   const current = await readContext(operationId, identity);
+   identity = current.prepared.identity;
+   request = build("outcome", { captured_json: json(current), reason });
+  } catch (error) {
+   if (formalOnly || !["executor_aborted", "provider_failed", "transport_exhausted"].includes(reason) || error?.diagnostic?.httpStatus !== 409) throw error;
+   const prefix = await find(operationId, "prefix");
+   if (!prefix) throw error;
+   const verified = await lookup(prefix);
+   if (verified.state !== "committed") fail(terminal(verified.state) ? "context_rejected" : "operation_pending");
+   const prefixIdentity = field(decoded(prefix.signedRequest.rawJson), ["signed_payload", "payload", "request", "operation", "data", "context"]);
+   if (!same(prefixIdentity, identity)) fail("original_correlation_invalid");
+   identity = prefixIdentity;
+   const current = await freshFence();
+   if (!same(current.fence, identity.fence)) fail("task_fence_changed");
+   if (BigInt(current.logicalTick) > BigInt(identity.valid_until_tick)) throw error;
+   const view = await publicView();
+   request = build("retire_context", { context_json: json(identity), view_json: json(view), reason });
+   if (await find(operationId, "action") || await find(operationId, "outcome")) fail("original_result_requires_recovery");
+  }
+  return submit(operationId, "outcome", { kind: "scheduler", payload: await sign("scheduler", request) }, identity, runBudget);
  }
  async function registerExecutor({ operationId, executorId, generation, nonce: delegationNonce, confirmedFence }) {
   if (!confirmedFence) fail("run_confirmation_required");
