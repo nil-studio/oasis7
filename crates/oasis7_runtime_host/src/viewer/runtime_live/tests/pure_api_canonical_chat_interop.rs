@@ -44,7 +44,7 @@ fn world_fixture() -> (RuntimeWorld, String, WorldIdentity, CommitRef) {
         pos: GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(RuntimeAction::claim_starter_oc(
+    world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
         "agent-0".into(),
         "owner".into(),
         Some(key),

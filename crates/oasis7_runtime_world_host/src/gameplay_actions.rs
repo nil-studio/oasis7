@@ -122,7 +122,7 @@ pub fn build_runtime_action_from_gameplay_request(
                 target_agent_id: Some(request.target_agent_id.clone()),
             });
         }
-        ACTION_CLAIM_STARTER_OC => Some(RuntimeAction::claim_starter_oc(target_agent_id.to_string(), required_player_id(request)?, request
+        ACTION_CLAIM_STARTER_OC => Some(oasis7_agent_api::world_action::claim_starter_oc_action(target_agent_id.to_string(), required_player_id(request)?, request
                 .public_key
                 .as_deref()
                 .map(str::trim)

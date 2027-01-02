@@ -234,7 +234,7 @@ pub(super) fn world_with_owner() -> (World, SigningKey) {
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
     });
     world.step().unwrap();
-    world.submit_action(Action::claim_starter_oc(
+    world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
         "agent".into(),
         "owner".into(),
         Some(owner_public),

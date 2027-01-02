@@ -79,7 +79,7 @@ impl PrivateAuthKeys {
                 agent_id: AGENT_ID.into(),
                 pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
             });
-            world.submit_action(Action::claim_starter_oc(
+            world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
                 AGENT_ID.into(),
                 OWNER_BINDING.into(),
                 Some(setup_owner_public.clone()),

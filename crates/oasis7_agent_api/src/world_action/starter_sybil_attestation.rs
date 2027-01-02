@@ -1,6 +1,8 @@
-//! Pure on-chain Ed25519 anti-sybil attestation wire envelope and `ClaimStarterOc` constructors.
+//! Pure on-chain Ed25519 anti-sybil attestation wire envelope and `ClaimStarterOc` builders.
 
 use serde::{Deserialize, Serialize};
+
+use super::Action;
 
 /// Pure on-chain Ed25519 anti-sybil attestation bound to `(chain_id, owner_account_id, scope, expiry_epoch)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -13,37 +15,37 @@ pub struct StarterSybilAttestationV1 {
     pub signature: String,
 }
 
-impl super::Action {
-    pub fn claim_starter_oc(
-        agent_id: impl Into<String>,
-        player_id: impl Into<String>,
-        public_key: Option<String>,
-    ) -> Self {
-        Self::ClaimStarterOc {
-            agent_id: agent_id.into(),
-            player_id: player_id.into(),
-            public_key,
-        }
+pub fn claim_starter_oc_action(
+    agent_id: String,
+    player_id: String,
+    public_key: Option<String>,
+) -> Action {
+    Action::ClaimStarterOc {
+        agent_id,
+        player_id,
+        public_key,
     }
+}
 
-    pub fn claim_starter_oc_with_attestation(
-        agent_id: impl Into<String>,
-        player_id: impl Into<String>,
-        public_key: Option<String>,
-        _sybil_attestation: Option<StarterSybilAttestationV1>,
-    ) -> Self {
-        Self::ClaimStarterOc {
-            agent_id: agent_id.into(),
-            player_id: player_id.into(),
-            public_key,
-        }
+pub fn claim_starter_oc_action_with_attestation(
+    agent_id: String,
+    player_id: String,
+    public_key: Option<String>,
+    _sybil_attestation: Option<StarterSybilAttestationV1>,
+) -> Action {
+    Action::ClaimStarterOc {
+        agent_id,
+        player_id,
+        public_key,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::StarterSybilAttestationV1;
-    use crate::world_action::Action;
+    use super::{
+        StarterSybilAttestationV1, claim_starter_oc_action,
+        claim_starter_oc_action_with_attestation,
+    };
 
     #[test]
     fn starter_sybil_attestation_wire_roundtrips_json() {
@@ -60,12 +62,16 @@ mod tests {
             serde_json::from_str(&encoded).expect("deserialize attestation");
         assert_eq!(decoded, attestation);
 
-        let action = Action::claim_starter_oc("agent-1", "player-1", Some("11".repeat(32)));
+        let action = claim_starter_oc_action(
+            "agent-1".to_string(),
+            "player-1".to_string(),
+            Some("11".repeat(32)),
+        );
         assert_eq!(
             action,
-            Action::claim_starter_oc_with_attestation(
-                "agent-1",
-                "player-1",
+            claim_starter_oc_action_with_attestation(
+                "agent-1".to_string(),
+                "player-1".to_string(),
                 Some("11".repeat(32)),
                 Some(attestation),
             )

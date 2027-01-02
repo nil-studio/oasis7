@@ -427,7 +427,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         raw_world = oasis7_runtime_world_host::world::new_with_state(state)
             .with_release_security_policy(raw_world.release_security_policy().clone());
     }
-    raw_world.submit_action(Action::claim_starter_oc(
+    raw_world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
         BUILDER.into(),
         PLAYER.into(),
         Some(hex::encode(master.verifying_key().to_bytes())),
