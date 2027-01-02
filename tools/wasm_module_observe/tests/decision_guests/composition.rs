@@ -54,18 +54,28 @@ const ADMISSION: &str = "agent.continuation_admission";
 const DISPATCH: &str = "agent.provider_dispatch";
 const RESUME: &str = "agent.wake_resume";
 
+const BACKFILL: &str = "industrial.slag_backfill";
+const CLEAR: &str = "industrial.byproduct_clearance";
+const HANDOFF: &str = "logistics.material_handoff";
+const RECONCILE: &str = "agent.policy_reconciliation";
+const SETTLE: &str = "agent.policy_settlement";
+
 #[path = "admission_flow.rs"]
 mod admission_flow;
 #[path = "bound_lease_flow.rs"]
 mod bound_lease_flow;
 #[path = "cognition_flow.rs"]
 mod cognition_flow;
+#[path = "industrial_flow.rs"]
+mod industrial_flow;
+#[path = "policy_flow.rs"]
+mod policy_flow;
 #[path = "resume_flow.rs"]
 mod resume_flow;
 #[path = "wake_flow.rs"]
 mod wake_flow;
 
-pub(super) const IDS: [&str; 40] = [
+pub(super) const IDS: [&str; 45] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -106,6 +116,11 @@ pub(super) const IDS: [&str; 40] = [
     DISPATCH,
     ADMISSION,
     RESUME,
+    BACKFILL,
+    CLEAR,
+    HANDOFF,
+    RECONCILE,
+    SETTLE,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -154,7 +169,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     wake_flow::check(&mut invoke);
     admission_flow::check(&mut invoke);
     resume_flow::check(&mut invoke);
-    assert_eq!(calls, 389);
+    industrial_flow::check(&mut invoke);
+    policy_flow::check(&mut invoke);
+    assert_eq!(calls, 478);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
