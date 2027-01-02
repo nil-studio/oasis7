@@ -300,11 +300,11 @@ fn prepare_fixture_world_identity(
         world
             .step()
             .map_err(|error| format!("execute Wasmtime observer on actual action: {error:?}"))?;
-        world.submit_action(Action::ClaimStarterOc {
-            agent_id: "agent".into(),
-            player_id: "owner".into(),
-            public_key: Some(hex::encode(owner_key.verifying_key().to_bytes())),
-        });
+        world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
+            "agent".into(),
+            "owner".into(),
+            Some(hex::encode(owner_key.verifying_key().to_bytes())),
+        ));
         world
             .step()
             .map_err(|error| format!("claim canonical fixture owner: {error:?}"))?;

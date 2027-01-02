@@ -379,7 +379,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         viewer::GameplayActionRequest,
     };
     use oasis7_runtime::{
-        Action, ChainResourceDerivationContext,
+        ChainResourceDerivationContext,
         stage_s1::{
             anchored_writer::{AnchorRecoveryWork, WalFence},
             host_contract::HostAdmissionError,
@@ -427,11 +427,11 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         raw_world = oasis7_runtime_world_host::world::new_with_state(state)
             .with_release_security_policy(raw_world.release_security_policy().clone());
     }
-    raw_world.submit_action(Action::ClaimStarterOc {
-        agent_id: BUILDER.into(),
-        player_id: PLAYER.into(),
-        public_key: Some(hex::encode(master.verifying_key().to_bytes())),
-    });
+    raw_world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
+        BUILDER.into(),
+        PLAYER.into(),
+        Some(hex::encode(master.verifying_key().to_bytes())),
+    ));
     raw_world.step().unwrap();
     raw_world
         .install_capability_agent_identity(BUILDER, PLAYER, 1)

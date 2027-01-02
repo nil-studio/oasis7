@@ -79,11 +79,11 @@ impl PrivateAuthKeys {
                 agent_id: AGENT_ID.into(),
                 pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
             });
-            world.submit_action(Action::ClaimStarterOc {
-                agent_id: AGENT_ID.into(),
-                player_id: OWNER_BINDING.into(),
-                public_key: Some(setup_owner_public.clone()),
-            });
+            world.submit_action(oasis7_agent_api::world_action::claim_starter_oc_action(
+                AGENT_ID.into(),
+                OWNER_BINDING.into(),
+                Some(setup_owner_public.clone()),
+            ));
             world
                 .step()
                 .expect("execute real agent registration and owner claim");

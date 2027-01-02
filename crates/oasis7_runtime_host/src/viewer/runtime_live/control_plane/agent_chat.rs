@@ -169,6 +169,11 @@ impl ViewerRuntimeLiveServer {
                 .read_world()
                 .main_token_liquid_balance(chat_funding_key.as_str())
                 == 0
+            && self
+                .world
+                .read_world()
+                .main_token_restricted_fee_grant_balance(chat_funding_key.as_str())
+                == 0
             && !self
                 .world
                 .state()

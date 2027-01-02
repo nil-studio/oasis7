@@ -58,14 +58,13 @@ fn seed_test_smelter_factory(server: &mut ViewerRuntimeLiveServer) -> Result<(),
             .set_ledger_material_balance(smelter_ledger.clone(), material, amount)
             .map_err(|err| format!("seed smelter recipe material failed: {err:?}"))?;
     }
-    server
-        .world
-        .test_world_mut()
-        .submit_action(RuntimeAction::ClaimStarterOc {
-            agent_id: agent_id.clone(),
-            player_id: "test-smelter-fixture-player".to_string(),
-            public_key: Some("11".repeat(32)),
-        });
+    server.world.test_world_mut().submit_action(
+        oasis7_agent_api::world_action::claim_starter_oc_action(
+            agent_id.clone(),
+            "test-smelter-fixture-player".to_string(),
+            Some("11".repeat(32)),
+        ),
+    );
     server
         .world
         .test_world_mut()

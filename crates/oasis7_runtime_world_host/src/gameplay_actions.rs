@@ -14,6 +14,9 @@ use oasis7_simulator::{
     ResourceKind, ResourceStock, WorldConfig, WorldInitConfig, WorldModel, build_world_model,
 };
 
+pub use oasis7_agent_api::world_action::{
+    StarterSybilAttestationV1, claim_starter_oc_action, claim_starter_oc_action_with_attestation,
+};
 pub use oasis7_client_api::gameplay_actions::*;
 
 // The formal/generated starter world must be able to pay the first canonical
@@ -122,16 +125,12 @@ pub fn build_runtime_action_from_gameplay_request(
                 target_agent_id: Some(request.target_agent_id.clone()),
             });
         }
-        ACTION_CLAIM_STARTER_OC => Some(RuntimeAction::ClaimStarterOc {
-            agent_id: target_agent_id.to_string(),
-            player_id: required_player_id(request)?,
-            public_key: request
+        ACTION_CLAIM_STARTER_OC => Some(oasis7_agent_api::world_action::claim_starter_oc_action(target_agent_id.to_string(), required_player_id(request)?, request
                 .public_key
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .map(ToOwned::to_owned),
-        }),
+                .map(ToOwned::to_owned))),
         ACTION_BUILD_SMELTER_MK1 => runtime_factory_build_action(
             target_agent_id,
             "site-smelter",

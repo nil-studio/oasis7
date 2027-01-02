@@ -231,7 +231,13 @@ fn compat_snapshot_waits_for_claimed_first_agent_then_starter_oc_grants_first_ll
         server
             .world
             .test_world()
-            .main_token_liquid_balance(starter_owner_account.as_str()),
+            .main_token_liquid_balance(starter_owner_account.as_str())
+            .saturating_add(
+                server
+                    .world
+                    .test_world()
+                    .main_token_restricted_fee_grant_balance(starter_owner_account.as_str()),
+            ),
         100_000_000
     );
     assert_eq!(
@@ -312,7 +318,13 @@ fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
         server
             .world
             .test_world()
-            .main_token_liquid_balance(owner_account_id.as_str()),
+            .main_token_liquid_balance(owner_account_id.as_str())
+            .saturating_add(
+                server
+                    .world
+                    .test_world()
+                    .main_token_restricted_fee_grant_balance(owner_account_id.as_str()),
+            ),
         100_000_000
     );
     assert_eq!(
@@ -357,7 +369,13 @@ fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
         server
             .world
             .test_world()
-            .main_token_liquid_balance(owner_account_id.as_str()),
+            .main_token_liquid_balance(owner_account_id.as_str())
+            .saturating_add(
+                server
+                    .world
+                    .test_world()
+                    .main_token_restricted_fee_grant_balance(owner_account_id.as_str()),
+            ),
         100_000_000
     );
     assert_eq!(

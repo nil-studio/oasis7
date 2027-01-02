@@ -300,6 +300,11 @@ pub(super) fn submit_after_recovery(
         || publication
             .world()
             .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
+            .saturating_add(
+                publication
+                    .world()
+                    .main_token_restricted_fee_grant_balance(&format!("oc:pk:{public_key}")),
+            )
             != claim.amount
     {
         return Err("starter effect differs from registered owner or exact balance".into());
@@ -339,6 +344,11 @@ pub(super) fn submit_after_recovery(
         || final_cut
             .world
             .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
+            .saturating_add(
+                final_cut
+                    .world
+                    .main_token_restricted_fee_grant_balance(&format!("oc:pk:{public_key}")),
+            )
             != claim.amount
         || lookup_original_commit(&client, &starter)? != committed
         || lookup_original_commit(&client, &register)? != registered_ref
