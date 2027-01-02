@@ -352,7 +352,9 @@ fn reserved_body_handler_rejects_unrelated_or_duplicate_methods() {
     let other = "impl Other { fn apply_site_beacon_body_action(&self) {} }";
     let nested = "mod tests { impl World { fn apply_site_beacon_body_action(&self) {} } }";
     let handler = "impl World { fn apply_site_beacon_body_action(&mut self) {} }";
-    for text in [other, nested, &handler.repeat(2)] {
+    let associated = "impl World { fn apply_site_beacon_body_action() {} }";
+    let foreign = "impl Foo for World { fn apply_site_beacon_body_action(&self) {} }";
+    for text in [other, nested, associated, foreign, &handler.repeat(2)] {
         assert!(check_handler(owner, text).is_err());
     }
     check_handler(owner, handler).unwrap();
