@@ -11,7 +11,9 @@
 //! lookup even for that same legacy ID. Pay each lookup and hit separately.
 //! CheckKind compares aligned slices of the globally trimmed input and raw
 //! stored kind, with an empty suffix for any excess on one side. Never
-//! normalize the stored bytes. Only pay visited comparisons when requested,
+//! normalize the stored bytes. For legacy tuples carry the returned probe
+//! through all chunks before checking distance and optional priority.
+//! Only pay visited comparisons when requested,
 //! starting with the origin then each previous destination in order.
 //!
 //! Explicit capacity probes follow structural validation of the whole
@@ -43,14 +45,20 @@ pub enum Path {
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Probe {
-    Legacy,
+    Legacy {
+        distance_km: i64,
+        actual_km: i64,
+        #[serde(deserialize_with = "Option::deserialize")]
+        priority: Option<Priority>,
+        actual_priority: Priority,
+    },
     Explicit,
     Search,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Priority {
     Urgent,
@@ -218,7 +226,7 @@ fn compare_kind(probe: Probe, requested: &str, stored: &str, last: bool) -> Deci
             .all(|(a, b)| a == b.to_ascii_lowercase());
     if !matches {
         return match probe {
-            Probe::Legacy => LegacyTupleMismatch,
+            Probe::Legacy { .. } => LegacyTupleMismatch,
             Probe::Explicit => INVALID_PATH,
             Probe::Search => NextEdge,
         };
@@ -227,7 +235,18 @@ fn compare_kind(probe: Probe, requested: &str, stored: &str, last: bool) -> Deci
         return CheckKind { probe };
     }
     match probe {
-        Probe::Legacy => ReadRequested { hops: 1 },
+        Probe::Legacy {
+            distance_km,
+            actual_km,
+            priority,
+            actual_priority,
+        } => {
+            if distance_km != actual_km || priority.is_some_and(|p| p != actual_priority) {
+                LegacyTupleMismatch
+            } else {
+                ReadRequested { hops: 1 }
+            }
+        }
         Probe::Explicit => CheckVisited,
         Probe::Search => CheckCapacity,
     }
@@ -294,14 +313,17 @@ pub fn decide(input: Input) -> Decision {
             };
             if listed != 0 {
                 requested(listed)
-            } else if edge.from != from
-                || edge.to != to
-                || edge.distance_km != distance_km
-                || priority.is_some_and(|p| p != edge.priority)
-            {
+            } else if edge.from != from || edge.to != to {
                 LegacyTupleMismatch
             } else {
-                CheckKind { probe: Probe::Legacy }
+                CheckKind {
+                    probe: Probe::Legacy {
+                        distance_km,
+                        actual_km: edge.distance_km,
+                        priority,
+                        actual_priority: edge.priority,
+                    },
+                }
             }
         }
         I::Edge {
@@ -483,20 +505,34 @@ mod tests {
         };
         assert_eq!(read(9, None, &Value::Null)["kind"], "missing_route");
         assert_eq!(read(2, Some("standard"), &row)["hops"], 2);
-        assert_eq!(read(0, Some("standard"), &row)["kind"], "legacy_tuple_mismatch");
-        assert_eq!(read(0, None, &row)["probe"], "legacy");
+        let check = |probe: &Value, stored: &str, last| {
+            run(json!({
+                "kind":"kind","probe":probe,"requested":"ÉCu","stored":stored,"last":last
+            }))
+        };
+        let mismatch = read(0, Some("standard"), &row);
+        let next = check(&mismatch["probe"], "Écu", false);
+        assert_eq!(next["kind"], "check_kind");
+        let rejected = check(&next["probe"], "Écu", true);
+        assert_eq!(rejected["kind"], "legacy_tuple_mismatch");
+        let valid = read(0, None, &row);
+        assert_eq!(check(&valid["probe"], "Écu", true)["hops"], 1);
+        let wrong_kind = check(&valid["probe"], "ÉCu", true);
+        assert_eq!(wrong_kind["kind"], "legacy_tuple_mismatch");
+        let mut longer = row;
+        longer["distance_km"] = json!(5);
+        let probe = read(0, None, &longer);
+        let rejected = check(&probe["probe"], "Écu", true);
+        assert_eq!(rejected["kind"], "legacy_tuple_mismatch");
     }
 
     #[test]
-    fn only_request_ascii_bytes_fold_and_legacy_is_looked_up_again() {
+    fn only_request_ascii_bytes_fold_for_explicit_and_search_paths() {
         let check = |probe: &str, stored: &str, last| {
             run(json!({
                 "kind":"kind","probe":probe,"requested":"ÉCu","stored":stored,"last":last
             }))
         };
-        assert_eq!(check("legacy", "Écu", false)["kind"], "check_kind");
-        assert_eq!(check("legacy", "Écu", true)["hops"], 1);
-        assert_eq!(check("legacy", "ÉCu", true)["kind"], "legacy_tuple_mismatch");
         assert_eq!(check("explicit", "écu", true)["kind"], "denied");
         assert_eq!(check("search", "Écu ", true)["kind"], "next_edge");
         assert_eq!(check("explicit", "Écu", true)["kind"], "check_visited");
