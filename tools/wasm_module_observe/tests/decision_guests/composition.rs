@@ -41,7 +41,14 @@ const DELIVERY: &str = "logistics.corridor_delivery";
 const COLLAB: &str = "organization.collaborative_recognition";
 const CHAPTER: &str = "gameplay.peacetime_chapter";
 
-pub(super) const IDS: [&str; 30] = [
+const LEASE: &str = "agent.cognition_lease_close";
+const REFUND: &str = "agent.cognition_refund";
+const CHAT: &str = "agent.chat_intent_transition";
+
+#[path = "cognition_flow.rs"]
+mod cognition_flow;
+
+pub(super) const IDS: [&str; 33] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -72,6 +79,9 @@ pub(super) const IDS: [&str; 30] = [
     DELIVERY,
     COLLAB,
     CHAPTER,
+    LEASE,
+    REFUND,
+    CHAT,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -115,7 +125,8 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     storm_rounding(&mut invoke);
     bounty_funding(&mut invoke);
     delivery_and_recognition(&mut invoke);
-    assert_eq!(calls, 127);
+    cognition_flow::check(&mut invoke);
+    assert_eq!(calls, 163);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
