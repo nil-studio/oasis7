@@ -86,7 +86,7 @@ impl ViewerRuntimeLiveServer {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

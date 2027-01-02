@@ -1,13 +1,12 @@
 use oasis7_proto::viewer as proto;
 
 #[cfg(test)]
-#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use oasis7_simulator::WorldEventKind;
 use oasis7_simulator::{FragmentRefillPreview, WorldTime};
 
 pub use oasis7_runtime_world_host::viewer::viewer_event_kind_matches;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod capability_tests {
     use super::*;
 
@@ -41,7 +40,7 @@ pub type ControlCompletionAck = proto::ControlCompletionAck<WorldTime>;
 /// The authoritative, non-mutating kernel forecast returned for a fragment-refill preflight.
 pub type FragmentRefillPreviewPreflight = FragmentRefillPreview;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

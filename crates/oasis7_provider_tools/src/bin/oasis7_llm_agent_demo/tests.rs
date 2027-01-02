@@ -1,17 +1,6 @@
 use super::*;
-#[cfg(feature = "test_tier_full")]
-use oasis7_agent_api::world_action::ResourceKind;
-#[cfg(feature = "test_tier_full")]
-use oasis7_runtime::{EconomicContractStatus, GovernanceProposalStatus};
 use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;
 use oasis7_simulator::{Action, AgentDecision, AgentDecisionTrace, LlmStepTrace, WorldEventKind};
-
-#[cfg(feature = "test_tier_full")]
-fn tracked_baseline_fixture_dir() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("fixtures/llm_baseline/state_01")
-}
 
 fn make_trace(llm_input: Option<&str>, step_type: &str, input_summary: &str) -> AgentDecisionTrace {
     AgentDecisionTrace {
@@ -654,10 +643,14 @@ fn gameplay_coverage_bootstrap_records_required_action_kinds() {
     assert!(report.runtime_bridge_actions >= 4);
 }
 
+// tier_full(io): loads tracked baseline world fixture from fixtures/llm_baseline/state_01
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_bridge_continues_governance_from_tracked_baseline_fixture() {
-    let fixture_dir = tracked_baseline_fixture_dir();
+    use oasis7_agent_api::world_action::ResourceKind;
+    use oasis7_runtime::{EconomicContractStatus, GovernanceProposalStatus};
+    let fixture_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/llm_baseline/state_01");
     let mut kernel =
         WorldKernel::load_from_dir(&fixture_dir).expect("load tracked baseline fixture");
     let mut runtime_bridge =
@@ -877,10 +870,12 @@ fn runtime_bridge_continues_governance_from_tracked_baseline_fixture() {
     advance_kernel_time_with_noop_move(&mut kernel, proposer.as_str());
 }
 
+// tier_full(io): loads tracked baseline world fixture from fixtures/llm_baseline/state_01
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_bridge_civic_hotspot_preset_seeds_followup_handles() {
-    let fixture_dir = tracked_baseline_fixture_dir();
+    let fixture_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/llm_baseline/state_01");
     let kernel = WorldKernel::load_from_dir(&fixture_dir).expect("load tracked baseline fixture");
     let mut runtime_bridge =
         RuntimeGameplayBridge::from_kernel(&kernel).expect("bootstrap runtime gameplay bridge");
