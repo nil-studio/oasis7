@@ -993,3 +993,4 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 .discovery-page :is(a, button, summary, [tabindex="-1"]):focus-visible,
 .story-page :is(a, button, summary, [tabindex="-1"]):focus-visible { outline: 2px solid #43efbb; outline-offset: 2px; }
 .story-page :is(.reader-panel, .reader-nav) :is(a, button, summary, [tabindex="-1"]):focus-visible { outline: 2px solid var(--story-teal-strong); outline-offset: 2px; }
+@media (pointer: coarse) { .topbar .nav a, .discovery-page:not(.content-page) > .topbar .nav a { display: inline-flex; align-items: center; min-height: 44px; } }

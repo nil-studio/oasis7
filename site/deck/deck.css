@@ -743,7 +743,7 @@ body::selection {
     min-width: 44px;
     min-height: 44px;
     padding: 0.3rem 0.45rem;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     text-align: center;
   }
 
@@ -902,7 +902,7 @@ body::selection {
     background: rgba(7, 20, 30, 0.78);
     color: var(--deck-text-soft);
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.74rem;
+    font-size: 0.75rem;
     text-align: center;
     padding: 0.38rem 0.54rem;
   }
