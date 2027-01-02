@@ -258,7 +258,14 @@ fn target_stage_canonical_manifests_and_atomic_sibling_preserve() {
         .status()
         .unwrap();
     assert!(cp_status.success());
+    struct RestoreDirMode<'a>(&'a std::path::Path);
+    impl Drop for RestoreDirMode<'_> {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
     fs::set_permissions(&ro_parent, fs::Permissions::from_mode(0o555)).unwrap();
+    let _ro_guard = RestoreDirMode(&ro_parent);
 
     let rest_out = run_cli(&[
         "cache-archive",
@@ -268,7 +275,7 @@ fn target_stage_canonical_manifests_and_atomic_sibling_preserve() {
         "--cache",
         ro_cache.to_str().unwrap(),
     ]);
-    fs::set_permissions(&ro_parent, fs::Permissions::from_mode(0o755)).unwrap();
+    drop(_ro_guard);
     assert!(
         rest_out.status.success(),
         "restore from 0555 parent failed: {} {}",

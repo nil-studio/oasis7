@@ -372,3 +372,55 @@ fn empty_candidate_module_set_and_dangling_output_return_errors_without_panickin
         assert_no_prepare_staging_leftover(&dir);
     }
 }
+
+#[test]
+fn tracked_candidate_baseline_matches_current_producer_recipe_and_build_manifest() {
+    let root = workspace_root();
+    let dir = root.join(ARTIFACTS);
+    let baseline = descriptor(&dir).expect("valid tracked candidate baseline");
+    let current_recipe =
+        oasis7_wasm_build::compute_builder_recipe(&root).expect("compute current builder recipe");
+    assert_eq!(
+        baseline.build_recipe.builder_recipe.as_ref(),
+        Some(&current_recipe),
+        "tracked builtin_wasm_candidate_baseline.v1.json is out of sync with current producer recipe"
+    );
+    let expected_build_hash =
+        oasis7_wasm_build::compute_build_manifest_hash(&oasis7_wasm_build::BuildManifest {
+            source_input_rule_version: baseline.source_input_rule_version,
+            profile: baseline.build_recipe.profile.clone(),
+            target: baseline.build_recipe.wasm_target.clone(),
+            wasm_toolchain: baseline.build_recipe.wasm_toolchain.clone(),
+            wasm_build_std: baseline.build_recipe.wasm_build_std.clone(),
+            wasm_build_std_components: baseline.build_recipe.wasm_build_std_components.clone(),
+            wasm_build_std_features: baseline.build_recipe.wasm_build_std_features.clone(),
+            wasm_deterministic_guard: baseline.build_recipe.wasm_deterministic_guard.clone(),
+            canonicalizer_version: baseline.build_recipe.canonicalizer_version.clone(),
+            container_platform: baseline.build_recipe.container_platform.clone(),
+            builder_image_ref: None,
+            builder_image_digest: None,
+            build_suite_version: baseline.build_recipe.build_suite_version.clone(),
+            build_manifest_schema_version: baseline.build_recipe.build_manifest_schema_version,
+            builder_recipe: baseline.build_recipe.builder_recipe.clone(),
+        })
+        .expect("compute expected build_manifest_hash");
+    for (set, record) in &baseline.module_sets {
+        assert_eq!(
+            record.build_manifest_hash, expected_build_hash,
+            "stale descriptor build_manifest_hash for {set}"
+        );
+        let ident: IdentityManifest = read_dir_json(&dir, &record.identity_file).unwrap();
+        assert_eq!(ident.build_recipe, baseline.build_recipe);
+        for entry in &ident.modules {
+            assert_eq!(entry.build_manifest_hash, expected_build_hash);
+            assert_eq!(
+                entry.identity_hash,
+                compute_identity_hash(
+                    &entry.module_id,
+                    &entry.source_hash,
+                    &entry.build_manifest_hash
+                )
+            );
+        }
+    }
+}
