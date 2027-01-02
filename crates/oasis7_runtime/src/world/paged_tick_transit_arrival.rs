@@ -135,7 +135,8 @@ mod paid {
                     for (job, &loss) in jobs.iter().zip(losses) {
                         self.check_arrival(job).map_err(failure)?;
                         let loss = i64::try_from(loss).map_err(|_| PortError::InvalidData)?;
-                        self.complete_transit(job, maximum, || loss).map_err(failure)?;
+                        self.complete_transit(job, maximum, || loss)
+                            .map_err(failure)?;
                     }
                     self.close_arrivals().map_err(failure)?;
                     // paid_batches has charged one original per row. Compare

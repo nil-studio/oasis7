@@ -77,7 +77,11 @@ fn check_paged_paid_tail(tail: Tail) {
         Tail::WrongSink | Tail::WrongPoint => {
             (1, 1, failure_at(PortError::Refused, FailurePoint::Finish))
         }
-        Tail::WrongLoss => (1, 1, failure_at(PortError::InvalidData, FailurePoint::Finish)),
+        Tail::WrongLoss => (
+            1,
+            1,
+            failure_at(PortError::InvalidData, FailurePoint::Finish),
+        ),
         Tail::CancelAfterStage => (1, 1, failure_at(PortError::Cancelled, FailurePoint::Finish)),
     };
     let fail = failure.is_some();
