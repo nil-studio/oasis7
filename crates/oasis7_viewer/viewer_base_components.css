@@ -1136,12 +1136,8 @@
   outline: none; border-color: rgba(251, 191, 36, 0.82);
   box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.2);
 }
-.agent-callsign-editor .route-handoff-btn {
-  min-height: 24px; padding: 2px 9px; font-size: 11.5px; border-radius: 999px;
-}
-.agent-callsign-editor [data-callsign-save] {
-  border-color: rgba(52, 211, 153, 0.52); background: rgba(16, 185, 129, 0.2); color: #d1fae5;
-}
+.agent-callsign-editor .route-handoff-btn { min-height: 24px; padding: 2px 9px; font-size: 11.5px; border-radius: 999px; }
+.agent-callsign-editor [data-callsign-save] { border-color: rgba(52, 211, 153, 0.52); background: rgba(16, 185, 129, 0.2); color: #d1fae5; }
 @media (min-width: 1024px) {
   html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, body:has(#viewer-targets-panel:target, #viewer-details-panel:target) [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout { right: 474px; top: 66px; max-width: calc(100vw - 710px); flex-wrap: wrap; }
 }
@@ -1168,3 +1164,4 @@
 .pixel-world-director-btn--pure-active { border-color: rgba(56, 189, 248, 0.82); background: rgba(10, 40, 58, 0.94); color: #e0f2fe; box-shadow: 0 0 10px rgba(56, 189, 248, 0.32); }
 body.pixel-world-focus-maximized .pixel-world-focus-receipt { max-width: 470px; opacity: 0.92; }
 body.pixel-world-focus-maximized .pixel-world-focus-receipt .pixel-world-action-receipt { padding: 7px 12px; background: rgba(6, 13, 20, 0.76); border-color: rgba(94, 234, 212, 0.26); backdrop-filter: blur(10px); }
+@media (max-width: 640px), (pointer: coarse) { .agent-callsign-editor input[data-callsign-input], .agent-callsign-editor .route-handoff-btn, .pixel-world-focus-controls button, .pixel-world-focus-entry button, .pixel-world-focus-more-controls > summary { min-height: 44px; height: auto; } }

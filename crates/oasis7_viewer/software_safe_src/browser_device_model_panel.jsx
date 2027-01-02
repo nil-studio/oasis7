@@ -64,7 +64,7 @@ export function BrowserDeviceModelPanel(props) {
       <summary>{tr("设备资源与运行限额细则", "Device resource & run-limit details")}</summary>
       <p>{tr("不向远端供应商发送数据，消耗本机内存、电力与时间；中文界面不代表模型支持中文任务。单轮最多 8 次调用、131072 UTF-8 字节预留、120 秒（单次输出 ≤8192 字节）；未知用量保留预留且不自动回退。", "No remote provider calls; consumes local memory, power and time (Chinese UI does not imply Chinese task support). Run limits: ≤8 calls, 131072 reserved UTF-8 bytes, 120s (≤8192 output bytes/call); unknown usage remains reserved with no auto-fallback.")}</p>
     </details>
-    <p role="status">{({
+    <p role="status">{busy() ? `${tr("正在检查设备模型…", "Checking on-device model…")} · ` : ""}{({
       unchecked: tr("尚未检查设备能力", "Device capability not checked"),
       available: tr("已安装；仍需明确确认工具检查", "Installed; explicit tool check still required"),
       downloadable: tr("模型未安装；不会自动下载", "Model not installed; no automatic download"),
@@ -72,12 +72,12 @@ export function BrowserDeviceModelPanel(props) {
       unavailable: tr("当前浏览器或设备不支持", "Unavailable on this browser or device"),
     })[availability()]} · {snapshot()?.checked ? tr("工具连接检查通过", "Tool connectivity check passed") : tr("尚未验证工具连接", "Tool connection not verified")}</p>
     <Show when={error()}><p role="alert">{error()}</p></Show>
-    <button type="button" disabled={busy() || !snapshot() || snapshot()?.phase === "running"} onClick={() => void run((session, signal) => session.availability({ signal }))}>{tr("检查设备能力", "Check device capability")}</button>
+    <button type="button" aria-busy={busy() ? "true" : undefined} disabled={busy() || !snapshot() || snapshot()?.phase === "running"} onClick={() => void run((session, signal) => session.availability({ signal }))}>{tr("检查设备能力", "Check device capability")}</button>
     <Show when={!ready()}><p class="model-connection-panel__hint">{tr("先核对当前任务并登记执行身份，再检查模型。", "Inspect the task and register executor before checking the model.")}</p></Show>
     <label class="model-connection-panel__check"><input type="checkbox" checked={consent()} disabled={!ready() || busy() || availability() !== "available" || snapshot()?.phase === "running"} onChange={event => setConsent(event.currentTarget.checked)} />
       {tr("同意最多两次本地工具检查，消耗设备资源，不写游戏世界，不下载模型。", "Consent to at most two local tool-check calls using device resources; no world writes or model download.")}</label>
     <div class="model-connection-panel__actions">
-      <button type="button" disabled={!ready() || busy() || !consent() || !snapshot() || availability() !== "available" || snapshot()?.phase === "running"} onClick={() => { const current = snapshot(); if (!current) return; void run((session, signal) => session.probe(current.revision, { confirmed: true, signal })); }}>{tr("检查本地模型连接", "Check local model connection")}</button>
+      <button type="button" aria-busy={busy() ? "true" : undefined} disabled={!ready() || busy() || !consent() || !snapshot() || availability() !== "available" || snapshot()?.phase === "running"} onClick={() => { const current = snapshot(); if (!current) return; void run((session, signal) => session.probe(current.revision, { confirmed: true, signal })); }}>{tr("检查本地模型连接", "Check local model connection")}</button>
       <button type="button" onClick={stop}>{tr("停止设备模型检查与新决策", "Stop device check and new decisions")}</button>
     </div>
     <p data-testid="device-model-budget-line">{tr("本轮已预留次数 / 字节", "Run calls / bytes reserved")}: {snapshot()?.callsReserved ?? 0}/8 · {snapshot()?.bytesReserved ?? 0}/131072 · ≤8192 B · 120s</p>
