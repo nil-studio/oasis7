@@ -17,6 +17,7 @@ fn record_chat_result(world: &mut World) -> String {
         agent_id: SUBJECT_ID.into(),
         player_id: "owner-7".into(),
         public_key: Some(public.clone()),
+        sybil_attestation: None,
     });
     world.step().unwrap();
     world

@@ -264,6 +264,7 @@ fn devlocal_issuer_owner_migration_preserves_assets_and_load_requires_pin() {
         agent_id: "legacy".into(),
         player_id: "legacy-owner".into(),
         public_key: Some(public.clone()),
+        sybil_attestation: None,
     });
     world.step().unwrap();
     world

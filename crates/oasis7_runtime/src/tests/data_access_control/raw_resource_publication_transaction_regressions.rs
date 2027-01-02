@@ -36,6 +36,7 @@ fn authenticated_fixture() -> (World, DomainEvent) {
         agent_id: "owner".into(),
         player_id: "player-40a".into(),
         public_key: Some(public_key.clone()),
+        sybil_attestation: None,
     });
     world.step().expect("bind authenticated collector");
     (

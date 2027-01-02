@@ -175,6 +175,10 @@
       "value": "public-key-sentinel"
     },
     {
+      "op": "skip_field",
+      "name": "sybil_attestation"
+    },
+    {
       "op": "struct_end"
     },
     {

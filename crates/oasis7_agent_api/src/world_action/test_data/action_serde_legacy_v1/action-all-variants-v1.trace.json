@@ -3497,6 +3497,10 @@
       "name": "max_fee"
     },
     {
+      "op": "skip_field",
+      "name": "sybil_attestation"
+    },
+    {
       "op": "struct_end"
     },
     {
@@ -3546,6 +3550,10 @@
     {
       "op": "skip_field",
       "name": "public_key"
+    },
+    {
+      "op": "skip_field",
+      "name": "sybil_attestation"
     },
     {
       "op": "struct_end"

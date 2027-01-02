@@ -112,6 +112,7 @@ fn authenticated_collect_data_advances_consensus_nonce_and_rejects_replay() {
         agent_id: "collector-auth".to_string(),
         player_id: "player-auth".to_string(),
         public_key: Some(public_key.clone()),
+        sybil_attestation: None,
     });
     world.step().expect("claim collector");
 

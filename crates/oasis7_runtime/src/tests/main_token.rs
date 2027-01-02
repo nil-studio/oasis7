@@ -156,6 +156,7 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
         agent_id: "c".into(),
         player_id: "p1".into(),
         public_key: Some(starter_pk.into()),
+        sybil_attestation: None,
     });
     w.step()
         .expect("claim starter from the initialized treasury");

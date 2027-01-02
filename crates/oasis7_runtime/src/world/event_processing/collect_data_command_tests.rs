@@ -196,6 +196,7 @@ fn authenticated_collect_data_matches_legacy_precedence_and_replay_protection() 
         agent_id: "collector-auth".to_string(),
         player_id: "player-auth".to_string(),
         public_key: Some(public_key.clone()),
+        sybil_attestation: None,
     });
     world.step().expect("claim starter OC");
 

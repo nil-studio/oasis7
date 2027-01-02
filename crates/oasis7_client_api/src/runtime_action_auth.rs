@@ -32,7 +32,8 @@ use agent_claim::{
 pub use agent_claim::{
     MAIN_TOKEN_AGENT_CLAIM_AUTH_SIGNATURE_V1_PREFIX,
     MAIN_TOKEN_AGENT_CLAIM_RELEASE_AUTH_SIGNATURE_V1_PREFIX, extract_inline_agent_claim_auth_proof,
-    sign_claim_agent_action, sign_claim_agent_action_with_max_fee, sign_release_agent_claim_action,
+    sign_claim_agent_action, sign_claim_agent_action_with_max_fee,
+    sign_claim_agent_action_with_max_fee_and_attestation, sign_release_agent_claim_action,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

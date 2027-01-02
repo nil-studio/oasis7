@@ -367,12 +367,16 @@ pub enum Action {
             with = "crate::decimal_u128_wire::option"
         )]
         max_fee: Option<u128>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sybil_attestation: Option<StarterSybilAttestationV1>,
     },
     ClaimStarterOc {
         agent_id: String,
         player_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         public_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sybil_attestation: Option<StarterSybilAttestationV1>,
     },
     ReleaseAgentClaim {
         claimer_agent_id: String,

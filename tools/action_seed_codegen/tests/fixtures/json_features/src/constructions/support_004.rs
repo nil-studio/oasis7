@@ -651,6 +651,20 @@ impl Fixture for crate::snapshot::SnapshotMeta {
     }
 }
 
+// Original: crates/oasis7_agent_api/src/world_action/starter_sybil_attestation.rs :: StarterSybilAttestationV1
+impl Fixture for oasis7_agent_api::world_action::StarterSybilAttestationV1 {
+    fn fixture() -> Self {
+        Self {
+            chain_id: <String as Fixture>::fixture(),
+            owner_account_id: <String as Fixture>::fixture(),
+            scope: <String as Fixture>::fixture(),
+            expiry_epoch: <u64 as Fixture>::fixture(),
+            attester_public_key: <String as Fixture>::fixture(),
+            signature: <String as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_world_state_records/src/task_terminal_v2.rs :: TaskTerminalRecordV2
 impl Fixture for crate::task_terminal_v2::TaskTerminalRecordV2 {
     fn fixture() -> Self {

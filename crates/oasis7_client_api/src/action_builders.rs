@@ -188,7 +188,7 @@ pub fn build_claim_agent_signed_action_with_fee_and_attestation(
     public_key: String,
     signature: String,
     max_fee: Option<u128>,
-    _sybil_attestation: Option<StarterSybilAttestationV1>,
+    sybil_attestation: Option<StarterSybilAttestationV1>,
 ) -> Action {
     Action::ClaimAgent {
         claimer_agent_id: claimer_agent_id.into(),
@@ -199,5 +199,6 @@ pub fn build_claim_agent_signed_action_with_fee_and_attestation(
         public_key: Some(public_key),
         signature: Some(signature),
         max_fee,
+        sybil_attestation,
     }
 }

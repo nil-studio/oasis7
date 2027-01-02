@@ -765,6 +765,7 @@ where
                 agent_id,
                 player_id,
                 public_key,
+                ..
             } = &envelope.action
             else {
                 return Ok(None);

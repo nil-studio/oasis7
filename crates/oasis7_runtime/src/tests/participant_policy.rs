@@ -13,6 +13,7 @@ fn world() -> World {
         agent_id: fixture::SUBJECT_ID.into(),
         player_id: "owner-7".into(),
         public_key: Some(public),
+        sybil_attestation: None,
     });
     world.step().unwrap();
     let snapshot = world.snapshot_with_chain_resource_context(

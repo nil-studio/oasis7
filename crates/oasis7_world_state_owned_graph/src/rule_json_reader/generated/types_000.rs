@@ -296,11 +296,13 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     public_key:("public_key",Option<String>,default,default),
     signature:("signature",Option<String>,default,default),
     max_fee:("max_fee",Option<u128>,default,default),
+    sybil_attestation:("sybil_attestation",Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,default,default),
 },
 "ClaimStarterOc"=>ClaimStarterOc{
     agent_id:("agent_id",String,required,required),
     player_id:("player_id",String,required,required),
     public_key:("public_key",Option<String>,default,default),
+    sybil_attestation:("sybil_attestation",Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,default,default),
 },
 "ReleaseAgentClaim"=>ReleaseAgentClaim{
     claimer_agent_id:("claimer_agent_id",String,required,required),

@@ -481,6 +481,8 @@ pub(super) struct ClaimAgentPayload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(with = "crate::decimal_u128_wire::option_ref")]
     pub(super) max_fee: &'a Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) sybil_attestation: &'a Option<StarterSybilAttestationV1>,
 }
 
 #[derive(Serialize)]
@@ -490,6 +492,8 @@ pub(super) struct ClaimStarterOcPayload<'a> {
     pub(super) player_id: &'a String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) public_key: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) sybil_attestation: &'a Option<StarterSybilAttestationV1>,
 }
 
 #[derive(Serialize)]

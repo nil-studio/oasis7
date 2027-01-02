@@ -170,7 +170,6 @@ schema! {
         TopUpRestrictedStarterClaimLiveopsPool { controller_account_id, top_up_id, amount } = 49,
         IssueRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, amount, issuance_reason, expires_at_epoch } = 50,
         RevokeRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, revoke_reason } = 51,
-        ClaimStarterOc { agent_id, player_id, public_key } = 53,
         SetLogisticsRouteAvailability { requester_agent_id, route_id, available } = 57,
         FormAlliance { proposer_agent_id, alliance_id, members, charter } = 58,
         JoinAlliance { operator_agent_id, alliance_id, member_agent_id } = 59,
@@ -207,7 +206,11 @@ schema! {
         },
         52 => ClaimAgent {
             required { claimer_agent_id, target_agent_id }
-            default_none { owner_account_id, chain_id, nonce, public_key, signature, max_fee }
+            default_none { owner_account_id, chain_id, nonce, public_key, signature, max_fee, sybil_attestation }
+        },
+        53 => ClaimStarterOc {
+            required { agent_id, player_id, public_key }
+            default_none { sybil_attestation }
         },
         54 => ReleaseAgentClaim {
             required { claimer_agent_id, target_agent_id }
@@ -312,9 +315,36 @@ mod tests {
                         public_key: None,
                         signature: None,
                         max_fee: None,
+                        sybil_attestation: None,
                     } if claimer_agent_id == "claimer-1" && target_agent_id == "target-1"
                 ));
             }
         }
+
+        let mut starter_cells = Cells::from([
+            (ColumnKeyV1::Text("tag".into()), ColumnCellV1::U64(53)),
+            (
+                ColumnKeyV1::Text("agent_id".into()),
+                ColumnCellV1::Text("agent-1".into()),
+            ),
+            (
+                ColumnKeyV1::Text("player_id".into()),
+                ColumnCellV1::Text("player-1".into()),
+            ),
+            (ColumnKeyV1::Text("public_key".into()), ColumnCellV1::Unit),
+        ]);
+        let restored_starter =
+            restore(&mut starter_cells).expect("historical scalar starter claim row must decode");
+        assert!(!supported(&restored_starter));
+        assert!(visit(&restored_starter, |_, _| Ok(())).is_err());
+        assert!(matches!(
+            restored_starter,
+            Action::ClaimStarterOc {
+                ref agent_id,
+                ref player_id,
+                public_key: None,
+                sybil_attestation: None,
+            } if agent_id == "agent-1" && player_id == "player-1"
+        ));
     }
 }

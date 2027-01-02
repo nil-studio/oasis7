@@ -671,6 +671,7 @@ pub fn new_claim_agent_action(
         public_key: None,
         signature: None,
         max_fee: None,
+        sybil_attestation: None,
     }
 }
 

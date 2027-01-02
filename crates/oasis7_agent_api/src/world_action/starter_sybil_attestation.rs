@@ -24,6 +24,7 @@ pub fn claim_starter_oc_action(
         agent_id,
         player_id,
         public_key,
+        sybil_attestation: None,
     }
 }
 
@@ -31,12 +32,13 @@ pub fn claim_starter_oc_action_with_attestation(
     agent_id: String,
     player_id: String,
     public_key: Option<String>,
-    _sybil_attestation: Option<StarterSybilAttestationV1>,
+    sybil_attestation: Option<StarterSybilAttestationV1>,
 ) -> Action {
     Action::ClaimStarterOc {
         agent_id,
         player_id,
         public_key,
+        sybil_attestation,
     }
 }
 
@@ -62,19 +64,26 @@ mod tests {
             serde_json::from_str(&encoded).expect("deserialize attestation");
         assert_eq!(decoded, attestation);
 
-        let action = claim_starter_oc_action(
+        let plain = claim_starter_oc_action(
             "agent-1".to_string(),
             "player-1".to_string(),
             Some("11".repeat(32)),
         );
         assert_eq!(
-            action,
+            plain,
             claim_starter_oc_action_with_attestation(
                 "agent-1".to_string(),
                 "player-1".to_string(),
                 Some("11".repeat(32)),
-                Some(attestation),
+                None,
             )
         );
+        let attested = claim_starter_oc_action_with_attestation(
+            "agent-1".to_string(),
+            "player-1".to_string(),
+            Some("11".repeat(32)),
+            Some(attestation),
+        );
+        assert_ne!(plain, attested);
     }
 }
