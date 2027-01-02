@@ -757,8 +757,13 @@ class PlannerTests(unittest.TestCase):
         for path in (
             'crates/oasis7_viewer/viewer_base.css',
             'crates/oasis7_viewer/viewer_base_tokens.css',
+            'crates/oasis7_viewer/viewer_base_visual_fixtures.css',
+            'crates/oasis7_viewer/viewer_base_shell_surfaces.css',
+            'crates/oasis7_viewer/viewer_base_cards.css',
             'crates/oasis7_viewer/viewer_base_layout.css',
+            'crates/oasis7_viewer/viewer_base_stage_controls.css',
             'crates/oasis7_viewer/viewer_base_components.css',
+            'crates/oasis7_viewer/viewer_base_overlays.css',
             'crates/oasis7_viewer/viewer_terminal_shell.css',
             'crates/oasis7_viewer/viewer_terminal_shell_base.css',
             'crates/oasis7_viewer/viewer_terminal_shell_panels.css',

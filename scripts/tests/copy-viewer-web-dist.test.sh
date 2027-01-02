@@ -18,13 +18,18 @@ printf 'export const protocol = true;\n' > "$viewer_root/dist/browser-game-clien
 printf '\0asm\n' > "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
 
 printf '<!doctype html><link rel="stylesheet" href="./viewer_base.css"><link rel="stylesheet" href="./viewer_terminal_shell.css"><script type="module" src="./viewer.js"></script>\n' > "$viewer_root/viewer.html"
-printf ':root { color-scheme: dark; }\n' > "$viewer_root/viewer_base.css"
-printf ':root { --bg: #000; }\n' > "$viewer_root/viewer_base_tokens.css"
-printf '.layout { display: grid; }\n' > "$viewer_root/viewer_base_layout.css"
-printf '.component { display: block; }\n' > "$viewer_root/viewer_base_components.css"
-printf '.shell { grid-template-columns: minmax(0, 1fr); }\n' > "$viewer_root/viewer_terminal_shell.css"
-printf '.shell-base { display: grid; }\n' > "$viewer_root/viewer_terminal_shell_base.css"
-printf '.shell-panels { display: flex; }\n' > "$viewer_root/viewer_terminal_shell_panels.css"
+printf '/* viewer_base.css */\n' > "$viewer_root/viewer_base.css"
+printf '/* viewer_base_tokens.css */\n' > "$viewer_root/viewer_base_tokens.css"
+printf '/* viewer_base_visual_fixtures.css */\n' > "$viewer_root/viewer_base_visual_fixtures.css"
+printf '/* viewer_base_shell_surfaces.css */\n' > "$viewer_root/viewer_base_shell_surfaces.css"
+printf '/* viewer_base_cards.css */\n' > "$viewer_root/viewer_base_cards.css"
+printf '/* viewer_base_layout.css */\n' > "$viewer_root/viewer_base_layout.css"
+printf '/* viewer_base_stage_controls.css */\n' > "$viewer_root/viewer_base_stage_controls.css"
+printf '/* viewer_base_components.css */\n' > "$viewer_root/viewer_base_components.css"
+printf '/* viewer_base_overlays.css */\n' > "$viewer_root/viewer_base_overlays.css"
+printf '/* viewer_terminal_shell.css */\n' > "$viewer_root/viewer_terminal_shell.css"
+printf '/* viewer_terminal_shell_base.css */\n' > "$viewer_root/viewer_terminal_shell_base.css"
+printf '/* viewer_terminal_shell_panels.css */\n' > "$viewer_root/viewer_terminal_shell_panels.css"
 printf 'console.log("canonical bundle");\n' > "$viewer_root/dist/viewer.js"
 cp "$ROOT_DIR/crates/oasis7_viewer/viewer_first_agent_claim_evidence.html" \
   "$viewer_root/viewer_first_agent_claim_evidence.html"
@@ -57,8 +62,13 @@ expect_cmp "$viewer_root/viewer.html" "$dist_dir/index.html"
 expect_cmp "$viewer_root/viewer.html" "$dist_dir/viewer.html"
 expect_cmp "$viewer_root/viewer_base.css" "$dist_dir/viewer_base.css"
 expect_cmp "$viewer_root/viewer_base_tokens.css" "$dist_dir/viewer_base_tokens.css"
+expect_cmp "$viewer_root/viewer_base_visual_fixtures.css" "$dist_dir/viewer_base_visual_fixtures.css"
+expect_cmp "$viewer_root/viewer_base_shell_surfaces.css" "$dist_dir/viewer_base_shell_surfaces.css"
+expect_cmp "$viewer_root/viewer_base_cards.css" "$dist_dir/viewer_base_cards.css"
 expect_cmp "$viewer_root/viewer_base_layout.css" "$dist_dir/viewer_base_layout.css"
+expect_cmp "$viewer_root/viewer_base_stage_controls.css" "$dist_dir/viewer_base_stage_controls.css"
 expect_cmp "$viewer_root/viewer_base_components.css" "$dist_dir/viewer_base_components.css"
+expect_cmp "$viewer_root/viewer_base_overlays.css" "$dist_dir/viewer_base_overlays.css"
 expect_cmp "$viewer_root/viewer_terminal_shell.css" "$dist_dir/viewer_terminal_shell.css"
 expect_cmp "$viewer_root/viewer_terminal_shell_base.css" "$dist_dir/viewer_terminal_shell_base.css"
 expect_cmp "$viewer_root/viewer_terminal_shell_panels.css" "$dist_dir/viewer_terminal_shell_panels.css"
@@ -349,7 +359,7 @@ assert payload == {"available": False, "reason": "source_missing"}, payload
 PY
 
 # Drain complete producer output: grep -q can cause SIGPIPE under pipefail.
-for css_file in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+for css_file in viewer_base.css viewer_base_tokens.css viewer_base_visual_fixtures.css viewer_base_shell_surfaces.css viewer_base_cards.css viewer_base_layout.css viewer_base_stage_controls.css viewer_base_components.css viewer_base_overlays.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
   if ! viewer_web_dist_contract_pairs | grep -Fx "${css_file} ${css_file}" >/dev/null; then
     echo "viewer dist contract must include ${css_file}" >&2
     failures=1

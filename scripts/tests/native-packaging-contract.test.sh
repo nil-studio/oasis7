@@ -13,8 +13,7 @@ mkdir -p \
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$bundle/web/index.html"
 cp "$bundle/web/index.html" "$bundle/web/viewer.html"
 printf 'console.log("canonical viewer");\n' >"$bundle/web/viewer.js"
-for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
-  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+for css in viewer_base.css viewer_base_tokens.css viewer_base_visual_fixtures.css viewer_base_shell_surfaces.css viewer_base_cards.css viewer_base_layout.css viewer_base_stage_controls.css viewer_base_components.css viewer_base_overlays.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
   printf '/* canonical %s */\n' "$css" > "$bundle/web/$css"
 done
 printf 'claim\n' > "$bundle/web/viewer_first_agent_claim_evidence.html"

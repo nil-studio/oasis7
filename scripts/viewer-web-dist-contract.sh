@@ -8,8 +8,13 @@ viewer.html viewer.html
 dist/viewer.js viewer.js
 viewer_base.css viewer_base.css
 viewer_base_tokens.css viewer_base_tokens.css
+viewer_base_visual_fixtures.css viewer_base_visual_fixtures.css
+viewer_base_shell_surfaces.css viewer_base_shell_surfaces.css
+viewer_base_cards.css viewer_base_cards.css
 viewer_base_layout.css viewer_base_layout.css
+viewer_base_stage_controls.css viewer_base_stage_controls.css
 viewer_base_components.css viewer_base_components.css
+viewer_base_overlays.css viewer_base_overlays.css
 viewer_terminal_shell.css viewer_terminal_shell.css
 viewer_terminal_shell_base.css viewer_terminal_shell_base.css
 viewer_terminal_shell_panels.css viewer_terminal_shell_panels.css
@@ -26,8 +31,13 @@ viewer.html
 viewer.js
 viewer_base.css
 viewer_base_tokens.css
+viewer_base_visual_fixtures.css
+viewer_base_shell_surfaces.css
+viewer_base_cards.css
 viewer_base_layout.css
+viewer_base_stage_controls.css
 viewer_base_components.css
+viewer_base_overlays.css
 viewer_terminal_shell.css
 viewer_terminal_shell_base.css
 viewer_terminal_shell_panels.css
@@ -60,8 +70,13 @@ scope = [
     "crates/oasis7_viewer/viewer.html",
     "crates/oasis7_viewer/viewer_base.css",
     "crates/oasis7_viewer/viewer_base_tokens.css",
+    "crates/oasis7_viewer/viewer_base_visual_fixtures.css",
+    "crates/oasis7_viewer/viewer_base_shell_surfaces.css",
+    "crates/oasis7_viewer/viewer_base_cards.css",
     "crates/oasis7_viewer/viewer_base_layout.css",
+    "crates/oasis7_viewer/viewer_base_stage_controls.css",
     "crates/oasis7_viewer/viewer_base_components.css",
+    "crates/oasis7_viewer/viewer_base_overlays.css",
     "crates/oasis7_viewer/viewer_terminal_shell.css",
     "crates/oasis7_viewer/viewer_terminal_shell_base.css",
     "crates/oasis7_viewer/viewer_terminal_shell_panels.css",

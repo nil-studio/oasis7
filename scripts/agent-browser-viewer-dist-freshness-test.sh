@@ -25,7 +25,7 @@ printf 'import "./viewer.js";\n' > "$tmp_repo/crates/oasis7_viewer/dist/software
 printf '<!doctype html>canonical claim evidence old\n' > "$tmp_repo/crates/oasis7_viewer/dist/viewer_first_agent_claim_evidence.html"
 printf '<!doctype html>claim evidence old\n' > "$tmp_repo/crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' > "$tmp_repo/crates/oasis7_viewer/viewer.html"
-for css_file in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+for css_file in viewer_base.css viewer_base_tokens.css viewer_base_visual_fixtures.css viewer_base_shell_surfaces.css viewer_base_cards.css viewer_base_layout.css viewer_base_stage_controls.css viewer_base_components.css viewer_base_overlays.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
   printf '/* canonical %s */\n' "$css_file" > "$tmp_repo/crates/oasis7_viewer/$css_file"
   printf '/* old %s */\n' "$css_file" > "$tmp_repo/crates/oasis7_viewer/dist/$css_file"
 done
