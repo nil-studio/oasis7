@@ -2,7 +2,7 @@
 //! open, never from a mutable chain snapshot or the most recent Viewer state.
 use ed25519_dalek::VerifyingKey;
 use oasis7_client_api::world_service::WorldIdentity;
-use oasis7_runtime::{Action, ChainResourceDerivationContext, World};
+use oasis7_runtime::{ChainResourceDerivationContext, World};
 use oasis7_runtime_world_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
 };
