@@ -30,9 +30,17 @@ pub(super) fn with_worker(run: impl FnOnce(&MemoryBudget, &File)) {
 
 #[test]
 fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
-    if cold_reader() {
-        return;
+    verify_sealed_expiry(false);
+}
+
+#[test]
+fn sealed_expiry_originals_survive_cold_restarts() {
+    if !cold_reader() {
+        verify_sealed_expiry(true);
     }
+}
+
+fn verify_sealed_expiry(restart: bool) {
     let Some((_, mut req)) = guest() else {
         return;
     };
@@ -143,35 +151,48 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
 
     with_worker(|memory, file| {
         let (owner, _pages) = bootstrap_paged_owner(source, memory);
-        let (owner, failed) = with_live_owner_frame(
-            owner,
-            || false,
-            |frame, pool| run(frame, pool, file, exact - 1, false),
-        );
-        assert!(!complete.exists());
-        assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
-        let (owner, cancelled) = with_live_owner_frame(
-            owner,
-            || false,
-            |frame, pool| run(frame, pool, file, exact, true),
-        );
-        assert_eq!(failed, cancelled);
-        assert!(!complete.exists());
-        assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
+        // Rebuild both failed frames in the retry case. A cold reader
+        // needs only one successful run to produce the real journal.
+        // Full CI also covers cold recovery after both failures.
+        let (owner, failed) = if restart && !cfg!(feature = "test_tier_full") {
+            (owner, None)
+        } else {
+            let (owner, failed) = with_live_owner_frame(
+                owner,
+                || false,
+                |frame, pool| run(frame, pool, file, exact - 1, false),
+            );
+            assert!(!complete.exists());
+            assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
+            let (owner, cancelled) = with_live_owner_frame(
+                owner,
+                || false,
+                |frame, pool| run(frame, pool, file, exact, true),
+            );
+            assert_eq!(failed, cancelled);
+            assert!(!complete.exists());
+            assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
+            (owner, Some(failed))
+        };
         // The old frame, transaction and control page have all been dropped.
         let (_, retried) = with_live_owner_frame(
             owner,
             || false,
             |frame, pool| run(frame, pool, file, exact, false),
         );
-        assert_eq!(failed, retried);
+        if let Some(failed) = failed {
+            assert_eq!(failed, retried);
+        }
     });
+    if restart {
+        cold_restarts(disk.path(), &after);
+        return;
+    }
     replay_tail(snapshot, &hot);
 
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     recover_from_disk(disk.path(), &memory, &before, &hot, 0);
     assert_eq!(memory.used(), 0);
-    cold_restarts(disk.path(), &after);
 }
 
 // Only an explicitly selected test child may exit without unwinding.
