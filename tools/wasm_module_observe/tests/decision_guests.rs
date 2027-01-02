@@ -303,6 +303,9 @@ fn decision_cases() -> BTreeMap<String, Case> {
     #[path = "decision_guests/route_power_inbox.rs"]
     mod route_power_inbox;
     register(route_power_inbox::cases());
+    #[path = "decision_guests/membership_orders_summary.rs"]
+    mod membership_orders_summary;
+    register(membership_orders_summary::cases());
     #[path = "decision_guests/mining_schedule.rs"]
     mod mining_schedule;
     register(mining_schedule::cases());
