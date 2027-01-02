@@ -121,18 +121,7 @@ pub(super) fn validate_ack_retry_policy(
 }
 
 pub(super) fn normalized_node_id(raw: &str) -> Result<String, WorldError> {
-    let normalized = raw.trim();
-    if normalized.is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "membership revocation checkpoint node_id cannot be empty".to_string(),
-        });
-    }
-    if normalized.contains('/') || normalized.contains('\\') || normalized.contains("..") {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: format!("membership revocation checkpoint node_id is invalid: {normalized}"),
-        });
-    }
-    Ok(normalized.to_string())
+    membership_logic::normalized_node_id(raw)
 }
 
 pub(crate) fn normalized_schedule_key(
