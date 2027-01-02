@@ -175,8 +175,8 @@ body::selection {
   transition: 160ms ease;
 }
 
-.deck-actions a:focus-visible,
-.deck-brand:focus-visible,
+.deck-actions a:focus-visible, .deck-link-card:focus-visible,
+.deck-brand:focus-visible, #deck-main:focus-visible,
 .deck-mobile-nav button:focus-visible {
   outline: 2px solid var(--deck-accent);
   outline-offset: 2px;

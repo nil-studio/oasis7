@@ -180,6 +180,7 @@
 
     const cache = new Map();
     let requestId = 0;
+    let activeFetchController = null;
 
     const setPagerVisibility = (visible, activeButton) => {
       if (!pager || !prevButton || !nextButton) return;
@@ -316,6 +317,10 @@
 
       const currentRequest = requestId + 1;
       requestId = currentRequest;
+      if (activeFetchController) {
+        activeFetchController.abort();
+        activeFetchController = null;
+      }
       setActiveButton(button);
       content.innerHTML = "";
       const original = reader.querySelector("[data-story-original]");
@@ -323,14 +328,22 @@
       setStatus(`正在加载：${button.textContent.trim()}`, "loading", button);
 
       try {
-        const markdown = cache.has(src)
-          ? cache.get(src)
-          : await window.fetch(src).then((response) => {
-              if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-              }
-              return response.text();
-            });
+        let markdown;
+        if (cache.has(src)) {
+          markdown = cache.get(src);
+        } else {
+          const controller = typeof AbortController === "function" ? new AbortController() : null;
+          activeFetchController = controller;
+          const fetchInit = controller ? { signal: controller.signal } : undefined;
+          const response = await (fetchInit ? window.fetch(src, fetchInit) : window.fetch(src));
+          if (activeFetchController === controller) {
+            activeFetchController = null;
+          }
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          markdown = await response.text();
+        }
 
         if (currentRequest !== requestId) {
           return;
@@ -355,8 +368,8 @@
             panel.focus({ preventScroll: true });
           }
         }
-      } catch {
-        if (currentRequest !== requestId) {
+      } catch (err) {
+        if (currentRequest !== requestId || (err && err.name === "AbortError")) {
           return;
         }
         const localHint = window.location.protocol === "file:"
@@ -399,6 +412,16 @@
         if (!selected) return;
         cache.delete(selected.getAttribute("data-story-src"));
         loadChapter(selected, { userInitiated: true });
+      });
+    }
+
+    if (navDetails && typeof navDetails.addEventListener === "function") {
+      navDetails.addEventListener("focusout", (event) => {
+        if (!navDetails.open) return;
+        const nextTarget = event && event.relatedTarget;
+        if (nextTarget && typeof navDetails.contains === "function" && !navDetails.contains(nextTarget)) {
+          navDetails.open = false;
+        }
       });
     }
 
