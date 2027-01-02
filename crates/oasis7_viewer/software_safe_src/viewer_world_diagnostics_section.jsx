@@ -140,6 +140,7 @@ export function WorldDiagnosticsSection(props) {
   const [logoutBusy, setLogoutBusy] = createSignal(false);
   const [eventFilter, setEventFilter] = createSignal("");
   const [showAllEvents, setShowAllEvents] = createSignal(false);
+  let logoutBtnRef, cancelLogoutBtnRef;
   const state = core.state;
   const locale = () => props.locale();
   const isZh = () => core.isLocaleZh(locale());
@@ -244,10 +245,14 @@ export function WorldDiagnosticsSection(props) {
             when={confirmLogout()}
             fallback={
               <button
+                ref={logoutBtnRef}
                 type="button"
                 data-auth-action="logout"
                 disabled={logoutBusy()}
-                onClick={() => setConfirmLogout(true)}
+                onClick={() => {
+                  setConfirmLogout(true);
+                  queueMicrotask(() => { if (cancelLogoutBtnRef?.isConnected) cancelLogoutBtnRef.focus(); });
+                }}
               >
                 {tr(locale(), "释放玩家会话", "Release Player Session")}
               </button>
@@ -270,10 +275,14 @@ export function WorldDiagnosticsSection(props) {
               {logoutBusy() ? tr(locale(), "正在释放…", "Releasing…") : tr(locale(), "确认释放会话", "Confirm Release")}
             </button>
             <button
+              ref={cancelLogoutBtnRef}
               type="button"
               data-testid="diagnostics-cancel-logout"
               disabled={logoutBusy()}
-              onClick={() => setConfirmLogout(false)}
+              onClick={() => {
+                setConfirmLogout(false);
+                queueMicrotask(() => { if (logoutBtnRef?.isConnected) logoutBtnRef.focus(); });
+              }}
             >
               {tr(locale(), "取消", "Cancel")}
             </button>
@@ -314,7 +323,11 @@ export function WorldDiagnosticsSection(props) {
         </EmptyState>
       </Show>
       <Show when={state.hostedAdmission?.runtime_probe_error}>
-        <div class="badge-row" role="alert" data-testid="diagnostics-admission-probe-error">
+        <div
+          class="badge-row"
+          role={state.auth.recoveryErrorCode || state.auth.recoveryErrorMessage ? "status" : "alert"}
+          data-testid="diagnostics-admission-probe-error"
+        >
           <Badge class="badge badge--warn">
             {isZh() ? `探测异常：${state.hostedAdmission.runtime_probe_error}` : `runtimeProbeError=${state.hostedAdmission.runtime_probe_error}`}
           </Badge>

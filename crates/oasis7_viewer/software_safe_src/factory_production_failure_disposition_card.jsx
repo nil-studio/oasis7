@@ -1,15 +1,23 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
+import { gameplayActionPendingFor } from "./viewer_gameplay_action_helpers.js";
 
 const FAILURE_TOKEN_LABELS = {
   iron_ore: ["铁矿石", "Iron ore"],
   copper_ore: ["铜矿石", "Copper ore"],
+  copper_wire: ["铜导线", "Copper wire"],
   silicate_ore: ["硅酸盐矿", "Silicate ore"],
   carbon_fuel: ["碳燃料", "Carbon fuel"],
   iron_ingot: ["铁锭", "Iron ingot"],
   slag: ["炉渣", "Slag"],
+  smelter_slag: ["冶炼炉渣", "Smelter slag"],
   structural_frame: ["结构框架", "Structural frame"],
   heat_coil: ["加热线圈", "Heat coil"],
   maintenance_part: ["维护部件", "Maintenance part"],
+  refractory_brick: ["耐火砖", "Refractory brick"],
+  alloy_plate: ["合金板", "Alloy plate"],
+  polymer_resin: ["聚合物树脂", "Polymer resin"],
+  repair_kit: ["维修组件", "Repair kit"],
+  water_ice: ["水冰", "Water ice"],
   insufficient_power: ["供电不足", "Insufficient power"],
   powershortfall: ["供电缺口", "Power shortfall"],
   insufficient_material: ["原料不足", "Insufficient material"],
@@ -33,10 +41,9 @@ function formatInputs(inputs, locale, localeText) {
   if (!Array.isArray(inputs) || inputs.length === 0) {
     return localeText(locale, "未记录", "None recorded");
   }
-  const isZh = String(locale || "en").toLowerCase().startsWith("zh");
   return inputs.map((input) => {
     const kind = input?.kind
-      ? (isZh ? formatFailureToken(input.kind, locale) : String(input.kind))
+      ? formatFailureToken(input.kind, locale)
       : localeText(locale, "未知物料", "Unknown material");
     return input?.amount == null ? kind : `${kind} × ${input.amount}`;
   }).join(", ");
@@ -53,13 +60,25 @@ export function FactoryProductionFailureDispositionCard(props) {
   const text = (zh, en) => props.localeText(locale(), zh, en);
   const disabledReasonId = createUniqueId();
   const [submitting, setSubmitting] = createSignal(false);
-  const isBusy = () => Boolean(props.actionPending) || submitting();
+  const [dispatchRevision, setDispatchRevision] = createSignal(0);
+  const isBusy = () => {
+    props.observeViewerStateRevision?.();
+    dispatchRevision();
+    const act = recoveryAction();
+    return (
+      Boolean(props.actionPending)
+      || Boolean(props.isActionPending?.(act))
+      || submitting()
+      || Boolean(act && gameplayActionPendingFor(act))
+    );
+  };
 
   const handleRecoveryClick = (action) => {
     if (action.disabledReason || isBusy()) return;
     setSubmitting(true);
     try {
       const maybePromise = props.onAction?.(action);
+      setDispatchRevision((n) => n + 1);
       if (maybePromise && typeof maybePromise.finally === "function") {
         maybePromise.finally(() => setSubmitting(false));
       } else {
