@@ -143,6 +143,19 @@ fn register_and_queue_pioneer_claim(
     });
 }
 
+fn starter_ring1_digest(world: &World) -> String {
+    ordinary_starter_offer_digest(
+        &world
+            .state
+            .world_rules
+            .as_ref()
+            .unwrap()
+            .ordinary_starter
+            .offers[ORDINARY_STARTER_PROFILE_ID],
+    )
+    .expect("ring 1 digest")
+}
+
 #[test]
 fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
     let mut world = seed_ring1_world();
@@ -157,20 +170,11 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
         .materialized_rings,
         1
     );
-    let ring1_digest = ordinary_starter_offer_digest(
-        &world
-            .state
-            .world_rules
-            .as_ref()
-            .unwrap()
-            .ordinary_starter
-            .offers[ORDINARY_STARTER_PROFILE_ID],
-    )
-    .expect("ring 1 digest");
+    let ring1_digest = starter_ring1_digest(&world);
     assert!(
         world
             .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
-            .expect("no-op check")
+            .unwrap()
             .is_none()
     );
 
@@ -190,7 +194,7 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
 
     let ring2_offer = world
         .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
-        .expect("check frontier auto-expansion")
+        .unwrap()
         .expect("Ring 2 must auto-materialize when Ring 1 drops to 3 < 4 slots");
     assert_eq!(
         ring2_offer.offer_id,
@@ -199,70 +203,64 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
     assert!(
         world
             .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
-            .expect("post-Ring-2 idempotency check")
+            .unwrap()
             .is_none()
     );
 
     for ring in 3..=5 {
         world
             .materialize_frontier_ring(SUPPLIER, LOCATION, ring, 5)
-            .expect("materialize outer frontier ring");
+            .unwrap();
     }
     let post_ring5_status = world.ordinary_starter_status(None);
-    let ring2_status = &post_ring5_status.offers["ordinary-industrial-starter-v1-ring-2"];
-    let ring5_status = &post_ring5_status.offers["ordinary-industrial-starter-v1-ring-5"];
-    register_and_queue_pioneer_claim(
-        &mut world,
-        30,
-        &ring2_status.offer.offer_id,
-        ring2_status.offer.revision,
-        &ring2_status.offer_digest,
-        "ordinary-starter-slot-33",
-    );
-    register_and_queue_pioneer_claim(
-        &mut world,
-        31,
-        &ring5_status.offer.offer_id,
-        ring5_status.offer.revision,
-        &ring5_status.offer_digest,
-        "ordinary-starter-slot-129",
-    );
+    for (pioneer, offer_id, slot_id) in [
+        (
+            30,
+            "ordinary-industrial-starter-v1-ring-2",
+            "ordinary-starter-slot-33",
+        ),
+        (
+            31,
+            "ordinary-industrial-starter-v1-ring-5",
+            "ordinary-starter-slot-129",
+        ),
+    ] {
+        let s = &post_ring5_status.offers[offer_id];
+        register_and_queue_pioneer_claim(
+            &mut world,
+            pioneer,
+            offer_id,
+            s.offer.revision,
+            &s.offer_digest,
+            slot_id,
+        );
+    }
     world
         .step()
-        .expect("commit Ring 2 and Ring 5 (>128) pioneer claims");
+        .expect("commit Ring 2 and Ring 5 (>128) claims");
 
     let binding = world.world_rule_binding();
     let summary =
-        inspect_elastic_frontier_rings(&world.state, binding.as_deref(), world.state.time)
-            .expect("summary at Ring 5");
-    assert_eq!(summary.materialized_rings, 5);
-    assert_eq!(summary.ready_available_slots, 160 - 31);
+        inspect_elastic_frontier_rings(&world.state, binding.as_deref(), world.state.time).unwrap();
     assert_eq!(
-        world
-            .state
-            .world_rules
-            .as_ref()
-            .unwrap()
-            .ordinary_starter
-            .claims
-            .len(),
-        31
+        [
+            summary.materialized_rings as usize,
+            summary.ready_available_slots
+        ],
+        [5, 160 - 31]
     );
+    let claims = &world
+        .state
+        .world_rules
+        .as_ref()
+        .unwrap()
+        .ordinary_starter
+        .claims;
+    assert_eq!(claims.len(), 31);
     let expected_site_160_veins =
         world.state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-160")].clone();
     assert!(!expected_site_160_veins.is_empty());
-
-    let ring1_after = ordinary_starter_offer_digest(
-        &world
-            .state
-            .world_rules
-            .as_ref()
-            .unwrap()
-            .ordinary_starter
-            .offers[ORDINARY_STARTER_PROFILE_ID],
-    )
-    .expect("ring 1 digest after expansion");
-    assert_eq!(ring1_after, ring1_digest);
+    assert_eq!(starter_ring1_digest(&world), ring1_digest);
 
     let replayed_from_pre_expansion = World::from_snapshot_with_release_security_policy(
         pre_expansion_snapshot,
