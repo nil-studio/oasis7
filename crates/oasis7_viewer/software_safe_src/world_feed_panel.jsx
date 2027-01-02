@@ -161,9 +161,10 @@ function eventKindLabel(event, locale, translate) {
   }[snakeKey];
   if (known) return translate(locale, known[0], known[1]);
   if (!snakeKey) return translate(locale, "世界更新", "World update");
-  return snakeKey
+  const enFallback = snakeKey
     .replace(/_/g, " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
+  return translate(locale, "世界更新", enFallback);
 }
 
 function isCrisisFeedEvent(event) {
@@ -365,7 +366,12 @@ function WorldFeedPanel(props) {
           </button>
         </div>
         <Show when={reasonCopy(locale(), translate, feed())}>
-          <div class="feedback-detail world-feed__notice" aria-live="polite" aria-atomic="true">
+          <div
+            class="feedback-detail world-feed__notice"
+            role={status() === "gap" || status() === "unavailable" ? "alert" : "status"}
+            aria-live={status() === "gap" || status() === "unavailable" ? "assertive" : "polite"}
+            aria-atomic="true"
+          >
             {reasonCopy(locale(), translate, feed())}
           </div>
         </Show>
@@ -456,7 +462,7 @@ function WorldFeedPanel(props) {
             <Show when={status() !== "unavailable"}>
               <div class="world-feed__empty" data-world-feed-empty="true">
                 {status() === "loading"
-                  ? translate(locale(), "正在等待世界动态流响应…", "Waiting for a world_feed/v1 response…")
+                  ? translate(locale(), "正在等待世界动态流响应…", "Waiting for the world activity stream…")
                   : status() === "empty"
                     ? translate(
                       locale(),

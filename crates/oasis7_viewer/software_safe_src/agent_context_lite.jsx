@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { createUniqueId, Show } from "solid-js";
 import { AgentActivitySurface } from "./agent_activity_surface.jsx";
 import { AgentIntentSurface } from "./agent_intent_surface.jsx";
 
@@ -34,6 +34,11 @@ function Field(props) {
 }
 
 export function AgentContextLite(props) {
+  const uid = createUniqueId();
+  const identityLabelId = `agent-context-lite-identity-label-${uid}`;
+  const truthLabelId = `agent-context-lite-truth-label-${uid}`;
+  const decisionLabelId = `agent-context-lite-decision-label-${uid}`;
+  const intentLabelId = `agent-context-lite-intent-label-${uid}`;
   const model = () => props.model || {};
   const locale = () => props.locale || "en";
   const isAgent = () => model().kind === "agent";
@@ -87,10 +92,10 @@ export function AgentContextLite(props) {
       <div
         class={`agent-context-lite__identity agent-context-lite__group${compactPartial() ? " sr-only" : ""}`}
         role="group"
-        aria-labelledby="agent-context-lite-identity-label"
+        aria-labelledby={identityLabelId}
         data-agent-context-group="identity"
       >
-        <div id="agent-context-lite-identity-label" class="agent-context-lite__section-label metric__label">
+        <div id={identityLabelId} class="agent-context-lite__section-label metric__label">
           {copy(locale(), "身份", "Identity")}
         </div>
         <div class="agent-context-lite__value">{identity().name || identity().id || copy(locale(), "未知", "Unknown")}</div>
@@ -114,11 +119,11 @@ export function AgentContextLite(props) {
         <div
           class={`agent-context-lite__group agent-context-lite__truth${compactPartial() && stateUnavailable() && freshnessQuiet() && activityUnavailable() ? " sr-only" : ""}`}
           role="group"
-          aria-labelledby="agent-context-lite-truth-label"
+          aria-labelledby={truthLabelId}
           data-agent-context-group="truth"
           data-agent-context-activity="status-summary"
         >
-          <div id="agent-context-lite-truth-label" class={`agent-context-lite__section-label metric__label${compactPartial() ? " sr-only" : ""}`}>
+          <div id={truthLabelId} class={`agent-context-lite__section-label metric__label${compactPartial() ? " sr-only" : ""}`}>
             {copy(locale(), "事实", "Truth")}
           </div>
           <div class={`badge-row agent-context-lite__state-row${compactPartial() && stateUnavailable() && freshnessQuiet() ? " sr-only" : ""}`}>
@@ -135,10 +140,10 @@ export function AgentContextLite(props) {
         <div
           class={`agent-context-lite__group agent-context-lite__decision${compactPartial() && allDecisionUnavailable() && !model().unavailableReason && model().feedback?.kind !== "status" ? " sr-only" : ""}`}
           role="group"
-          aria-labelledby="agent-context-lite-decision-label"
+          aria-labelledby={decisionLabelId}
           data-agent-context-group="decision"
         >
-          <div id="agent-context-lite-decision-label" class="agent-context-lite__section-label metric__label">
+          <div id={decisionLabelId} class="agent-context-lite__section-label metric__label">
             {copy(locale(), "决策", "Decision")}
           </div>
           <div class="agent-context-lite__gameplay">
@@ -166,10 +171,10 @@ export function AgentContextLite(props) {
         <div
           class={`agent-context-lite__group agent-context-lite__intent${compactPartial() && intent().kind !== "matched" ? " sr-only" : ""}`}
           role="group"
-          aria-labelledby="agent-context-lite-intent-label"
+          aria-labelledby={intentLabelId}
           data-agent-context-group="intent"
         >
-          <div id="agent-context-lite-intent-label" class="agent-context-lite__section-label metric__label">
+          <div id={intentLabelId} class="agent-context-lite__section-label metric__label">
             {copy(locale(), "意图", "Intent")}
           </div>
           <AgentIntentSurface
