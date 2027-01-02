@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::super::{
     AgentCell, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId,
-    WorldError, WorldState, WorldTime,
+    WorldError, WorldTime,
 };
 use super::agent_claim_terminal_replay::{
     AgentClaimTerminalEvent, AgentClaimTerminalReplayError, ClaimTerminalRead,
@@ -31,10 +31,11 @@ pub struct PreparedAgentClaimTerminal {
 
 impl PreparedAgentClaimTerminal {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let terminal = AgentClaimTerminalEvent::from_domain_event(event)
             .map_err(|reason| invalid(reason.to_string()))?;
         let (actor, target, epoch) = terminal.publication();
@@ -56,7 +57,7 @@ impl PreparedAgentClaimTerminal {
                 ClaimTerminalRead {
                     claim: raw_claim,
                     account: state.main_token_balances.get(&account_key),
-                    supply: &state.main_token_supply,
+                    supply: state.main_token_supply,
                     grant: state.restricted_starter_claim_grants.get(&account_key),
                 },
                 |bucket| {
@@ -99,7 +100,7 @@ impl PreparedAgentClaimTerminal {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|materials| !materials.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
         })
     }
@@ -108,16 +109,17 @@ impl PreparedAgentClaimTerminal {
         &self.event == event
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state.agent_claims.remove(&self.target);
         state.agents.insert(self.actor.clone(), self.agent);
         if let Some(account) = self.account {
             state.main_token_balances.insert(self.account_key, account);
         }
-        state.main_token_supply = self.supply;
+        *state.main_token_supply = self.supply;
         state.main_token_treasury_balances.extend(self.treasury);
-        state.agent_claim_last_processed_epoch = self.last_epoch;
-        state.materials = self.materials.clone();
+        *state.agent_claim_last_processed_epoch = self.last_epoch;
+        *state.materials = self.materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.materials);
@@ -125,33 +127,36 @@ impl PreparedAgentClaimTerminal {
 
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut agent = self.agent.clone();
         agent.mailbox.push_back(self.event.clone());
         let updates = BTreeMap::from([(self.actor.clone(), agent)]);
-        serialize_sparse_map(out, "agents", &state.agents, &updates)
+        serialize_sparse_map(out, "agents", state.agents, &updates)
     }
 
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.materials)
     }
 
     pub fn serialize_claims<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let updates: BTreeMap<String, super::super::AgentClaimState> = BTreeMap::new();
         serialize_sparse_map_with_deletion(
             out,
             "agent_claims",
-            &state.agent_claims,
+            state.agent_claims,
             &updates,
             Some(&self.target),
         )
@@ -163,9 +168,10 @@ impl PreparedAgentClaimTerminal {
 
     pub fn serialize_token<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field("main_token_supply", &self.supply)?;
         let updates = self
             .account
@@ -175,16 +181,17 @@ impl PreparedAgentClaimTerminal {
         serialize_sparse_map(
             out,
             "main_token_balances",
-            &state.main_token_balances,
+            state.main_token_balances,
             &updates,
         )
     }
 
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_main_token_treasury(out, state, &self.treasury)
     }
 }

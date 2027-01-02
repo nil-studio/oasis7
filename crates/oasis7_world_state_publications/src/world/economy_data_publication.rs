@@ -11,7 +11,7 @@ use oasis7_agent_api::world_resource::{
 };
 
 use super::super::agent_cell::AgentCell;
-use super::super::{DomainEvent, MaterialLedgerId, WorldError, WorldState, WorldTime};
+use super::super::{DomainEvent, MaterialLedgerId, WorldError, WorldTime};
 
 #[derive(Debug)]
 pub struct PreparedEconomyDataEvent {
@@ -24,10 +24,11 @@ pub struct PreparedEconomyDataEvent {
 
 impl PreparedEconomyDataEvent {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let mut prepared = Self {
             event: event.clone(),
             agents: BTreeMap::new(),
@@ -37,7 +38,7 @@ impl PreparedEconomyDataEvent {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
         };
         match event {
@@ -169,12 +170,13 @@ impl PreparedEconomyDataEvent {
 
     fn prepare_access(
         &mut self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         owner_agent_id: &str,
         grantee_agent_id: &str,
         now: WorldTime,
         grant: bool,
     ) -> Result<(), WorldError> {
+        let state = &state.as_publication_world_view();
         let mut owner = required_agent(state, owner_agent_id)?;
         let mut grantee = if owner_agent_id == grantee_agent_id {
             None
@@ -242,7 +244,8 @@ impl PreparedEconomyDataEvent {
         agents
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state.agents.extend(self.agents);
         if let Some((owner, permissions)) = self.permission_update {
             if let Some(permissions) = permissions {
@@ -256,7 +259,7 @@ impl PreparedEconomyDataEvent {
                 .authenticated_collect_data_last_nonces
                 .insert(player, nonces);
         }
-        state.materials = self.world_materials.clone();
+        *state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
@@ -264,32 +267,30 @@ impl PreparedEconomyDataEvent {
 
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         output: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(output, "agents", &state.agents, &self.routed_agents())
+        let state = &state.as_publication_world_view();
+        serialize_sparse_map(output, "agents", state.agents, &self.routed_agents())
     }
 
     pub fn serialize_material_fields<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         output: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         output.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        serialize_sparse_map(
-            output,
-            "material_ledgers",
-            &state.material_ledgers,
-            &updates,
-        )
+        serialize_sparse_map(output, "material_ledgers", state.material_ledgers, &updates)
     }
 
     pub fn serialize_permissions<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         output: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut updates = BTreeMap::new();
         let mut deletion = None;
         if let Some((owner, permissions)) = &self.permission_update {
@@ -302,7 +303,7 @@ impl PreparedEconomyDataEvent {
         serialize_sparse_map_with_deletion(
             output,
             "data_access_permissions",
-            &state.data_access_permissions,
+            state.data_access_permissions,
             &updates,
             deletion,
         )
@@ -310,9 +311,10 @@ impl PreparedEconomyDataEvent {
 
     pub fn serialize_nonces<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         output: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let updates = self
             .nonce_update
             .as_ref()
@@ -321,17 +323,22 @@ impl PreparedEconomyDataEvent {
         serialize_sparse_map(
             output,
             "authenticated_collect_data_last_nonces",
-            &state.authenticated_collect_data_last_nonces,
+            state.authenticated_collect_data_last_nonces,
             &updates,
         )
     }
 
-    pub fn has_projected_nonces(&self, state: &WorldState) -> bool {
+    pub fn has_projected_nonces(&self, state: &impl crate::AsPublicationWorldView) -> bool {
+        let state = &state.as_publication_world_view();
         !state.authenticated_collect_data_last_nonces.is_empty() || self.nonce_update.is_some()
     }
 }
 
-fn required_agent(state: &WorldState, agent_id: &str) -> Result<AgentCell, WorldError> {
+fn required_agent(
+    state: &impl crate::AsPublicationWorldView,
+    agent_id: &str,
+) -> Result<AgentCell, WorldError> {
+    let state = &state.as_publication_world_view();
     state
         .agents
         .get(agent_id)
@@ -358,12 +365,14 @@ fn validate_collection_amounts(electricity_cost: i64, data_amount: i64) -> Resul
 /// The two balances affected by one collection. Admission and replay each
 /// validate the amounts and authorization before settling their latest stock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct CollectionBalances {
     pub electricity: i64,
     pub data: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum CollectionBalanceError {
     ElectricityDebit(StockError),
     DataCredit(StockError),
@@ -416,10 +425,6 @@ fn apply_collection_resources(
         .set(ResourceKind::Data, after.data)
         .map_err(|err| CollectionBalanceError::DataCredit(err).into_world_error())
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/collection_balances_tests.rs"]
-mod collection_balances_tests;
 
 fn route_two(
     agents: &mut BTreeMap<String, AgentCell>,
@@ -611,23 +616,25 @@ pub(in crate::world) fn invalid_resource_balance(reason: impl Into<String>) -> W
 
 pub(in crate::world) fn serialize_world_materials<S: SerializeStruct>(
     out: &mut S,
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     world_materials: &BTreeMap<String, i64>,
 ) -> Result<(), S::Error> {
+    let state = &state.as_publication_world_view();
     out.serialize_field("materials", world_materials)?;
     let updates = BTreeMap::from([(MaterialLedgerId::world(), world_materials.clone())]);
-    serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
+    serialize_sparse_map(out, "material_ledgers", state.material_ledgers, &updates)
 }
 
 pub(in crate::world) fn serialize_main_token_treasury<S: SerializeStruct>(
     out: &mut S,
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     treasury_updates: &BTreeMap<String, u128>,
 ) -> Result<(), S::Error> {
+    let state = &state.as_publication_world_view();
     serialize_sparse_decimal_u128_map(
         out,
         "main_token_treasury_balances",
-        &state.main_token_treasury_balances,
+        state.main_token_treasury_balances,
         treasury_updates,
     )
 }

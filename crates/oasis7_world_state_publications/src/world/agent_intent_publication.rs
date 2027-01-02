@@ -24,7 +24,8 @@ impl PreparedAgentIntent {
         BTreeMap::from([(self.agent_id.clone(), agent)])
     }
 
-    pub fn install_infallible(self, state: &mut super::super::WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state.agents.insert(self.agent_id, self.agent);
         state.agent_intent_ledger.extend(self.ledger_updates);
     }

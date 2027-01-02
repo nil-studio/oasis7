@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use super::super::{
     AgentCell, AllianceState, DomainEvent, MaterialLedgerId, WarParticipantOutcome, WarState,
-    WorldError, WorldState, WorldTime,
+    WorldError, WorldTime,
 };
 use super::economy_data_publication::{
     invalid_resource_balance as invalid, serialize_sparse_map, serialize_sparse_map_with_deletion,
@@ -94,13 +94,13 @@ impl<'a> WarDeclarationFields<'a> {
 /// Original conclusion fields over a retained war declaration.
 #[derive(Debug, Clone, Copy)]
 pub struct WarConclusionFields<'a> {
-    pub(crate) winner: &'a str,
+    pub winner: &'a str,
     loser: &'a str,
-    pub(crate) aggressor_score: i64,
-    pub(crate) defender_score: i64,
-    pub(crate) summary: &'a str,
-    pub(crate) outcomes: &'a [WarParticipantOutcome],
-    pub(crate) at: WorldTime,
+    pub aggressor_score: i64,
+    pub defender_score: i64,
+    pub summary: &'a str,
+    pub outcomes: &'a [WarParticipantOutcome],
+    pub at: WorldTime,
 }
 
 impl<'a> WarConclusionFields<'a> {
@@ -131,7 +131,7 @@ impl<'a> WarConclusionFields<'a> {
         ))
     }
 
-    pub(crate) fn loser<'row>(self, war: &'row WarState) -> &'row str
+    pub fn loser<'row>(self, war: &'row WarState) -> &'row str
     where
         'a: 'row,
     {
@@ -144,7 +144,8 @@ impl<'a> WarConclusionFields<'a> {
         }
     }
 
-    fn apply(self, war: &mut WarState) {
+    #[doc(hidden)]
+    pub fn apply(self, war: &mut WarState) {
         let loser = self.loser(war).to_owned();
         war.active = false;
         war.aggressor_score = self.aggressor_score;
@@ -158,6 +159,7 @@ impl<'a> WarConclusionFields<'a> {
 }
 
 /// Replay one original war outcome without making a temporary stock map.
+#[doc(hidden)]
 pub fn war_resource_update(
     kind: ResourceKind,
     current: i64,
@@ -189,10 +191,11 @@ impl PreparedAllianceWarEvent {
         self.world_rules.as_ref()
     }
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         if let DomainEvent::WarDeclared {
             aggressor_alliance_id,
             defender_alliance_id,
@@ -476,16 +479,17 @@ impl PreparedAllianceWarEvent {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|value| !value.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
         })
     }
     pub fn matches_event(&self, event: &DomainEvent) -> bool {
         &self.event == event
     }
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         if let Some(rules) = self.world_rules {
-            state.world_rules = Some(rules);
+            *state.world_rules = Some(rules);
         }
         state.agents.extend(self.agents);
         state.alliances.extend(self.alliances);
@@ -494,67 +498,76 @@ impl PreparedAllianceWarEvent {
         }
         state.wars.extend(self.wars);
         state.reputation_scores.extend(self.reputation);
-        state.materials = self.materials.clone();
+        *state.materials = self.materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.materials);
     }
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut updates = self.agents.clone();
         if let Some(id) = self.event.agent_id()
             && let Some(cell) = updates.get_mut(id)
         {
             cell.mailbox.push_back(self.event.clone());
         }
-        serialize_sparse_map(out, "agents", &state.agents, &updates)
+        serialize_sparse_map(out, "agents", state.agents, &updates)
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.materials)
     }
     pub fn serialize_alliances<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map_with_deletion(
             out,
             "alliances",
-            &state.alliances,
+            state.alliances,
             &self.alliances,
             self.alliance_deletion.as_ref(),
         )
     }
     pub fn serialize_reputation<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "reputation_scores",
-            &state.reputation_scores,
+            state.reputation_scores,
             &self.reputation,
         )
     }
 
     pub fn serialize_wars<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(out, "wars", &state.wars, &self.wars)
+        let state = &state.as_publication_world_view();
+        serialize_sparse_map(out, "wars", state.wars, &self.wars)
     }
 }
 
-fn require_agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, WorldError> {
+fn require_agent<'a>(
+    state: &'a impl crate::AsPublicationWorldView,
+    id: &str,
+) -> Result<&'a AgentCell, WorldError> {
+    let state = &state.as_publication_world_view();
     state
         .agents
         .get(id)
@@ -562,7 +575,11 @@ fn require_agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, W
             agent_id: id.into(),
         })
 }
-fn alliance(state: &WorldState, id: &str) -> Result<AllianceState, WorldError> {
+fn alliance(
+    state: &impl crate::AsPublicationWorldView,
+    id: &str,
+) -> Result<AllianceState, WorldError> {
+    let state = &state.as_publication_world_view();
     state
         .alliances
         .get(id)
@@ -570,12 +587,13 @@ fn alliance(state: &WorldState, id: &str) -> Result<AllianceState, WorldError> {
         .ok_or_else(|| invalid(format!("alliance not found: {id}")))
 }
 fn touch(
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     updates: &mut BTreeMap<String, AgentCell>,
     id: &str,
     now: WorldTime,
     required: bool,
 ) -> Result<(), WorldError> {
+    let state = &state.as_publication_world_view();
     if let Some(cell) = updates.get_mut(id) {
         cell.last_active = now;
         return Ok(());
@@ -608,101 +626,4 @@ fn apply_delta(
         .resources
         .set(kind, next)
         .map_err(|err| invalid(format!("{context} apply failed for {id}: {err:?}")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::{TickWarFields, WorldStateProjection};
-
-    #[test]
-    fn projected_war_conclusion_preserves_native_original_fields_and_reputation_order() {
-        let retained = WarState {
-            war_id: "war".into(),
-            initiator_agent_id: "initiator".into(),
-            aggressor_alliance_id: "aggressor".into(),
-            defender_alliance_id: "defender".into(),
-            objective: "objective".into(),
-            intensity: 2,
-            active: true,
-            declared_mobilization_electricity_cost: 12,
-            declared_mobilization_data_cost: 8,
-            max_duration_ticks: 10,
-            aggressor_score: 0,
-            defender_score: 0,
-            concluded_at: None,
-            winner_alliance_id: None,
-            loser_alliance_id: None,
-            settlement_summary: None,
-            participant_outcomes: Vec::new(),
-            declared_at: 1,
-        };
-        let mut base = WorldState::default();
-        base.wars.insert("war".into(), retained.clone());
-        base.wars.insert("unchanged".into(), retained);
-        base.reputation_scores.insert("active".into(), 9);
-        base.reputation_scores.insert("unchanged".into(), 4);
-
-        let event = DomainEvent::WarConcluded {
-            war_id: "war".into(),
-            winner_alliance_id: "aggressor".into(),
-            loser_alliance_id: String::new(),
-            aggressor_score: 23,
-            defender_score: 21,
-            summary: "native result".into(),
-            participant_outcomes: vec![WarParticipantOutcome {
-                agent_id: "active".into(),
-                electricity_delta: 2,
-                data_delta: 0,
-                reputation_delta: -3,
-            }],
-        };
-        let (key, conclusion) = WarConclusionFields::from_event(&event, 11).unwrap();
-        let mut expected = base.clone();
-        conclusion.apply(expected.wars.get_mut(key).unwrap());
-        expected.reputation_scores.insert("active".into(), 6);
-        expected.reputation_scores.insert("absent".into(), 2);
-
-        let settled = [(key, conclusion)];
-        let reputation = [("absent", &2), ("active", &6)];
-        let projected = WorldStateProjection::borrowed(&base).with_tick_wars(TickWarFields {
-            declared: &[],
-            settled: &settled,
-            reputation: &reputation,
-        });
-        assert_eq!(
-            serde_cbor::to_vec(&projected).unwrap(),
-            serde_cbor::to_vec(&expected).unwrap(),
-        );
-        assert_eq!(
-            expected.wars[key].loser_alliance_id.as_deref(),
-            Some("defender")
-        );
-        assert!(base.wars[key].active);
-        assert!(
-            serde_cbor::to_vec(&WorldStateProjection::borrowed(&base).with_tick_wars(
-                TickWarFields {
-                    declared: &[],
-                    settled: &[("absent", conclusion)],
-                    reputation: &[]
-                }
-            ))
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn original_war_scalar_updates_preserve_unchanged_legacy_values_and_overflow() {
-        let kind = ResourceKind::Electricity;
-        assert_eq!(war_resource_update(kind, -1, 0), Ok(None));
-        assert_eq!(war_resource_update(kind, 4, -4), Ok(Some(0)));
-        assert!(matches!(
-            war_resource_update(kind, 3, -4),
-            Err(StockError::Insufficient { .. })
-        ));
-        assert!(matches!(
-            war_resource_update(kind, i64::MAX, 1),
-            Err(StockError::Overflow { .. })
-        ));
-    }
 }

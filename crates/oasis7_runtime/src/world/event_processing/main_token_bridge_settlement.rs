@@ -13,7 +13,7 @@ impl World {
     ) -> DomainEvent {
         let state = &self.state;
         let read = SettlementRead {
-            state,
+            state: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(state),
             rows: &Default::default(),
             issuance: &Default::default(),
             supply: &state.main_token_supply,

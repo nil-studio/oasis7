@@ -3,7 +3,7 @@
 use serde::ser::SerializeStruct;
 use std::{collections::BTreeMap, fmt};
 
-use super::super::{AgentCell, DomainEvent, MaterialLedgerId, WorldError, WorldState, WorldTime};
+use super::super::{AgentCell, DomainEvent, MaterialLedgerId, WorldError, WorldTime};
 use super::economy_data_publication::{
     invalid_resource_balance as invalid, serialize_sparse_map, serialize_world_materials,
 };
@@ -110,10 +110,11 @@ pub struct PreparedAgentClaimLightLifecycle {
 
 impl PreparedAgentClaimLightLifecycle {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let (claimer_agent_id, target_agent_id) = match event {
             DomainEvent::AgentClaimReleaseRequested {
                 claimer_agent_id,
@@ -225,7 +226,7 @@ impl PreparedAgentClaimLightLifecycle {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
         })
     }
@@ -234,7 +235,8 @@ impl PreparedAgentClaimLightLifecycle {
         &self.event == event
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         if let Some((key, nonce)) = self.nonce_update {
             state.main_token_transfer_nonces.insert(key, nonce);
         }
@@ -244,7 +246,7 @@ impl PreparedAgentClaimLightLifecycle {
         state
             .agent_claims
             .insert(self.claim.target_agent_id.clone(), self.claim);
-        state.materials = self.world_materials.clone();
+        *state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
@@ -252,47 +254,51 @@ impl PreparedAgentClaimLightLifecycle {
 
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut agent = self
             .activity
             .clone()
             .unwrap_or_else(|| state.agents[&self.claimer_agent_id].clone());
         agent.mailbox.push_back(self.event.clone());
         let updates = BTreeMap::from([(self.claimer_agent_id.clone(), agent)]);
-        serialize_sparse_map(out, "agents", &state.agents, &updates)
+        serialize_sparse_map(out, "agents", state.agents, &updates)
     }
 
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.world_materials)
     }
 
     pub fn serialize_claims<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let updates = BTreeMap::from([(self.claim.target_agent_id.clone(), self.claim.clone())]);
-        serialize_sparse_map(out, "agent_claims", &state.agent_claims, &updates)
+        serialize_sparse_map(out, "agent_claims", state.agent_claims, &updates)
     }
 
     pub fn serialize_nonces<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
         if let Some((key, nonce)) = &self.nonce_update {
             let updates = BTreeMap::from([(key.clone(), *nonce)]);
             serialize_sparse_map(
                 out,
                 "main_token_transfer_nonces",
-                &state.main_token_transfer_nonces,
+                state.main_token_transfer_nonces,
                 &updates,
             )
         } else {

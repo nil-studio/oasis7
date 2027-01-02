@@ -342,7 +342,7 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "gameplay.meta_progress",
         "0.1.0",
         "gameplay",
-        "crates/oasis7_world_state/src/world/governance_meta_progress.rs",
+        "crates/oasis7_world_state_publications/src/world/governance_meta_progress.rs",
     ),
     (
         "module.lifecycle_fees",

@@ -1213,6 +1213,7 @@
     "oasis7_world_state_control",
     "oasis7_world_state_effects",
     "oasis7_world_state_owned_graph",
+    "oasis7_world_state_publications",
     "oasis7_world_state_rules",
     "oasis7_world_state_records",
     "oasis7_world_incremental",
@@ -3424,6 +3425,9 @@
     "oasis7_world_state_owned_graph": {
       "ordinary_package": true
     },
+    "oasis7_world_state_publications": {
+      "ordinary_package": true
+    },
     "oasis7_world_state_rules": {
       "ordinary_package": true
     },
@@ -3519,6 +3523,9 @@
       "oasis7_required"
     ],
     "oasis7_world_state_owned_graph": [
+      "oasis7_required"
+    ],
+    "oasis7_world_state_publications": [
       "oasis7_required"
     ],
     "oasis7_world_state_rules": [

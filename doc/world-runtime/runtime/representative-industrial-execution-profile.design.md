@@ -67,7 +67,7 @@
 | e-out：I → T 的 iron，仅 T 变体 | sent3；1km；route cap3；tariff1E/发送单位；iron 使用原 Medium，即10bps/km | floor(3×1×10/10000)=0 loss，received3；占 route3、运费 escrow3E，arrival 后释放3并向 L 结算3E，不能以零损耗推定所有物料无损 |
 | fuel 本地输入 | I 已有合法 fuel1，无物流腿 | 不是免费生料或自动到货；来源和资格仍须独立证明 |
 
-公式及全局在途上限2来自 [pure_helpers](../../../crates/oasis7_world_state/src/world/pure_helpers.rs)与原物流；本例两腿顺序执行，正常在途数不超过1，仍须检查全世界其他运输占用。单条 route 的容量不替代全局 admission。任何未来损耗配置漂移均需原 quote/fresh submit 重验，不能为了凑齐4 ore 补造少掉的1。
+公式及全局在途上限2来自 [pure_helpers](../../../crates/oasis7_world_state_publications/src/world/pure_helpers.rs)与原物流；本例两腿顺序执行，正常在途数不超过1，仍须检查全世界其他运输占用。单条 route 的容量不替代全局 admission。任何未来损耗配置漂移均需原 quote/fresh submit 重验，不能为了凑齐4 ore 补造少掉的1。
 
 ### 4.3 batch、quality、custody 与初始 binding
 

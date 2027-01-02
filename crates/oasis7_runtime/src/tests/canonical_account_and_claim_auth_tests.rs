@@ -397,7 +397,9 @@ fn signed_claim_and_release_reject_wrong_chain_nonce_replay_and_non_owner_and_il
         let account = |key: &str| world.state.main_token_balances.get(key);
         let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
         let read = MonetaryRead {
-            base: &world.state,
+            base: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(
+                &world.state,
+            ),
             now: world.state.time,
             policy_epoch: world.current_governance_epoch(),
             edits: &edits,

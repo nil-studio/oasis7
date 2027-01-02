@@ -315,7 +315,7 @@ impl StarterRows<'_> {
                 .or_else(|| state.main_token_treasury_balances.get(key).copied())
         };
         Ok(f(MonetaryRead {
-            base: state,
+            base: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(state),
             now,
             policy_epoch,
             edits: &self.monetary,

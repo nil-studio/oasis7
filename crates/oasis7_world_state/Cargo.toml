@@ -8,6 +8,7 @@ autotests = false
 [dependencies]
 oasis7_world_state_effects = { path = "../oasis7_world_state_effects" }
 oasis7_world_state_owned_graph = { path = "../oasis7_world_state_owned_graph" }
+oasis7_world_state_publications = { path = "../oasis7_world_state_publications" }
 oasis7_world_state_rules = { path = "../oasis7_world_state_rules" }
 oasis7_world_state_records = { path = "../oasis7_world_state_records" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }

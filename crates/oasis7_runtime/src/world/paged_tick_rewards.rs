@@ -261,7 +261,9 @@ impl StarterRows<'_> {
                 mint_records,
             } => {
                 let read = SettlementRead {
-                    state,
+                    state: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(
+                        state,
+                    ),
                     rows,
                     issuance: &self.monetary.issuance,
                     supply: self.supply(ctx)?,
@@ -310,7 +312,9 @@ impl StarterRows<'_> {
                     _ => None,
                 };
                 let read = PowerRead {
-                    state,
+                    state: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(
+                        state,
+                    ),
                     balance: rows
                         .nodes
                         .get(node_id)

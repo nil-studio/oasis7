@@ -19,10 +19,6 @@ pub mod agent_claims {
         agent_claim_quote, agent_claim_reputation_tier, auto_restricted_starter_claim_amount,
         split_agent_claim_bond_refund, split_agent_claim_spend, split_agent_claim_upfront_funding,
     };
-    pub(crate) use oasis7_world_state_records::agent_claims::{
-        AgentClaimFundingFailure, ClaimBondRefundFailure, checked_claim_bond_refund,
-        checked_claim_spend, checked_claim_upfront_funding,
-    };
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent_service_record;
@@ -551,7 +547,7 @@ pub mod snapshot_view {
             source: Arc<R>,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<Self, ControlPageError> {
-            EffectsSnapshotView::new_bounded(roots, source, &mut ctx.0.0.0).map(Self)
+            EffectsSnapshotView::new_bounded(roots, source, &mut ctx.0.0.0.0).map(Self)
         }
 
         pub fn read_control_page<C: FnMut() -> bool>(
@@ -560,7 +556,7 @@ pub mod snapshot_view {
             index: u64,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<ControlPageData>, ControlPageError> {
-            self.0.read_control_page(family, index, &mut ctx.0.0.0)
+            self.0.read_control_page(family, index, &mut ctx.0.0.0.0)
         }
 
         pub fn read_action_original<C: FnMut() -> bool>(
@@ -571,7 +567,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<ActionEnvelope>, ControlPageError> {
             self.0
-                .read_action_original(page, slot, max_original_bytes, &mut ctx.0.0.0)
+                .read_action_original(page, slot, max_original_bytes, &mut ctx.0.0.0.0)
         }
 
         pub fn read_effect_original<C: FnMut() -> bool>(
@@ -582,7 +578,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<EffectIntent>, ControlPageError> {
             self.0
-                .read_effect_original(page, slot, max_original_bytes, &mut ctx.0.0.0)
+                .read_effect_original(page, slot, max_original_bytes, &mut ctx.0.0.0.0)
         }
 
         pub fn stream_control_record<C: FnMut() -> bool>(
@@ -593,7 +589,7 @@ pub mod snapshot_view {
             out: &mut impl Write,
         ) -> Result<ControlRecordDataCompletion, ControlPageError> {
             self.0
-                .stream_control_record(page, slot, &mut ctx.0.0.0, out)
+                .stream_control_record(page, slot, &mut ctx.0.0.0.0, out)
         }
 
         pub fn control_queue_info<C: FnMut() -> bool>(
@@ -601,7 +597,7 @@ pub mod snapshot_view {
             f: ControlFamilyV1,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ControlQueueInfo, ControlPageError> {
-            self.0.control_queue_info(f, &mut ctx.0.0.0)
+            self.0.control_queue_info(f, &mut ctx.0.0.0.0)
         }
 
         pub fn read_control_queue_page<C: FnMut() -> bool>(
@@ -610,7 +606,7 @@ pub mod snapshot_view {
             page: u64,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<ControlQueuePage>, ControlPageError> {
-            self.0.read_control_queue_page(f, page, &mut ctx.0.0.0)
+            self.0.read_control_queue_page(f, page, &mut ctx.0.0.0.0)
         }
 
         pub fn stream_control_queue_record<C: FnMut() -> bool>(
@@ -621,7 +617,7 @@ pub mod snapshot_view {
             out: &mut impl Write,
         ) -> Result<ControlRecordDataCompletion, ControlPageError> {
             self.0
-                .stream_control_queue_record(page, locator, &mut ctx.0.0.0, out)
+                .stream_control_queue_record(page, locator, &mut ctx.0.0.0.0, out)
         }
 
         pub fn open_control_queue<C: FnMut() -> bool>(
@@ -629,7 +625,7 @@ pub mod snapshot_view {
             f: ControlFamilyV1,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ControlQueueCursor, ControlPageError> {
-            self.0.open_control_queue(f, &mut ctx.0.0.0)
+            self.0.open_control_queue(f, &mut ctx.0.0.0.0)
         }
 
         pub fn next_control_queue_page<C: FnMut() -> bool>(
@@ -637,7 +633,7 @@ pub mod snapshot_view {
             cursor: &mut ControlQueueCursor,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<Option<ReservedValue<ControlQueuePage>>, ControlPageError> {
-            self.0.next_control_queue_page(cursor, &mut ctx.0.0.0)
+            self.0.next_control_queue_page(cursor, &mut ctx.0.0.0.0)
         }
 
         pub fn indexed_effect_snapshot<C: FnMut() -> bool>(
@@ -645,7 +641,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
             maximum: usize,
         ) -> Result<IndexedEffectSnapshot, ControlPageError> {
-            self.0.indexed_effect_snapshot(&mut ctx.0.0.0, maximum)
+            self.0.indexed_effect_snapshot(&mut ctx.0.0.0.0, maximum)
         }
 
         pub fn effect_authorization_root_data<C: FnMut() -> bool>(
@@ -655,7 +651,7 @@ pub mod snapshot_view {
             maximum: usize,
         ) -> Result<[u8; 32], ControlPageError> {
             self.0
-                .effect_authorization_root_data(view, &mut ctx.0.0.0, maximum)
+                .effect_authorization_root_data(view, &mut ctx.0.0.0.0, maximum)
         }
 
         pub fn indexed_action_snapshot<C: FnMut() -> bool>(
@@ -664,7 +660,7 @@ pub mod snapshot_view {
             max_output_bytes: usize,
         ) -> Result<IndexedActionSnapshot, ControlPageError> {
             self.0
-                .indexed_action_snapshot(&mut ctx.0.0.0, max_output_bytes)
+                .indexed_action_snapshot(&mut ctx.0.0.0.0, max_output_bytes)
         }
     }
 }
@@ -684,3 +680,154 @@ pub mod session_delegation {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod control_page_cbor;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_world_state_publications::{
+    AsPublicationWorldMut, AsPublicationWorldView, PublicationWorldMut, PublicationWorldView,
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+fn wave2_reputation_hook(any: &dyn std::any::Any, agent_id: &str, eval_tick: u64) -> Option<i64> {
+    let world = any.downcast_ref::<WorldState>()?;
+    Some(
+        crate::merit_reputation_tracks::effective_claim_acquisition_reputation_score_at(
+            world, agent_id, eval_tick,
+        ),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl AsPublicationWorldView for WorldState {
+    fn as_publication_world_view(&self) -> PublicationWorldView<'_> {
+        PublicationWorldView {
+            world_rules: &self.world_rules,
+            time: self.time,
+            agents: &self.agents,
+            agent_intent_ledger: &self.agent_intent_ledger,
+            resources: &self.resources,
+            materials: &self.materials,
+            material_ledgers: &self.material_ledgers,
+            material_profiles: &self.material_profiles,
+            pending_material_transits_len: self.pending_material_transits.len(),
+            latest_product_validation: &self.latest_product_validation,
+            alliances: &self.alliances,
+            data_access_permissions: &self.data_access_permissions,
+            economic_contracts: &self.economic_contracts,
+            agent_claims: &self.agent_claims,
+            agent_claim_acquisition_sequences: &self.agent_claim_acquisition_sequences,
+            starter_oc_claims: &self.starter_oc_claims,
+            authenticated_collect_data_last_nonces: &self.authenticated_collect_data_last_nonces,
+            agent_claim_last_processed_epoch: self.agent_claim_last_processed_epoch,
+            contract_pair_last_success_settled_at: &self.contract_pair_last_success_settled_at,
+            reputation_reward_window_started_at: &self.reputation_reward_window_started_at,
+            reputation_reward_window_accumulated: &self.reputation_reward_window_accumulated,
+            reputation_scores: &self.reputation_scores,
+            wars: &self.wars,
+            governance_votes: &self.governance_votes,
+            governance_proposals: &self.governance_proposals,
+            governance_identity_profiles: &self.governance_identity_profiles,
+            crises: &self.crises,
+            meta_progress: &self.meta_progress,
+            gameplay_policy: &self.gameplay_policy,
+            governance_finality_signer_registry: self.governance_finality_signer_registry.as_ref(),
+            agent_location_authorities: &self.agent_location_authorities,
+            location_anchors: &self.location_anchors,
+            factories: &self.factories,
+            retired_factory_ids: &self.retired_factory_ids,
+            main_token_config: &self.main_token_config,
+            main_token_supply: &self.main_token_supply,
+            main_token_balances: &self.main_token_balances,
+            restricted_starter_claim_grants: &self.restricted_starter_claim_grants,
+            main_token_genesis_buckets: &self.main_token_genesis_buckets,
+            main_token_epoch_issuance_records: &self.main_token_epoch_issuance_records,
+            main_token_treasury_balances: &self.main_token_treasury_balances,
+            main_token_claim_nonces: &self.main_token_claim_nonces,
+            main_token_transfer_nonces: &self.main_token_transfer_nonces,
+            main_token_scheduled_policy_updates: &self.main_token_scheduled_policy_updates,
+            main_token_node_points_bridge_records: &self.main_token_node_points_bridge_records,
+            main_token_treasury_distribution_records: &self
+                .main_token_treasury_distribution_records,
+            restricted_starter_claim_liveops_pool_top_up_records: &self
+                .restricted_starter_claim_liveops_pool_top_up_records,
+            reward_asset_config: &self.reward_asset_config,
+            node_asset_balances: &self.node_asset_balances,
+            protocol_power_reserve: &self.protocol_power_reserve,
+            reward_mint_records: &self.reward_mint_records,
+            node_redeem_nonces: &self.node_redeem_nonces,
+            system_order_pool_budgets: &self.system_order_pool_budgets,
+            node_identity_bindings: &self.node_identity_bindings,
+            node_main_token_account_bindings: &self.node_main_token_account_bindings,
+            governance_validator_admissions: &self.governance_validator_admissions,
+            governance_finality_key_rotations: &self.governance_finality_key_rotations,
+            governance_bootstrap_finality_key_rotations: &self
+                .governance_bootstrap_finality_key_rotations,
+            governance_main_token_controller_registry: &self
+                .governance_main_token_controller_registry,
+            governance_authorization_nonces: &self.governance_authorization_nonces,
+            reward_signature_governance_policy: &self.reward_signature_governance_policy,
+            host_world: Some(self),
+            wave2_acquisition_reputation_hook: Some(wave2_reputation_hook),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl AsPublicationWorldMut for WorldState {
+    fn as_publication_world_mut(&mut self) -> PublicationWorldMut<'_> {
+        PublicationWorldMut {
+            world_rules: &mut self.world_rules,
+            agents: &mut self.agents,
+            agent_intent_ledger: &mut self.agent_intent_ledger,
+            resources: &mut self.resources,
+            materials: &mut self.materials,
+            material_ledgers: &mut self.material_ledgers,
+            latest_product_validation: &mut self.latest_product_validation,
+            alliances: &mut self.alliances,
+            data_access_permissions: &mut self.data_access_permissions,
+            economic_contracts: &mut self.economic_contracts,
+            agent_claims: &mut self.agent_claims,
+            agent_claim_acquisition_sequences: &mut self.agent_claim_acquisition_sequences,
+            starter_oc_claims: &mut self.starter_oc_claims,
+            authenticated_collect_data_last_nonces: &mut self
+                .authenticated_collect_data_last_nonces,
+            agent_claim_last_processed_epoch: &mut self.agent_claim_last_processed_epoch,
+            contract_pair_last_success_settled_at: &mut self.contract_pair_last_success_settled_at,
+            reputation_reward_window_started_at: &mut self.reputation_reward_window_started_at,
+            reputation_reward_window_accumulated: &mut self.reputation_reward_window_accumulated,
+            reputation_scores: &mut self.reputation_scores,
+            wars: &mut self.wars,
+            governance_votes: &mut self.governance_votes,
+            governance_proposals: &mut self.governance_proposals,
+            crises: &mut self.crises,
+            meta_progress: &mut self.meta_progress,
+            main_token_supply: &mut self.main_token_supply,
+            main_token_balances: &mut self.main_token_balances,
+            restricted_starter_claim_grants: &mut self.restricted_starter_claim_grants,
+            main_token_genesis_buckets: &mut self.main_token_genesis_buckets,
+            main_token_epoch_issuance_records: &mut self.main_token_epoch_issuance_records,
+            main_token_treasury_balances: &mut self.main_token_treasury_balances,
+            main_token_claim_nonces: &mut self.main_token_claim_nonces,
+            main_token_transfer_nonces: &mut self.main_token_transfer_nonces,
+            main_token_scheduled_policy_updates: &mut self.main_token_scheduled_policy_updates,
+            main_token_node_points_bridge_records: &mut self.main_token_node_points_bridge_records,
+            main_token_treasury_distribution_records: &mut self
+                .main_token_treasury_distribution_records,
+            restricted_starter_claim_liveops_pool_top_up_records: &mut self
+                .restricted_starter_claim_liveops_pool_top_up_records,
+            node_asset_balances: &mut self.node_asset_balances,
+            protocol_power_reserve: &mut self.protocol_power_reserve,
+            reward_mint_records: &mut self.reward_mint_records,
+            node_redeem_nonces: &mut self.node_redeem_nonces,
+            system_order_pool_budgets: &mut self.system_order_pool_budgets,
+            node_identity_bindings: &mut self.node_identity_bindings,
+            node_main_token_account_bindings: &mut self.node_main_token_account_bindings,
+            governance_validator_admissions: &mut self.governance_validator_admissions,
+            governance_finality_key_rotations: &mut self.governance_finality_key_rotations,
+            governance_bootstrap_finality_key_rotations: &mut self
+                .governance_bootstrap_finality_key_rotations,
+            governance_main_token_controller_registry: &mut self
+                .governance_main_token_controller_registry,
+            governance_authorization_nonces: &mut self.governance_authorization_nonces,
+        }
+    }
+}

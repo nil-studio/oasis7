@@ -7556,6 +7556,7 @@ dependencies = [
  "oasis7_world_state_control",
  "oasis7_world_state_effects",
  "oasis7_world_state_owned_graph",
+ "oasis7_world_state_publications",
  "oasis7_world_state_records",
  "oasis7_world_state_rules",
  "serde",
@@ -7620,6 +7621,28 @@ dependencies = [
  "oasis7_world_state_records",
  "serde",
  "serde_cbor_2",
+ "serde_json",
+]
+
+[[package]]
+name = "oasis7_world_state_publications"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_domain_types",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "oasis7_world_state_control",
+ "oasis7_world_state_effects",
+ "oasis7_world_state_owned_graph",
+ "oasis7_world_state_records",
+ "oasis7_world_state_rules",
+ "serde",
  "serde_json",
 ]
 

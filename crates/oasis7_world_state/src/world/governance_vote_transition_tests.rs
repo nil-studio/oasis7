@@ -83,14 +83,26 @@ fn replay_replaces_same_and_changed_ballots_without_rekeying_rows() {
         },
     );
     let first = input("yes", 3, 10);
-    let plan = plan_vote_replay(&mut HotVoteReplay(&world), first).unwrap();
+    let plan = plan_vote_replay(
+        &mut HotVoteReplay(crate::AsPublicationWorldView::as_publication_world_view(
+            &world,
+        )),
+        first,
+    )
+    .unwrap();
     assert_eq!(plan.previous_tally, None);
     assert_eq!(plan.tally, 3);
     assert_eq!(plan.total_weight, 3);
     world.apply_domain_event(&event(first), first.now).unwrap();
 
     let changed = input("no", 4, 12);
-    let plan = plan_vote_replay(&mut HotVoteReplay(&world), changed).unwrap();
+    let plan = plan_vote_replay(
+        &mut HotVoteReplay(crate::AsPublicationWorldView::as_publication_world_view(
+            &world,
+        )),
+        changed,
+    )
+    .unwrap();
     assert_eq!(
         plan.previous_tally,
         Some(VoteTallyChange {
@@ -225,7 +237,9 @@ fn latest_view_uses_funded_inputs_and_can_cancel_at_the_final_plan() {
         voted_at: 10,
     };
     let read = |remaining| Metered {
-        hot: HotVoteReplay(&world),
+        hot: HotVoteReplay(crate::AsPublicationWorldView::as_publication_world_view(
+            &world,
+        )),
         old: &old,
         remaining,
     };

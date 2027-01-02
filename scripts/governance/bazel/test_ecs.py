@@ -266,6 +266,7 @@ class ProductionGraph(unittest.TestCase):
             "client_api", "task_read_api", "game_client_formal", "game_client_formal_verifier", "world_projection",
             "world_state", "world_state_records", "world_state_effects",
             "world_state_owned_graph",
+            "world_state_publications",
             "world_state_rules",
         )}
         consumers = {"crates/oasis7_" + name for name in (

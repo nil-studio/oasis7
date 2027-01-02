@@ -10,7 +10,9 @@ impl World {
         signed: Option<(&str, &str)>,
     ) -> DomainEvent {
         let read = oasis7_world_state::world::power_redemption_publication::PowerRead {
-            state: &self.state,
+            state: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(
+                &self.state,
+            ),
             balance: self.state.node_asset_balances.get(node_id),
             reserve: &self.state.protocol_power_reserve,
             last_nonce: self.state.node_redeem_nonces.get(node_id),
