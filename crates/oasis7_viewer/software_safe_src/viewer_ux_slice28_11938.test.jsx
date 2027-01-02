@@ -22,7 +22,7 @@ describe("Round-10 Slice UX-28 (#11938): V43-V48 shell, entry, device-model, fir
     expect(layoutCss).toContain(".dilemma-stage-pill { min-height: 44px;");
     expect(layoutCss).toMatch(/\.reprioritize-current-goal__fill,\s*\.reprioritize-preset-chip\s*\{\s*min-height:\s*44px;/);
 
-    expect(componentsCss.split("\n").length).toBeLessThan(1173);
+    expect(componentsCss.split("\n").length).toBeLessThanOrEqual(1171);
     expect(componentsCss).toContain(".agent-callsign-editor input[data-callsign-input]");
     expect(componentsCss).toContain(".agent-callsign-editor .route-handoff-btn");
     expect(componentsCss).toContain(".pixel-world-focus-more-controls > summary { min-height: 44px; height: auto; }");
@@ -85,7 +85,7 @@ describe("Round-10 Slice UX-28 (#11938): V43-V48 shell, entry, device-model, fir
     await waitFor(() => expect(probeBtn).not.toHaveAttribute("aria-busy"));
   });
 
-  it("V47: restores keyboard focus to opener button on draft/quote cancel and exposes single role=alert on transfer amount error", async () => {
+  it("V47: restores keyboard focus to opener button on draft/quote cancel (even if focus moves while preview is pending) and exposes single role=alert on transfer amount error", async () => {
     const fence = { agent_id: "agent", task_id: "task", task_revision: "1", active_goal_reference: { goal_ref: "goal" } };
     const selection = boundedFirstProductionSelection({
       factory: "factory",
@@ -150,13 +150,14 @@ describe("Round-10 Slice UX-28 (#11938): V43-V48 shell, entry, device-model, fir
       },
     };
     const [state] = createSignal({ ready: true, phase: "ready", fence });
+    let resolveDelayedPreview;
     const driver = {
       modelSource: "byok",
       firstSessionView: vi.fn(async () => observation),
       operationId: vi.fn((domain) => domain),
       nextPreviewPermitId: vi.fn(async () => "preview-id"),
       endPreview: vi.fn(async () => {}),
-      preview: vi.fn(async () => ({ permitId: "preview-id", confirmedFence: fence, contextOperationId: "preview:fixture", selection })),
+      preview: vi.fn(() => new Promise((resolve) => { resolveDelayedPreview = resolve; })),
       nativeGrant: vi.fn(async () => {}),
       directAction: vi.fn(async () => {}),
       starterClaim: vi.fn(async () => ({})),
@@ -187,6 +188,12 @@ describe("Round-10 Slice UX-28 (#11938): V43-V48 shell, entry, device-model, fir
     const quoteBtn = screen.getByRole("button", { name: "Review one-batch authority and full quote" });
     quoteBtn.focus();
     fireEvent.click(quoteBtn);
+
+    // Move focus to another enabled control while the asynchronous quote preview is still pending.
+    await waitFor(() => expect(driver.preview).toHaveBeenCalledTimes(1));
+    amountInput.focus();
+    expect(document.activeElement).toBe(amountInput);
+    resolveDelayedPreview({ permitId: "preview-id", confirmedFence: fence, contextOperationId: "preview:fixture", selection });
 
     const previewHeading = await screen.findByTestId("first-session-preview-heading");
     await waitFor(() => expect(document.activeElement).toBe(previewHeading));

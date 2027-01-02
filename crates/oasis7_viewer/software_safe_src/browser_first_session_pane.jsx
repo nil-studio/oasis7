@@ -91,7 +91,7 @@ export function BrowserFirstSessionPane(props) {
  }
  async function act(action, { reconcileOriginals = false } = {}) {
   if (busy()) return;
-  lastActOpenerRef = captureOpener() || lastActOpenerRef;
+  lastActOpenerRef = captureOpener();
   const isCurrent = epochTracker.capture(); setBusy(true); setError(""); setConsent(false);
   try { await action(); }
   catch (failure) { if (isCurrent()) setError(failure?.code || "game_operation_failed"); }
@@ -116,8 +116,8 @@ export function BrowserFirstSessionPane(props) {
   setTransferKind(""); setAmount("1"); setChoice(""); setBusy(false); setError("");
   if ((state()?.ready || setupOnly()) && driver()?.firstSessionView) void act(async () => {});
  });
- function chooseDraft(value) {
-  if (value) draftOpenerRef = captureOpener() || lastActOpenerRef || draftOpenerRef;
+ function chooseDraft(value, explicitOpener = null) {
+  if (value) draftOpenerRef = explicitOpener || captureOpener() || lastActOpenerRef || draftOpenerRef;
   setDraft(value);
   setConsent(false);
   setPreview(null);
@@ -153,21 +153,23 @@ export function BrowserFirstSessionPane(props) {
   chooseDraft({ type: "grant", value });
  }
  async function claimDraft() {
+  const opener = lastActOpenerRef || captureOpener();
   const prior = facts().actionOriginals.filter((item) => item.mode === "direct" && item.selection?.action?.type === "WorldRule"
    && ["rejected", "expired"].includes(item.state)).at(-1);
   const permitId = digest("first-session-starter-claim", { fence: fence(), owner: facts().starter.owner_binding, offer: offerId(), slot: slotId(),
    ...(prior ? { explicitRetryOf: prior.operationId } : {}) });
   const action = await driver().starterClaim({ offerId: offerId(), slotId: slotId(), requestId: permitId });
-  chooseDraft({ type: "direct", value: { permitId, confirmedFence: fence(), selection: directActionSelection(action, agentId()) } });
+  chooseDraft({ type: "direct", value: { permitId, confirmedFence: fence(), selection: directActionSelection(action, agentId()) } }, opener);
  }
  async function quote(kind) {
+  const opener = lastActOpenerRef || captureOpener();
   const claim = facts().claim;
   const phase = facts().first ? `independent:${facts().first.job_id}` : "first";
   const permitId = await driver().nextPreviewPermitId({ kind, factory: claim.factory_id, phase });
   const result = await driver().preview({ permitId, confirmedFence: fence(), kind, selection: kind === "build"
    ? { site: claim.site_id, factory: claim.factory_id, kind: "factory.smelter.mk1" }
    : { factory: claim.factory_id, recipe: claim.recipe_id, batches: 1 } });
-  if (result) previewOpenerRef = captureOpener() || lastActOpenerRef || previewOpenerRef;
+  if (result) previewOpenerRef = opener || previewOpenerRef;
   setDelegateBatch(false); setPreview(result); setDraft(null); setConsent(false);
   if (result) queueMicrotask(() => { previewHeadingRef?.focus?.(); });
  }

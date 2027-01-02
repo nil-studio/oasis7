@@ -1136,12 +1136,8 @@
   outline: none; border-color: rgba(251, 191, 36, 0.82);
   box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.2);
 }
-.agent-callsign-editor .route-handoff-btn {
-  min-height: 24px; padding: 2px 9px; font-size: 11.5px; border-radius: 999px;
-}
-.agent-callsign-editor [data-callsign-save] {
-  border-color: rgba(52, 211, 153, 0.52); background: rgba(16, 185, 129, 0.2); color: #d1fae5;
-}
+.agent-callsign-editor .route-handoff-btn { min-height: 24px; padding: 2px 9px; font-size: 11.5px; border-radius: 999px; }
+.agent-callsign-editor [data-callsign-save] { border-color: rgba(52, 211, 153, 0.52); background: rgba(16, 185, 129, 0.2); color: #d1fae5; }
 @media (min-width: 1024px) {
   html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, body:has(#viewer-targets-panel:target, #viewer-details-panel:target) [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout { right: 474px; top: 66px; max-width: calc(100vw - 710px); flex-wrap: wrap; }
 }
