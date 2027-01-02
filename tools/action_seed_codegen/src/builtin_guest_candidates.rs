@@ -777,6 +777,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/mining_power_progression.rs",
     ),
     (
+        "industrial.container_configuration",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/module_actions/capability_backpressure_runtime.rs",
+    ),
+    (
+        "agent.mount_readiness",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_runtime_host/src/viewer/runtime_live/capability_backpressure_host.rs",
+    ),
+    (
+        "power.facility_candidate",
+        "0.1.0",
+        "power",
+        "crates/oasis7_world_state/src/state/mining_power_progression.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",
