@@ -21,6 +21,16 @@ fn paged_paid_tail_refuses_forged_sink_after_event_charge() {
 }
 
 #[test]
+fn paged_paid_tail_refuses_in_range_last_loss_before_first_append() {
+    check_paged_paid_tail(Tail::WrongLoss);
+}
+
+#[test]
+fn paged_paid_tail_refuses_a_terminal_for_another_read_point() {
+    check_paged_paid_tail(Tail::WrongPoint);
+}
+
+#[test]
 fn paged_paid_tail_discards_complete_candidate_on_final_cancel() {
     check_paged_paid_tail(Tail::CancelAfterStage);
 }
@@ -31,6 +41,8 @@ enum Tail {
     ShortCall,
     ShortEvent,
     WrongSink,
+    WrongLoss,
+    WrongPoint,
     CancelAfterStage,
 }
 
@@ -62,7 +74,10 @@ fn check_paged_paid_tail(tail: Tail) {
         Tail::Complete => (1, 1, None),
         Tail::ShortCall => (2, 1, failure_at(PortError::Limit, FailurePoint::Dispatch)),
         Tail::ShortEvent => (1, 2, failure_at(PortError::Limit, FailurePoint::Events)),
-        Tail::WrongSink => (1, 1, failure_at(PortError::Refused, FailurePoint::Finish)),
+        Tail::WrongSink | Tail::WrongPoint => {
+            (1, 1, failure_at(PortError::Refused, FailurePoint::Finish))
+        }
+        Tail::WrongLoss => (1, 1, failure_at(PortError::InvalidData, FailurePoint::Finish)),
         Tail::CancelAfterStage => (1, 1, failure_at(PortError::Cancelled, FailurePoint::Finish)),
     };
     let fail = failure.is_some();
@@ -183,64 +198,67 @@ fn check_paged_paid_tail(tail: Tail) {
                 ));
             }
             backing.verify_floor_intact().unwrap();
-            let point = frame
-                .compute_rule_candidate_read_point(&port, MAX_OWNED)
+            let time = frame.clock.time();
+            let mut router = super::super::super::clone_raw_worker(&worker);
+            let (binding, frozen, mut terminal) = frame
+                .freeze_paid_arrivals(&mut port, sample_binding(), &mut router, MAX_OWNED, 3)
                 .unwrap();
-            assert_ne!(point, before_fifo);
-            let binding = ExecutionBinding {
-                candidate_read_point: point,
-                ..sample_binding()
-            };
-            let frozen = port
-                .freeze_group(&frame, &binding, &transit_loss_source_descriptor_v1(), 3, 3)
-                .unwrap();
-            assert_eq!(port.transit_loss.seen_read_points, [point]);
-
+            assert_ne!(binding.candidate_read_point, before_fifo);
             let case = FrozenBatchCase {
                 binding,
-                time: frame.clock.time(),
+                time,
                 journal_height: height as u64,
                 rows: &frozen,
                 batch_size: 2,
                 call_rate: 2,
             };
-            // Only a successful final budget check may return a candidate.
-            let mut pending_port = Some(port);
             let mut terminal_calls = 0;
             let (actual, candidate) = paid_batches(
                 &worker,
                 &mut backing,
                 case,
                 |staging, running| {
-                    let port = pending_port.as_mut().unwrap();
                     staging.stage_all(
                         &mut Terminal(
                             |b: &ExecutionBinding, d: &RuleDescriptorRefV1, r: &FrozenRows| {
                                 terminal_calls += 1;
                                 assert_eq!(*b, binding);
-                                if tail == Tail::WrongSink {
-                                    let mut forged = d.clone();
-                                    forged.hash[0] ^= 1;
-                                    return port
-                                        .stage_terminal(&mut frame, b, &forged, r, MAX_OWNED);
+                                match tail {
+                                    Tail::WrongSink => {
+                                        let mut forged = d.clone();
+                                        forged.hash[0] ^= 1;
+                                        terminal.stage(b, &forged, r)
+                                    }
+                                    Tail::WrongPoint => {
+                                        let mut other = *b;
+                                        other.candidate_read_point[0] ^= 1;
+                                        terminal.stage(&other, d, r)
+                                    }
+                                    Tail::WrongLoss => {
+                                        let mut losses = r.column(0).unwrap().to_vec();
+                                        assert_eq!(losses.len(), 3);
+                                        losses[2] ^= 1;
+                                        let wrong = FrozenRows::try_new(3, vec![losses], 3, 1)?;
+                                        terminal.stage(b, d, &wrong)
+                                    }
+                                    _ => terminal.stage(b, d, r),
                                 }
-                                port.stage_terminal(&mut frame, b, d, r, MAX_OWNED)
                             },
                         ),
                         running,
                     )?;
-                    assert_eq!(port.factory_wear.freeze_calls, 0);
-                    assert_eq!(port.transit_loss.stage_calls, 1);
-                    assert_eq!(port.transit_loss.staged_original_events, 3);
-                    let staged = pending_port.take().unwrap().transit_loss.into_staged()?;
                     if tail == Tail::CancelAfterStage {
                         stop.store(true, Ordering::Release);
                     }
-                    Ok(staged)
+                    Ok(())
                 },
                 Some(ledger),
                 failure,
             );
+            drop(terminal);
+            assert_eq!(port.factory_wear.freeze_calls, 0);
+            let point = binding.candidate_read_point;
+            assert_eq!(port.transit_loss.seen_read_points, [point]);
             assert_eq!(stop.load(Ordering::Acquire), tail == Tail::CancelAfterStage);
             assert_eq!(
                 terminal_calls,
@@ -257,27 +275,35 @@ fn check_paged_paid_tail(tail: Tail) {
                     fail
                 );
             });
+            // The cancelled frame really did stage every arrival. Neither
+            // its journal nor its credits can be installed after revocation.
+            let appended = matches!(tail, Tail::Complete | Tail::CancelAfterStage);
+            let stage = frame.commands.stage.as_ref().unwrap();
+            let suffix = &stage.indexed_lifecycle_fields_for_test().2[1..];
+            let industry = &frame.transit.industry;
+            if appended {
+                assert!(suffix.iter().map(|e| &e.body).eq(native.bodies.iter()));
+                assert_eq!(frame.arrival_sla(), Some(&native.logistics_sla_metrics));
+                assert_eq!(industry.settlements.len(), 3);
+                assert_eq!(industry.paths["p-20"].settled_amount, 0);
+                assert_eq!(industry.paths["p-10"].settled_amount, 99);
+                assert_eq!(industry.paths["p-30"].settled_amount, 767);
+                assert!(!industry.paths.contains_key("p-40"));
+            } else {
+                assert!(suffix.is_empty());
+                assert!(frame.arrival_sla().is_none());
+                assert!(industry.settlements.is_empty());
+                assert!(industry.paths.is_empty());
+            }
             if fail {
                 assert_eq!(actual, prefix);
                 assert!(candidate.is_none());
-                if tail == Tail::CancelAfterStage {
-                    assert!(pending_port.is_none());
-                } else {
-                    let port = pending_port.unwrap();
-                    assert_eq!(port.factory_wear.freeze_calls, 0);
-                    assert_eq!(port.transit_loss.stage_calls, 0);
-                    assert!(port.transit_loss.into_staged().is_err());
-                }
+                assert!(port.transit_loss.into_staged().is_err());
             } else {
                 backing.verify_floor_intact().unwrap();
+                assert_eq!(candidate, Some(()));
                 assert_eq!(actual.used().calls, 3);
                 assert_eq!(actual.used().original_events, 4);
-                let staged = candidate.unwrap();
-                assert_eq!(staged.staged_event_bodies(), native.bodies.as_slice());
-                assert_eq!(
-                    staged.logistics_sla_metrics(),
-                    &native.logistics_sla_metrics
-                );
             }
         }
         assert_eq!(owner.roots(), &before);
