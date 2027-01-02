@@ -142,7 +142,7 @@ mod tests {
                 "main",
                 0,
                 None,
-                &format!("blake3:{}", "f".repeat(64)),
+                format!("blake3:{}", "f".repeat(64)),
                 0,
             )
             .expect("bind cognition");
