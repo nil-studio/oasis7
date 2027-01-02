@@ -69,7 +69,11 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
     });
     type Stop = Box<dyn FnMut() -> bool>;
     type Frame<'a, 'b, 'c, 'd> = TickFrame<'a, 'b, 'c, 'd, Pages, Pages, Stop>;
-    let run = |frame: &mut Frame<'_, '_, '_, '_>, memory: &MemoryBudget, file: &File, limit| {
+    let run = |frame: &mut Frame<'_, '_, '_, '_>,
+               memory: &MemoryBudget,
+               file: &File,
+               limit,
+               cancel| {
         assert_eq!(frame.clock.time(), 1);
         assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &before);
         let offset = frame.commands.stage.as_ref().unwrap().private_event_count();
@@ -85,26 +89,42 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
         let mut probe = PaidProbe::new(memory, None, &req);
         // The artifact, request and logical allowances stay identical.
         // Only the terminal row reservation should fail at exact - 1.
-        let result = frame.stage_paid_expiries(limit, ledger, delivery, &mut probe);
+        probe.cancel_after_projection = cancel;
+        let result = frame.prepare_paid_expiries(limit, ledger, delivery, &mut probe);
         assert_eq!(
             (probe.attempts, probe.selected, probe.total.calls),
             (2, 2, 2)
         );
-        let stage = frame.commands.stage.as_ref().unwrap();
-        let suffix = &stage.indexed_lifecycle_fields_for_test().2[offset..];
-        if limit < exact {
-            let Err(paid::Error::Publication(PagedActionError::Invalid(reason))) = result else {
-                panic!("expected private publication capacity failure")
-            };
-            assert_eq!(reason, CAPACITY);
-            assert_eq!(suffix, &expected[..1]);
+        if limit < exact || cancel {
+            let error = result.err().expect("private candidate must be discarded");
+            if cancel {
+                use crate::world::paid_rule_budget_scope::PaidRuleBudgetError;
+                use crate::world::paid_rule_budget_scope::decision_batch::Failure;
+                use oasis7_wasm_orchestrator::PortError;
+                assert!(matches!(
+                    error,
+                    paid::Error::AfterPublication(Failure::Budget(PaidRuleBudgetError::Logical(
+                        PortError::Cancelled
+                    )))
+                ));
+            } else {
+                let paid::Error::Publication(PagedActionError::Invalid(reason)) = error else {
+                    panic!("expected private publication capacity failure")
+                };
+                assert_eq!(reason, CAPACITY);
+            }
+            let stage = frame.commands.stage.as_ref().unwrap();
+            let suffix = &stage.indexed_lifecycle_fields_for_test().2[offset..];
+            assert_eq!(suffix, if cancel { expected } else { &expected[..1] });
             frame.control.with_io(|tx, _, _, ctx| {
                 assert!(ctx.is_poisoned());
                 let retry = tx.contribute(|_| Ok::<_, ControlPageError>(()));
                 assert!(retry.is_err());
             });
         } else {
-            let settled = result.unwrap();
+            let prepared = result.unwrap();
+            let suffix = prepared.originals();
+            let settled = prepared.ledger();
             let actual = LogicalUsage {
                 original_events: 2,
                 ..probe.total
@@ -118,7 +138,7 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
             let mut journal = Journal::load_json(&prefix).unwrap();
             assert_eq!(journal.events.len(), start);
             journal.events.extend_from_slice(suffix);
-            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &after);
+            assert_eq!(prepared.root(), after.as_str());
             journal.save_json(&complete).unwrap();
         }
         (offset, probe.total)
@@ -129,13 +149,19 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
         let (owner, failed) = with_live_owner_frame(
             owner,
             || false,
-            |frame, pool| run(frame, pool, file, exact - 1),
+            |frame, pool| run(frame, pool, file, exact - 1, false),
         );
+        assert!(!complete.exists());
+        assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
+        let (owner, cancelled) = with_live_owner_frame(owner, || false, |frame, pool| {
+            run(frame, pool, file, exact, true)
+        });
+        assert_eq!(failed, cancelled);
         assert!(!complete.exists());
         assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
         // The old frame, transaction and control page have all been dropped.
         let (_, retried) =
-            with_live_owner_frame(owner, || false, |frame, pool| run(frame, pool, file, exact));
+            with_live_owner_frame(owner, || false, |frame, pool| run(frame, pool, file, exact, false));
         assert_eq!(failed, retried);
     });
     replay_tail(snapshot, &hot);
