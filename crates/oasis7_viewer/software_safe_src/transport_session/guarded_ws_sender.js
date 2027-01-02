@@ -1,3 +1,4 @@
+// @ts-check
 import { isOpenViewerSocket } from "./epoch_action_guard.js";
 
 export function createRawSocketJsonSender(getSocket) {

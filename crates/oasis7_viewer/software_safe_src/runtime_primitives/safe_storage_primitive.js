@@ -1,3 +1,4 @@
+// @ts-check
 export function resolveSafeStorage(holder = globalThis, kind = "localStorage") {
   if (!holder) return null;
   try {

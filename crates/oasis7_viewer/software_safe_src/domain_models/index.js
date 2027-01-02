@@ -1,3 +1,4 @@
+// @ts-check
 export {
   KEYED_ACTION_STATES,
   createKeyedActionStore,

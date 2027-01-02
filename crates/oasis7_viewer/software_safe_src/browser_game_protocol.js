@@ -1,4 +1,5 @@
 // Independent protocol WASM and L0 bounded-stream primitives shared across bundled and raw-H2 gateway modules.
+export const BROWSER_GAME_PROTOCOL_MAX_JSON_BYTES = 4 * 1024 * 1024;
 let loaded;
 export function loadBrowserGameProtocol() {
   if (!loaded) loaded = (async () => {

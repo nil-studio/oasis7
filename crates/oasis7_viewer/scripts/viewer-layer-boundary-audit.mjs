@@ -9,12 +9,23 @@ export const LAYER_BOUNDARY_RULES = Object.freeze({
   L0_RAW_STREAM_READER: "l0-raw-stream-reader",
   L0_RAW_SET_INTERVAL: "l0-raw-set-interval",
   L1_RAW_SEND_JSON: "l1-raw-send-json",
+  L2_WILDCARD_LEGACY_CORE_REEXPORT: "l2-wildcard-legacy-core-reexport",
   L3_JSX_LEGACY_CORE_IMPORT: "l3-jsx-legacy-core-import",
   L3_JSX_RAW_WEB_STORAGE: "l3-jsx-raw-web-storage",
+  PROD_TEST_FIXTURE_JS_BRIDGE_IMPORT: "prod-test-fixture-js-bridge-import",
 });
 
 const VALID_RULE_SET = new Set(Object.values(LAYER_BOUNDARY_RULES));
-const ZERO_TOLERANCE_RULES = new Set([LAYER_BOUNDARY_RULES.BLOCKING_READER_CANCEL]);
+const ZERO_TOLERANCE_RULES = new Set([
+  LAYER_BOUNDARY_RULES.BLOCKING_READER_CANCEL,
+  LAYER_BOUNDARY_RULES.L2_WILDCARD_LEGACY_CORE_REEXPORT,
+  LAYER_BOUNDARY_RULES.PROD_TEST_FIXTURE_JS_BRIDGE_IMPORT,
+]);
+
+const TEST_FIXTURE_JS_BRIDGE_HOSTS = new Set([
+  "crates/oasis7_viewer/software_safe_src/pixel_world_bevy_bridge.js",
+  "crates/oasis7_viewer/software_safe_src/pixel_world_bevy_bridge_layers.js",
+]);
 
 /**
  * Flat-gateway L0 primitive hosts explicitly re-exported by
@@ -29,7 +40,7 @@ const L0_DELEGATED_PRIMITIVE_HOSTS = new Map([
 
 /**
  * Monotonically non-increasing baseline exemption ledger for pre-existing
- * callers slated for migration in #11486.
+ * callers slated for migration in #11486 / #11980.
  */
 export const KNOWN_LAYER_DEBT = Object.freeze([]);
 
@@ -38,7 +49,12 @@ export function classifyViewerLayer(relPath) {
   if (normalized.startsWith("crates/oasis7_viewer/software_safe_src/runtime_primitives/")) return "L0";
   if (normalized.startsWith("crates/oasis7_viewer/software_safe_src/transport_session/")) return "L1";
   if (normalized.startsWith("crates/oasis7_viewer/software_safe_src/domain_models/")) return "L2";
-  if (normalized.endsWith(".jsx")) return "L3";
+  if (
+    normalized.startsWith("crates/oasis7_viewer/software_safe_src/surfaces/")
+    || normalized.endsWith(".jsx")
+  ) {
+    return "L3";
+  }
   return "UNLAYERED";
 }
 
@@ -72,6 +88,8 @@ const RAW_SET_INTERVAL_RE = /\bsetInterval\s*(?:\?\.\s*)?\(/g;
 const RAW_SEND_JSON_RE = /\bsendJson\s*(?:\?\.\s*)?\(/g;
 const RAW_WEB_STORAGE_RE = /\b(?:localStorage|sessionStorage)\b/g;
 const LEGACY_CORE_SPECIFIER_RE = /(?:^|\/)legacy_core(?:\.js)?(?:[?#].*)?$/;
+const WILDCARD_LEGACY_CORE_REEXPORT_RE = /\bexport\s*\*\s*(?:as\s+[A-Za-z_$][\w$]*\s+)?from\s*["'][^"']*legacy_core(?:\.js)?(?:[?#][^"']*)?["']/g;
+const TEST_FIXTURE_JS_BRIDGE_SPECIFIER_RE = /(?:^|\/)pixel_world_bevy_bridge(?:_layers)?(?:\.js)?(?:[?#].*)?$/;
 
 function escapeRegexIdent(ident) {
   return ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -122,6 +140,13 @@ export function scanViewerLayerHitsInSource(relPath, source) {
     findBlockingReaderCancelLines(codeOnly, lineStarts),
   );
 
+  if (!TEST_FIXTURE_JS_BRIDGE_HOSTS.has(normalized)) {
+    const bridgeImportLines = moduleSpecifiers
+      .filter((entry) => TEST_FIXTURE_JS_BRIDGE_SPECIFIER_RE.test(entry.specifier))
+      .map((entry) => lineNumberAt(lineStarts, entry.offset));
+    recordLines(LAYER_BOUNDARY_RULES.PROD_TEST_FIXTURE_JS_BRIDGE_IMPORT, bridgeImportLines);
+  }
+
   if (layer !== "L0") {
     const delegatedL0Rules = L0_DELEGATED_PRIMITIVE_HOSTS.get(normalized);
     if (!delegatedL0Rules?.has(LAYER_BOUNDARY_RULES.L0_RAW_INDEXEDDB_OPEN)) {
@@ -137,6 +162,29 @@ export function scanViewerLayerHitsInSource(relPath, source) {
 
   if (layer !== "L1") {
     recordPattern(LAYER_BOUNDARY_RULES.L1_RAW_SEND_JSON, RAW_SEND_JSON_RE);
+  }
+
+  if (layer === "L2") {
+    // Check raw source against lineStarts while skipping commented lines via scanJsxAndCode offsets:
+    // Note: scanJsxAndCode replaces string literals in codeOnly, so match against raw `source`
+    // gated by verifying a matching `legacy_core` module specifier at or near the export line.
+    const legacySpecifierLines = new Set(
+      moduleSpecifiers
+        .filter((entry) => LEGACY_CORE_SPECIFIER_RE.test(entry.specifier))
+        .map((entry) => lineNumberAt(lineStarts, entry.offset)),
+    );
+    const wildcardLines = [];
+    for (const match of source.matchAll(WILDCARD_LEGACY_CORE_REEXPORT_RE)) {
+      const startLine = lineNumberAt(lineStarts, match.index ?? 0);
+      const endLine = lineNumberAt(lineStarts, (match.index ?? 0) + match[0].length);
+      for (let line = startLine; line <= endLine; line += 1) {
+        if (legacySpecifierLines.has(line)) {
+          wildcardLines.push(startLine);
+          break;
+        }
+      }
+    }
+    recordLines(LAYER_BOUNDARY_RULES.L2_WILDCARD_LEGACY_CORE_REEXPORT, wildcardLines);
   }
 
   if (layer === "L3") {

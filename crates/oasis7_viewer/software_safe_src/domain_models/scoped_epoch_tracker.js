@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * L2 scoped async epoch tracker eliminating manual `let generation = 0` counters
  * across L3 (`.jsx`) view surfaces.

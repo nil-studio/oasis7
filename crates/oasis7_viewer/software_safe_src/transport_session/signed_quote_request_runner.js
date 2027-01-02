@@ -1,3 +1,4 @@
+// @ts-check
 import { hasInstalledSigningIdentity } from "../viewer_auth_crypto.js";
 import { isOpenViewerSocket, isSameLiveSocket } from "./epoch_action_guard.js";
 import { sendGuardedJson } from "./guarded_ws_sender.js";
