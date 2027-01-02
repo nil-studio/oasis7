@@ -182,10 +182,173 @@ fn confirmed_event_matches_summary(s: &ActionSummary, ev: &ChainTxReceiptEvent) 
     let amt_ok = s
         .amount
         .is_none_or(|x| a.get("amount") == Some(&x.to_string()));
+    let to_ok = if s.expected_event == "main_token.transfer" {
+        s.to_account_id
+            .as_ref()
+            .is_none_or(|to| a.get("to") == Some(to))
+    } else {
+        true
+    };
     let actor_ok = a.get("from") == Some(&s.from_account_id)
         || a.get("beneficiary") == Some(&s.from_account_id)
         || a.get("target_agent_id") == s.to_account_id.as_ref();
-    ev.event_type == s.expected_event && nonce_ok && amt_ok && actor_ok
+    ev.event_type == s.expected_event && nonce_ok && amt_ok && to_ok && actor_ok
+}
+
+fn summary_from_persisted_entry(entry: &PersistedTxReceiptEntry) -> ActionSummary {
+    let r = &entry.receipt;
+    let expected_event = match r.tx_type.as_str() {
+        "claim_main_token_vesting" => "main_token.vesting_claimed",
+        "fund_main_token_treasury" => "main_token.treasury_funded",
+        "claim_agent" => "agent_claim.claimed",
+        "release_agent_claim" => "agent_claim.released",
+        _ => "main_token.transfer",
+    };
+    ActionSummary {
+        tx_type: r.tx_type.clone(),
+        expected_event,
+        from_account_id: r.from_account_id.clone(),
+        to_account_id: r.to_account_id.clone(),
+        amount: r.amount,
+        nonce: r.nonce,
+        meta: entry.meta.clone(),
+    }
+}
+
+pub(super) fn reconcile_uncommitted_entries_from_view(
+    by_tx_hash: &mut BTreeMap<String, PersistedTxReceiptEntry>,
+    view: &PreflightWorldView,
+) -> bool {
+    let mut pending_keys: Vec<String> = by_tx_hash
+        .iter()
+        .filter(|(_, e)| e.receipt.block_height.is_none())
+        .map(|(k, _)| k.clone())
+        .collect();
+    if pending_keys.is_empty() {
+        return false;
+    }
+
+    let mut claimed_confirmed: std::collections::BTreeSet<(String, String, Option<u64>)> =
+        by_tx_hash
+            .values()
+            .filter(|e| {
+                e.receipt.block_height.is_some()
+                    && e.receipt.status == TransferLifecycleStatus::Confirmed
+            })
+            .map(|e| {
+                (
+                    e.receipt.tx_type.clone(),
+                    e.receipt.from_account_id.clone(),
+                    e.receipt.nonce,
+                )
+            })
+            .collect();
+
+    let snap = view.snapshot();
+    let journal = &view.journal().events;
+    let mut dirty = false;
+
+    for record in &snap.tick_consensus_records {
+        if pending_keys.is_empty() {
+            break;
+        }
+        let mut events_by_aid: BTreeMap<u64, Vec<&DomainEvent>> = BTreeMap::new();
+        for event_id in &record.block.ordered_event_ids {
+            let found = journal
+                .binary_search_by_key(event_id, |ev| ev.id)
+                .ok()
+                .and_then(|pos| journal.get(pos))
+                .or_else(|| journal.iter().find(|ev| ev.id == *event_id));
+            if let Some(ev) = found
+                && let Some(CausedBy::Action(aid)) = ev.caused_by
+                && let WorldEventBody::Domain(domain_ev) = &ev.body
+            {
+                events_by_aid.entry(aid).or_default().push(domain_ev);
+            }
+        }
+        if events_by_aid.is_empty() {
+            continue;
+        }
+        let height = record
+            .block
+            .header
+            .chain_height
+            .unwrap_or(record.block.header.tick);
+        let block_hash = record
+            .block
+            .header
+            .node_block_hash
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| record.block.block_hash());
+        let committed_at = record
+            .block
+            .header
+            .committed_at_unix_ms
+            .filter(|&ts| ts > 0);
+        let action_ids: Vec<u64> = if !record.block.ordered_action_ids.is_empty() {
+            record.block.ordered_action_ids.clone()
+        } else {
+            events_by_aid.keys().copied().collect()
+        };
+
+        for (tx_idx, aid) in action_ids.into_iter().enumerate() {
+            let Some(evs) = events_by_aid.get(&aid) else {
+                continue;
+            };
+            if evs
+                .iter()
+                .any(|ev| matches!(ev, DomainEvent::ActionRejected { .. }))
+            {
+                continue;
+            }
+            let mut matches: Vec<(usize, OutcomeFields)> = Vec::new();
+            for (pos, key) in pending_keys.iter().enumerate() {
+                let Some(entry) = by_tx_hash.get(key) else {
+                    continue;
+                };
+                let claim_key = (
+                    entry.receipt.tx_type.clone(),
+                    entry.receipt.from_account_id.clone(),
+                    entry.receipt.nonce,
+                );
+                if claimed_confirmed.contains(&claim_key) {
+                    continue;
+                }
+                let sum = summary_from_persisted_entry(entry);
+                if let Some(outcome) = resolve_outcome(&sum, evs, Some(&sum.from_account_id)) {
+                    matches.push((pos, outcome));
+                }
+            }
+            if matches.len() == 1 {
+                let (pos, (status, fee, events, err_code, err_msg)) = matches.remove(0);
+                let key = pending_keys.remove(pos);
+                if let Some(entry) = by_tx_hash.get_mut(&key) {
+                    claimed_confirmed.insert((
+                        entry.receipt.tx_type.clone(),
+                        entry.receipt.from_account_id.clone(),
+                        entry.receipt.nonce,
+                    ));
+                    entry.receipt.status = status;
+                    entry.receipt.block_height = Some(height);
+                    entry.receipt.block_hash = Some(block_hash.clone());
+                    entry.receipt.tx_index = Some(u32::try_from(tx_idx).unwrap_or(u32::MAX));
+                    entry.receipt.fee_charged = fee;
+                    entry.receipt.events = events;
+                    if let Some(ts) = committed_at {
+                        entry.receipt.updated_at_unix_ms =
+                            ts.max(entry.receipt.submitted_at_unix_ms);
+                    }
+                    entry.receipt.error_code = err_code;
+                    entry.receipt.error = err_msg;
+                    dirty = true;
+                }
+            }
+        }
+    }
+
+    dirty
 }
 
 type OutcomeFields = (

@@ -271,15 +271,24 @@ fn handle_transfer_status(
 ) -> Result<bool, String> {
     let target = parse_http_target(request_bytes)?;
     let params = parse_query_params(target.as_str());
-    let action_id = params
-        .get("action_id")
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0);
     let raw_tx_hash = params
         .get("tx_hash")
         .map(String::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let action_id = match transfer_submit_api_support::parse_optional_positive_action_id(&params) {
+        Ok(id) => id,
+        Err(msg) => {
+            let resp = ChainTransferStatusResponse::error_with_tx_hash(
+                0,
+                raw_tx_hash.map(ToOwned::to_owned),
+                TRANSFER_ERROR_INVALID_REQUEST,
+                msg,
+            );
+            write_transfer_json_response(stream, 400, &resp, head_only)?;
+            return Ok(true);
+        }
+    };
     let normalized_tx_hash = match raw_tx_hash {
         Some(raw) => match oasis7_client_api::normalize_tx_hash_hex(raw) {
             Ok(normalized) => Some(normalized),
@@ -305,13 +314,13 @@ fn handle_transfer_status(
         write_transfer_json_response(stream, 400, &response, head_only)?;
         return Ok(true);
     }
-    let response = resolve_transfer_status_response(
+    let (status_code, response) = resolve_transfer_status_response(
         runtime,
         execution_world_dir,
         normalized_tx_hash,
         action_id,
     )?;
-    write_transfer_json_response(stream, 200, &response, head_only)?;
+    write_transfer_json_response(stream, status_code, &response, head_only)?;
     Ok(true)
 }
 

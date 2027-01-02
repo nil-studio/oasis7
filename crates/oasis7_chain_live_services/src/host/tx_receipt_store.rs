@@ -115,6 +115,7 @@ pub struct TxReceiptStore {
     pub persistence_path: Option<PathBuf>,
     pub world_dir: Option<PathBuf>,
     pub loaded: bool,
+    pub dirty_unpersisted: bool,
     pub persist_blocked_reason: Option<String>,
     pub by_tx_hash: BTreeMap<String, PersistedTxReceiptEntry>,
     pub tx_hash_by_action_id: BTreeMap<u64, String>,
@@ -126,11 +127,15 @@ pub(crate) fn is_ephemeral_placeholder_world_dir(dir: &Path) -> bool {
 
 #[path = "tx_receipt_builder.rs"]
 mod builder;
-use builder::{derive_committed_receipts_for_batch, resolve_execution_world_view};
+use builder::{
+    derive_committed_receipts_for_batch, reconcile_uncommitted_entries_from_view,
+    resolve_execution_world_view,
+};
 
 impl TxReceiptStore {
     fn clear_cache(&mut self) {
         self.loaded = false;
+        self.dirty_unpersisted = false;
         self.persist_blocked_reason = None;
         self.by_tx_hash.clear();
         self.tx_hash_by_action_id.clear();
@@ -149,12 +154,40 @@ impl TxReceiptStore {
         self.clear_cache();
     }
 
+    pub(crate) fn flush_if_dirty(&mut self) -> Result<(), String> {
+        if !self.dirty_unpersisted {
+            return Ok(());
+        }
+        self.persist()?;
+        self.dirty_unpersisted = false;
+        Ok(())
+    }
+
+    pub(crate) fn reconcile_with_world_dir(&mut self, explicit_world_dir: Option<&Path>) -> bool {
+        if !self
+            .by_tx_hash
+            .values()
+            .any(|e| e.receipt.block_height.is_none())
+        {
+            return false;
+        }
+        let Some(view) =
+            resolve_execution_world_view(explicit_world_dir.or(self.world_dir.as_deref()))
+        else {
+            return false;
+        };
+        let changed = reconcile_uncommitted_entries_from_view(&mut self.by_tx_hash, &view);
+        if changed {
+            self.dirty_unpersisted = true;
+        }
+        changed
+    }
+
     pub fn ensure_loaded(&mut self) {
         if self.loaded {
             return;
         }
-        self.by_tx_hash.clear();
-        self.tx_hash_by_action_id.clear();
+        let had_dirty_memory = self.dirty_unpersisted || !self.by_tx_hash.is_empty();
         self.persist_blocked_reason = None;
         let Some(path) = self.persistence_path.as_ref() else {
             self.loaded = true;
@@ -164,6 +197,9 @@ impl TxReceiptStore {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 self.loaded = true;
+                if had_dirty_memory {
+                    self.dirty_unpersisted = true;
+                }
                 return;
             }
             Err(e) => {
@@ -176,11 +212,27 @@ impl TxReceiptStore {
             Ok(s) if s.version == TX_RECEIPT_INDEX_VERSION => {
                 for entry in s.entries {
                     let h = entry.receipt.tx_hash.clone();
-                    self.tx_hash_by_action_id
-                        .insert(entry.receipt.action_id, h.clone());
-                    self.by_tx_hash.insert(h, entry);
+                    let should_take_disk = match self.by_tx_hash.get(&h) {
+                        None => true,
+                        Some(mem) => {
+                            entry.receipt.block_height.is_some()
+                                && mem.receipt.block_height.is_none()
+                        }
+                    };
+                    if should_take_disk {
+                        self.tx_hash_by_action_id
+                            .insert(entry.receipt.action_id, h.clone());
+                        self.by_tx_hash.insert(h, entry);
+                    }
+                }
+                if had_dirty_memory {
+                    self.dirty_unpersisted = true;
                 }
                 self.prune();
+                let _ = self.reconcile_with_world_dir(None);
+                if self.dirty_unpersisted {
+                    let _ = self.flush_if_dirty();
+                }
             }
             Ok(s) => {
                 self.persist_blocked_reason = Some(format!(
@@ -268,48 +320,48 @@ impl TxReceiptStore {
         };
         self.tx_hash_by_action_id.insert(action_id, tx_hash.clone());
         self.by_tx_hash.insert(tx_hash, entry);
+        self.dirty_unpersisted = true;
         self.prune();
-        let _ = self.persist();
+        let _ = self.flush_if_dirty();
     }
 
     pub fn ingest_batches(
         &mut self,
         batches: &[NodeCommittedActionBatch],
         explicit_world_dir: Option<&Path>,
-    ) {
+    ) -> Result<(), String> {
         if let Some(dir) = explicit_world_dir {
             self.configure_persistence_path(dir);
         }
         self.ensure_loaded();
-        if batches.is_empty() {
-            return;
-        }
-        let Some(view) =
-            resolve_execution_world_view(explicit_world_dir.or(self.world_dir.as_deref()))
-        else {
-            return;
-        };
-        let mut dirty = false;
-        for batch in batches {
-            for (action_id, tx_hash, mut built) in derive_committed_receipts_for_batch(batch, &view)
-            {
-                if let Some(prev) = self.by_tx_hash.get(tx_hash.as_str()) {
-                    if prev.receipt.block_height.is_some() {
-                        continue;
+        let _ = self.reconcile_with_world_dir(explicit_world_dir);
+        if !batches.is_empty()
+            && let Some(view) =
+                resolve_execution_world_view(explicit_world_dir.or(self.world_dir.as_deref()))
+        {
+            for batch in batches {
+                for (action_id, tx_hash, mut built) in
+                    derive_committed_receipts_for_batch(batch, &view)
+                {
+                    if let Some(prev) = self.by_tx_hash.get(tx_hash.as_str()) {
+                        if prev.receipt.submitted_at_unix_ms > 0 {
+                            built.receipt.submitted_at_unix_ms = prev.receipt.submitted_at_unix_ms;
+                        }
+                        if prev == &built {
+                            continue;
+                        }
                     }
-                    if prev.receipt.submitted_at_unix_ms > 0 {
-                        built.receipt.submitted_at_unix_ms = prev.receipt.submitted_at_unix_ms;
-                    }
+                    self.tx_hash_by_action_id.insert(action_id, tx_hash.clone());
+                    self.by_tx_hash.insert(tx_hash, built);
+                    self.dirty_unpersisted = true;
                 }
-                self.tx_hash_by_action_id.insert(action_id, tx_hash.clone());
-                self.by_tx_hash.insert(tx_hash, built);
-                dirty = true;
             }
         }
-        if dirty {
+        if self.dirty_unpersisted {
             self.prune();
-            let _ = self.persist();
+            self.flush_if_dirty()?;
         }
+        Ok(())
     }
 
     pub fn refresh_lifecycle_by_time(&mut self, now_ms: i64) {
@@ -340,10 +392,28 @@ impl TxReceiptStore {
         action_id: Option<u64>,
         now_ms: i64,
     ) -> Result<ChainTxReceiptResponse, String> {
-        let normalized_hash = match tx_hash {
+        let explicit_hash = match tx_hash {
             Some(raw) => Some(normalize_tx_hash_hex(raw)?),
-            None => action_id.and_then(|id| self.tx_hash_by_action_id.get(&id).cloned()),
+            None => None,
         };
+        if let (Some(h), Some(id)) = (explicit_hash.as_deref(), action_id) {
+            let mismatch_by_hash = self
+                .by_tx_hash
+                .get(h)
+                .is_some_and(|e| e.receipt.action_id != id);
+            let mismatch_by_id = self
+                .tx_hash_by_action_id
+                .get(&id)
+                .is_some_and(|mapped| mapped != h);
+            if mismatch_by_hash || mismatch_by_id {
+                return Err(
+                    "query parameters tx_hash and action_id refer to different transactions"
+                        .to_string(),
+                );
+            }
+        }
+        let normalized_hash = explicit_hash
+            .or_else(|| action_id.and_then(|id| self.tx_hash_by_action_id.get(&id).cloned()));
         let found = normalized_hash
             .as_deref()
             .and_then(|h| self.by_tx_hash.get(h));
@@ -393,6 +463,27 @@ pub fn configure_persistence_root(execution_world_dir: &Path) {
     let mut store = lock_receipt_store();
     store.configure_persistence_path(execution_world_dir);
     store.ensure_loaded();
+    if store.reconcile_with_world_dir(Some(execution_world_dir)) || store.dirty_unpersisted {
+        store.prune();
+        let _ = store.flush_if_dirty();
+    }
+}
+
+pub fn reconcile_persisted_execution_world(execution_world_dir: &Path) {
+    if is_ephemeral_placeholder_world_dir(execution_world_dir) {
+        return;
+    }
+    let mut store = lock_receipt_store();
+    let index_exists = execution_world_dir.join(TX_RECEIPT_INDEX_FILE).is_file();
+    if store.world_dir.as_deref() != Some(execution_world_dir) && !index_exists {
+        return;
+    }
+    store.configure_persistence_path(execution_world_dir);
+    store.ensure_loaded();
+    if store.reconcile_with_world_dir(Some(execution_world_dir)) || store.dirty_unpersisted {
+        store.prune();
+        let _ = store.flush_if_dirty();
+    }
 }
 
 pub fn record_transfer_accepted(
@@ -407,8 +498,8 @@ pub fn record_transfer_accepted(
 pub fn ingest_committed_batches(
     batches: &[NodeCommittedActionBatch],
     execution_world_dir: Option<&Path>,
-) {
-    lock_receipt_store().ingest_batches(batches, execution_world_dir);
+) -> Result<(), String> {
+    lock_receipt_store().ingest_batches(batches, execution_world_dir)
 }
 
 #[doc(hidden)]

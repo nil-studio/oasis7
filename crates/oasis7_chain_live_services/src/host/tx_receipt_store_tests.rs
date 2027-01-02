@@ -731,3 +731,108 @@ fn tampered_oc1_bech32_malformed_tx_hash_and_unreadable_index_preserve_safety() 
         .count();
     assert_eq!(leaked, 0);
 }
+
+#[test]
+fn unpolled_commit_recovery_dirty_retry_and_mismatched_key_rejection() {
+    let _guard = lock_receipt_test_state();
+    let temp = TempWorldDirGuard::new("unpolled_and_dual_key");
+    let actors = TestActors::seeded(51, 52, temp.path(), 50_000_000_000, None);
+
+    let cfg = NodeConfig::new("node-unpolled", "oasis7-main", NodeRole::Sequencer)
+        .expect("config")
+        .with_tick_interval(Duration::from_millis(10))
+        .expect("tick");
+    let hook = WorldSteppingExecutionHook {
+        world_dir: temp.path().to_path_buf(),
+    };
+    let mut node = NodeRuntime::new(cfg)
+        .with_bound_chain_id("oasis7-main")
+        .with_execution_hook(hook);
+    node.start().expect("start node");
+    let rt = Arc::new(Mutex::new(node));
+
+    let req1 = actors.sign_v2(12_000_000, 1, 2_000_000, None);
+    let (code1, resp1) = post_submit(&rt, &req1, temp.path());
+    assert_eq!(code1, 200, "{resp1:?}");
+    let h1 = resp1.tx_hash.expect("h1");
+    let aid1 = resp1.action_id.expect("aid1");
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while crate::execution_persistence::load_execution_world(temp.path())
+        .expect("load execution world")
+        .state()
+        .time
+        < 1
+    {
+        assert!(
+            Instant::now() < deadline,
+            "committed world did not advance before timeout"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    rt.lock().expect("lock").stop().expect("stop");
+    let restarted = simulate_restart(temp.path());
+    let r1 = fetch_receipt(&restarted, &h1, temp.path());
+    assert_eq!(r1.status, TransferLifecycleStatus::Confirmed, "{r1:?}");
+    assert_eq!(r1.fee_charged, 1_000_000);
+    assert_eq!(r1.tx_index, Some(0));
+
+    let req2 = actors.sign_v2(14_000_000, 2, 2_000_000, None);
+    let (b2_hashes, batch2) = make_batch(99, 0, 1_800_000_010_000, &[req2.clone()]);
+    let h2 = b2_hashes[0].clone();
+    let aid2 = batch2.actions[0].action_id;
+    assert_ne!(aid1, aid2);
+
+    super::record_transfer_accepted(h2.clone(), aid2, &req2, 1_800_000_009_000);
+    let index_path = temp.path().join(TX_RECEIPT_INDEX_FILE);
+    let accepted_only_bytes = std::fs::read(&index_path).expect("accepted index snapshot");
+    execute_batch_into_world_dir(temp.path(), &batch2);
+    std::fs::write(&index_path, &accepted_only_bytes).expect("simulate pre-flush crash");
+
+    let recovered = simulate_restart(temp.path());
+    let r2 = fetch_receipt(&recovered, &h2, temp.path());
+    assert_eq!(r2.status, TransferLifecycleStatus::Confirmed, "{r2:?}");
+    assert_eq!(r2.block_height, Some(99));
+    assert_eq!(r2.fee_charged, 1_000_000);
+
+    assert_eq!(sync_batches_into_tracker(vec![batch2], temp.path()), 1);
+    for target in [
+        format!("/v1/chain/transfer/status?tx_hash={h1}&action_id={aid2}"),
+        format!("/v1/chain/transfer/receipt?tx_hash={h1}&action_id={aid2}"),
+        format!("/v1/chain/explorer/tx?tx_hash={h1}&action_id={aid2}"),
+        format!("/v1/chain/transfer/status?tx_hash={h2}&action_id=0"),
+        format!("/v1/chain/transfer/receipt?tx_hash={h2}&action_id=abc"),
+        format!("/v1/chain/explorer/tx?tx_hash={h2}&action_id=0"),
+    ] {
+        assert_invalid_request_get(&recovered, &target, temp.path());
+    }
+    let st_ok: ChainTransferStatusResponse = get_ok(
+        &recovered,
+        &format!("/v1/chain/transfer/status?tx_hash={h2}&action_id={aid2}"),
+        temp.path(),
+    );
+    assert!(st_ok.ok);
+    assert_eq!(st_ok.action_id, aid2);
+
+    let retry_dir = TempWorldDirGuard::new("dirty_retry");
+    let retry_actors = TestActors::seeded(53, 54, retry_dir.path(), 50_000_000_000, None);
+    super::reset_store_for_tests();
+    let req_r = retry_actors.sign_v2(11_000_000, 1, 2_000_000, None);
+    let (r_hashes, batch_r) = make_batch(7, 0, 1_800_000_020_000, &[req_r]);
+    execute_batch_into_world_dir(retry_dir.path(), &batch_r);
+    super::configure_persistence_root(retry_dir.path());
+
+    let retry_idx = retry_dir.path().join(TX_RECEIPT_INDEX_FILE);
+    std::fs::create_dir_all(&retry_idx).expect("create transient blocking dir");
+    assert!(super::ingest_committed_batches(&[batch_r], Some(retry_dir.path())).is_err());
+    assert!(super::lock_receipt_store().dirty_unpersisted);
+
+    std::fs::remove_dir_all(&retry_idx).expect("clear transient blocking dir");
+    super::ingest_committed_batches(&[], Some(retry_dir.path())).expect("retry dirty flush");
+    assert!(!super::lock_receipt_store().dirty_unpersisted);
+
+    let after_retry = simulate_restart(retry_dir.path());
+    let persisted_r = fetch_receipt(&after_retry, &r_hashes[0], retry_dir.path());
+    assert_eq!(persisted_r.status, TransferLifecycleStatus::Confirmed);
+    assert_eq!(persisted_r.block_height, Some(7));
+}

@@ -403,7 +403,8 @@ pub fn sync_tracker_from_batches_with_dir(
     execution_world_dir: Option<&Path>,
 ) -> Result<(), String> {
     super::super::explorer_p0_api::ingest_committed_batches(batches.as_slice());
-    crate::tx_receipt_store::ingest_committed_batches(batches.as_slice(), execution_world_dir);
+    let receipt_ingest_res =
+        crate::tx_receipt_store::ingest_committed_batches(batches.as_slice(), execution_world_dir);
 
     for batch in batches {
         for committed_action in batch.actions {
@@ -463,7 +464,7 @@ pub fn sync_tracker_from_batches_with_dir(
         }
     }
 
-    Ok(())
+    receipt_ingest_res
 }
 
 pub fn try_build_chain_transfer_metrics_status(

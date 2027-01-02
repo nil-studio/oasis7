@@ -238,6 +238,24 @@ fn sync_tracker_and_receipt_store(
     Ok(())
 }
 
+pub(super) fn parse_optional_positive_action_id(
+    params: &BTreeMap<String, String>,
+) -> Result<Option<u64>, &'static str> {
+    let Some(raw) = params
+        .get("action_id")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+    raw.parse::<u64>()
+        .ok()
+        .filter(|&v| v > 0)
+        .map(Some)
+        .ok_or("query parameter action_id must be a positive integer")
+}
+
 pub(super) fn handle_transfer_receipt(
     stream: &mut TcpStream,
     request_bytes: &[u8],
@@ -252,11 +270,20 @@ pub(super) fn handle_transfer_receipt(
         .map(String::as_str)
         .map(str::trim)
         .filter(|v| !v.is_empty());
-    let action_id = params
-        .get("action_id")
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|v| *v > 0);
     let now_ms = super::super::now_unix_ms();
+    let action_id = match parse_optional_positive_action_id(&params) {
+        Ok(id) => id,
+        Err(msg) => {
+            let resp = ChainTxReceiptResponse::error(
+                now_ms,
+                raw_tx_hash.map(ToOwned::to_owned),
+                TRANSFER_ERROR_INVALID_REQUEST,
+                msg,
+            );
+            super::write_transfer_json_response(stream, 400, &resp, head_only)?;
+            return Ok(true);
+        }
+    };
     if raw_tx_hash.is_none() && action_id.is_none() {
         let resp = ChainTxReceiptResponse::error(
             now_ms,
@@ -290,21 +317,57 @@ pub(super) fn resolve_transfer_status_response(
     execution_world_dir: &Path,
     normalized_tx_hash: Option<String>,
     action_id: Option<u64>,
-) -> Result<ChainTransferStatusResponse, String> {
+) -> Result<(u16, ChainTransferStatusResponse), String> {
     sync_tracker_and_receipt_store(runtime, execution_world_dir, super::super::now_unix_ms())?;
     let tracker = lock_transfer_tracker();
     let receipt_store = crate::tx_receipt_store::lock_receipt_store();
 
-    let persisted = normalized_tx_hash
-        .as_deref()
-        .and_then(|h| receipt_store.get_entry_by_tx_hash(h))
-        .or_else(|| action_id.and_then(|id| receipt_store.get_entry_by_action_id(id)));
-    let resolved_id = action_id
-        .or_else(|| persisted.map(|e| e.receipt.action_id))
+    if let (Some(h), Some(id)) = (normalized_tx_hash.as_deref(), action_id) {
+        let by_hash = receipt_store.get_entry_by_tx_hash(h);
+        let by_id = receipt_store.get_entry_by_action_id(id);
+        let tracker_hash = tracker.tx_hash_by_action_id.get(&id);
+        let tracker_rec = tracker.get_record(id);
+        let mismatch = by_hash.is_some_and(|e| e.receipt.action_id != id)
+            || by_id.is_some_and(|e| e.receipt.tx_hash != h)
+            || tracker_hash.is_some_and(|th| th != h)
+            || (by_hash.is_none()
+                && tracker_rec
+                    .as_ref()
+                    .is_some_and(|r| r.tx_hash.as_deref() != Some(h)));
+        if mismatch {
+            return Ok((
+                400,
+                ChainTransferStatusResponse::error_with_tx_hash(
+                    id,
+                    Some(h.to_string()),
+                    TRANSFER_ERROR_INVALID_REQUEST,
+                    "query parameters tx_hash and action_id refer to different transactions",
+                ),
+            ));
+        }
+    }
+
+    let persisted = match normalized_tx_hash.as_deref() {
+        Some(h) => receipt_store.get_entry_by_tx_hash(h),
+        None => action_id.and_then(|id| receipt_store.get_entry_by_action_id(id)),
+    };
+    let resolved_id = persisted
+        .map(|e| e.receipt.action_id)
+        .or(action_id)
         .unwrap_or(0);
 
-    let record = tracker
-        .get_record(resolved_id)
+    let tracker_match = tracker.get_record(resolved_id).filter(|rec| {
+        normalized_tx_hash.as_deref().is_none_or(|h| {
+            rec.tx_hash.as_deref() == Some(h)
+                || persisted.is_some_and(|e| {
+                    e.receipt.tx_hash == h
+                        && rec.from_account_id == e.receipt.from_account_id
+                        && Some(rec.nonce) == e.receipt.nonce
+                })
+        })
+    });
+
+    let record = tracker_match
         .map(|mut rec| {
             if let Some(e) = persisted {
                 e.overlay_onto(&mut rec);
@@ -313,16 +376,19 @@ pub(super) fn resolve_transfer_status_response(
         })
         .or_else(|| persisted.and_then(|e| e.to_transfer_record()));
 
-    Ok(match record {
-        Some(status) => ChainTransferStatusResponse::success(status.action_id, status),
-        None => ChainTransferStatusResponse::error_with_tx_hash(
-            resolved_id,
-            normalized_tx_hash,
-            TRANSFER_ERROR_NOT_FOUND,
-            match action_id {
-                Some(id) => format!("transfer action_id not found: {id}"),
-                None => "transfer tx_hash not found".to_string(),
-            },
-        ),
-    })
+    Ok((
+        200,
+        match record {
+            Some(status) => ChainTransferStatusResponse::success(status.action_id, status),
+            None => ChainTransferStatusResponse::error_with_tx_hash(
+                resolved_id,
+                normalized_tx_hash,
+                TRANSFER_ERROR_NOT_FOUND,
+                match action_id {
+                    Some(id) => format!("transfer action_id not found: {id}"),
+                    None => "transfer tx_hash not found".to_string(),
+                },
+            ),
+        },
+    ))
 }

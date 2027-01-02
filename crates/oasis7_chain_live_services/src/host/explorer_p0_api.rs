@@ -408,10 +408,30 @@ pub fn handle_explorer_tx(
         .map(|raw| {
             oasis7_client_api::normalize_tx_hash_hex(raw).unwrap_or_else(|_| raw.to_string())
         });
-    let action_id = params
+    let action_id = match params
         .get("action_id")
-        .and_then(|raw| raw.parse::<u64>().ok())
-        .filter(|value| *value > 0);
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        None => None,
+        Some(raw) => match raw.parse::<u64>().ok().filter(|&v| v > 0) {
+            Some(id) => Some(id),
+            None => {
+                let response = ExplorerTxResponse {
+                    ok: false,
+                    observed_at_unix_ms: super::now_unix_ms(),
+                    tx_hash,
+                    action_id: None,
+                    tx: None,
+                    error_code: Some(EXPLORER_ERROR_INVALID_REQUEST.to_string()),
+                    error: Some("query parameter action_id must be a positive integer".to_string()),
+                };
+                write_json(stream, 400, &response, head_only)?;
+                return Ok(true);
+            }
+        },
+    };
 
     if tx_hash.is_none() && action_id.is_none() {
         let response = ExplorerTxResponse {
@@ -430,7 +450,12 @@ pub fn handle_explorer_tx(
     let mut store = lock_store();
     store.refresh_lifecycle_by_time(super::now_unix_ms());
     let response = store.query_tx(tx_hash.as_deref(), action_id);
-    write_json(stream, 200, &response, head_only)?;
+    let status = if response.error_code.as_deref() == Some(EXPLORER_ERROR_INVALID_REQUEST) {
+        400
+    } else {
+        200
+    };
+    write_json(stream, status, &response, head_only)?;
     Ok(true)
 }
 
