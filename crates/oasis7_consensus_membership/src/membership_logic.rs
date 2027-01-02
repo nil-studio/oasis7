@@ -106,16 +106,39 @@ pub(super) fn normalized_key_id(raw: &str) -> Result<String, WorldError> {
     Ok(normalized.to_string())
 }
 
-pub(super) fn normalized_world_id(raw: &str) -> Result<String, WorldError> {
+pub(crate) fn normalized_world_id(raw: &str) -> Result<String, WorldError> {
     let normalized = raw.trim();
     if normalized.is_empty() {
         return Err(WorldError::DistributedValidationFailed {
             reason: "membership world_id cannot be empty".to_string(),
         });
     }
-    if normalized.contains(['/', '\\', '\0']) || normalized.contains("..") {
+    if normalized == "."
+        || normalized.contains(['/', '\\', '\0'])
+        || normalized.contains("..")
+        || normalized.chars().any(char::is_control)
+    {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!("membership world_id contains invalid path segment: {normalized}"),
+        });
+    }
+    Ok(normalized.to_string())
+}
+
+pub(crate) fn normalized_node_id(raw: &str) -> Result<String, WorldError> {
+    let normalized = raw.trim();
+    if normalized.is_empty() {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "membership revocation checkpoint node_id cannot be empty".to_string(),
+        });
+    }
+    if normalized == "."
+        || normalized.contains(['/', '\\', '\0'])
+        || normalized.contains("..")
+        || normalized.chars().any(char::is_control)
+    {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("membership revocation checkpoint node_id is invalid: {normalized}"),
         });
     }
     Ok(normalized.to_string())
