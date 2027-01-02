@@ -43,7 +43,7 @@ for (const rel of ['site/deck/index.html', 'site/deck/en/index.html']) {
 
 // S53: .doc-links a enforces >= 44px touch target in styles_layout.css imported by styles.css
 assert.ok(
-  stylesCss.includes('@import url("./styles_layout.css");'),
+  /@import\s+(?:url\(\s*)?["']\.\/styles_layout\.css["'](?:\s*\))?\s*;/.test(stylesCss),
   'S53: site/assets/styles.css imports ./styles_layout.css',
 );
 assert.ok(
@@ -78,7 +78,7 @@ for (const rel of darkThemeSubpages) {
   );
 }
 
-// S49 & S50: Runtime VM verification of story-reader.js AbortController cancellation and navDetails focusout closing
+// S49 & S50: Runtime VM verification of story-reader.js AbortController cancellation (both pre-headers and mid-body streaming) and navDetails focusout closing
 class FakeStoryEl {
   constructor(tagName = 'div', attrs = {}, textContent = '') {
     this.tagName = tagName.toUpperCase();
@@ -147,9 +147,11 @@ class FakeStoryEl {
   const navSummary = new FakeStoryEl('summary', {}, '章节目录');
   const btn1 = new FakeStoryEl('button', { 'data-story-src': 'chapters/ch1.md' }, '第一章');
   const btn2 = new FakeStoryEl('button', { 'data-story-src': 'chapters/ch2.md' }, '第二章');
+  const btn3 = new FakeStoryEl('button', { 'data-story-src': 'chapters/ch3.md' }, '第三章');
   navDetails.appendChild(navSummary);
   navDetails.appendChild(btn1);
   navDetails.appendChild(btn2);
+  navDetails.appendChild(btn3);
 
   const status = new FakeStoryEl('p', { 'data-story-status': '' });
   const content = new FakeStoryEl('article', { 'data-story-content': '' });
@@ -171,7 +173,7 @@ class FakeStoryEl {
     };
     return map[sel] || null;
   };
-  reader.querySelectorAll = (sel) => (sel === '[data-story-src]' ? [btn1, btn2] : []);
+  reader.querySelectorAll = (sel) => (sel === '[data-story-src]' ? [btn1, btn2, btn3] : []);
 
   const fetchCalls = [];
   const fakeWindow = {
@@ -206,27 +208,48 @@ class FakeStoryEl {
     URLSearchParams,
   });
 
-  // Initial loadChapter('chapters/ch1.md') is now in flight
+  // 1. Pre-headers abort: click chapter 2 before chapter 1 headers arrive
   assert.equal(fetchCalls.length, 1, 'S49: initial chapter fetch started');
   assert.ok(fetchCalls[0].signal, 'S49: fetch receives an AbortSignal');
   assert.equal(fetchCalls[0].signal.aborted, false);
 
-  // Rapidly click chapter 2 before chapter 1 finishes -> chapter 1 AbortSignal must abort immediately
   btn2.dispatch('click');
   assert.equal(fetchCalls.length, 2, 'S49: second chapter fetch started');
-  assert.equal(fetchCalls[0].signal.aborted, true, 'S49: superseded chapter fetch is aborted via AbortController');
-  assert.equal(fetchCalls[1].signal.aborted, false, 'S49: active chapter fetch remains live');
+  assert.equal(fetchCalls[0].signal.aborted, true, 'S49: superseded pre-header fetch is aborted');
+  assert.equal(fetchCalls[1].signal.aborted, false);
 
-  // Resolve chapter 2 and flush microtasks
+  // 2. Mid-body streaming abort: resolve chapter 2 headers while keeping response.text() pending, then switch to chapter 3
+  let rejectCh2Body;
   fetchCalls[1].resolve({
     ok: true,
     status: 200,
-    text: async () => '# 第二章标题\n\n灯亮起来了。',
+    text: () =>
+      new Promise((_res, rej) => {
+        rejectCh2Body = rej;
+        if (fetchCalls[1].signal) {
+          fetchCalls[1].signal.addEventListener('abort', () => {
+            rej(Object.assign(new Error('Body stream aborted'), { name: 'AbortError' }));
+          });
+        }
+      }),
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(fetchCalls[1].signal.aborted, false, 'S49: ch2 body stream is in flight');
+
+  btn3.dispatch('click');
+  assert.equal(fetchCalls.length, 3, 'S49: third chapter fetch started');
+  assert.equal(fetchCalls[1].signal.aborted, true, 'S49: mid-body streaming download is aborted when switching chapters');
+  assert.ok(typeof rejectCh2Body === 'function');
+
+  fetchCalls[2].resolve({
+    ok: true,
+    status: 200,
+    text: async () => '# 第三章标题\n\n灯亮起来了。',
   });
   await new Promise((r) => setTimeout(r, 10));
 
-  assert.equal(reader.getAttribute('data-reader-state'), 'ready', 'S49: aborted ch1 rejection never clobbers ch2 ready state');
-  assert.ok(content.innerHTML.includes('第二章标题'), 'S49: active chapter markdown renders cleanly');
+  assert.equal(reader.getAttribute('data-reader-state'), 'ready', 'S49: aborted ch1/ch2 rejections never clobber ch3 ready state');
+  assert.ok(content.innerHTML.includes('第三章标题'), 'S49: active chapter markdown renders cleanly');
 
   // S50: focusout inside navDetails keeps disclosure open; focusout to outside element closes it
   navDetails.open = true;

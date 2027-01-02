@@ -334,15 +334,18 @@
         } else {
           const controller = typeof AbortController === "function" ? new AbortController() : null;
           activeFetchController = controller;
-          const fetchInit = controller ? { signal: controller.signal } : undefined;
-          const response = await (fetchInit ? window.fetch(src, fetchInit) : window.fetch(src));
-          if (activeFetchController === controller) {
-            activeFetchController = null;
+          try {
+            const fetchInit = controller ? { signal: controller.signal } : undefined;
+            const response = await (fetchInit ? window.fetch(src, fetchInit) : window.fetch(src));
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+            markdown = await response.text();
+          } finally {
+            if (activeFetchController === controller) {
+              activeFetchController = null;
+            }
           }
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-          }
-          markdown = await response.text();
         }
 
         if (currentRequest !== requestId) {
