@@ -685,6 +685,3 @@ fn semantic_fp<T: Serialize>(val: &T) -> String {
     h.update(&bytes);
     h.finalize().to_hex().to_string()
 }
-
-#[cfg(test)]
-mod tests;

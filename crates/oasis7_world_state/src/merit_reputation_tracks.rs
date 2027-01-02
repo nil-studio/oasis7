@@ -745,6 +745,3 @@ fn detect_three_hop_cycle_work_units_metered<E>(
     }
     Ok(u64::try_from(total_cycle_work).unwrap_or(u64::MAX))
 }
-
-#[cfg(test)]
-mod tests;

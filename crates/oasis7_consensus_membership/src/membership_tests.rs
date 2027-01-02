@@ -751,3 +751,81 @@ fn membership_ed25519_verifiers_enforce_strict_signature_and_canonical_wire_key(
         ));
     }
 }
+
+#[test]
+fn normalized_world_and_node_ids_reject_dot_nul_and_control_characters() {
+    assert_eq!(
+        crate::membership_logic::normalized_world_id("  world-alpha.1  ").unwrap(),
+        "world-alpha.1",
+    );
+    assert_eq!(
+        crate::membership_logic::normalized_node_id("  node-alpha.1  ").unwrap(),
+        "node-alpha.1",
+    );
+    assert_eq!(
+        crate::membership_recovery::normalized_schedule_key("world-1", "node-1").unwrap(),
+        ("world-1".to_string(), "node-1".to_string()),
+    );
+
+    assert_eq!(
+        crate::membership_logic::normalized_world_id("   ").unwrap_err(),
+        WorldError::DistributedValidationFailed {
+            reason: "membership world_id cannot be empty".to_string(),
+        },
+    );
+    assert_eq!(
+        crate::membership_logic::normalized_node_id("   ").unwrap_err(),
+        WorldError::DistributedValidationFailed {
+            reason: "membership revocation checkpoint node_id cannot be empty".to_string(),
+        },
+    );
+
+    for bad_world_id in [
+        ".",
+        " . ",
+        "..",
+        "world/1",
+        "world\\1",
+        "world\0a",
+        "world\na",
+        "world\ra",
+        "world\ta",
+        "world\x1b1",
+    ] {
+        let trimmed = bad_world_id.trim();
+        assert_eq!(
+            crate::membership_logic::normalized_world_id(bad_world_id).unwrap_err(),
+            WorldError::DistributedValidationFailed {
+                reason: format!("membership world_id contains invalid path segment: {trimmed}"),
+            },
+        );
+    }
+
+    for bad_node_id in [
+        ".",
+        " . ",
+        "..",
+        "node/1",
+        "node\\1",
+        "node\0a",
+        "node\na",
+        "node\ra",
+        "node\ta",
+        "node\x1b1",
+    ] {
+        let trimmed = bad_node_id.trim();
+        assert_eq!(
+            crate::membership_logic::normalized_node_id(bad_node_id).unwrap_err(),
+            WorldError::DistributedValidationFailed {
+                reason: format!("membership revocation checkpoint node_id is invalid: {trimmed}"),
+            },
+        );
+        assert_eq!(
+            crate::membership_recovery::normalized_schedule_key("world-1", bad_node_id)
+                .unwrap_err(),
+            WorldError::DistributedValidationFailed {
+                reason: format!("membership revocation checkpoint node_id is invalid: {trimmed}"),
+            },
+        );
+    }
+}
