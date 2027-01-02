@@ -114,7 +114,7 @@ mod tests {
                 .expect("bootstrap formal release world");
         let identity = WorldIdentity {
             world_id: "stage-s1-bridge-world".into(),
-            genesis_digest: format!("blake3:{}", "e".repeat(64)),
+            genesis_digest: "e".repeat(64),
         };
         let governors = BTreeMap::from([
             ("gov-a".to_owned(), [51u8; 32]),
@@ -137,7 +137,14 @@ mod tests {
             })
             .expect("set finality epoch");
         world
-            .bind_cognition_runtime(&identity.world_id, "main", 0, None, "pending", 0)
+            .bind_cognition_runtime(
+                &identity.world_id,
+                "main",
+                0,
+                None,
+                &format!("blake3:{}", "f".repeat(64)),
+                0,
+            )
             .expect("bind cognition");
         let h = world.state().time;
         let m_hash = world.current_manifest_hash().expect("manifest hash");

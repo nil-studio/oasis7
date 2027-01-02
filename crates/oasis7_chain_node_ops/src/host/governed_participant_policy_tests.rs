@@ -284,7 +284,7 @@ fn governed_policy_rejects_non_hardened_devlocal_and_quorum_or_snapshot_violatio
         public_hex(&[99u8; 32]),
     )
     .expect("devlocal authority");
-    let devlocal_world = unhardened
+    let devlocal_world = World::new()
         .with_devlocal_participant_authority(devlocal_auth)
         .expect("attach devlocal");
     crate::assert_nonempty_err(
