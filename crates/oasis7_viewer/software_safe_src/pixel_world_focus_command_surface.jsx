@@ -637,7 +637,7 @@ export function PixelWorldFocusCommandSurface(props) {
                 <div
                   class="feedback-card"
                   data-testid="focus-chat-feedback-card"
-                  role={["rejected", "error", "blocked", "failed", "expired"].includes(String(feedback()?.stage || "").toLowerCase()) ? "alert" : "status"}
+                  role={!localSendError() && ["rejected", "error", "blocked", "failed", "expired"].includes(String(feedback()?.stage || "").toLowerCase()) ? "alert" : "status"}
                 >
                   <div class="badge-row">
                     <span class={chatFeedbackDisplay().badgeClass}>{chatFeedbackDisplay().label}</span>
