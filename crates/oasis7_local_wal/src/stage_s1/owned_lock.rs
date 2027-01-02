@@ -105,7 +105,7 @@ mod tests {
         };
         drop(child); // Simulate a fork-copy cleanup, without Rust in a fork child.
         let contender = File::options().read(true).write(true).open(&path).unwrap();
-        assert_eq!(contender.try_lock(), Err(std::fs::TryLockError::WouldBlock));
+        assert!(matches!(contender.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         parent.release().unwrap();
         contender.try_lock().unwrap();
         contender.unlock().unwrap();

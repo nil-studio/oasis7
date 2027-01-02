@@ -232,8 +232,14 @@ fn peer_record_policy_rejects_public_validator_core_direct_surface() {
         ttl_ms: 1_000,
     };
     assert_eq!(
-        record.validate_policy().as_deref(),
-        Err("node_role=validator_core cannot advertise direct_addrs")
+        record.validate_policy(),
+        Err("node_role=validator_core cannot use deployment_mode=public".to_string())
+    );
+    let mut hybrid_with_direct = record;
+    hybrid_with_direct.deployment_mode = PeerDeploymentMode::Hybrid;
+    assert_eq!(
+        hybrid_with_direct.validate_policy(),
+        Err("node_role=validator_core cannot advertise direct_addrs".to_string())
     );
 }
 
@@ -309,8 +315,8 @@ fn peer_record_policy_rejects_non_control_capability_for_relay() {
         ttl_ms: 1_000,
     };
     assert_eq!(
-        record.validate_policy().as_deref(),
-        Err("node_role=relay can only advertise control capability")
+        record.validate_policy(),
+        Err("node_role=relay can only advertise control capability".to_string())
     );
 }
 
@@ -335,8 +341,8 @@ fn peer_record_policy_rejects_observer_data_service_capabilities() {
         ttl_ms: 1_000,
     };
     assert_eq!(
-        record.validate_policy().as_deref(),
-        Err("node_role=observer_light cannot advertise sync/blob_state service capability")
+        record.validate_policy(),
+        Err("node_role=observer_light cannot advertise sync/blob_state service capability".to_string())
     );
 }
 #[test]

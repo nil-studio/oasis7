@@ -240,13 +240,17 @@ mod tests {
         let path = root();
         let local = LocalFlockSequencer::acquire(&path).unwrap();
         let mut wal = CommandWal::create(&path, 1, 0).unwrap();
-        assert_eq!(
+        let contention =
             EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10)
                 .err()
-                .unwrap()
-                .kind(),
-            io::ErrorKind::WouldBlock
-        );
+                .unwrap();
+        assert_eq!(contention.kind(), io::ErrorKind::Other);
+        assert!(matches!(
+            contention
+                .get_ref()
+                .and_then(|err| err.downcast_ref::<std::fs::TryLockError>()),
+            Some(std::fs::TryLockError::WouldBlock)
+        ));
         local.commit(&mut wal, &frame(1)).unwrap();
         drop(local);
         assert!(
@@ -317,14 +321,22 @@ mod tests {
         epoch
             .commit_with_sync(&mut wal, &frame(2), 1, |file| {
                 saw = true;
-                assert_eq!(
-                    LocalFlockSequencer::acquire(&path).err().unwrap().kind(),
-                    io::ErrorKind::WouldBlock
-                );
-                assert_eq!(
-                    coordinate(&path).err().unwrap().kind(),
-                    io::ErrorKind::WouldBlock
-                );
+                let local_err = LocalFlockSequencer::acquire(&path).err().unwrap();
+                assert_eq!(local_err.kind(), io::ErrorKind::Other);
+                assert!(matches!(
+                    local_err
+                        .get_ref()
+                        .and_then(|err| err.downcast_ref::<std::fs::TryLockError>()),
+                    Some(std::fs::TryLockError::WouldBlock)
+                ));
+                let coord_err = coordinate(&path).err().unwrap();
+                assert_eq!(coord_err.kind(), io::ErrorKind::Other);
+                assert!(matches!(
+                    coord_err
+                        .get_ref()
+                        .and_then(|err| err.downcast_ref::<std::fs::TryLockError>()),
+                    Some(std::fs::TryLockError::WouldBlock)
+                ));
                 file.sync_data()
             })
             .unwrap();
