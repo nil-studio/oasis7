@@ -580,7 +580,8 @@ fn fallback_409_step_reply(
 fn fallback_409_view_fixture(
     delegated_control: &GameTaskControlV1,
 ) -> ReadWorldViewResponse<Value> {
-    let (sample_req, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
+    let (mut sample_req, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
+    sample_req.min_commit = None;
     let manifest_hash = format!("blake3:{}", "2".repeat(64));
     let finality_ref =
         authority::request_digest("finality", &(0_u64, "pending", Option::<String>::None)).unwrap();
