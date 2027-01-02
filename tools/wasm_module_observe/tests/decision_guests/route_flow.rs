@@ -117,9 +117,7 @@ pub(super) fn check(call: &mut impl FnMut(&str, Value) -> Value) {
             first = id;
             continue;
         }
-        let rank = |p: &Value| {
-            json!({"distance_km":p["distance_km"],"tariff":p["tariff"],"loss":p["loss"],"hops":2})
-        };
+        let rank = |p: &Value| json!({"distance_km":p["distance_km"],"tariff":p["tariff"],"loss":p["loss"],"hops":2});
         step!(PATH_PRICE, "read_id", {
             "kind":"compare","candidate":rank(&cost),"prior":rank(&best)
         });
