@@ -335,9 +335,9 @@ describe("first-session smelter map focus surface (#8373)", () => {
 
   await waitFor(() => expect(focusCard).toHaveAttribute("data-smelter-focus-phase", "settled"));
   const reusedCard = within(focusCard).getByTestId("smelter-focus-reused-outcome-card");
-  expect(reusedCard).toHaveTextContent("First output milestone recorded (production_only)");
-  expect(reusedCard).toHaveTextContent("iron_ingot × 3");
-  expect(reusedCard).toHaveTextContent("slag × 1");
+  expect(reusedCard).toHaveTextContent("First output milestone recorded (production only)");
+  expect(reusedCard).toHaveTextContent("Iron ingot × 3");
+  expect(reusedCard).toHaveTextContent("Slag × 1");
   expect(reusedCard).toHaveTextContent("job 42 · tick 18");
  });
 
@@ -440,7 +440,7 @@ describe("first-session smelter map focus surface (#8373)", () => {
   await waitFor(() => expect(focusCard).toHaveAttribute("data-smelter-focus-phase", "admitted"));
   expect(within(focusCard).getByTestId("smelter-focus-adoption")).toHaveTextContent("玩家手动单批请求已采用");
   expect(within(focusCard).getByTestId("smelter-focus-adoption")).not.toHaveTextContent("Batch 1 agent note.");
-  expect(within(focusCard).getByTestId("smelter-focus-reused-outcome-card")).toHaveTextContent("首产物里程碑已记录（production_only）");
+  expect(within(focusCard).getByTestId("smelter-focus-reused-outcome-card")).toHaveTextContent("首产物里程碑已记录（仅产出验证）");
 
   // Once Batch 2 finishes in pending_recipe_jobs, phase returns to settled and preserves Batch 1's original Agent attribution (preview:permit-1:action) on first_production job #42!
   h.observation.world.view.state.pending_recipe_jobs = {};
@@ -479,7 +479,7 @@ describe("first-session smelter map focus surface (#8373)", () => {
   fireEvent.click(refreshBtn);
   await waitFor(() => expect(h.driver.firstSessionView.mock.calls.length).toBe(viewCallsBefore + 1));
   expect(h.driver.firstSessionView).toHaveBeenLastCalledWith({ reconcileOriginals: true });
-  expect(within(focusCard).getAllByText(/First output milestone recorded \(production_only\)/)).toHaveLength(1);
+  expect(within(focusCard).getAllByText(/First output milestone recorded \(production only\)/)).toHaveLength(1);
   expect(h.driver.start).not.toHaveBeenCalled();
   expect(h.driver.directAction).not.toHaveBeenCalled();
   expect(h.driver.preview).not.toHaveBeenCalled();

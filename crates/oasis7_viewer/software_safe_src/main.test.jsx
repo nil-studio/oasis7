@@ -133,7 +133,7 @@ describe("viewer web ui automation baseline", () => {
     const card = within(details).getByTestId("viewer-factory-production-failure-disposition");
     const cardText = card.textContent;
     for (const text of ["factory.target", "recipe.smelter.iron_ingot", "Detail: product profile rejected the committed output", "Refresh gameplay snapshot", "Recovery action: request_snapshot", "Next recheck: next committed snapshot"]) expect(cardText).toContain(text);
-    expect(within(card).getAllByText(/iron_ore × 3/)).toHaveLength(2); expect(within(card).getAllByText("7").length).toBeGreaterThanOrEqual(2);
+    expect(within(card).getAllByText(/Iron ore × 3/)).toHaveLength(2); expect(within(card).getAllByText("7").length).toBeGreaterThanOrEqual(2);
     expect(card.querySelector("button")).toBeEnabled();
     expect(card.textContent).not.toMatch(/product_validation_rejected|consumed_lost|inspect_product_validation_and_reschedule/);
     expect(within(details).queryByText("synthetic wait should be hidden")).not.toBeInTheDocument();

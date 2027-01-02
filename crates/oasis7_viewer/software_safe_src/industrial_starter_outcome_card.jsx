@@ -1,9 +1,27 @@
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createSignal, createUniqueId } from "solid-js";
 import { getPhase4MidgameHelpUnit, resolveC10DelegationBridgeModel } from "./viewer_phase4_playability_escort.js";
+
+const STARTER_MATERIAL_LABELS = {
+  iron_ingot: ["铁锭", "Iron ingot"],
+  iron_ore: ["铁矿石", "Iron ore"],
+  carbon_fuel: ["碳燃料", "Carbon fuel"],
+  slag: ["炉渣", "Slag"],
+  smelter_slag: ["冶炼炉渣", "Smelter slag"],
+  copper_ore: ["铜矿石", "Copper ore"],
+  copper_wire: ["铜导线", "Copper wire"],
+  structural_frame: ["结构框架", "Structural frame"],
+  maintenance_part: ["维护备件", "Maintenance part"],
+  heat_coil: ["加热线圈", "Heat coil"],
+  refractory_brick: ["耐火砖", "Refractory brick"],
+  alloy_plate: ["合金板", "Alloy plate"],
+  polymer_resin: ["聚合物树脂", "Polymer resin"],
+  repair_kit: ["维修组件", "Repair kit"],
+};
 
 export function IndustrialStarterOutcomeCard(props) {
   const [c10Skipped, setC10Skipped] = createSignal(false);
   const [c10GuideOpen, setC10GuideOpen] = createSignal(false);
+  const c10GuideId = `c10-inline-delegation-guide-${createUniqueId()}`;
   const handleLearnDelegation = () => {
     setC10GuideOpen((v) => !v);
     if (typeof props.onLearnDelegation === "function") {
@@ -18,7 +36,12 @@ export function IndustrialStarterOutcomeCard(props) {
   };
   const localeCode = () => (String(typeof props.locale === "function" ? props.locale() : props.locale || "").toLowerCase().startsWith("zh") ? "zh" : "en");
   const tr = (zh, en) => localeCode() === "zh" ? zh : en;
-  const materials = items => items.map(item => `${item.kind} × ${item.amount}`).join(" · ");
+  const formatMaterialKind = (kind) => {
+    const key = String(kind || "").trim();
+    const hit = STARTER_MATERIAL_LABELS[key] || STARTER_MATERIAL_LABELS[key.toLowerCase()];
+    return hit ? tr(hit[0], hit[1]) : key.replace(/_/g, " ");
+  };
+  const materials = items => (items || []).map(item => `${formatMaterialKind(item.kind)} × ${item.amount}`).join(" · ");
   const signedRate = rate => rate > 0 ? `+${rate}` : String(rate);
   return <Show when={props.profile}>
     <section class="panel-section" aria-label={tr("首条工业线成果", "Starter industrial outcome")}>
@@ -32,16 +55,16 @@ export function IndustrialStarterOutcomeCard(props) {
           <p>{tr("接受批次", "Accepted batches")}: {settled().acceptedBatches} · {tr("作业", "job")} {settled().jobId}{settled().settledAt !== null && settled().settledAt !== undefined ? ` · ${tr("步", "tick")} ${settled().settledAt}` : ""}</p>
           <p>{tr("产出归属 Agent", "Output owner Agent")}: {settled().owner}</p>
           <p>{tr("同址后继调拨：可将 site:site-smelter 首炉铁锭以零距离同址直交（0 损耗、0 步到达、免占在途槽）补齐建造账本与 site:site-assembler 首批齿轮排产差额。", "Co-located continuation: bridge settled site:site-smelter iron ingots via zero-distance direct handoff (0 loss, 0 ticks ETA, transit-slot exempt) into the builder ledger or site:site-assembler for Assembler MK1 and first gear runs.")}</p>
-          <p>{tr("首产物里程碑已记录（production_only）。稳定运行与交付仍需分别验证。", "First output milestone recorded (production_only). Stability and delivery require separate verification.")}</p>
+          <p>{tr("首产物里程碑已记录（仅产出验证）。稳定运行与交付仍需分别验证。", "First output milestone recorded (production only). Stability and delivery require separate verification.")}</p>
           <Show when={resolveC10DelegationBridgeModel({ firstProductSettled: true, dismissed: c10Skipped(), locale: localeCode() })}>
             {c10 => <aside class="callout" data-testid="c10-delegation-bridge-card">
               <p><strong>{c10().title}</strong>: {c10().body}</p>
               <div class="toolbar">
-                <button type="button" class="badge badge--accent" data-testid="c10-learn-btn" aria-expanded={c10GuideOpen() ? "true" : "false"} onClick={handleLearnDelegation}>{c10().learnActionLabel}</button>
+                <button type="button" class="badge badge--accent" data-testid="c10-learn-btn" aria-expanded={c10GuideOpen() ? "true" : "false"} aria-controls={c10GuideOpen() ? c10GuideId : undefined} onClick={handleLearnDelegation}>{c10().learnActionLabel}</button>
                 <button type="button" class="badge" data-testid="c10-skip-btn" onClick={() => setC10Skipped(true)}>{c10().skipActionLabel}</button>
               </div>
               <Show when={c10GuideOpen()}>
-                {(() => { const h = getPhase4MidgameHelpUnit("H07", localeCode()); return <p data-testid="c10-inline-delegation-guide"><strong>{h.title}</strong>: {h.lines[0]}</p>; })()}
+                {(() => { const h = getPhase4MidgameHelpUnit("H07", localeCode()); return <p id={c10GuideId} data-testid="c10-inline-delegation-guide"><strong>{h.title}</strong>: {h.lines[0]}</p>; })()}
               </Show>
             </aside>}
           </Show>

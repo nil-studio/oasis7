@@ -360,7 +360,7 @@ export function WorldSummaryPanel(props = {}) {
                 disposition={gameplay().factoryProductionFailureDisposition}
                 locale={locale()}
                 localeText={tr}
-                onAction={renderGameplayAction}
+                onAction={renderGameplayAction} observeViewerStateRevision={observeViewerStateRevision}
               />
               <WaitResolutionQuoteCard quote={gameplay().waitResolutionQuote} locale={locale()} tr={tr} />
               <FallbackTradeoffPanel options={gameplay().fallbackTradeoffPreview} noSafeFallbackHandoff={gameplay().noSafeFallbackHandoff} locale={locale()} tr={tr} />

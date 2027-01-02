@@ -102,6 +102,15 @@ export function StandingPolicyDilemmaSurface(props) {
   const [confirmRevokeId, setConfirmRevokeId] = createSignal(null);
   const actionStore = createKeyedActionStore();
   let lastAgentId;
+  let sectionRef;
+  const focusPolicyButton = (attr, policyId) => {
+    queueMicrotask(() => {
+      if (!sectionRef?.isConnected) return;
+      const target = [...sectionRef.querySelectorAll(`button[${attr}]`)]
+        .find((el) => el.getAttribute(attr) === String(policyId) && !el.disabled);
+      target?.focus?.();
+    });
+  };
   createEffect(() => {
     const nextAgentId = props.agentId;
     if (lastAgentId !== undefined && nextAgentId !== lastAgentId) {
@@ -146,7 +155,7 @@ export function StandingPolicyDilemmaSurface(props) {
   };
 
   return <Show when={inbox()?.cards?.length || pausedPolicies().length || folding()}>
-    <section class="standing-policy-dilemma-surface stack" data-dilemma-inbox-surface>
+    <section ref={sectionRef} class="standing-policy-dilemma-surface stack" data-dilemma-inbox-surface>
       <div class="dilemma-console__header">
         <span class="dilemma-console__eyebrow">{zh() ? "委托策略与产线态势" : "Standing Policy & Pipeline"}</span>
         {(() => { const h = getPhase4MidgameHelpUnit("H09", props.locale); return <InlineHelpTip id={h.id} locale={props.locale} label={h.label} title={h.title} lines={h.lines} />; })()}
@@ -269,7 +278,10 @@ export function StandingPolicyDilemmaSurface(props) {
                       aria-busy={isBusyKey(`policy:${pol.policy_id}`) ? "true" : undefined}
                       aria-describedby={isInFlightLocked() ? `policy-locked-reason-${pol.policy_id}` : undefined}
                       disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
-                      onClick={() => setConfirmRevokeId(pol.policy_id)}
+                      onClick={() => {
+                        setConfirmRevokeId(pol.policy_id);
+                        focusPolicyButton("data-cancel-revoke-standing-policy", pol.policy_id);
+                      }}
                     >
                       {zh() ? "撤销" : "Revoke"}
                     </button>
@@ -279,6 +291,8 @@ export function StandingPolicyDilemmaSurface(props) {
                     type="button"
                     class="button button--secondary"
                     data-confirm-revoke-standing-policy={pol.policy_id}
+                    aria-busy={isBusyKey(`policy:${pol.policy_id}`) ? "true" : undefined}
+                    aria-describedby={isInFlightLocked() ? `policy-locked-reason-${pol.policy_id}` : undefined}
                     disabled={isBusyKey(`policy:${pol.policy_id}`) || isInFlightLocked()}
                     onClick={() => {
                       setConfirmRevokeId(null);
@@ -292,7 +306,10 @@ export function StandingPolicyDilemmaSurface(props) {
                     class="button button--secondary"
                     data-cancel-revoke-standing-policy={pol.policy_id}
                     disabled={isBusyKey(`policy:${pol.policy_id}`)}
-                    onClick={() => setConfirmRevokeId(null)}
+                    onClick={() => {
+                      setConfirmRevokeId(null);
+                      focusPolicyButton("data-revoke-standing-policy", pol.policy_id);
+                    }}
                   >
                     {zh() ? "取消" : "Cancel"}
                   </button>
