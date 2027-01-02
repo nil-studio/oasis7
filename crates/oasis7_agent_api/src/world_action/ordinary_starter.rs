@@ -169,3 +169,94 @@ pub struct OrdinaryStarterStatusV1 {
     pub offers: BTreeMap<String, OrdinaryStarterOfferStatusV1>,
     pub claim: Option<OrdinaryStarterClaimV1>,
 }
+
+// dark: #11985 switches canonical frontier genesis and expansion onto per-ring offers in PR 2/3.
+pub const ORDINARY_STARTER_INITIAL_RING: u32 = 1;
+
+pub fn ordinary_starter_ring_offer_id(ring: u32) -> Option<String> {
+    match ring {
+        0 => None,
+        1 => Some(ORDINARY_STARTER_PROFILE_ID.to_owned()),
+        r => Some(format!("{ORDINARY_STARTER_PROFILE_ID}-ring-{r}")),
+    }
+}
+
+pub fn ordinary_starter_offer_ring_index(offer_id: &str) -> Option<u32> {
+    if offer_id == ORDINARY_STARTER_PROFILE_ID {
+        return Some(1);
+    }
+    let suffix = offer_id
+        .strip_prefix(ORDINARY_STARTER_PROFILE_ID)?
+        .strip_prefix("-ring-")?;
+    if suffix.is_empty() || suffix.starts_with('0') || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    suffix.parse::<u32>().ok().filter(|&ring| ring >= 2)
+}
+
+pub fn ordinary_starter_ring_slot_range(ring: u32) -> Option<std::ops::RangeInclusive<usize>> {
+    if ring == 0 {
+        return None;
+    }
+    let zero_based = usize::try_from(ring - 1).ok()?;
+    let start = zero_based
+        .checked_mul(ORDINARY_STARTER_RING_SLOTS)?
+        .checked_add(1)?;
+    let end = start.checked_add(ORDINARY_STARTER_RING_SLOTS - 1)?;
+    Some(start..=end)
+}
+
+pub fn ordinary_starter_unbounded_parcel_ring(slot_index: usize) -> Option<u32> {
+    if slot_index == 0 {
+        return None;
+    }
+    let zero_based = (slot_index - 1) / ORDINARY_STARTER_RING_SLOTS;
+    u32::try_from(zero_based).ok()?.checked_add(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elastic_frontier_ring_offer_ids_and_unbounded_ranges_round_trip() {
+        assert_eq!(ordinary_starter_ring_offer_id(0), None);
+        assert_eq!(ordinary_starter_ring_slot_range(0), None);
+        assert_eq!(ordinary_starter_unbounded_parcel_ring(0), None);
+
+        assert_eq!(
+            ordinary_starter_ring_offer_id(1).as_deref(),
+            Some(ORDINARY_STARTER_PROFILE_ID)
+        );
+        assert_eq!(
+            ordinary_starter_offer_ring_index(ORDINARY_STARTER_PROFILE_ID),
+            Some(1)
+        );
+        assert_eq!(ordinary_starter_ring_slot_range(1), Some(1..=32));
+
+        for ring in 2..=8 {
+            let offer_id = ordinary_starter_ring_offer_id(ring).expect("ring offer id");
+            assert_eq!(ordinary_starter_offer_ring_index(&offer_id), Some(ring));
+            let range = ordinary_starter_ring_slot_range(ring).expect("slot range");
+            assert_eq!(range.clone().count(), ORDINARY_STARTER_RING_SLOTS);
+            assert_eq!(
+                ordinary_starter_unbounded_parcel_ring(*range.start()),
+                Some(ring)
+            );
+            assert_eq!(
+                ordinary_starter_unbounded_parcel_ring(*range.end()),
+                Some(ring)
+            );
+        }
+        assert_eq!(ordinary_starter_ring_slot_range(5), Some(129..=160));
+        for malformed in [
+            "ordinary-industrial-starter-v1-ring-0",
+            "ordinary-industrial-starter-v1-ring-1",
+            "ordinary-industrial-starter-v1-ring-02",
+            "ordinary-industrial-starter-v1-ring-",
+            "custom-offer",
+        ] {
+            assert_eq!(ordinary_starter_offer_ring_index(malformed), None);
+        }
+    }
+}
