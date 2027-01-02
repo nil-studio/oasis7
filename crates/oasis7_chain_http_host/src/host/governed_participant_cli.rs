@@ -237,7 +237,9 @@ fn load_governor_seeds(paths: &BTreeMap<String, PathBuf>) -> Result<ZeroizedGove
     Ok(seeds)
 }
 
-fn acquire_source_writer_lock(source: &GovernedPolicyWorldSourceV1) -> Result<impl Drop, String> {
+fn acquire_source_writer_lock(
+    source: &GovernedPolicyWorldSourceV1,
+) -> Result<impl std::any::Any, String> {
     let lock_dir = match source {
         GovernedPolicyWorldSourceV1::CborBoundary { lock_directory, .. } => lock_directory,
         GovernedPolicyWorldSourceV1::ExecutionStore {
