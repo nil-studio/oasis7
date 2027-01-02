@@ -89,7 +89,8 @@ mod tests {
     use super::*;
     #[test]
     fn inherited_cleanup_only_closes_its_copy_without_unlocking_the_parent() {
-        let path = std::env::temp_dir().join(format!("o7-inherited-lock-{}", std::process::id()));
+        let temp = oasis7_test_support::TestTempDir::new("o7-inherited-lock");
+        let path = temp.path().join("LOCK");
         let file = File::options()
             .read(true)
             .write(true)
@@ -104,10 +105,9 @@ mod tests {
         };
         drop(child); // Simulate a fork-copy cleanup, without Rust in a fork child.
         let contender = File::options().read(true).write(true).open(&path).unwrap();
-        assert!(contender.try_lock().is_err());
+        assert_eq!(contender.try_lock(), Err(std::fs::TryLockError::WouldBlock));
         parent.release().unwrap();
         contender.try_lock().unwrap();
         contender.unlock().unwrap();
-        std::fs::remove_file(path).unwrap();
     }
 }

@@ -6331,6 +6331,7 @@ dependencies = [
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
+ "oasis7_test_support",
  "oasis7_wasm_build",
  "oasis7_wasm_materializer",
  "oasis7_world_incremental",

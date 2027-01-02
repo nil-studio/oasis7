@@ -134,19 +134,49 @@ mod tests {
             );
         }
         stage.write_all(b"abc").unwrap();
-        assert!(stage.write_all(b"d").is_err());
+        assert!(
+            stage
+                .write_all(b"d")
+                .unwrap_err()
+                .to_string()
+                .contains("private staging disk capacity")
+        );
         stage.rewind().unwrap();
-        assert!(stage.write_all(b"abcd").is_err());
+        assert!(
+            stage
+                .write_all(b"abcd")
+                .unwrap_err()
+                .to_string()
+                .contains("private staging disk capacity")
+        );
         assert_eq!(stage.file.metadata().unwrap().len(), 3);
         let mut read = [0; 3];
         stage.read_exact(&mut read).unwrap();
         assert_eq!(&read, b"abc");
-        assert!(stage.seek(SeekFrom::Start(4)).is_err());
+        assert!(
+            stage
+                .seek(SeekFrom::Start(4))
+                .unwrap_err()
+                .to_string()
+                .contains("private staging seek capacity")
+        );
         stage.deadline = Instant::now();
-        assert!(stage.rewind().is_err());
-        assert!(stage.read(&mut read).is_err());
-        assert!(stage.write(b"x").is_err());
-        assert!(stage.flush().is_err());
-        assert!(PrivateStage::new(1, Instant::now()).is_err());
+        assert_eq!(stage.rewind().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            stage.read(&mut read).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert_eq!(
+            stage.write(b"x").unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert_eq!(stage.flush().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(
+            PrivateStage::new(1, Instant::now())
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("private staging capacity/deadline")
+        );
     }
 }
