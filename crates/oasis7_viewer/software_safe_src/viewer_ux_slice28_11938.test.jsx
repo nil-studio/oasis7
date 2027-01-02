@@ -69,7 +69,7 @@ describe("Round-10 Slice UX-28 (#11938): V43-V48 shell, entry, device-model, fir
     fireEvent.click(capBtn);
 
     expect(capBtn).toHaveAttribute("aria-busy", "true");
-    expect(view.container.querySelector("details.model-connection-panel")).toHaveAttribute("aria-busy", "true");
+    expect(view.container.querySelector("details.model-connection-panel")).not.toHaveAttribute("aria-busy");
     expect(view.getByRole("status")).toHaveTextContent("正在检查设备模型…");
 
     finishAvailability("available");

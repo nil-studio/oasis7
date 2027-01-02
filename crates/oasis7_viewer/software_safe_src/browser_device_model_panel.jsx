@@ -52,7 +52,7 @@ export function BrowserDeviceModelPanel(props) {
       : availability() === "unavailable"
         ? tr("不支持", "Unavailable")
         : tr("按需检查", "Optional"));
-  return <details class="model-connection-panel" aria-busy={busy() ? "true" : undefined} open={shouldOpen() ? true : undefined}>
+  return <details class="model-connection-panel" open={shouldOpen() ? true : undefined}>
     <summary>
       <span>{tr("设备本地 AI", "On-device AI")}</span>
       <span class={`badge ${snapshot()?.checked ? "badge--good" : availability() === "unavailable" ? "badge--warn" : "badge--accent"}`} data-testid="device-model-summary-badge">{summaryBadge()}</span>
