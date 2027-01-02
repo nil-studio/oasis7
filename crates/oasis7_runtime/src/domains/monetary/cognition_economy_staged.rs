@@ -203,3 +203,254 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 }
+
+#[cfg(all(test, feature = "wasmtime"))]
+mod cognition_guest_persistence_tests {
+    use crate::domains::decision_guest;
+    use crate::{
+        CognitionEconomyStateV1, CognitionLeaseQuoteV1, CognitionLeaseRequestV1,
+        CognitionLeaseStatusV1, CognitionReceiptV1, World, WorldError,
+    };
+    use oasis7_test_support::TestTempDir;
+    use oasis7_wasm_abi::{ModuleCallRequest, ModuleSandbox};
+    use oasis7_wasm_executor::WasmExecutor;
+    use serde_json::{Value, json};
+    use std::path::Path;
+    use std::sync::OnceLock;
+
+    type Guest = (WasmExecutor, ModuleCallRequest);
+
+    fn call((vm, req): &mut Guest, tick: u64, action: Value) -> Value {
+        req.input = decision_guest::encode(req, "0.1.0", "cognition-lease", tick, &action);
+        let out = vm.call(req).unwrap();
+        assert!(out.effects.is_empty());
+        assert!(out.new_state.is_none());
+        assert!(out.tick_lifecycle.is_none());
+        let [emit] = out.emits.as_slice() else {
+            panic!("expected one private cognition decision");
+        };
+        assert_eq!(emit.kind, format!("{}.decision.v1", req.module_id));
+        emit.payload.clone()
+    }
+
+    fn reload(dir: &Path) -> CognitionEconomyStateV1 {
+        let restored = World::load_from_dir(dir).unwrap();
+        restored.cognition_economy().unwrap()
+    }
+
+    fn retry(
+        world: &mut World,
+        dir: &Path,
+        bad: &Path,
+        apply: impl Fn(&mut World) -> Result<CognitionReceiptV1, WorldError>,
+    ) -> (CognitionReceiptV1, CognitionEconomyStateV1) {
+        let projection = world.cognition.clone();
+        let before = world.cognition_economy().unwrap();
+        let tick = world.state.time;
+        assert_eq!(reload(dir), before);
+
+        // Fail the first journal write after the private delta is installed.
+        *world.persistence_dir.borrow_mut() = Some(bad.to_owned());
+        assert!(matches!(apply(world), Err(WorldError::Io(_))));
+        assert_eq!(world.cognition, projection);
+        assert_eq!(world.state.time, tick);
+        assert_eq!(world.cognition_economy().unwrap(), before);
+        assert_eq!(reload(dir), before);
+
+        *world.persistence_dir.borrow_mut() = Some(dir.to_owned());
+        let receipt = apply(world).unwrap();
+        receipt.validate().unwrap();
+        assert_eq!(receipt.issued_at_tick, tick);
+        let after = world.cognition_economy().unwrap();
+        assert_eq!(after.receipts[&receipt.receipt_id], receipt);
+        assert_eq!(after.receipts.len(), before.receipts.len() + 1);
+        assert_eq!(after.operations.len(), before.operations.len() + 1);
+        assert_eq!(after.head_seq, before.head_seq + 1);
+        assert_eq!(after.journal.len(), before.journal.len() + 1);
+        assert!(after.journal.starts_with(&before.journal));
+        let event = after.journal.last().unwrap();
+        assert_eq!(event.receipt_id, receipt.receipt_id);
+        assert_eq!(event.event_kind, receipt.operation);
+        assert_eq!(event.status, receipt.status);
+        assert_eq!(event.lease_id, receipt.lease_id);
+        assert_eq!(event.reserved_amount, receipt.reserved_amount);
+        assert_eq!(event.consumed_amount, receipt.consumed_amount);
+        assert_eq!(event.released_amount, receipt.released_amount);
+        assert_eq!(event.refunded_amount, receipt.refunded_amount);
+        assert_eq!(event.net_amount, receipt.net_amount);
+        assert_eq!(event.parent_receipt_id, receipt.parent_receipt_id);
+        assert_eq!(event.reason, receipt.reason);
+
+        let mut restored = World::load_from_dir(dir).unwrap();
+        assert_eq!(restored.cognition_economy().unwrap(), after);
+        assert_eq!(apply(&mut restored).unwrap(), receipt);
+        assert_eq!(restored.cognition_economy().unwrap(), after);
+        assert_eq!(reload(dir), after);
+        (receipt, after)
+    }
+
+    // Differential checks of the money steps only. The real World owns
+    // identity, provenance, operation digests and all durable writes.
+    #[test]
+    fn cognition_guests_match_durable_settlement_and_refund_after_failed_writes() {
+        static CLOSE: OnceLock<ModuleCallRequest> = OnceLock::new();
+        static REFUND: OnceLock<ModuleCallRequest> = OnceLock::new();
+        let modules = [
+            ("agent.cognition_lease_close", &CLOSE),
+            ("agent.cognition_refund", &REFUND),
+        ];
+        let Some([mut close, mut refund]) = decision_guest::guests(modules) else {
+            return;
+        };
+
+        let temp = TestTempDir::new("cognition-guest-retry");
+        let dir = temp.join("persisted");
+        let bad = temp.join("not-a-dir");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(&bad, b"x").unwrap();
+        let mut world = World::new();
+        *world.persistence_dir.borrow_mut() = Some(dir.clone());
+        world
+            .set_cognition_resource_balance("acct", "units", 20)
+            .unwrap();
+        let request = CognitionLeaseRequestV1::new(
+            "l1",
+            "acct",
+            "agent-a",
+            "s",
+            "t",
+            "r",
+            "d",
+            CognitionLeaseQuoteV1::new("q", "units", 8),
+        );
+        let lease = world.reserve_cognition_lease(request).unwrap();
+        let id = &lease.lease_id;
+        let before = world.cognition_economy().unwrap();
+        let balance = &before.balances["acct"]["units"];
+        assert_eq!((balance.available, balance.reserved), (12, 8));
+        assert_eq!(before.leases[id], lease);
+        assert!(!before.lease_binding_keys.contains_key(id));
+        let tick = world.state.time;
+        let debit = call(
+            &mut close,
+            tick,
+            json!({
+                "kind":"debit", "op":"settle", "bound":false,
+                "reserved":balance.reserved, "reserved_amount":lease.reserved_amount,
+                "consumed_amount":5
+            }),
+        );
+        let expected_debit = json!({"kind":"read_available","reserved":0,"credit":3});
+        assert_eq!(debit, expected_debit);
+        let credit = call(
+            &mut close,
+            tick,
+            json!({"kind":"credit","available":balance.available,"credit":debit["credit"]}),
+        );
+        assert_eq!(credit, json!({"kind":"derive_receipt_id","available":15}));
+        let closed = call(
+            &mut close,
+            tick,
+            json!({
+                "kind":"close", "op":"settle", "reserved_amount":lease.reserved_amount,
+                "consumed_amount":5, "prior_settled":lease.settled_amount,
+                "available":credit["available"], "reserved":debit["reserved"]
+            }),
+        );
+        let settle = |w: &mut World| w.settle_cognition_lease(id, 5);
+        let (parent, settled) = retry(&mut world, &dir, &bad, settle);
+        let row = &settled.leases[id];
+        assert_eq!(parent.status, CognitionLeaseStatusV1::Settled);
+        assert_eq!(parent.operation, "settle");
+        assert_eq!(&parent.lease_id, id);
+        assert_eq!(parent.quote, lease.quote);
+        assert_eq!(parent.parent_receipt_id, None);
+        assert_eq!(parent.reason, None);
+        assert_eq!(parent.consumed_amount, 5);
+        assert_eq!(parent.refunded_amount, 3);
+        assert_eq!(settled.available_balance("acct", "units"), 15);
+        assert_eq!(settled.reserved_balance("acct", "units"), 0);
+        assert_eq!(row.receipt_id.as_ref(), Some(&parent.receipt_id));
+        assert_eq!(row.status, parent.status);
+        assert_eq!(row.refunded_amount, parent.refunded_amount);
+        assert_eq!(row.net_amount, parent.net_amount);
+        assert_eq!(
+            closed,
+            json!({
+                "kind":"closed", "operation":parent.operation, "status":parent.status,
+                "reserved_amount":parent.reserved_amount, "settled_amount":row.settled_amount,
+                "consumed_amount":parent.consumed_amount,
+                "released_amount":parent.released_amount,
+                "refunded_amount":parent.refunded_amount,
+                "compensated_amount":row.compensated_amount,
+                "net_amount":parent.net_amount, "reason":parent.reason,
+                "available":settled.available_balance("acct", "units"),
+                "reserved":settled.reserved_balance("acct", "units")
+            })
+        );
+
+        // The only lease is now settled. The reservation scan must skip it.
+        assert_eq!(settled.leases.len(), 1);
+        let scan = call(
+            &mut refund,
+            tick,
+            json!({
+                "kind":"filter", "status":row.status, "account_resource":[1,2],
+                "target":[1,2], "total":0
+            }),
+        );
+        assert_eq!(scan, json!({"kind":"next","total":0}));
+        let balance = &settled.balances["acct"]["units"];
+        let compensation = call(
+            &mut refund,
+            tick,
+            json!({
+                "kind":"balance", "total":scan["total"], "reserved":balance.reserved,
+                "available":balance.available, "amount":2
+            }),
+        );
+        let expected_credit = json!({"kind":"derive_receipt","available":17});
+        assert_eq!(compensation, expected_credit);
+        let refunded = call(
+            &mut refund,
+            tick,
+            json!({
+                "kind":"close", "available":compensation["available"],
+                "settled":row.settled_amount, "prior_refund":row.refunded_amount, "amount":2
+            }),
+        );
+        let (receipt, final_state) = retry(&mut world, &dir, &bad, |w| {
+            w.refund_settled_cognition_lease(id, 2, &parent.receipt_id, "over")
+        });
+        let terminal = &final_state.leases[id];
+        assert_eq!(receipt.operation, "refund");
+        assert_eq!(receipt.status, CognitionLeaseStatusV1::Refunded);
+        assert_eq!(&receipt.lease_id, id);
+        assert_eq!(receipt.quote, lease.quote);
+        assert_eq!(receipt.reserved_amount, lease.reserved_amount);
+        assert_eq!(receipt.parent_receipt_id.as_ref(), Some(&parent.receipt_id));
+        assert_eq!(receipt.reason.as_deref(), Some("over"));
+        assert_eq!(final_state.receipts[&parent.receipt_id], parent);
+        assert_eq!(terminal.status, receipt.status);
+        assert_eq!(terminal.receipt_id.as_ref(), Some(&receipt.receipt_id));
+        assert_eq!(terminal.settled_amount, 5);
+        assert_eq!(terminal.closed_at_tick, Some(tick));
+        assert_eq!(receipt.refunded_amount, 2);
+        assert_eq!(terminal.compensated_amount, 2);
+        assert_eq!(terminal.refunded_amount, 5);
+        assert_eq!(terminal.net_amount, 3);
+        assert_eq!(final_state.available_balance("acct", "units"), 17);
+        assert_eq!(final_state.reserved_balance("acct", "units"), 0);
+        assert_eq!(
+            refunded,
+            json!({
+                "kind":"refunded", "available":final_state.available_balance("acct", "units"),
+                "consumed_amount":receipt.consumed_amount,
+                "released_amount":receipt.released_amount,
+                "refunded_amount":receipt.refunded_amount,
+                "lease_refunded":terminal.refunded_amount,
+                "net_amount":receipt.net_amount
+            })
+        );
+    }
+}
