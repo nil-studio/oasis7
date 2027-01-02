@@ -349,11 +349,21 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
         public_key: ("public_key", Option<String>, default),
         signature: ("signature", Option<String>, default),
         max_fee: ("max_fee", Option<u128>, default),
+        sybil_attestation: (
+            "sybil_attestation",
+            Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,
+            default
+        ),
     },
     "ClaimStarterOc" => ClaimStarterOc {
         agent_id: ("agent_id", String, required),
         player_id: ("player_id", String, required),
         public_key: ("public_key", Option<String>, default),
+        sybil_attestation: (
+            "sybil_attestation",
+            Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,
+            default
+        ),
     },
     "ReleaseAgentClaim" => ReleaseAgentClaim {
         claimer_agent_id: ("claimer_agent_id", String, required),

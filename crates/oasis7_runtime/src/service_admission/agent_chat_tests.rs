@@ -20,6 +20,7 @@ fn fixture() -> (World, String, String) {
         agent_id: "agent".into(),
         player_id: "owner".into(),
         public_key: Some(public.clone()),
+        sybil_attestation: None,
     });
     world.step().unwrap();
     world

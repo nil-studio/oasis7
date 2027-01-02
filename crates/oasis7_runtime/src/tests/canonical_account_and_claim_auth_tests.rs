@@ -80,6 +80,7 @@ fn closed_loop_canonical_funding_signed_claim_release_refund_and_transfer_parity
         agent_id: "starter-agent".to_string(),
         player_id: "owner-player".to_string(),
         public_key: Some(owner_pub.to_ascii_uppercase()),
+        sybil_attestation: None,
     });
     world.submit_action(Action::TransferMainToken {
         from_account_id: funder_acct.clone(),

@@ -149,6 +149,16 @@ owned_struct!(crate::snapshot::SnapshotMeta,{
 journal_len:usize,
 });
 
+// Source: crates/oasis7_agent_api/src/world_action/starter_sybil_attestation.rs :: StarterSybilAttestationV1
+owned_struct!(oasis7_agent_api::world_action::StarterSybilAttestationV1,{
+chain_id:String,
+owner_account_id:String,
+scope:String,
+expiry_epoch:u64,
+attester_public_key:String,
+signature:String,
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionCandidateKindV1
 owned_enum!(oasis7_agent_api::world_action::SubstitutionCandidateKindV1,{
 SameMaterial,

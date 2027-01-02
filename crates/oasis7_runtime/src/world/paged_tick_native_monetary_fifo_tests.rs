@@ -283,6 +283,7 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
             public_key: Some(
                 "1111111111111111111111111111111111111111111111111111111111111111".into(),
             ),
+            sybil_attestation: None,
         },
     ] {
         source.submit_action(action);

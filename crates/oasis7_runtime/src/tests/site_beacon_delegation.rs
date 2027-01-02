@@ -40,6 +40,7 @@ fn beacon_world() -> World {
             agent_id: a.into(),
             player_id: owner.into(),
             public_key: Some(key),
+            sybil_attestation: None,
         });
         w.step().unwrap();
     }

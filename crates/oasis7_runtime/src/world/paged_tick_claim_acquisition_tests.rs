@@ -418,6 +418,7 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
         agent_id: OWNER.into(),
         player_id: "player".into(),
         public_key: Some(OWNER_PK.into()),
+        sybil_attestation: None,
     });
     world.submit_action(action(OWNER, TARGET));
     world.submit_action(crate::new_release_agent_claim_action(OWNER, TARGET));

@@ -244,6 +244,31 @@ pub fn sign_claim_agent_action_with_max_fee(
     signer_public_key_hex: &str,
     signer_private_key_hex: &str,
 ) -> Result<(runtime::Action, MainTokenActionAuthProof), MainTokenActionAuthError> {
+    sign_claim_agent_action_with_max_fee_and_attestation(
+        claimer_agent_id,
+        target_agent_id,
+        owner_account_id,
+        chain_id,
+        nonce,
+        max_fee,
+        None,
+        signer_public_key_hex,
+        signer_private_key_hex,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn sign_claim_agent_action_with_max_fee_and_attestation(
+    claimer_agent_id: &str,
+    target_agent_id: &str,
+    owner_account_id: &str,
+    chain_id: &str,
+    nonce: u64,
+    max_fee: Option<u128>,
+    sybil_attestation: Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,
+    signer_public_key_hex: &str,
+    signer_private_key_hex: &str,
+) -> Result<(runtime::Action, MainTokenActionAuthProof), MainTokenActionAuthError> {
     validate_canonical_user_pk_account_id(owner_account_id)?;
     let validated_chain_id = crate::signing::validate_signing_chain_id(Some(chain_id))
         .map_err(|msg| MainTokenActionAuthError::InvalidRequest(msg.to_string()))?;
@@ -256,6 +281,7 @@ pub fn sign_claim_agent_action_with_max_fee(
         public_key: None,
         signature: None,
         max_fee,
+        sybil_attestation,
     };
     let proof = sign_main_token_runtime_action_auth_with_context(
         &action,

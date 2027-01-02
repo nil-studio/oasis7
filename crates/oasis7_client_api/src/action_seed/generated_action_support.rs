@@ -629,3 +629,16 @@ decode_struct!(oasis7_agent_api::world_action::RootOperationV1, roundtrip_root_o
         required
     ),
 });
+
+// Source: crates/oasis7_agent_api/src/world_action/starter_sybil_attestation.rs :: StarterSybilAttestationV1
+decode_struct!(
+    oasis7_agent_api::world_action::StarterSybilAttestationV1,
+    roundtrip_starter_sybil_attestation_v1 {
+        chain_id: ("chain_id", String, required),
+        owner_account_id: ("owner_account_id", String, required),
+        scope: ("scope", String, required),
+        expiry_epoch: ("expiry_epoch", u64, required),
+        attester_public_key: ("attester_public_key", String, required),
+        signature: ("signature", String, required),
+    }
+);

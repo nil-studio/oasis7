@@ -43,6 +43,7 @@ fn fixture_with_formal_history(formal: bool) -> World {
             agent_id: agent.into(),
             player_id: owner.into(),
             public_key: Some(key),
+            sybil_attestation: None,
         });
         world.step().unwrap();
         assert_eq!(world.current_agent_owner(agent).unwrap().player_id, owner);

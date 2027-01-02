@@ -128,6 +128,7 @@ fn game_task_first_bind_retires_only_agent_legacy_pending_turn_and_reserved_leas
                 .unwrap()
                 .subject_public_key,
         ),
+        sybil_attestation: None,
     });
     world.step().unwrap();
     world

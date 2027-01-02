@@ -80,6 +80,7 @@ where
             public_key,
             signature,
             max_fee,
+            sybil_attestation,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[51],
@@ -92,12 +93,14 @@ where
                 public_key,
                 signature,
                 max_fee,
+                sybil_attestation,
             },
         ),
         Action::ClaimStarterOc {
             agent_id,
             player_id,
             public_key,
+            sybil_attestation,
         } => serialize_action_envelope(
             serializer,
             ACTION_TAGS[52],
@@ -105,6 +108,7 @@ where
                 agent_id,
                 player_id,
                 public_key,
+                sybil_attestation,
             },
         ),
         Action::ReleaseAgentClaim {

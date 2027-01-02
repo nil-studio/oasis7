@@ -293,6 +293,7 @@ fn priorities_success_routing_materials_and_action_raw_parity_are_exact() {
         agent_id: "alice".into(),
         player_id: " player ".into(),
         public_key: Some(STARTER_PK.into()),
+        sybil_attestation: None,
     });
     action.step().unwrap();
     let event = action

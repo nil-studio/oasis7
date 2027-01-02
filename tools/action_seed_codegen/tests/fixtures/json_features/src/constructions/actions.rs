@@ -310,21 +310,31 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             beneficiary_account_id: <String as Fixture>::fixture(),
             revoke_reason: <String as Fixture>::fixture(),
         });
-        f(Self::ClaimAgent {
-            claimer_agent_id: <String as Fixture>::fixture(),
-            target_agent_id: <String as Fixture>::fixture(),
-            owner_account_id: <Option<String> as Fixture>::fixture(),
-            chain_id: <Option<String> as Fixture>::fixture(),
-            nonce: <Option<u64> as Fixture>::fixture(),
-            public_key: <Option<String> as Fixture>::fixture(),
-            signature: <Option<String> as Fixture>::fixture(),
-            max_fee: <Option<u128> as Fixture>::fixture(),
-        });
-        f(Self::ClaimStarterOc {
-            agent_id: <String as Fixture>::fixture(),
-            player_id: <String as Fixture>::fixture(),
-            public_key: <Option<String> as Fixture>::fixture(),
-        });
+        f(
+            Self::ClaimAgent {
+                claimer_agent_id: <String as Fixture>::fixture(),
+                target_agent_id: <String as Fixture>::fixture(),
+                owner_account_id: <Option<String> as Fixture>::fixture(),
+                chain_id: <Option<String> as Fixture>::fixture(),
+                nonce: <Option<u64> as Fixture>::fixture(),
+                public_key: <Option<String> as Fixture>::fixture(),
+                signature: <Option<String> as Fixture>::fixture(),
+                max_fee: <Option<u128> as Fixture>::fixture(),
+                sybil_attestation: <Option<
+                    oasis7_agent_api::world_action::StarterSybilAttestationV1,
+                > as Fixture>::fixture(),
+            },
+        );
+        f(
+            Self::ClaimStarterOc {
+                agent_id: <String as Fixture>::fixture(),
+                player_id: <String as Fixture>::fixture(),
+                public_key: <Option<String> as Fixture>::fixture(),
+                sybil_attestation: <Option<
+                    oasis7_agent_api::world_action::StarterSybilAttestationV1,
+                > as Fixture>::fixture(),
+            },
+        );
         f(Self::ReleaseAgentClaim {
             claimer_agent_id: <String as Fixture>::fixture(),
             target_agent_id: <String as Fixture>::fixture(),

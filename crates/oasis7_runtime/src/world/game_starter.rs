@@ -28,6 +28,7 @@ impl World {
                 agent_id: agent.into(),
                 player_id: owner.player_id,
                 public_key: Some(owner_public_key.into()),
+                sybil_attestation: None,
             },
         };
         let event = self
@@ -69,6 +70,7 @@ impl World {
                 agent_id: r.agent_id.clone(),
                 player_id: r.owner_binding.clone(),
                 public_key: Some(signed.subject_public_key.clone()),
+                sybil_attestation: None,
             },
         };
         let event = candidate

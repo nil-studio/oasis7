@@ -121,6 +121,7 @@ fn prior_starter_claim_invalidates_a_signed_participant_move() {
         agent_id: receipt.agent_id.clone(),
         player_id: "other".into(),
         public_key: Some("3333333333333333333333333333333333333333333333333333333333333333".into()),
+        sybil_attestation: None,
     });
     let record = world
         .apply_authenticated_safe_alternative(&bind(proposal(&private, "guard-order").request))

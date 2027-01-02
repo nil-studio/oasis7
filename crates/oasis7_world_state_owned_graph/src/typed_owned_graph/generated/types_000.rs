@@ -296,11 +296,13 @@ nonce:Option<u64>,
 public_key:Option<String>,
 signature:Option<String>,
 max_fee:Option<u128>,
+sybil_attestation:Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,
 },
 ClaimStarterOc{
 agent_id:String,
 player_id:String,
 public_key:Option<String>,
+sybil_attestation:Option<oasis7_agent_api::world_action::StarterSybilAttestationV1>,
 },
 ReleaseAgentClaim{
 claimer_agent_id:String,

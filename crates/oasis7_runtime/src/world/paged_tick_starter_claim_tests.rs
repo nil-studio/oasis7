@@ -23,6 +23,7 @@ fn claim(agent: &str, player: &str, key: Option<&str>) -> Action {
         agent_id: agent.into(),
         player_id: player.into(),
         public_key: key.map(str::to_owned),
+        sybil_attestation: None,
     }
 }
 

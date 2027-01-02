@@ -19,6 +19,7 @@ pub(crate) fn fixture() -> (World, String) {
         agent_id: "agent".into(),
         player_id: "owner".into(),
         public_key: Some(public),
+        sybil_attestation: None,
     });
     w.step().unwrap();
     w.install_capability_agent_identity("agent", "owner", 1)

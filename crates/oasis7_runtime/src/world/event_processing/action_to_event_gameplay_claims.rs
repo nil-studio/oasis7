@@ -11,6 +11,7 @@ impl World {
                 agent_id,
                 player_id,
                 public_key,
+                ..
             } => Ok(crate::world::starter_claim_admission::hot_starter_claim(
                 &self.state,
                 action_id,

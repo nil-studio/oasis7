@@ -104,6 +104,7 @@ fn seed_collector_world() -> (World, String, String) {
         agent_id: "collector".to_string(),
         player_id: "player-1".to_string(),
         public_key: Some(public_key.clone()),
+        sybil_attestation: None,
     });
     world.step().expect("claim starter OC");
     (world, hex::encode(private_key), public_key)

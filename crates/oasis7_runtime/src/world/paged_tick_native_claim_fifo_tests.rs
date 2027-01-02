@@ -23,6 +23,7 @@ fn native_claim_fifo_rechecks_starter_ownership_and_spends_once_before_release()
             public_key: Some(
                 "1111111111111111111111111111111111111111111111111111111111111111".into(),
             ),
+            sybil_attestation: None,
         };
         let acquire = |owner: &str| crate::new_claim_agent_action(owner, "target");
         let release = || crate::new_release_agent_claim_action("owner", "target");

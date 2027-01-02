@@ -631,6 +631,16 @@ json_enum!(crate::rules::RuleVerdict,"RuleVerdict",false,external,"","",{
 "modify"=>Modify,
 });
 
+// Source: crates/oasis7_agent_api/src/world_action/starter_sybil_attestation.rs :: StarterSybilAttestationV1
+json_struct!(oasis7_agent_api::world_action::StarterSybilAttestationV1, "StarterSybilAttestationV1", false {
+    chain_id:("chain_id",String,required,required),
+    owner_account_id:("owner_account_id",String,required,required),
+    scope:("scope",String,required,required),
+    expiry_epoch:("expiry_epoch",u64,required,required),
+    attester_public_key:("attester_public_key",String,required,required),
+    signature:("signature",String,required,required),
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionCandidateKindV1
 json_enum!(oasis7_agent_api::world_action::SubstitutionCandidateKindV1,"SubstitutionCandidateKindV1",true,external,"","",{
 "same_material"=>SameMaterial,
