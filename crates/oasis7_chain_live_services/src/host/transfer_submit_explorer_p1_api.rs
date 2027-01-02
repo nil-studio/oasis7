@@ -241,6 +241,32 @@ pub fn maybe_handle_explorer_p1_request(
     }
 }
 
+fn explorer_address_error_response(
+    account_id: Option<String>,
+    limit: usize,
+    error_code: &str,
+    error: impl Into<String>,
+) -> ExplorerAddressResponse {
+    ExplorerAddressResponse {
+        ok: false,
+        observed_at_unix_ms: super::super::now_unix_ms(),
+        account_id,
+        liquid_balance: 0,
+        vested_balance: 0,
+        restricted_starter_claim_balance: 0,
+        restricted_fee_grant_balance: 0,
+        last_transfer_nonce: None,
+        next_nonce_hint: 1,
+        limit,
+        cursor: 0,
+        total: 0,
+        next_cursor: None,
+        items: Vec::new(),
+        error_code: Some(error_code.to_string()),
+        error: Some(error.into()),
+    }
+}
+
 fn handle_explorer_address(
     stream: &mut TcpStream,
     request_bytes: &[u8],
@@ -253,24 +279,12 @@ fn handle_explorer_address(
     let (limit, cursor) = match parse_page_params(&params) {
         Ok(values) => values,
         Err(err) => {
-            let response = ExplorerAddressResponse {
-                ok: false,
-                observed_at_unix_ms: super::super::now_unix_ms(),
-                account_id: None,
-                liquid_balance: 0,
-                vested_balance: 0,
-                restricted_starter_claim_balance: 0,
-                restricted_fee_grant_balance: 0,
-                last_transfer_nonce: None,
-                next_nonce_hint: 1,
-                limit: super::DEFAULT_HISTORY_LIMIT,
-                cursor: 0,
-                total: 0,
-                next_cursor: None,
-                items: Vec::new(),
-                error_code: Some(super::TRANSFER_ERROR_INVALID_REQUEST.to_string()),
-                error: Some(err),
-            };
+            let response = explorer_address_error_response(
+                None,
+                super::DEFAULT_HISTORY_LIMIT,
+                super::TRANSFER_ERROR_INVALID_REQUEST,
+                err,
+            );
             super::write_transfer_json_response(stream, 400, &response, head_only)?;
             return Ok(true);
         }
@@ -282,24 +296,12 @@ fn handle_explorer_address(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     else {
-        let response = ExplorerAddressResponse {
-            ok: false,
-            observed_at_unix_ms: super::super::now_unix_ms(),
-            account_id: None,
-            liquid_balance: 0,
-            vested_balance: 0,
-            restricted_starter_claim_balance: 0,
-            restricted_fee_grant_balance: 0,
-            last_transfer_nonce: None,
-            next_nonce_hint: 1,
+        let response = explorer_address_error_response(
+            None,
             limit,
-            cursor: 0,
-            total: 0,
-            next_cursor: None,
-            items: Vec::new(),
-            error_code: Some(super::TRANSFER_ERROR_INVALID_REQUEST.to_string()),
-            error: Some("query parameter account_id is required".to_string()),
-        };
+            super::TRANSFER_ERROR_INVALID_REQUEST,
+            "query parameter account_id is required",
+        );
         super::write_transfer_json_response(stream, 400, &response, head_only)?;
         return Ok(true);
     };
@@ -307,24 +309,12 @@ fn handle_explorer_address(
     let account_id = match super::normalize_account_id(raw_account_id, "account_id") {
         Ok(value) => value,
         Err(err) => {
-            let response = ExplorerAddressResponse {
-                ok: false,
-                observed_at_unix_ms: super::super::now_unix_ms(),
-                account_id: None,
-                liquid_balance: 0,
-                vested_balance: 0,
-                restricted_starter_claim_balance: 0,
-                restricted_fee_grant_balance: 0,
-                last_transfer_nonce: None,
-                next_nonce_hint: 1,
+            let response = explorer_address_error_response(
+                None,
                 limit,
-                cursor: 0,
-                total: 0,
-                next_cursor: None,
-                items: Vec::new(),
-                error_code: Some(super::TRANSFER_ERROR_INVALID_REQUEST.to_string()),
-                error: Some(err),
-            };
+                super::TRANSFER_ERROR_INVALID_REQUEST,
+                err,
+            );
             super::write_transfer_json_response(stream, 400, &response, head_only)?;
             return Ok(true);
         }
@@ -333,24 +323,12 @@ fn handle_explorer_address(
     let world = match super::super::execution_bridge::load_execution_world(execution_world_dir) {
         Ok(world) => world,
         Err(err) => {
-            let response = ExplorerAddressResponse {
-                ok: false,
-                observed_at_unix_ms: super::super::now_unix_ms(),
-                account_id: Some(account_id),
-                liquid_balance: 0,
-                vested_balance: 0,
-                restricted_starter_claim_balance: 0,
-                restricted_fee_grant_balance: 0,
-                last_transfer_nonce: None,
-                next_nonce_hint: 1,
+            let response = explorer_address_error_response(
+                Some(account_id),
                 limit,
-                cursor: 0,
-                total: 0,
-                next_cursor: None,
-                items: Vec::new(),
-                error_code: Some(super::TRANSFER_ERROR_INTERNAL.to_string()),
-                error: Some(err),
-            };
+                super::TRANSFER_ERROR_INTERNAL,
+                err,
+            );
             super::write_transfer_json_response(stream, 200, &response, head_only)?;
             return Ok(true);
         }
@@ -376,24 +354,12 @@ fn handle_explorer_address(
         .collect::<Vec<ExplorerTransferTxItem>>();
 
     if balance.is_none() && last_nonce.is_none() && tx_items.is_empty() {
-        let response = ExplorerAddressResponse {
-            ok: false,
-            observed_at_unix_ms: super::super::now_unix_ms(),
-            account_id: Some(account_id),
-            liquid_balance: 0,
-            vested_balance: 0,
-            restricted_starter_claim_balance: 0,
-            restricted_fee_grant_balance: 0,
-            last_transfer_nonce: None,
-            next_nonce_hint: 1,
+        let response = explorer_address_error_response(
+            Some(account_id),
             limit,
-            cursor: 0,
-            total: 0,
-            next_cursor: None,
-            items: Vec::new(),
-            error_code: Some(super::TRANSFER_ERROR_NOT_FOUND.to_string()),
-            error: Some("address not found".to_string()),
-        };
+            super::TRANSFER_ERROR_NOT_FOUND,
+            "address not found",
+        );
         super::write_transfer_json_response(stream, 200, &response, head_only)?;
         return Ok(true);
     }
