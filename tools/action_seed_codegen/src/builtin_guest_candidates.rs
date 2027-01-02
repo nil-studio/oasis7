@@ -795,6 +795,30 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_world_state/src/state/mining_power_progression.rs",
     ),
     (
+        "agent.spatial_observation",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "logistics.beacon_visibility",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict/escrow_beacon.rs",
+    ),
+    (
+        "gameplay.crisis_visibility",
+        "0.1.0",
+        "gameplay",
+        "crates/oasis7_world_state/src/spatial_beacon_conflict.rs",
+    ),
+    (
+        "industrial.production_followup",
+        "0.1.0",
+        "industrial_work",
+        "crates/oasis7_runtime/src/world/step.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",

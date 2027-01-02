@@ -23,6 +23,7 @@
     <link rel="alternate" hreflang="zh-CN" href="https://oasis7.tech/deck/" />
     <link rel="alternate" hreflang="en" href="https://oasis7.tech/deck/en/" />
     <link rel="alternate" hreflang="x-default" href="https://oasis7.tech/deck/" />
+    <link rel="alternate" type="application/rss+xml" title="oasis7" href="../../en/feed.xml" />
     <link rel="icon" type="image/svg+xml" href="../../assets/images/favicon.svg" />
     <link rel="stylesheet" href="../../vendor/reveal.js/dist/reset.css" />
     <link rel="stylesheet" href="../../vendor/reveal.js/dist/reveal.css" />
@@ -415,8 +416,12 @@
         if (!mobileCount || !mobilePrev || !mobileNext) {
           return;
         }
-        const index = deck.getIndices().h;
-        const total = deck.getTotalSlides();
+        const indices = typeof deck.getIndices === "function" ? deck.getIndices() : null;
+        const index = indices && Number.isInteger(indices.h) ? indices.h : null;
+        const total = typeof deck.getTotalSlides === "function" ? deck.getTotalSlides() : 0;
+        if (index === null || !Number.isInteger(total) || total <= 0) {
+          return;
+        }
         mobileCount.textContent = `${index + 1} / ${total}`;
         mobilePrev.disabled = index <= 0;
         mobileNext.disabled = index >= total - 1;
