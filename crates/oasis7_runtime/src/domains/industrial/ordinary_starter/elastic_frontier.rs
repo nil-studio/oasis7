@@ -14,11 +14,8 @@ use oasis7_world_state::subsurface_discovery::{
     M4_SUBSURFACE_DISCOVERY_STATE_KEY, SubsurfaceDiscoveryRuleVersionV1,
     derive_subsurface_discovery_slot,
 };
-pub use oasis7_world_state::world_rules::{
-    FRONTIER_STARTER_CONSTRUCTION_POWER, FrontierParcelBiomeV1,
-    ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX, frontier_parcel_biome_unbounded,
-};
 use oasis7_world_state::world_rules::{
+    ORDINARY_STARTER_FRONTIER_RING_REQUEST_PREFIX, frontier_parcel_biome_unbounded,
     inspect_elastic_frontier_rings, ordinary_starter_offer_digest,
 };
 
@@ -63,10 +60,9 @@ impl World {
         }
 
         let mut candidate = self.clone();
-        let advance_unsealed_tick = candidate.formal_execution_tick.is_none()
-            && !candidate.bft_governance_execution_in_progress()
+        let advance_unsealed_tick = candidate.ordinary_step_rejection_reason().is_none()
             && candidate
-                .tick_consensus_records
+                .tick_consensus_records()
                 .iter()
                 .any(|record| record.block.header.tick >= candidate.state.time);
         if advance_unsealed_tick {

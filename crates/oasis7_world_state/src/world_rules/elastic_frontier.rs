@@ -54,6 +54,80 @@ pub struct ElasticFrontierRingSummaryV1 {
     pub next_ring_to_materialize: Option<u32>,
 }
 
+fn canonical_slot_sort_key(slot_id: &str) -> (u8, u64, &str) {
+    if let Some((_, suffix)) = slot_id.rsplit_once('-')
+        && !suffix.is_empty()
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(index) = suffix.parse::<u64>()
+    {
+        return (0, index, slot_id);
+    }
+    (1, 0, slot_id)
+}
+
+pub fn ordinary_starter_slot_rings(offer: &OrdinaryStarterOfferV1) -> (u32, BTreeMap<String, u32>) {
+    let total_rings = u32::try_from(
+        offer
+            .slots
+            .len()
+            .div_ceil(ORDINARY_STARTER_RING_SLOTS)
+            .max(1),
+    )
+    .unwrap_or(1);
+    let mut ordered = offer.slots.keys().map(String::as_str).collect::<Vec<_>>();
+    ordered.sort_by_key(|slot_id| canonical_slot_sort_key(slot_id));
+    let rings = ordered
+        .into_iter()
+        .enumerate()
+        .map(|(rank, slot_id)| {
+            let ring = u32::try_from(rank / ORDINARY_STARTER_RING_SLOTS + 1).unwrap_or(1);
+            (slot_id.to_owned(), ring)
+        })
+        .collect();
+    (total_rings, rings)
+}
+
+pub fn compute_unlocked_ring(
+    state: &WorldState,
+    offer: &OrdinaryStarterOfferV1,
+    total_rings: u32,
+    rings: &BTreeMap<String, u32>,
+    is_claimed: impl Fn(&OrdinaryStarterSlotV1) -> bool,
+    is_ready: impl Fn(&OrdinaryStarterSlotV1) -> bool,
+) -> u32 {
+    let mut unlocked = 1_u32;
+    for slot in offer.slots.values() {
+        let ring = rings.get(&slot.slot_id).copied().unwrap_or(1);
+        let built_or_pending = state.retired_factory_ids.contains(&slot.factory_id)
+            || state
+                .factories
+                .values()
+                .any(|f| f.factory_id == slot.factory_id || f.site_id == slot.site_id)
+            || state
+                .pending_factory_builds
+                .values()
+                .any(|b| b.spec.factory_id == slot.factory_id || b.site_id == slot.site_id);
+        if is_claimed(slot) || built_or_pending {
+            unlocked = unlocked.max(ring);
+        }
+    }
+    while unlocked < total_rings {
+        let available_in_unlocked = offer
+            .slots
+            .values()
+            .filter(|slot| {
+                rings.get(&slot.slot_id).copied().unwrap_or(1) <= unlocked && is_ready(slot)
+            })
+            .count();
+        if available_in_unlocked < ORDINARY_STARTER_UNLOCK_THRESHOLD {
+            unlocked += 1;
+        } else {
+            break;
+        }
+    }
+    unlocked
+}
+
 pub fn frontier_parcel_biome_unbounded(slot_index: usize) -> Result<FrontierParcelBiomeV1, String> {
     let ring = ordinary_starter_unbounded_parcel_ring(slot_index)
         .ok_or("frontier parcel slot_index must be >= 1")?;
