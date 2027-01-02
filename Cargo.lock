@@ -6961,6 +6961,7 @@ dependencies = [
  "hex",
  "oasis7_client_api",
  "oasis7_proto",
+ "oasis7_runtime",
  "oasis7_world_service",
  "reqwest 0.13.5",
  "serde",

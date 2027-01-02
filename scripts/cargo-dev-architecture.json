@@ -2410,6 +2410,23 @@
           "internal-no-default",
           "oasis7_protocol_tools",
           "crates/oasis7_protocol_tools/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_runtime"
+        ],
+        "state": "active",
+        "reason": "Existing internal dependency default-feature restriction; preserve exact target and dependency kind pending graph review.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8242,
+        "exit_condition": "Retire only after before/after transitive features and production/test coverage are equivalent."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_protocol_tools",
+          "crates/oasis7_protocol_tools/Cargo.toml",
           "oasis7_world_service",
           "crates/oasis7_world_service/Cargo.toml",
           "dev",
