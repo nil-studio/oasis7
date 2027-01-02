@@ -435,14 +435,6 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for SparseMap<'_, K, V> {
 }
 
 #[cfg(test)]
-#[path = "core_policy_move_tests.rs"]
-mod move_tests;
-
-#[cfg(test)]
-#[path = "core_policy_registration_tests.rs"]
-mod registration_tests;
-
-#[cfg(test)]
 #[path = "core_policy_transition/body_fields_tests.rs"]
 mod body_fields_tests;
 

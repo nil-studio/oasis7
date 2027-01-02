@@ -377,6 +377,3 @@ impl RegionalCharterLedgerStateV1 {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

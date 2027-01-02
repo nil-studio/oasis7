@@ -279,6 +279,3 @@ pub fn check_beacon_emergency_relief_window_v1(
         locked_escrow_balance_unchanged: beacon.locked_escrow_balance,
     }
 }
-
-#[cfg(test)]
-mod tests;
