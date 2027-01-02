@@ -787,11 +787,6 @@ pub fn parse_transfer_submit_request(body: &[u8]) -> Result<ChainTransferSubmitR
         .as_deref()
         .map(|raw| normalize_protocol_string(raw, "fee_asset_id"))
         .transpose()?;
-    request.application_payload_hash = request
-        .application_payload_hash
-        .as_deref()
-        .map(|raw| normalize_protocol_string(raw, "application_payload_hash"))
-        .transpose()?;
     request.client_request_id = request
         .client_request_id
         .as_deref()
