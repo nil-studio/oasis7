@@ -83,6 +83,7 @@ impl oasis7_wasm_abi::ModuleSandbox for NoopModuleSandbox {
 fn step_payloads_into_world_dir<'a>(
     world_dir: &Path,
     (height, slot, epoch, committed_at_unix_ms): (u64, u64, u64, i64),
+    node_block_hash: &str,
     action_root: &str,
     authority_node_id: &str,
     payloads: impl IntoIterator<Item = &'a [u8]>,
@@ -100,7 +101,7 @@ fn step_payloads_into_world_dir<'a>(
         height,
         slot,
         epoch,
-        node_block_hash: String::new(),
+        node_block_hash: node_block_hash.to_owned(),
         action_root: action_root.to_string(),
         authority_node_id: authority_node_id.to_string(),
         committed_at_unix_ms,
@@ -137,6 +138,7 @@ impl NodeExecutionHook for WorldSteppingExecutionHook {
             let root = step_payloads_into_world_dir(
                 &self.world_dir,
                 (h, ctx.slot, ctx.epoch, ctx.committed_at_unix_ms),
+                &ctx.node_block_hash,
                 &ctx.action_root,
                 &ctx.node_id,
                 payloads,
@@ -152,9 +154,15 @@ impl NodeExecutionHook for WorldSteppingExecutionHook {
 }
 
 fn execute_batch_into_world_dir(world_dir: &Path, b: &NodeCommittedActionBatch) {
+    // Synthetic batches also cover old worlds without retained node hashes.
+    execute_batch_with_hash(world_dir, b, "");
+}
+
+fn execute_batch_with_hash(world_dir: &Path, b: &NodeCommittedActionBatch, hash: &str) {
     step_payloads_into_world_dir(
         world_dir,
         (b.height, b.slot, b.epoch, b.committed_at_unix_ms),
+        hash,
         &b.action_root,
         "node-receipt-batch",
         b.actions.iter().map(|a| a.payload_cbor.as_slice()),
@@ -539,6 +547,11 @@ fn offline_tx_hash_oc1_bech32_submit_and_persistent_receipt_survive_cold_restart
     assert!(search_resp.items.iter().any(|item| item.key == h));
 
     rt.lock().expect("lock").stop().expect("stop");
+    let disk = crate::execution_persistence::load_execution_world(temp.path()).unwrap();
+    let header = &disk.latest_tick_consensus_record().unwrap().block.header;
+    assert_eq!(header.chain_height, receipt.block_height);
+    assert!(header.node_block_hash.is_some());
+    assert_eq!(header.node_block_hash, receipt.block_hash);
     let restarted = simulate_restart(temp.path());
     assert_eq!(fetch_receipt(&restarted, &h, temp.path()), receipt);
     let rec_after = fetch_status(&restarted, &h, temp.path());
@@ -547,6 +560,56 @@ fn offline_tx_hash_oc1_bech32_submit_and_persistent_receipt_survive_cold_restart
     assert_eq!(rec_after.tx_index, Some(0));
     assert_eq!(rec_after.fee_charged, Some(1_000_000));
     assert_eq!(rec_after.status, TransferLifecycleStatus::Confirmed);
+}
+
+#[test]
+fn receipt_block_identity_across_world_read_batch_sync_and_restart() {
+    let _guard = lock_receipt_test_state();
+    for retain in [true, false] {
+        clear_tracker_state();
+        super::reset_store_for_tests();
+        crate::explorer_p0_api::reset_store_for_tests();
+        let temp = TempWorldDirGuard::new("receipt_block_identity");
+        let dir = temp.path();
+        let actors = TestActors::seeded(51, 52, dir, 50_000_000_000, None);
+        super::configure_persistence_root(dir);
+        let req = actors.sign_v2(12_000_000, 1, 2_000_000, None);
+        let (hashes, mut batch) = make_batch(9, 0, 1_800_000_010_000, std::slice::from_ref(&req));
+        batch.block_hash = "ab".repeat(32);
+        let h = &hashes[0];
+        let aid = batch.actions[0].action_id;
+        super::record_transfer_accepted(h.clone(), aid, &req, 1_800_000_009_000);
+        let node_hash = retain.then_some(batch.block_hash.as_str());
+        execute_batch_with_hash(dir, &batch, node_hash.unwrap_or_default());
+        let disk = crate::execution_persistence::load_execution_world(dir).unwrap();
+        let record = disk.latest_tick_consensus_record().unwrap();
+        assert_eq!(record.block.header.node_block_hash.as_deref(), node_hash);
+
+        // Read the persisted world before delivering any node batch.
+        super::reconcile_persisted_execution_world(dir);
+        let rt = make_readonly_runtime("node-receipt-world");
+        let first = fetch_receipt(&rt, h, dir);
+        assert_eq!(first.status, TransferLifecycleStatus::Confirmed);
+        assert_eq!(first.block_height, Some(batch.height));
+        assert_eq!(first.action_id, aid);
+        assert_eq!(first.fee_charged, 1_000_000);
+        let execution_hash = record.block.block_hash();
+        let before = node_hash.unwrap_or(&execution_hash);
+        assert_eq!(first.block_hash.as_deref(), Some(before));
+
+        let mut expected = first.clone();
+        if !retain {
+            // Characterize legacy reconciliation only. The live path must
+            // preserve the complete first receipt without any adjustment.
+            expected.block_hash = Some(batch.block_hash.clone());
+        }
+        for _ in 0..2 {
+            super::ingest_committed_batches(std::slice::from_ref(&batch), Some(dir)).unwrap();
+            assert_eq!(fetch_receipt(&rt, h, dir), expected);
+        }
+        let cold = simulate_restart(dir);
+        assert_eq!(fetch_receipt(&cold, h, dir), expected);
+    }
 }
 
 #[test]
