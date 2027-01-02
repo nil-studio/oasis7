@@ -86,12 +86,21 @@ guests! {
     READINESS => "agent.mount_readiness",
     FACILITY => "power.facility_candidate",
     PROGRESSION => "industrial.build_progression",
+    SPATIAL => "agent.spatial_observation",
+    BEACONS => "logistics.beacon_visibility",
+    FORECAST => "gameplay.crisis_visibility",
+    FOLLOW => "industrial.production_followup",
+    EXPIRY => "logistics.beacon_release",
+    TRADE => "logistics.beacon_trade",
+    CRISIS => "gameplay.spatial_crisis",
 }
 
 #[path = "activity_settlement_flow.rs"]
 mod activity_settlement_flow;
 #[path = "admission_flow.rs"]
 mod admission_flow;
+#[path = "beacon_visibility_flow.rs"]
+mod beacon_visibility_flow;
 #[path = "bound_lease_flow.rs"]
 mod bound_lease_flow;
 #[path = "buffer_flow.rs"]
@@ -102,6 +111,8 @@ mod census_selection_flow;
 mod cognition_flow;
 #[path = "container_configuration_flow.rs"]
 mod container_configuration_flow;
+#[path = "crisis_visibility_flow.rs"]
+mod crisis_visibility_flow;
 #[path = "delivery_recognition_flow.rs"]
 mod delivery_recognition_flow;
 #[path = "essential_flow.rs"]
@@ -124,6 +135,8 @@ mod owner_flow;
 mod paged_slots_flow;
 #[path = "policy_flow.rs"]
 mod policy_flow;
+#[path = "production_followup_flow.rs"]
+mod production_followup_flow;
 #[path = "recipe_path_flow.rs"]
 mod recipe_path_flow;
 #[path = "resource_flow.rs"]
@@ -132,6 +145,8 @@ mod resource_flow;
 mod resume_flow;
 #[path = "slots_sensor_flow.rs"]
 mod slots_sensor_flow;
+#[path = "spatial_observation_flow.rs"]
+mod spatial_observation_flow;
 #[path = "survey_wear_flow.rs"]
 mod survey_wear_flow;
 #[path = "wake_flow.rs"]
@@ -201,7 +216,11 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     container_configuration_flow::check(&mut invoke);
     mount_readiness_flow::check(&mut invoke);
     facility_candidate_flow::check(&mut invoke);
-    assert_eq!(calls, 1115);
+    spatial_observation_flow::check(&mut invoke);
+    beacon_visibility_flow::check(&mut invoke);
+    crisis_visibility_flow::check(&mut invoke);
+    production_followup_flow::check(&mut invoke);
+    assert_eq!(calls, 1319);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
