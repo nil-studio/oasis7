@@ -53,7 +53,7 @@ impl Artifact {
             ..Default::default()
         })
         .map_err(|_| Failure::Unavailable)?;
-        #[cfg(any(feature = "wasmtime", feature = "readonly-quote-wasm"))]
+        #[cfg(any(test, feature = "wasmtime", feature = "readonly-quote-wasm"))]
         executor
             .prepare_module(HASH, bytes)
             .map_err(|_| Failure::Unavailable)?;
@@ -171,7 +171,7 @@ pub(super) fn downstream(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_wasm_abi::ModuleEmit;
+    use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleEmit};
 
     #[test]
     fn downstream_consumes_only_the_complete_decision() {
@@ -226,10 +226,12 @@ mod tests {
         let mut input: ModuleCallInput = serde_cbor::from_slice(&req.input).unwrap();
         input.ctx.module_version = Some("0.0.0".into());
         let valid = std::mem::replace(&mut req.input, encode_canonical_cbor(&input).unwrap());
-        assert!(executor.call(&req).is_err());
+        let wrong_version = executor.call(&req).unwrap_err();
+        assert_eq!(wrong_version.code, ModuleCallErrorCode::Trap);
         req.input = valid;
         req.limits.max_gas = 1;
-        assert!(executor.call(&req).is_err());
+        let exhausted = executor.call(&req).unwrap_err();
+        assert_eq!(exhausted.code, ModuleCallErrorCode::OutOfFuel);
         let retry = downstream(&WorldState::default(), Some(14)).unwrap();
         assert!(retry.can_afford_build_and_transfer);
     }
