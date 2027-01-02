@@ -845,3 +845,70 @@ fn self_grant_reconciles_compacted_history_unavailable_when_grant_is_active_on_c
     assert_eq!(revoked_res["state"], "blocked");
     assert_eq!(revoked_res["next_action"], "restore_original_history");
 }
+
+#[test]
+fn multi_ring_elastic_frontier_projection_aggregates_past_128_and_orders_ring10_after_ring9() {
+    use oasis7_agent_api::world_action::{
+        ordinary_starter_ring_offer_id, ordinary_starter_ring_slot_range,
+    };
+
+    let mut status = sample_starter_status();
+    let template = status.offers["offer.1"].clone();
+    let slot_tmpl = template.offer.slots["slot.1"].clone();
+    status.offers.clear();
+
+    for ring in 1..=10_u32 {
+        let offer_id = ordinary_starter_ring_offer_id(ring).unwrap();
+        let range = ordinary_starter_ring_slot_range(ring).unwrap();
+        let mut offered = template.clone();
+        offered.offer.offer_id = offer_id.clone();
+        offered.unlocked_ring = 1;
+        offered.total_rings = 1;
+        offered.offer.slots.clear();
+        for idx in range.clone() {
+            let mut s = slot_tmpl.clone();
+            s.slot_id = format!("ordinary-starter-slot-{idx}");
+            s.site_id = format!("ordinary-starter-site-{idx}");
+            s.factory_id = format!("ordinary-starter-smelter-{idx}");
+            offered.offer.slots.insert(s.slot_id.clone(), s);
+        }
+        offered.available_slots = match ring {
+            // Reclaimed PioneerLease parcel in Ring 1 must sort first, ahead of Ring 5/9/10!
+            1 => vec!["ordinary-starter-slot-3".into()],
+            5 => vec![
+                "ordinary-starter-slot-130".into(),
+                "ordinary-starter-slot-129".into(),
+            ],
+            9 => vec!["ordinary-starter-slot-288".into()],
+            10 => (289..=320)
+                .map(|idx| format!("ordinary-starter-slot-{idx}"))
+                .collect(),
+            _ => Vec::new(),
+        };
+        if offered.available_slots.is_empty() {
+            offered.blocker = Some("ordinary_starter_supply_unavailable".into());
+        }
+        status.offers.insert(offer_id, offered);
+    }
+
+    let proj = build_ordinary_starter_projection(&status, None);
+    assert_eq!(proj["unlocked_ring"], 9);
+    assert_eq!(proj["total_rings"], 10);
+    let slots = proj["available_slots"].as_array().unwrap();
+    assert_eq!(slots[0]["slot_id"], "ordinary-starter-slot-3");
+    assert_eq!(slots[0]["ring"], 1);
+    assert_eq!(slots[1]["slot_id"], "ordinary-starter-slot-129");
+    assert_eq!(slots[1]["ring"], 5);
+    assert_eq!(
+        slots[1]["parcel_facilities"]["smelter"]["factory_id"],
+        "ordinary-starter-smelter-129"
+    );
+    assert_eq!(slots[2]["slot_id"], "ordinary-starter-slot-130");
+    assert_eq!(slots[2]["ring"], 5);
+    assert_eq!(slots[3]["slot_id"], "ordinary-starter-slot-288");
+    assert_eq!(slots[3]["ring"], 9);
+    assert_eq!(slots[4]["slot_id"], "ordinary-starter-slot-289");
+    assert_eq!(slots[4]["ring"], 10);
+    assert_eq!(slots[4]["unlocked_ring"], 9);
+    assert_eq!(slots[4]["total_rings"], 10);
+}
