@@ -583,12 +583,35 @@ fn unexpired_outcome_falls_back_to_committed_prefix_and_public_view_on_context_r
     use std::io::Write;
     use std::net::TcpListener;
     let (mut client, root, payload) = fixture();
+    let mut delegated_control = control();
+    delegated_control.owner_public_key =
+        authority::sign_read_request("key", (), &hex::encode([8; 32]))
+            .unwrap()
+            .subject_public_key;
+    let WorldServicePayloadV1::Scheduler(prefix_signed) = payload else {
+        unreachable!()
+    };
+    let mut delegated_context = context();
+    delegated_context.fence = GameTaskFenceV1::from_control(&delegated_control);
+    let delegated_payload = WorldServicePayloadV1::Scheduler(
+        authority::sign_read_request(
+            "scheduler",
+            SchedulerIntentV1 {
+                operation: SchedulerOperationV1::TaskProviderPrefix {
+                    context: delegated_context,
+                },
+                ..prefix_signed.request
+            },
+            &client.key_hex,
+        )
+        .unwrap(),
+    );
     let prefix = client
-        .cache_intent(ClientStateKind::Prefix, "ctx", payload)
+        .cache_intent(ClientStateKind::Prefix, "ctx", delegated_payload)
         .unwrap();
     let expected_prefix_correlation = prefix.correlation;
     let (_, mut view_response) = crate::verified_task_view::tests::fixture("agent:a");
-    view_response.view["game_task_control"] = serde_json::to_value(control()).unwrap();
+    view_response.view["game_task_control"] = serde_json::to_value(delegated_control).unwrap();
     view_response.view["runtime_binding"] = json!({
         "world_id": "world",
         "branch_id": "main",
