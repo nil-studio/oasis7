@@ -286,16 +286,16 @@ mod tests {
 
     #[test]
     fn commit_refreshed_cache_serves_1000_concurrent_reads_with_zero_disk_deserializations() {
-        // keep(raw_temp_dir): oasis7_chain_live_services avoids dev-dependency cycles on oasis7_test_support and removes uniquely-suffixed directory before exit
-        let temp_dir = std::env::temp_dir().join(format!(
-            "oasis7-preflight-cache-unit-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&temp_dir).expect("create temp dir");
+        struct PreflightCacheInvalidateGuard(PathBuf);
+        impl Drop for PreflightCacheInvalidateGuard {
+            fn drop(&mut self) {
+                invalidate_preflight_execution_world_cache(self.0.as_path());
+            }
+        }
+
+        let temp_guard = oasis7_test_support::TestTempDir::new("oasis7-preflight-cache-unit");
+        let temp_dir = temp_guard.path().to_path_buf();
+        let _cache_guard = PreflightCacheInvalidateGuard(temp_dir.clone());
 
         let mut world = oasis7_runtime_world_host::world::new_production_hardened();
         world
@@ -339,8 +339,5 @@ mod tests {
             preflight_disk_deserialization_count_for_dir(temp_dir.as_path()) - loads_before,
             0
         );
-
-        invalidate_preflight_execution_world_cache(temp_dir.as_path());
-        let _ = fs::remove_dir_all(temp_dir);
     }
 }

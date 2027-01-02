@@ -4,20 +4,15 @@ pub(super) struct CheckpointInstallingExecutionHook {
     pub(super) installed: Vec<u64>,
 }
 
-static CHECKPOINT_PROBE_NONCE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-
-pub(in super::super) fn lock_checkpoint_probe_nonce() -> std::sync::MutexGuard<'static, ()> {
-    CHECKPOINT_PROBE_NONCE_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+pub(in super::super) fn lock_checkpoint_probe_nonce() -> oasis7_test_support::EnvLockGuard {
+    oasis7_test_support::env_lock()
 }
 
 pub(in super::super) struct CheckpointProbeNonceGuard;
 
 impl CheckpointProbeNonceGuard {
     pub(in super::super) fn install() -> Self {
-        // SAFETY: tests serialize access with CHECKPOINT_PROBE_NONCE_LOCK.
+        // SAFETY: tests serialize access with oasis7_test_support::env_lock().
         unsafe {
             std::env::set_var(
                 "OASIS7_CHECKPOINT_PROBE_NONCE",
@@ -30,7 +25,7 @@ impl CheckpointProbeNonceGuard {
 
 impl Drop for CheckpointProbeNonceGuard {
     fn drop(&mut self) {
-        // SAFETY: tests serialize access with CHECKPOINT_PROBE_NONCE_LOCK.
+        // SAFETY: tests serialize access with oasis7_test_support::env_lock().
         unsafe {
             std::env::remove_var("OASIS7_CHECKPOINT_PROBE_NONCE");
         }

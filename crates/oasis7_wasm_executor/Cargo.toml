@@ -39,6 +39,7 @@ rustix = { version = "1.1.6", optional = true, default-features = false, feature
 regex = { version = "1", optional = true }
 
 [dev-dependencies]
+oasis7_test_support = { path = "../oasis7_test_support" }
 # Match wasmtime 48.0.12's wasm-tools 0.254 generation so wat does not pull a second wasm-encoder/wasmparser tree.
 wat = ">=1.254.2, <1.255.0"
 

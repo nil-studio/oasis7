@@ -35,6 +35,9 @@ toml = "1.1.6"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
+[dev-dependencies]
+oasis7_test_support = { path = "../oasis7_test_support" }
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L3"

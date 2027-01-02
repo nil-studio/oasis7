@@ -1,8 +1,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
@@ -43,34 +42,24 @@ use super::*;
 type TestRuntime = Arc<Mutex<NodeRuntime>>;
 
 struct TempWorldDirGuard {
-    path: PathBuf,
+    dir: oasis7_test_support::TestTempDir,
 }
 
 impl TempWorldDirGuard {
     fn new(label: &str) -> Self {
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let (pid, seq) = (std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
-        // keep(raw_temp_dir): oasis7_chain_live_services does not depend on oasis7_test_support; RAII Drop removes directory.
-        let path = std::env::temp_dir().join(format!(
-            "oasis7_tx_receipt_store_{label}_{pid}_{stamp}_{seq}"
-        ));
-        std::fs::create_dir_all(&path).expect("create temp world dir");
-        Self { path }
+        Self {
+            dir: oasis7_test_support::TestTempDir::new(&format!("oasis7_tx_receipt_store_{label}")),
+        }
     }
 
     fn path(&self) -> &Path {
-        &self.path
+        self.dir.path()
     }
 }
 
 impl Drop for TempWorldDirGuard {
     fn drop(&mut self) {
-        crate::execution_persistence::invalidate_preflight_execution_world_cache(&self.path);
-        let _ = std::fs::remove_dir_all(&self.path);
+        crate::execution_persistence::invalidate_preflight_execution_world_cache(self.dir.path());
     }
 }
 

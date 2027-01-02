@@ -71,7 +71,7 @@ fn deterministic_replay_preserves_synchronous_abis_after_disk_cache_restart() {
     let cache_dir = unique_temp_cache_dir("sync-abi-restart");
     let config = WasmExecutorConfig {
         max_cache_entries: 0,
-        compiled_cache_dir: Some(cache_dir.clone()),
+        compiled_cache_dir: Some(cache_dir.path().to_path_buf()),
         ..Default::default()
     };
     let mut expected = ModuleOutput {
@@ -149,5 +149,4 @@ fn deterministic_replay_preserves_synchronous_abis_after_disk_cache_restart() {
             assert_eq!(actual, expected, "{expected_cache_path:?}: {entrypoint}");
         }
     }
-    fs::remove_dir_all(cache_dir).unwrap();
 }

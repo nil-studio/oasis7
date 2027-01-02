@@ -5936,6 +5936,7 @@ dependencies = [
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_runtime_world_host",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
  "oasis7_world_projection",
@@ -6794,6 +6795,7 @@ dependencies = [
  "oasis7_node_types",
  "oasis7_protected_bft",
  "oasis7_proto",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "serde",
  "serde_cbor_2",
@@ -6995,6 +6997,7 @@ dependencies = [
  "oasis7_client_api",
  "oasis7_observability",
  "oasis7_simulator",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "reqwest 0.13.5",
  "serde",
@@ -7320,6 +7323,7 @@ dependencies = [
 name = "oasis7_wasm_executor"
 version = "0.1.0"
 dependencies = [
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "regex",
  "rustix 1.1.6",
@@ -7507,6 +7511,7 @@ dependencies = [
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_simulator",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "oasis7_world_projection",
  "oasis7_world_service_orthogonal_blob",

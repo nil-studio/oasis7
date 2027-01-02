@@ -191,16 +191,8 @@ fn wasm_executor_compiled_cache_zero_capacity_stays_empty() {
 }
 
 #[cfg(feature = "wasmtime")]
-pub(super) fn unique_temp_cache_dir(suffix: &str) -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock drift")
-        .as_nanos();
-    let pid = std::process::id();
-    // keep(raw_temp_dir): each cache test owns and removes its exclusive on-disk fixture.
-    let dir = std::env::temp_dir().join(format!("oasis7-wasm-cache-{suffix}-{pid}-{nonce}"));
-    fs::create_dir(&dir).expect("create temp cache dir");
-    dir
+pub(super) fn unique_temp_cache_dir(suffix: &str) -> oasis7_test_support::TestTempDir {
+    oasis7_test_support::TestTempDir::new(&format!("oasis7-wasm-cache-{suffix}"))
 }
 
 #[cfg(feature = "wasmtime")]
@@ -209,7 +201,7 @@ fn wasm_executor_disk_cache_hits_when_memory_cache_disabled() {
     let cache_dir = unique_temp_cache_dir("hit");
     let executor = test_executor(WasmExecutorConfig {
         max_cache_entries: 0,
-        compiled_cache_dir: Some(cache_dir.clone()),
+        compiled_cache_dir: Some(cache_dir.path().to_path_buf()),
         ..WasmExecutorConfig::default()
     });
     let wasm = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -233,8 +225,6 @@ fn wasm_executor_disk_cache_hits_when_memory_cache_disabled() {
         .expect("load compiled module from disk cache");
     assert_eq!(second.cache_path, CompileCachePathKind::DiskHit);
     assert_eq!(executor.compiled_cache_len(), 0);
-
-    let _ = fs::remove_dir_all(cache_dir);
 }
 
 #[cfg(feature = "wasmtime")]
@@ -243,7 +233,7 @@ fn wasm_executor_rejects_wasm_hash_bytes_mismatch_before_cache_hit() {
     let cache_dir = unique_temp_cache_dir("hash-mismatch");
     let executor = test_executor_with_metrics(
         WasmExecutorConfig {
-            compiled_cache_dir: Some(cache_dir.clone()),
+            compiled_cache_dir: Some(cache_dir.path().to_path_buf()),
             ..WasmExecutorConfig::default()
         },
         init_shared_wasm_executor_metrics(),
@@ -269,7 +259,6 @@ fn wasm_executor_rejects_wasm_hash_bytes_mismatch_before_cache_hit() {
 
     assert_eq!(executor.compiled_cache_len(), 1);
     assert_eq!(executor.metrics_snapshot().calls_total, calls_before);
-    let _ = fs::remove_dir_all(cache_dir);
 }
 
 #[cfg(feature = "wasmtime")]
@@ -278,7 +267,7 @@ fn wasm_executor_disk_cache_persists_serialized_compiled_artifact() {
     let cache_dir = unique_temp_cache_dir("serialized");
     let executor = test_executor(WasmExecutorConfig {
         max_cache_entries: 0,
-        compiled_cache_dir: Some(cache_dir.clone()),
+        compiled_cache_dir: Some(cache_dir.path().to_path_buf()),
         ..WasmExecutorConfig::default()
     });
     let wasm = trivial_success_wasm();
@@ -306,8 +295,6 @@ fn wasm_executor_disk_cache_persists_serialized_compiled_artifact() {
         !cached_bytes.starts_with(&[0x00, 0x61, 0x73, 0x6d]),
         "serialized compiled artifact should not start with the raw wasm magic header"
     );
-
-    let _ = fs::remove_dir_all(cache_dir);
 }
 
 #[cfg(feature = "wasmtime")]
@@ -316,7 +303,7 @@ fn wasm_executor_disk_cache_recovers_from_corruption() {
     let cache_dir = unique_temp_cache_dir("corrupt");
     let executor = test_executor(WasmExecutorConfig {
         max_cache_entries: 0,
-        compiled_cache_dir: Some(cache_dir.clone()),
+        compiled_cache_dir: Some(cache_dir.path().to_path_buf()),
         ..WasmExecutorConfig::default()
     });
     let wasm = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -336,8 +323,6 @@ fn wasm_executor_disk_cache_recovers_from_corruption() {
 
     let repaired = fs::read(&cache_file).expect("read repaired cache");
     assert_ne!(repaired, b"corrupt-bytes");
-
-    let _ = fs::remove_dir_all(cache_dir);
 }
 
 #[cfg(feature = "wasmtime")]
