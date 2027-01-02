@@ -111,11 +111,11 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
             assert!(settled.uses_budget(memory));
             assert_eq!(settled.reserved_bytes(), COMMIT_BYTES);
             assert_eq!(suffix, expected);
-            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &after);
             // Persist the actual sealed-worker originals, never the Hot oracle.
             let mut journal = Journal::load_json(&prefix).unwrap();
             assert_eq!(journal.events.len(), start);
             journal.events.extend_from_slice(suffix);
+            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &after);
             journal.save_json(&complete).unwrap();
         }
         (offset, probe.total)
