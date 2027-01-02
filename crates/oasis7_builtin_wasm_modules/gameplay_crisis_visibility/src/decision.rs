@@ -386,9 +386,9 @@ mod tests {
 
     #[test]
     fn site_hit_short_circuits_location_and_seen_chunks_are_not_repeated() {
-        let env = |hit: bool| run(json!({"kind":"environment","site_seen":hit}));
-        assert_eq!(env(true)["kind"], "check_chunk");
-        assert_eq!(env(false)["kind"], "check_location");
+        let environment_probe = |hit: bool| run(json!({"kind":"environment","site_seen":hit}));
+        assert_eq!(environment_probe(true)["kind"], "check_chunk");
+        assert_eq!(environment_probe(false)["kind"], "check_location");
         let seen = |kind: &str| run(json!({"kind":kind,"seen":true}));
         assert_eq!(seen("location_match")["kind"], "check_chunk");
         assert_eq!(seen("chunk_match")["kind"], "next_environment");
