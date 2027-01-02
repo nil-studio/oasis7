@@ -179,12 +179,12 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         let pq = qw
             .builtin_paced_recipe_quote("op-met", "miner-q", rec, 1)
             .unwrap();
-        let lq = qw
-            .builtin_recipe_liquidity_quote("op-met", "miner-q", rec)
-            .unwrap();
         let exp = [MaterialStack::new("iron_ore", 12)];
         assert_eq!(pq.preview.unwrap().produce, exp);
-        assert_eq!(lq.presets[0].preview.as_ref().unwrap().produce, exp);
+        let lq = qw.builtin_recipe_liquidity_quote("op-met", "miner-q", rec);
+        if let Some(lq) = crate::tests::checked_liquidity(lq) {
+            assert_eq!(lq.presets[0].preview.as_ref().unwrap().produce, exp);
+        }
     }
     let (ds0, dm0) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
     w.step().unwrap();

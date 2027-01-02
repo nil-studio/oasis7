@@ -40,12 +40,6 @@ pub const HARDWARE_PART_DURABILITY_RECOVERY_PPM: i64 = 25_000;
 /// Canonical machine-readable rejection code prefix emitted when `durability_ppm == 0`.
 pub const FACTORY_DURABILITY_EXHAUSTED_CODE: &str = "FactoryDurabilityExhausted";
 
-/// Canonical starter follow-up factory construction electricity cost (`Assembler MK1 = 10`).
-pub const STARTER_NEXT_FACTORY_BUILD_COST_ELECTRICITY: i64 = 10;
-
-/// Reference electricity reserve covering a follow-up logistics/transfer step.
-pub const STARTER_FOLLOWUP_TRANSFER_RESERVE_ELECTRICITY: i64 = 4;
-
 /// Canonical 3-tier batch liquidity choice exposed across Runtime, Viewer, and pure API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -440,42 +434,6 @@ pub struct BuiltinRecipeDownstreamAffordability {
     pub followup_transfer_reserve_electricity: i64,
     pub can_afford_followup_transfer: bool,
     pub can_afford_build_and_transfer: bool,
-}
-
-impl BuiltinRecipeDownstreamAffordability {
-    pub const fn evaluate(
-        electricity_after: Option<i64>,
-        next_factory_build_electricity_cost: i64,
-        followup_transfer_reserve_electricity: i64,
-    ) -> Self {
-        let Some(remaining) = electricity_after else {
-            return Self {
-                next_factory_build_electricity_cost,
-                can_afford_next_factory_build: false,
-                followup_transfer_reserve_electricity,
-                can_afford_followup_transfer: false,
-                can_afford_build_and_transfer: false,
-            };
-        };
-        let build_cost = if next_factory_build_electricity_cost < 0 {
-            0
-        } else {
-            next_factory_build_electricity_cost
-        };
-        let transfer_cost = if followup_transfer_reserve_electricity < 0 {
-            0
-        } else {
-            followup_transfer_reserve_electricity
-        };
-        let combined = build_cost.saturating_add(transfer_cost);
-        Self {
-            next_factory_build_electricity_cost: build_cost,
-            can_afford_next_factory_build: remaining >= build_cost,
-            followup_transfer_reserve_electricity: transfer_cost,
-            can_afford_followup_transfer: remaining >= transfer_cost,
-            can_afford_build_and_transfer: remaining >= combined,
-        }
-    }
 }
 
 /// Authoritative quote row for one [`BatchPreset`] within a 3-tier liquidity comparison.

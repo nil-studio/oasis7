@@ -131,6 +131,17 @@ fn install_recipe_delegation(world: &mut World, limit_units: u64) {
         .expect("install delegation grant");
 }
 
+#[cfg(not(any(feature = "wasmtime", feature = "readonly-quote-wasm")))]
+#[test]
+fn unavailable_quote_engine_is_not_an_absent_preset() {
+    let world = starter_smelter_world(106, 2);
+    let snapshot = world.snapshot();
+    let result = world.optional_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE);
+    assert!(super::checked_liquidity(result).is_none());
+    assert_eq!(world.snapshot(), snapshot);
+}
+
+#[cfg(any(feature = "wasmtime", feature = "readonly-quote-wasm"))]
 #[test]
 fn starter_three_tier_liquidity_quote_is_read_only_and_matches_frozen_execution_1_to_1() {
     // Tight 106 Electricity liquidity dilemma: FullLoad (96E) leaves 10E (enough for
@@ -278,6 +289,64 @@ fn starter_three_tier_liquidity_quote_is_read_only_and_matches_frozen_execution_
             .rejection
             .is_some()
     );
+}
+
+#[cfg(any(feature = "wasmtime", feature = "readonly-quote-wasm"))]
+#[test]
+fn downstream_quote_uses_the_snapshot_profile_across_presets() {
+    let mut world = starter_smelter_world(108, 2);
+    let quote = |w: &World| {
+        let snapshot = w.snapshot();
+        let result = w
+            .optional_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.snapshot(), snapshot);
+        result
+    };
+    let initial = quote(&world);
+    for (preset, after, both) in [
+        (BatchPreset::Small, 92, true),
+        (BatchPreset::Balanced, 60, true),
+        (BatchPreset::FullLoad, 12, false),
+    ] {
+        let row = initial.preset(preset);
+        let decision = row.downstream_affordability;
+        assert_eq!(row.electricity_after, Some(after));
+        assert_eq!(decision.next_factory_build_electricity_cost, 10);
+        assert_eq!(decision.followup_transfer_reserve_electricity, 4);
+        assert!(decision.can_afford_next_factory_build);
+        assert!(decision.can_afford_followup_transfer);
+        assert_eq!(decision.can_afford_build_and_transfer, both);
+    }
+    let full = |w: &World| quote(w).preset(BatchPreset::FullLoad).downstream_affordability;
+    for (active, cost, expected) in [
+        (true, 8, 8),
+        (false, 8, 10),
+        (true, -1, 10),
+        (true, i64::MAX, i64::MAX),
+    ] {
+        let row = world
+            .state
+            .factory_construction_power_profiles
+            .get_mut(ASSEMBLER_ID)
+            .unwrap();
+        row.active = active;
+        row.electricity_amount = cost;
+        let reply = full(&world);
+        assert_eq!(reply.next_factory_build_electricity_cost, expected);
+        assert_eq!(reply.can_afford_build_and_transfer, expected == 8);
+    }
+    world
+        .state
+        .factory_construction_power_profiles
+        .remove(ASSEMBLER_ID);
+    assert_eq!(full(&world).next_factory_build_electricity_cost, 10);
+    install_recipe_delegation(&mut world, 60);
+    let denied = full(&world);
+    assert!(!denied.can_afford_next_factory_build);
+    assert!(!denied.can_afford_followup_transfer);
+    assert!(!denied.can_afford_build_and_transfer);
 }
 
 #[test]
@@ -495,18 +564,17 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
     });
     world.step().expect("maintain 0 -> 25_000 ppm");
     assert_eq!(world.state.factories[SMELTER_ID].durability_ppm, 25_000);
-    let liq_25k = world
-        .builtin_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE)
-        .unwrap();
-    assert_eq!(liq_25k.durability_tier, FactoryDurabilityTier::CriticalWear);
-    assert_eq!(liq_25k.effective_concurrent_job_slots, 1);
-    assert!(liq_25k.preset(BatchPreset::Small).rejection.is_none());
-    assert_eq!(
-        liq_25k
-            .preset(BatchPreset::Small)
-            .durability_power_surcharge,
-        4
-    );
+    let check_quote = |w: &World, tier: FactoryDurabilityTier, slots: u16, surcharge: i64| {
+        let result = w.builtin_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE);
+        if let Some(quote) = super::checked_liquidity(result) {
+            assert_eq!(quote.durability_tier, tier);
+            assert_eq!(quote.effective_concurrent_job_slots, slots);
+            let small = quote.preset(BatchPreset::Small);
+            assert!(small.rejection.is_none());
+            assert_eq!(small.durability_power_surcharge, surcharge);
+        }
+    };
+    check_quote(&world, FactoryDurabilityTier::CriticalWear, 1, 4);
 
     world.submit_action(Action::MaintainFactory {
         operator_agent_id: STARTER_AGENT.to_string(),
@@ -515,20 +583,7 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
     });
     world.step().expect("maintain 25_000 -> 200_000 ppm");
     assert_eq!(world.state.factories[SMELTER_ID].durability_ppm, 200_000);
-    let liq_200k = world
-        .builtin_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE)
-        .unwrap();
-    assert_eq!(
-        liq_200k.durability_tier,
-        FactoryDurabilityTier::MildDegradation
-    );
-    assert_eq!(liq_200k.effective_concurrent_job_slots, 2);
-    assert_eq!(
-        liq_200k
-            .preset(BatchPreset::Small)
-            .durability_power_surcharge,
-        4
-    );
+    check_quote(&world, FactoryDurabilityTier::MildDegradation, 2, 4);
 
     world.submit_action(Action::MaintainFactory {
         operator_agent_id: STARTER_AGENT.to_string(),
@@ -537,17 +592,7 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
     });
     world.step().expect("maintain 200_000 -> 500_000 ppm");
     assert_eq!(world.state.factories[SMELTER_ID].durability_ppm, 500_000);
-    let liq_500k = world
-        .builtin_recipe_liquidity_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE)
-        .unwrap();
-    assert_eq!(liq_500k.durability_tier, FactoryDurabilityTier::Normal);
-    assert_eq!(liq_500k.effective_concurrent_job_slots, 2);
-    assert_eq!(
-        liq_500k
-            .preset(BatchPreset::Small)
-            .durability_power_surcharge,
-        0
-    );
+    check_quote(&world, FactoryDurabilityTier::Normal, 2, 0);
 }
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]

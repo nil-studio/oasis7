@@ -570,14 +570,13 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
             service_units_override: None,
         },
     ));
-    world
-        .step()
-        .expect("start first smelt + mount smelter ModuleRack");
-    let liq = world
-        .builtin_recipe_liquidity_quote(OPERATOR, SMELTER_ID, "recipe.smelter.iron_ingot")
-        .expect("liquidity quote reflects mounted ModuleRack");
-    assert_eq!(liq.unlocked_concurrent_job_slots, 2);
-    assert_eq!(liq.effective_concurrent_job_slots, 2);
+    world.step().expect("start smelt and mount ModuleRack");
+    let liq =
+        world.builtin_recipe_liquidity_quote(OPERATOR, SMELTER_ID, "recipe.smelter.iron_ingot");
+    if let Some(liq) = super::checked_liquidity(liq) {
+        assert_eq!(liq.unlocked_concurrent_job_slots, 2);
+        assert_eq!(liq.effective_concurrent_job_slots, 2);
+    }
 
     // 1. Both builtin_recipe_quote and ScheduleRecipe must reject with OutputContainerFull BEFORE any input/Electricity sink!
     let ore_before_reject = world.ledger_material_balance(&smelter_site, "iron_ore");

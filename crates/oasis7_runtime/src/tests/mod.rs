@@ -5,6 +5,19 @@ use ed25519_dalek::{Signer, SigningKey};
 
 use crate::{ModuleArtifactIdentity, util};
 
+pub(super) fn checked_liquidity<T>(result: Result<T, crate::WorldError>) -> Option<T> {
+    if cfg!(any(feature = "wasmtime", feature = "readonly-quote-wasm")) {
+        Some(result.expect("liquidity quote"))
+    } else {
+        assert!(matches!(
+            result,
+            Err(crate::WorldError::DistributedValidationFailed { reason })
+                if reason == "recipe_quote_decision_unavailable"
+        ));
+        None
+    }
+}
+
 pub(super) fn pos(x: i64, y: i64) -> oasis7_agent_api::world_action::GeoPos {
     oasis7_agent_api::world_action::GeoPos {
         x_cm: x,

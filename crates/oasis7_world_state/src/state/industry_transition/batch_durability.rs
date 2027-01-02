@@ -4,9 +4,8 @@
 use super::super::factory_durability_projection::normalized_factory_durability_ppm;
 use super::*;
 use oasis7_agent_api::world_quote::{
-    BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePacingParams,
-    FACTORY_DURABILITY_MAX_PPM, FactoryDurabilityStepEvaluation,
-    STARTER_FOLLOWUP_TRANSFER_RESERVE_ELECTRICITY, STARTER_NEXT_FACTORY_BUILD_COST_ELECTRICITY,
+    BatchPreset, BuiltinRecipePacingParams, FACTORY_DURABILITY_MAX_PPM,
+    FactoryDurabilityStepEvaluation,
     builtin_or_progression_paced_recipe_plan, canonical_recipe_preset_batches,
     canonical_recipe_throughput_quantum_k, evaluate_factory_durability_step,
     progression_mining_recipe_batch_preset_counts, progression_mining_recipe_throughput_quantum_k,
@@ -127,29 +126,4 @@ pub fn build_world_preset_builtin_recipe_plan(
     })?;
     let pacing = resolve_world_liquidity_preset_pacing_params(state, factory_id, recipe_id)?;
     builtin_or_progression_paced_recipe_plan(recipe_id, batches, pacing)
-}
-
-/// Resolves the next starter factory (`factory.assembler.mk1`) construction electricity cost
-/// from [`WorldState`] (falling back to [`STARTER_NEXT_FACTORY_BUILD_COST_ELECTRICITY`]).
-pub fn resolve_world_next_factory_build_electricity_cost(state: &WorldState) -> i64 {
-    state
-        .factory_construction_power_profiles
-        .get(STARTER_ASSEMBLER_FACTORY_ID)
-        .filter(|profile| profile.active && profile.electricity_amount >= 0)
-        .map_or(STARTER_NEXT_FACTORY_BUILD_COST_ELECTRICITY, |profile| {
-            profile.electricity_amount
-        })
-}
-
-/// Evaluates post-recipe downstream build and follow-up transfer affordability on [`WorldState`].
-pub fn evaluate_world_downstream_affordability(
-    state: &WorldState,
-    electricity_after: Option<i64>,
-) -> BuiltinRecipeDownstreamAffordability {
-    let build_cost = resolve_world_next_factory_build_electricity_cost(state);
-    BuiltinRecipeDownstreamAffordability::evaluate(
-        electricity_after,
-        build_cost,
-        STARTER_FOLLOWUP_TRANSFER_RESERVE_ELECTRICITY,
-    )
 }
