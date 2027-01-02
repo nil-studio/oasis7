@@ -108,7 +108,7 @@ describe("Round 8 World Summary, Spatial Explorer & Advanced Prompt ergonomics",
 
       fireEvent.click(screen.getByRole("button", { name: "一号电弧熔炼炉", exact: true }));
       expect(view.getByTestId("inspector-metric-position")).toHaveTextContent(
-        "世界位置: X 31.5 km · Y 22.4 km",
+        "世界位置：X 31.5 km · Y 22.4 km",
       );
       expect(view.container.querySelector(".pixel-world-entity-inspection")).toHaveTextContent(
         "显示坐标: 3150000, 2240000, 0 cm",
