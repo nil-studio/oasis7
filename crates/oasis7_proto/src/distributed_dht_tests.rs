@@ -342,7 +342,10 @@ fn peer_record_policy_rejects_observer_data_service_capabilities() {
     };
     assert_eq!(
         record.validate_policy(),
-        Err("node_role=observer_light cannot advertise sync/blob_state service capability".to_string())
+        Err(
+            "node_role=observer_light cannot advertise sync/blob_state service capability"
+                .to_string()
+        )
     );
 }
 #[test]

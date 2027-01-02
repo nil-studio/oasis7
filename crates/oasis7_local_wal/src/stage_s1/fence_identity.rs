@@ -240,10 +240,9 @@ mod tests {
         let path = root();
         let local = LocalFlockSequencer::acquire(&path).unwrap();
         let mut wal = CommandWal::create(&path, 1, 0).unwrap();
-        let contention =
-            EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10)
-                .err()
-                .unwrap();
+        let contention = EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10)
+            .err()
+            .unwrap();
         assert_eq!(contention.kind(), io::ErrorKind::Other);
         assert!(matches!(
             contention

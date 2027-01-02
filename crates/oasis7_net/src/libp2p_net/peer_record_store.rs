@@ -510,7 +510,10 @@ mod tests {
             publisher: None,
             expires: None,
         };
-        assert!(matches!(store.put(first_record), Err(store::Error::MaxRecords)));
+        assert!(matches!(
+            store.put(first_record),
+            Err(store::Error::MaxRecords)
+        ));
         assert_eq!(store.get(&occupied.key).as_deref(), Some(&occupied));
         assert!(
             matches!(
@@ -571,21 +574,33 @@ mod tests {
         let valid = signed_record();
         let mut malformed = valid.clone();
         malformed.value = vec![0xff];
-        assert!(matches!(store.put(malformed), Err(store::Error::ValueTooLarge)));
+        assert!(matches!(
+            store.put(malformed),
+            Err(store::Error::ValueTooLarge)
+        ));
         let mut wrong_key = valid.clone();
         wrong_key.key = RecordKey::new(&dht_peer_record_key(
             "wrong-world",
             &PeerId::random().to_string(),
         ));
-        assert!(matches!(store.put(wrong_key), Err(store::Error::ValueTooLarge)));
+        assert!(matches!(
+            store.put(wrong_key),
+            Err(store::Error::ValueTooLarge)
+        ));
         let mut tampered = valid.clone();
         let mut signed = decode_peer_record(&tampered.value).unwrap();
         signed.record.node_id.push_str("-tampered");
         tampered.value = crate::util::to_canonical_cbor(&signed).unwrap();
-        assert!(matches!(store.put(tampered), Err(store::Error::ValueTooLarge)));
+        assert!(matches!(
+            store.put(tampered),
+            Err(store::Error::ValueTooLarge)
+        ));
         let mut oversized = valid;
         oversized.value = vec![0; crate::libp2p_net::peer_record::MAX_SIGNED_PEER_RECORD_BYTES + 1];
-        assert!(matches!(store.put(oversized), Err(store::Error::ValueTooLarge)));
+        assert!(matches!(
+            store.put(oversized),
+            Err(store::Error::ValueTooLarge)
+        ));
         assert_eq!(store.records().count(), 0);
         assert!(store.leases.is_empty());
     }
@@ -620,7 +635,10 @@ mod tests {
                 publisher: None,
                 expires: None,
             };
-            assert!(matches!(store.put(rejected), Err(store::Error::ValueTooLarge)));
+            assert!(matches!(
+                store.put(rejected),
+                Err(store::Error::ValueTooLarge)
+            ));
         }
         // Simulate Kademlia's shorter monotonic expiry without sleeping or changing signed bytes.
         store.inner.retain(|_, stored| {
@@ -629,7 +647,10 @@ mod tests {
         });
         assert!(store.get(&record.key).is_none());
         assert_eq!(store.records().count(), 0);
-        assert!(matches!(store.put(record), Err(store::Error::ValueTooLarge)));
+        assert!(matches!(
+            store.put(record),
+            Err(store::Error::ValueTooLarge)
+        ));
     }
 
     #[test]
