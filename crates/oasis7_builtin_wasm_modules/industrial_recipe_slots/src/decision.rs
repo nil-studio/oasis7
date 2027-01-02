@@ -12,7 +12,7 @@
 //! Use exact ModuleRack kind, Active status, remaining_service_units,
 //! and the Factory target id (null for any other target).
 //!
-//! The action guard starts after the alliance checks. Use Gate only here;
+//! The Hot action guard starts after the alliance checks. Use Gate only here;
 //! quotes, job starts and order confirmation use the effective slots alone.
 //! Order scans world_rules.agent_orders (empty for missing world_rules).
 //! Preserve the original count cast to u32. Then scan pending_recipe_jobs,
@@ -21,6 +21,19 @@
 //! Effective, then pass that output intact to Check. A pass continues to
 //! industrial registration and the remaining native guards. The host keeps
 //! permissions, paid reads, denial events and atomic publication.
+//!
+//! Paged recipe events start at PagedOrder, after qualifying the overlay
+//! and charging for its entries. Scan retained orders then staged recovery
+//! rows, charging each id comparison. ReadLatest alone requests the paid
+//! lookup by the current key. Use distinct row handles for distinct object
+//! addresses, even for byte-identical records. Never use a digest for this.
+//! Paged counts use the host usize domain without the Hot u32 cast. Only
+//! ReadPending enters Pending with jobs=0. Visit staged jobs then base,
+//! paying for the row and terminated lookup before each Pending call.
+//! Recycle instead forwards Reservation to industrial.factory_service
+//! without looking at jobs or computing effective slots. For recipes read the
+//! current factory (GuardFactory), resolve effective slots and run PagedCheck.
+//! Never reuse an effective value across snapshots or admission points.
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -85,6 +98,30 @@ pub enum Input {
         #[serde(deserialize_with = "Option::deserialize")]
         row: Option<Slot>,
     },
+    PagedOrder {
+        recycle: bool,
+        factory: u64,
+        reserved: u64,
+        #[serde(deserialize_with = "Option::deserialize")]
+        row: Option<Order>,
+    },
+    Latest {
+        reserved: u64,
+        current: u64,
+        #[serde(deserialize_with = "Option::deserialize")]
+        latest: Option<u64>,
+    },
+    Pending {
+        factory: u64,
+        jobs: u64,
+        #[serde(deserialize_with = "Option::deserialize")]
+        row: Option<(u64, bool)>,
+    },
+    PagedCheck {
+        jobs: u64,
+        reserved: u64,
+        result: ResultRow,
+    },
     Gate {
         action: Action,
     },
@@ -117,6 +154,12 @@ pub enum Input {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Decision {
     Effective { slots: u16 },
+    ReadPagedOrder { reserved: u64 },
+    ReadLatest { reserved: u64 },
+    Reservation { reserved: bool },
+    ReadPending { reserved: u64 },
+    NextPending { jobs: u64 },
+    ReadPagedFactory { jobs: u64 },
     ReadPresence,
     DecodeRegistry,
     ReadSlot,
@@ -127,6 +170,14 @@ pub enum Decision {
     Pass,
     Denied { reason: &'static str },
     InvalidStep,
+}
+
+fn relevant(order: Order, factory: u64) -> bool {
+    order.factory == factory
+        && matches!(
+            order.phase,
+            Phase::Reserved | Phase::Producing | Phase::ProductionBlocked
+        )
 }
 
 fn deny() -> Decision {
@@ -161,6 +212,54 @@ pub fn decide(input: Input) -> Decision {
             }
             None => Effective { slots: base },
         },
+        I::PagedOrder {
+            recycle,
+            factory,
+            reserved,
+            row,
+        } => match row {
+            None if recycle => Reservation {
+                reserved: reserved != 0,
+            },
+            None if reserved == 0 => Pass,
+            None => ReadPending { reserved },
+            Some(order) => {
+                if relevant(order, factory) {
+                    ReadLatest { reserved }
+                } else {
+                    ReadPagedOrder { reserved }
+                }
+            }
+        },
+        I::Latest {
+            reserved,
+            current,
+            latest,
+        } => match reserved.checked_add(u64::from(latest == Some(current))) {
+            Some(reserved) => ReadPagedOrder { reserved },
+            None => InvalidStep,
+        },
+        I::Pending { factory, jobs, row } => match row {
+            None => ReadPagedFactory { jobs },
+            Some((_, true)) => NextPending { jobs },
+            Some((id, false)) => match jobs.checked_add(u64::from(id == factory)) {
+                Some(jobs) => NextPending { jobs },
+                None => InvalidStep,
+            },
+        },
+        I::PagedCheck {
+            jobs,
+            reserved,
+            result: ResultRow::Effective { slots },
+        } => {
+            if reserved == 0 {
+                InvalidStep
+            } else if jobs.saturating_add(reserved) >= u64::from(slots) {
+                deny()
+            } else {
+                Pass
+            }
+        }
         I::Gate {
             action: Action::Other,
         } => Pass,
@@ -173,11 +272,7 @@ pub fn decide(input: Input) -> Decision {
             let Some(order) = row else {
                 return ReadJob { reserved, jobs: 0 };
             };
-            let counted = order.factory == factory
-                && matches!(
-                    order.phase,
-                    Phase::Reserved | Phase::Producing | Phase::ProductionBlocked
-                );
+            let counted = relevant(order, factory);
             ReadOrder {
                 reserved: reserved.wrapping_add(u32::from(counted)),
             }
@@ -345,6 +440,79 @@ mod tests {
         assert_eq!(check(0, 2), deny());
         assert_eq!(check(u64::MAX, 1), InvalidStep);
         assert_eq!(check(1, 0), InvalidStep);
+    }
+
+    #[test]
+    fn paged_orders_only_probe_live_candidates_and_skip_empty_reservations() {
+        let scan = |reserved, row| {
+            ask(json!({
+                "kind":"paged_order","recycle":false,"factory":4,"reserved":reserved,"row":row
+            }))
+        };
+        assert_eq!(scan(0, Value::Null), Pass);
+        let wrong = json!({"factory":5,"phase":"reserved"});
+        let ended = json!({"factory":4,"phase":"other"});
+        assert_eq!(scan(0, wrong), ReadPagedOrder { reserved: 0 });
+        assert_eq!(scan(0, ended), ReadPagedOrder { reserved: 0 });
+        let live = json!({"factory":4,"phase":"production_blocked"});
+        assert_eq!(scan(0, live), ReadLatest { reserved: 0 });
+        assert_eq!(scan(1, Value::Null), ReadPending { reserved: 1 });
+    }
+
+    #[test]
+    fn paged_overlay_counts_only_the_exact_latest_row_without_narrowing() {
+        let reserved = u64::from(u32::MAX);
+        let lookup = |latest| {
+            decide(I::Latest {
+                reserved,
+                current: 7,
+                latest,
+            })
+        };
+        assert_eq!(lookup(None), ReadPagedOrder { reserved });
+        assert_eq!(lookup(Some(8)), ReadPagedOrder { reserved });
+        let next = reserved + 1;
+        assert_eq!(lookup(Some(7)), ReadPagedOrder { reserved: next });
+    }
+
+    #[test]
+    fn paged_recycling_delegates_to_service_before_reading_jobs() {
+        for reserved in [0, 1] {
+            let result = ask(json!({
+                "kind":"paged_order","recycle":true,"factory":4,"reserved":reserved,"row":null
+            }));
+            let expected = reserved != 0;
+            assert_eq!(result, Reservation { reserved: expected });
+        }
+    }
+
+    #[test]
+    fn pending_ignores_terminated_and_unrelated_rows() {
+        let probe = |row| {
+            decide(I::Pending {
+                factory: 4,
+                jobs: 1,
+                row,
+            })
+        };
+        assert_eq!(probe(Some((4, true))), NextPending { jobs: 1 });
+        assert_eq!(probe(Some((5, false))), NextPending { jobs: 1 });
+        assert_eq!(probe(Some((4, false))), NextPending { jobs: 2 });
+        assert_eq!(probe(None), ReadPagedFactory { jobs: 1 });
+    }
+
+    #[test]
+    fn paged_check_saturates_at_full_width() {
+        let check = |jobs| {
+            decide(I::PagedCheck {
+                jobs,
+                reserved: 1,
+                result: ResultRow::Effective { slots: 2 },
+            })
+        };
+        assert_eq!(check(0), Pass);
+        assert_eq!(check(1), deny());
+        assert_eq!(check(u64::MAX), deny());
     }
 
     #[test]
