@@ -202,6 +202,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'plan': 5,
                 'analyze': 120,
             },
+            '.github/workflows/readonly-quote-artifact.yml': {'package-quote': 30},
             '.github/workflows/wasm-determinism-gate.yml': {
                 'plan-wasm-determinism-scope': 5,
                 'collect-wasm-summaries': 22,

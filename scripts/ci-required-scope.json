@@ -1765,6 +1765,9 @@
       "operational_contracts",
       "windows_rollout"
     ],
+    ".github/workflows/readonly-quote-artifact.yml": [
+      "workflow_governance"
+    ],
     ".github/workflows/wasm-determinism-gate.yml": [
       "workflow_governance"
     ],
