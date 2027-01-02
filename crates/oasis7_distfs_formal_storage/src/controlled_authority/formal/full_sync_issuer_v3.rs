@@ -92,7 +92,7 @@ pub struct DurableFullSyncIssuerV3 {
     policy: VerifiedFullSyncIssuerPolicyV3,
     lease_signer: SigningKey,
     minimum_anchor: FullSyncIssuerAnchorV3,
-    _lock: File,
+    _lock: IssuerStoreLock,
     poisoned: bool,
     #[cfg(test)]
     ledger_byte_limit: usize,

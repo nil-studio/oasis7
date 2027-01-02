@@ -7,7 +7,7 @@ pub(super) struct MigrationCoordinator {
     v2_issuer_key: SigningKey,
     lease_signer: SigningKey,
     minimum_v2_anchor: FullSyncIssuerAnchorV2,
-    _lock: File,
+    _lock: IssuerStoreLock,
     poisoned: bool,
     #[cfg(test)]
     ledger_byte_limit: usize,
@@ -23,7 +23,7 @@ impl MigrationCoordinator {
         v2_issuer_key: SigningKey,
         lease_signer: SigningKey,
         minimum_v2_anchor: FullSyncIssuerAnchorV2,
-        lock: File,
+        lock: IssuerStoreLock,
     ) -> Self {
         Self {
             directory,
