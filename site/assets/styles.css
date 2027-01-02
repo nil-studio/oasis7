@@ -945,8 +945,6 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
  .observatory .case-art img { height: 130px; }
  .observatory.discovery-page:not(.content-page) .decision-panels { grid-template-columns: 1fr; gap: 12px; }
  .observatory.discovery-page:not(.content-page) .decision-panels article { display: flex; padding: 20px; }
- .observatory.discovery-page:not(.content-page) .decision-panels .decision-number { font-size: .75rem; }
- .observatory.discovery-page:not(.content-page) .decision-number span { order: 2; }
  .observatory.discovery-page:not(.content-page) .case-result { padding: 20px; }
  .observatory.discovery-page:not(.content-page) #download { padding: 24px; }
  .observatory.discovery-page:not(.content-page) .discovery-editorial-grid > .section { padding-block: 48px; }
