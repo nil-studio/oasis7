@@ -545,3 +545,7 @@ impl World {
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "wasmtime"))]
+#[path = "../../tests/unit/cognition_dispatch_guests.rs"]
+mod cognition_dispatch_guests;
