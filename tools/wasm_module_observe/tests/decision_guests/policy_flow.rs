@@ -105,7 +105,11 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
             }),
         );
         assert_eq!(lookup["receipt"], receipt_key);
-        let expected = if staged { "inspect_last" } else { "scan_receipts" };
+        let expected = if staged {
+            "inspect_last"
+        } else {
+            "scan_receipts"
+        };
         let direct = step(
             RECONCILE,
             expected,
