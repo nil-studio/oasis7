@@ -1,4 +1,4 @@
-use super::super::explorer_p0_api_support::paginate_iter;
+use super::super::{EXPLORER_ERROR_INVALID_REQUEST, explorer_p0_api_support::paginate_iter};
 use super::*;
 
 impl ExplorerStore {
@@ -112,6 +112,27 @@ impl ExplorerStore {
     }
 
     pub fn query_tx(&self, tx_hash: Option<&str>, action_id: Option<u64>) -> ExplorerTxResponse {
+        if let (Some(h), Some(id)) = (tx_hash, action_id) {
+            let mismatch_by_hash = self.txs_by_hash.get(h).is_some_and(|tx| tx.action_id != id);
+            let mismatch_by_id = self
+                .tx_hash_by_action_id
+                .get(&id)
+                .is_some_and(|mapped| mapped != h);
+            if mismatch_by_hash || mismatch_by_id {
+                return ExplorerTxResponse {
+                    ok: false,
+                    observed_at_unix_ms: crate::now_unix_ms(),
+                    tx_hash: Some(h.to_string()),
+                    action_id: Some(id),
+                    tx: None,
+                    error_code: Some(EXPLORER_ERROR_INVALID_REQUEST.to_string()),
+                    error: Some(
+                        "query parameters tx_hash and action_id refer to different transactions"
+                            .to_string(),
+                    ),
+                };
+            }
+        }
         let resolved_tx_hash = tx_hash.map(ToOwned::to_owned).or_else(|| {
             action_id.and_then(|action_id| self.tx_hash_by_action_id.get(&action_id).cloned())
         });

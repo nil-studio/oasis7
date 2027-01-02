@@ -631,12 +631,35 @@ fn handle_explorer_assets(
         }
     };
 
-    let account_filter = params
-        .get("account_id")
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned);
+    let account_filter = match super::transfer_submit_api_support::normalize_optional_account_filter(
+        params.get("account_id").map(String::as_str),
+    ) {
+        Ok(filter) => filter,
+        Err(err) => {
+            let response = ExplorerAssetsResponse {
+                ok: false,
+                observed_at_unix_ms: super::super::now_unix_ms(),
+                token_symbol: String::new(),
+                token_decimals: 0,
+                total_supply: 0,
+                circulating_supply: 0,
+                total_issued: 0,
+                total_burned: 0,
+                account_filter: params.get("account_id").cloned(),
+                limit,
+                cursor: 0,
+                total: 0,
+                next_cursor: None,
+                holders: Vec::new(),
+                nft_supported: false,
+                nft_collections: Vec::new(),
+                error_code: Some(super::TRANSFER_ERROR_INVALID_REQUEST.to_string()),
+                error: Some(err),
+            };
+            super::write_transfer_json_response(stream, 400, &response, head_only)?;
+            return Ok(true);
+        }
+    };
 
     let world = match super::super::execution_bridge::load_execution_world(execution_world_dir) {
         Ok(world) => world,
@@ -861,14 +884,17 @@ fn parse_mempool_status_filter(raw: &str) -> Option<MempoolStatusFilter> {
 }
 
 fn record_to_tx_item(record: super::ChainTransferRecord) -> ExplorerTransferTxItem {
-    ExplorerTransferTxItem {
-        tx_hash: build_tx_hash(
+    let tx_hash = record.tx_hash.unwrap_or_else(|| {
+        build_tx_hash(
             record.action_id,
             record.from_account_id.as_str(),
             record.to_account_id.as_str(),
             record.amount,
             record.nonce,
-        ),
+        )
+    });
+    ExplorerTransferTxItem {
+        tx_hash,
         action_id: record.action_id,
         from_account_id: record.from_account_id,
         to_account_id: record.to_account_id,

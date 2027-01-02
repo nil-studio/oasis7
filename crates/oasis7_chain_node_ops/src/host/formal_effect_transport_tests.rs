@@ -847,6 +847,69 @@ fn formal_effect_signed_not_found_does_not_retry_without_idempotent_post_guarant
     ));
 }
 
+#[test]
+fn decode_verifying_key_rejects_weak_small_order_keys() {
+    let mut identity_point = [0u8; 32];
+    identity_point[0] = 1;
+    assert!(
+        ed25519_dalek::VerifyingKey::from_bytes(&identity_point)
+            .unwrap()
+            .is_weak()
+    );
+    let order_two_point = [0u8; 32];
+    assert!(
+        ed25519_dalek::VerifyingKey::from_bytes(&order_two_point)
+            .unwrap()
+            .is_weak()
+    );
+
+    for weak_bytes in [identity_point, order_two_point] {
+        let weak_hex = hex::encode(weak_bytes);
+        assert_eq!(
+            decode_verifying_key(&weak_hex).unwrap_err(),
+            "weak effect receiver Ed25519 key"
+        );
+    }
+}
+
+#[test]
+fn contract_validate_rejects_weak_receiver_and_sender_keys() {
+    let sender = SigningKey::from_bytes(&[61; 32]);
+    let receiver = SigningKey::from_bytes(&[62; 32]);
+    let addr: SocketAddr = "127.0.0.1:18080".parse().unwrap();
+    let mut identity_point = [0u8; 32];
+    identity_point[0] = 1;
+    let weak_hex = hex::encode(identity_point);
+
+    let mut bad_receiver = route(addr, &sender, &receiver);
+    bad_receiver.receiver_public_key_hex = weak_hex.clone();
+    assert_eq!(
+        bad_receiver.validate().unwrap_err(),
+        "weak effect receiver Ed25519 key"
+    );
+
+    let mut bad_sender = route(addr, &sender, &receiver);
+    bad_sender.authorized_sender_public_keys_hex = vec![weak_hex];
+    assert_eq!(
+        bad_sender.validate().unwrap_err(),
+        "weak effect receiver Ed25519 key"
+    );
+}
+
+#[test]
+fn decode_signature_rejects_uppercase_non_canonical_hex() {
+    let signer = SigningKey::from_bytes(&[63; 32]);
+    let sig = signer.sign(b"effect-transport-canonical-sig-check");
+    let lower_hex = hex::encode(sig.to_bytes());
+    assert_eq!(decode_signature(&lower_hex).unwrap(), sig);
+
+    let upper_hex = lower_hex.to_ascii_uppercase();
+    assert_eq!(
+        decode_signature(&upper_hex).unwrap_err(),
+        "effect receiver signatures must use lowercase canonical hex"
+    );
+}
+
 #[path = "formal_effect_transport_test_http_harness.rs"]
 mod test_http_harness;
 use test_http_harness::{

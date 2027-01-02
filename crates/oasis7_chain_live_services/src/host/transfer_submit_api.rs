@@ -22,12 +22,13 @@ pub use self::types::{
     ChainExplorerOverviewResponse, ChainTransferAccountEntry, ChainTransferAccountsResponse,
     ChainTransferHistoryResponse, ChainTransferLatencySummaryStatus, ChainTransferMetricsStatus,
     ChainTransferRecord, ChainTransferStatusResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse, MainTokenWireAmount, TransferLifecycleCounters,
-    TransferLifecycleStatus,
+    ChainTransferSubmitResponse, ChainTxReceipt, ChainTxReceiptEvent, ChainTxReceiptResponse,
+    MainTokenWireAmount, TransferLifecycleCounters, TransferLifecycleStatus,
 };
 
 const TRANSFER_SUBMIT_PATH: &str = "/v1/chain/transfer/submit";
 const TRANSFER_STATUS_PATH: &str = "/v1/chain/transfer/status";
+const TRANSFER_RECEIPT_PATH: &str = "/v1/chain/transfer/receipt";
 const TRANSFER_HISTORY_PATH: &str = "/v1/chain/transfer/history";
 const TRANSFER_ACCOUNTS_PATH: &str = "/v1/chain/transfer/accounts";
 const EXPLORER_OVERVIEW_PATH: &str = "/v1/chain/explorer/overview";
@@ -76,6 +77,7 @@ pub fn maybe_handle_transfer_submit_request(
     execution_world_dir: &Path,
 ) -> Result<bool, String> {
     super::explorer_p0_api::configure_persistence_root(execution_world_dir);
+    crate::tx_receipt_store::configure_persistence_root(execution_world_dir);
 
     if method.eq_ignore_ascii_case("POST") && path == TRANSFER_SUBMIT_PATH {
         return handle_transfer_submit(stream, request_bytes, runtime, execution_world_dir);
@@ -86,10 +88,31 @@ pub fn maybe_handle_transfer_submit_request(
     }
 
     if path == TRANSFER_STATUS_PATH {
-        return handle_transfer_status(stream, request_bytes, runtime, head_only(method));
+        return handle_transfer_status(
+            stream,
+            request_bytes,
+            runtime,
+            execution_world_dir,
+            head_only(method),
+        );
+    }
+    if path == TRANSFER_RECEIPT_PATH {
+        return handle_transfer_receipt(
+            stream,
+            request_bytes,
+            runtime,
+            execution_world_dir,
+            head_only(method),
+        );
     }
     if path == TRANSFER_HISTORY_PATH {
-        return handle_transfer_history(stream, request_bytes, runtime, head_only(method));
+        return handle_transfer_history(
+            stream,
+            request_bytes,
+            runtime,
+            execution_world_dir,
+            head_only(method),
+        );
     }
     if path == TRANSFER_ACCOUNTS_PATH {
         return handle_transfer_accounts(
@@ -102,13 +125,32 @@ pub fn maybe_handle_transfer_submit_request(
         );
     }
     if path == EXPLORER_OVERVIEW_PATH {
-        return handle_explorer_overview(stream, runtime, node_id, world_id, head_only(method));
+        return handle_explorer_overview(
+            stream,
+            runtime,
+            node_id,
+            world_id,
+            execution_world_dir,
+            head_only(method),
+        );
     }
     if path == EXPLORER_TRANSACTIONS_PATH {
-        return handle_explorer_transactions(stream, request_bytes, runtime, head_only(method));
+        return handle_explorer_transactions(
+            stream,
+            request_bytes,
+            runtime,
+            execution_world_dir,
+            head_only(method),
+        );
     }
     if path == EXPLORER_TRANSACTION_PATH {
-        return handle_explorer_transaction(stream, request_bytes, runtime, head_only(method));
+        return handle_explorer_transaction(
+            stream,
+            request_bytes,
+            runtime,
+            execution_world_dir,
+            head_only(method),
+        );
     }
 
     if explorer_p1_api::maybe_handle_explorer_p1_request(
@@ -181,13 +223,6 @@ fn handle_transfer_submit(
         return Ok(true);
     }
 
-    let action_id = match next_transfer_action_id() {
-        Ok(action_id) => action_id,
-        Err(err) => {
-            write_transfer_submit_error(stream, 502, TRANSFER_ERROR_INTERNAL, err.as_str())?;
-            return Ok(true);
-        }
-    };
     let payload = match build_transfer_submit_action_payload(&submit_request) {
         Ok(payload) => payload,
         Err(err) => {
@@ -195,6 +230,8 @@ fn handle_transfer_submit(
             return Ok(true);
         }
     };
+    let tx_hash = oasis7_client_api::compute_consensus_envelope_tx_hash(payload.as_slice());
+    let action_id = oasis7_client_api::derive_deterministic_transfer_action_id(payload.as_slice());
     if let Err(err) = runtime
         .lock()
         .map_err(|_| "failed to lock node runtime for transfer submit".to_string())?
@@ -212,8 +249,14 @@ fn handle_transfer_submit(
     let now_ms = super::now_unix_ms();
     with_transfer_tracker(|tracker| tracker.record_accepted(action_id, &submit_request, now_ms));
     super::explorer_p0_api::record_transfer_accepted(action_id, &submit_request, now_ms);
+    crate::tx_receipt_store::record_transfer_accepted(
+        tx_hash.clone(),
+        action_id,
+        &submit_request,
+        now_ms,
+    );
 
-    let response = ChainTransferSubmitResponse::success(action_id, now_ms);
+    let response = ChainTransferSubmitResponse::success_with_tx_hash(action_id, tx_hash, now_ms);
     write_transfer_json_response(stream, 200, &response, false)
         .map_err(|err| format!("failed to write transfer submit response: {err}"))?;
     Ok(true)
@@ -223,58 +266,108 @@ fn handle_transfer_status(
     stream: &mut TcpStream,
     request_bytes: &[u8],
     runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
     head_only: bool,
 ) -> Result<bool, String> {
     let target = parse_http_target(request_bytes)?;
     let params = parse_query_params(target.as_str());
-    let action_id = match params
-        .get("action_id")
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0)
-    {
-        Some(action_id) => action_id,
-        None => {
-            let response = ChainTransferStatusResponse::error(
+    let raw_tx_hash = params
+        .get("tx_hash")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let action_id = match transfer_submit_api_support::parse_optional_positive_action_id(&params) {
+        Ok(id) => id,
+        Err(msg) => {
+            let resp = ChainTransferStatusResponse::error_with_tx_hash(
                 0,
+                raw_tx_hash.map(ToOwned::to_owned),
                 TRANSFER_ERROR_INVALID_REQUEST,
-                "query parameter action_id must be a positive integer",
+                msg,
             );
-            write_transfer_json_response(stream, 400, &response, head_only)?;
+            write_transfer_json_response(stream, 400, &resp, head_only)?;
             return Ok(true);
         }
     };
-
-    let mut tracker = lock_transfer_tracker();
-    sync_tracker_from_runtime(runtime, &mut tracker)?;
-    tracker.refresh_lifecycle_by_time(super::now_unix_ms());
-
-    let response = match tracker.get_record(action_id) {
-        Some(status) => ChainTransferStatusResponse::success(action_id, status),
-        None => ChainTransferStatusResponse::error(
-            action_id,
-            TRANSFER_ERROR_NOT_FOUND,
-            format!("transfer action_id not found: {action_id}"),
-        ),
+    let normalized_tx_hash = match raw_tx_hash {
+        Some(raw) => match oasis7_client_api::normalize_tx_hash_hex(raw) {
+            Ok(normalized) => Some(normalized),
+            Err(err) => {
+                let response = ChainTransferStatusResponse::error_with_tx_hash(
+                    0,
+                    Some(raw.to_string()),
+                    TRANSFER_ERROR_INVALID_REQUEST,
+                    err,
+                );
+                write_transfer_json_response(stream, 400, &response, head_only)?;
+                return Ok(true);
+            }
+        },
+        None => None,
     };
-    write_transfer_json_response(stream, 200, &response, head_only)?;
+    if normalized_tx_hash.is_none() && action_id.is_none() {
+        let response = ChainTransferStatusResponse::error(
+            0,
+            TRANSFER_ERROR_INVALID_REQUEST,
+            "query parameter tx_hash or positive integer action_id is required",
+        );
+        write_transfer_json_response(stream, 400, &response, head_only)?;
+        return Ok(true);
+    }
+    let (status_code, response) = resolve_transfer_status_response(
+        runtime,
+        execution_world_dir,
+        normalized_tx_hash,
+        action_id,
+    )?;
+    write_transfer_json_response(stream, status_code, &response, head_only)?;
     Ok(true)
+}
+
+fn write_history_invalid_request(
+    stream: &mut TcpStream,
+    account_filter: Option<String>,
+    err: String,
+    head_only: bool,
+) -> Result<(), String> {
+    let response = ChainTransferHistoryResponse {
+        ok: false,
+        observed_at_unix_ms: super::now_unix_ms(),
+        account_filter,
+        status_filter: None,
+        action_filter: None,
+        limit: 0,
+        total: 0,
+        items: Vec::new(),
+        error_code: Some(TRANSFER_ERROR_INVALID_REQUEST.to_string()),
+        error: Some(err),
+    };
+    write_transfer_json_response(stream, 400, &response, head_only)
 }
 
 fn handle_transfer_history(
     stream: &mut TcpStream,
     request_bytes: &[u8],
     runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
     head_only: bool,
 ) -> Result<bool, String> {
     let target = parse_http_target(request_bytes)?;
     let params = parse_query_params(target.as_str());
 
-    let account_filter = params
-        .get("account_id")
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned);
+    let account_filter =
+        match normalize_optional_account_filter(params.get("account_id").map(String::as_str)) {
+            Ok(filter) => filter,
+            Err(err) => {
+                write_history_invalid_request(
+                    stream,
+                    params.get("account_id").cloned(),
+                    err,
+                    head_only,
+                )?;
+                return Ok(true);
+            }
+        };
     let action_filter = params
         .get("action_id")
         .and_then(|value| value.parse::<u64>().ok())
@@ -286,7 +379,7 @@ fn handle_transfer_history(
         .unwrap_or(DEFAULT_HISTORY_LIMIT);
 
     let mut tracker = lock_transfer_tracker();
-    sync_tracker_from_runtime(runtime, &mut tracker)?;
+    sync_tracker_from_runtime_with_dir(runtime, &mut tracker, Some(execution_world_dir))?;
     tracker.refresh_lifecycle_by_time(super::now_unix_ms());
 
     let (total, items) =
@@ -312,7 +405,7 @@ fn handle_transfer_accounts(
     head_only: bool,
 ) -> Result<bool, String> {
     let mut tracker = lock_transfer_tracker();
-    sync_tracker_from_runtime(runtime, &mut tracker)?;
+    sync_tracker_from_runtime_with_dir(runtime, &mut tracker, Some(execution_world_dir))?;
     tracker.refresh_lifecycle_by_time(super::now_unix_ms());
 
     let response = build_transfer_accounts_response(node_id, world_id, execution_world_dir);
@@ -325,10 +418,11 @@ fn handle_explorer_overview(
     runtime: &Arc<Mutex<NodeRuntime>>,
     node_id: &str,
     world_id: &str,
+    execution_world_dir: &Path,
     head_only: bool,
 ) -> Result<bool, String> {
     let mut tracker = lock_transfer_tracker();
-    sync_tracker_from_runtime(runtime, &mut tracker)?;
+    sync_tracker_from_runtime_with_dir(runtime, &mut tracker, Some(execution_world_dir))?;
     tracker.refresh_lifecycle_by_time(super::now_unix_ms());
 
     let snapshot = runtime
@@ -345,17 +439,25 @@ fn handle_explorer_transactions(
     stream: &mut TcpStream,
     request_bytes: &[u8],
     runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
     head_only: bool,
 ) -> Result<bool, String> {
     let target = parse_http_target(request_bytes)?;
     let params = parse_query_params(target.as_str());
 
-    let account_filter = params
-        .get("account_id")
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned);
+    let account_filter =
+        match normalize_optional_account_filter(params.get("account_id").map(String::as_str)) {
+            Ok(filter) => filter,
+            Err(err) => {
+                write_history_invalid_request(
+                    stream,
+                    params.get("account_id").cloned(),
+                    err,
+                    head_only,
+                )?;
+                return Ok(true);
+            }
+        };
     let action_filter = params
         .get("action_id")
         .and_then(|value| value.parse::<u64>().ok())
@@ -396,7 +498,7 @@ fn handle_explorer_transactions(
         .unwrap_or(DEFAULT_HISTORY_LIMIT);
 
     let mut tracker = lock_transfer_tracker();
-    sync_tracker_from_runtime(runtime, &mut tracker)?;
+    sync_tracker_from_runtime_with_dir(runtime, &mut tracker, Some(execution_world_dir))?;
     tracker.refresh_lifecycle_by_time(super::now_unix_ms());
     let (total, items) = tracker.query_history(
         account_filter.as_deref(),
@@ -420,9 +522,16 @@ fn handle_explorer_transaction(
     stream: &mut TcpStream,
     request_bytes: &[u8],
     runtime: &Arc<Mutex<NodeRuntime>>,
+    execution_world_dir: &Path,
     head_only: bool,
 ) -> Result<bool, String> {
-    handle_transfer_status(stream, request_bytes, runtime, head_only)
+    handle_transfer_status(
+        stream,
+        request_bytes,
+        runtime,
+        execution_world_dir,
+        head_only,
+    )
 }
 
 fn write_transfer_json_response<T: Serialize>(
@@ -461,8 +570,13 @@ fn build_transfer_accounts_response(
         .map(|balance| {
             let last_nonce = world.main_token_last_transfer_nonce(balance.account_id.as_str());
             let next_nonce_hint = last_nonce.unwrap_or(0).saturating_add(1);
+            let display_address = oasis7_client_api::encode_canonical_account_id_to_bech32(
+                balance.account_id.as_str(),
+            )
+            .ok();
             ChainTransferAccountEntry {
                 account_id: balance.account_id,
+                display_address,
                 liquid_balance: into_u128(balance.liquid_balance),
                 vested_balance: into_u128(balance.vested_balance),
                 restricted_starter_claim_balance: into_u128(
@@ -485,8 +599,11 @@ fn build_transfer_accounts_response(
                 .cloned()
                 .unwrap_or_default();
             let last_nonce = world.main_token_last_transfer_nonce(node_account);
+            let display_address =
+                oasis7_client_api::encode_canonical_account_id_to_bech32(node_account).ok();
             accounts.push(ChainTransferAccountEntry {
                 account_id: node_account.to_string(),
+                display_address,
                 liquid_balance: into_u128(balance.liquid_balance),
                 vested_balance: into_u128(balance.vested_balance),
                 restricted_starter_claim_balance: into_u128(
@@ -722,6 +839,7 @@ pub fn parse_transfer_submit_request(body: &[u8]) -> Result<ChainTransferSubmitR
         || request.max_fee.is_some()
         || request.priority_tip.is_some()
         || request.fee_asset_id.is_some()
+        || request.application_payload_hash.is_some()
         || request.client_request_id.is_some()
         || request
             .asset_id

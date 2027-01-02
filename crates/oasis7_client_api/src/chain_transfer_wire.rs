@@ -293,7 +293,6 @@ impl ChainTransferSubmitRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTransferSubmitResponse {
     pub ok: bool,
-    // dark: #11204
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tx_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -321,7 +320,6 @@ impl ChainTransferSubmitResponse {
         }
     }
 
-    // dark: #11204
     pub fn success_with_tx_hash(
         action_id: u64,
         tx_hash: impl Into<String>,
@@ -354,6 +352,8 @@ impl ChainTransferSubmitResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTransferAccountEntry {
     pub account_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_address: Option<String>,
     #[serde(with = "decimal_u128_wire")]
     pub liquid_balance: u128,
     #[serde(with = "decimal_u128_wire")]

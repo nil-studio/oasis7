@@ -26,7 +26,7 @@
 - PR、实际 CI 与评审记录（Issue 按需）承载可变执行状态；PRD、design 与 manual 维护可复用测试合同、命令和声明边界。evidence 保存实际窗口的原始材料、版本身份、原判定及必要解释，不作为后续执行台账。按[长期文档与过程记录分工](../engineering/workflow/source-of-truth.md#information-record-placement)保留来源，不能因日期、SHA 或已关闭任务批删历史证据。
 - `evidence/README.md` 是当前最高密度热点子域 `evidence/` 的 canonical 入口，适合先按“release gate / hosted access / public-testnet readiness evidence / legacy p2p rehearsal / governance drill / claim-audit / 定向验证”分流，再进入具体留痕文件。
 - `testing-manual.md` 与 `manual/README.md` 是 operator 手册层：前者决定通用测试路径，后者把 Web UI、Playwright、public-testnet attach 与模型视觉评审分流到对应步骤。
-- Rust 测试原语复用入口：`crates/oasis7_test_support/src/lib.rs`（纯 `std` 零依赖 L0 测试支撑包，提供 `TestTempDir`、`TestLatch`、`StepGate` 与 `poll_until` / `try_poll_until`）；新增或迁移测试临时目录与线程同步门控时优先复用，不重复编写内联 helper。
+- Rust 测试原语复用入口：`crates/oasis7_test_support/src/lib.rs`（纯 `std` 零依赖 L0 测试支撑包，提供 `TestTempDir`、`EnvLockGuard` / `env_lock` / `process_env_mutex`、`TestLatch`、`StepGate` 与 `poll_until` / `poll_until_with_timeout` / `try_poll_until`）；新增或迁移测试临时目录、环境变量串行化守卫与线程同步门控时优先复用，不重复编写内联 helper。
 - `prd.index.md` 是定向检索索引，适合已知主题后按文件名查找，不是新读者的首读入口。
 
 ## 活跃阅读面边界

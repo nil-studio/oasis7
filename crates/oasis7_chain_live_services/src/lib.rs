@@ -76,6 +76,9 @@ pub(crate) mod submit_api_test_support;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "host/transfer_submit_api.rs"]
 pub mod transfer_submit_api;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "host/tx_receipt_store.rs"]
+pub mod tx_receipt_store;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use http_json::{DEFAULT_RECENT_MINT_RECORD_LIMIT, write_json_response};

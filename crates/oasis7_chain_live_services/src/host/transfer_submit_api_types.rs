@@ -2,10 +2,15 @@ pub use oasis7_client_api::chain_transfer_wire::{
     ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
     ChainTransferSubmitResponse, MainTokenWireAmount, TransferLifecycleStatus,
 };
+pub use oasis7_client_api::tx_receipt::{
+    ChainTxReceipt, ChainTxReceiptEvent, ChainTxReceiptResponse,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTransferRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_hash: Option<String>,
     pub action_id: u64,
     pub from_account_id: String,
     pub to_account_id: String,
@@ -39,6 +44,18 @@ pub struct ChainTransferRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_request_id: Option<String>,
     pub status: TransferLifecycleStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_height: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_index: Option<u32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::chain_transfer_wire::decimal_u128_wire::option"
+    )]
+    pub fee_charged: Option<u128>,
     pub submitted_at_unix_ms: i64,
     pub updated_at_unix_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,6 +69,8 @@ pub struct ChainTransferStatusResponse {
     pub ok: bool,
     pub observed_at_unix_ms: i64,
     pub action_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_hash: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<ChainTransferRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,10 +81,12 @@ pub struct ChainTransferStatusResponse {
 
 impl ChainTransferStatusResponse {
     pub fn success(action_id: u64, status: ChainTransferRecord) -> Self {
+        let tx_hash = status.tx_hash.clone();
         Self {
             ok: true,
             observed_at_unix_ms: super::super::now_unix_ms(),
             action_id,
+            tx_hash,
             status: Some(status),
             error_code: None,
             error: None,
@@ -77,6 +98,24 @@ impl ChainTransferStatusResponse {
             ok: false,
             observed_at_unix_ms: super::super::now_unix_ms(),
             action_id,
+            tx_hash: None,
+            status: None,
+            error_code: Some(code.into()),
+            error: Some(message.into()),
+        }
+    }
+
+    pub fn error_with_tx_hash(
+        action_id: u64,
+        tx_hash: Option<String>,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            ok: false,
+            observed_at_unix_ms: super::super::now_unix_ms(),
+            action_id,
+            tx_hash,
             status: None,
             error_code: Some(code.into()),
             error: Some(message.into()),

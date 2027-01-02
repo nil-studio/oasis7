@@ -298,7 +298,12 @@ pub(super) fn decode_verifying_key(hex_value: &str) -> Result<VerifyingKey, Stri
     if hex::encode(bytes) != hex_value {
         return Err("effect receiver public keys must use lowercase canonical hex".into());
     }
-    VerifyingKey::from_bytes(&bytes).map_err(|_| "invalid effect receiver Ed25519 key".into())
+    let key = VerifyingKey::from_bytes(&bytes)
+        .map_err(|_| "invalid effect receiver Ed25519 key".to_owned())?;
+    if key.is_weak() {
+        return Err("weak effect receiver Ed25519 key".into());
+    }
+    Ok(key)
 }
 
 pub(super) fn decode_signature(hex_value: &str) -> Result<Signature, String> {
@@ -309,6 +314,9 @@ pub(super) fn decode_signature(hex_value: &str) -> Result<Signature, String> {
         .map_err(|_| "invalid effect receiver signature")?
         .try_into()
         .map_err(|_| "invalid effect receiver signature length")?;
+    if hex::encode(bytes) != hex_value {
+        return Err("effect receiver signatures must use lowercase canonical hex".into());
+    }
     Ok(Signature::from_bytes(&bytes))
 }
 
