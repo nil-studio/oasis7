@@ -13,7 +13,7 @@ pub mod material_replay;
 mod material_transfer;
 mod material_transit;
 pub use material_transit::settle_material_path;
-mod recipe_lifecycle;
+pub(crate) mod recipe_lifecycle;
 pub mod recipe_start;
 
 pub fn factory_has_canonical_stable_line(factory: &FactoryState) -> bool {
