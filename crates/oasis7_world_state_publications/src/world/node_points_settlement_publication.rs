@@ -7,7 +7,7 @@ use super::super::util::hash_json;
 use super::super::{
     DomainEvent, MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, MainTokenAccountBalance,
     MainTokenNodePointsBridgeEpochRecord, MaterialLedgerId, NodeAssetBalance,
-    SystemOrderPoolBudget, WorldError, WorldState,
+    SystemOrderPoolBudget, WorldError,
 };
 use super::economy_data_publication::{
     into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
@@ -42,7 +42,7 @@ pub struct RewardRows {
     pub bridges: BTreeMap<u64, MainTokenNodePointsBridgeEpochRecord>,
 }
 pub struct SettlementRead<'a> {
-    pub state: &'a WorldState,
+    pub state: crate::PublicationWorldView<'a>,
     pub rows: &'a RewardRows,
     pub issuance: &'a BTreeMap<u64, crate::MainTokenEpochIssuanceRecord>,
     pub supply: &'a crate::MainTokenSupplyState,
@@ -206,7 +206,7 @@ impl SettlementRead<'_> {
                 )));
             }
             super::super::state::support::verify_reward_mint_record_signature_with_state(
-                state, record,
+                &state, record,
             )
             .map_err(|reason| {
                 invalid(format!(
@@ -403,12 +403,16 @@ impl SettlementRead<'_> {
     }
 }
 impl PreparedNodePointsSettlement {
-    pub fn prepare(state: &WorldState, event: &DomainEvent) -> Result<Self, WorldError> {
+    pub fn prepare(
+        state: &impl crate::AsPublicationWorldView,
+        event: &DomainEvent,
+    ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let delta = SettlementRead {
-            state,
+            state: *state,
             rows: &RewardRows::default(),
             issuance: &BTreeMap::new(),
-            supply: &state.main_token_supply,
+            supply: state.main_token_supply,
             treasury: state
                 .main_token_treasury_balances
                 .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
@@ -423,7 +427,7 @@ impl PreparedNodePointsSettlement {
             .material_ledgers
             .get(&MaterialLedgerId::world())
             .filter(|ledger| !ledger.is_empty())
-            .unwrap_or(&state.materials)
+            .unwrap_or(state.materials)
             .clone();
         Ok(Self {
             event: event.clone(),
@@ -442,9 +446,10 @@ impl PreparedNodePointsSettlement {
         &self.event == event
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state.node_asset_balances.extend(self.node_balances);
-        state.reward_mint_records = self.reward_mint_records;
+        *state.reward_mint_records = self.reward_mint_records;
         if let Some((epoch, budget)) = self.budget {
             state.system_order_pool_budgets.insert(epoch, budget);
         }
@@ -452,11 +457,11 @@ impl PreparedNodePointsSettlement {
             .main_token_treasury_balances
             .extend(self.treasury_balances);
         state.main_token_balances.extend(self.account_balances);
-        state.main_token_supply = self.supply;
+        *state.main_token_supply = self.supply;
         state
             .main_token_node_points_bridge_records
             .insert(self.bridge_record.0, self.bridge_record.1);
-        state.materials = self.world_materials.clone();
+        *state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
@@ -464,57 +469,62 @@ impl PreparedNodePointsSettlement {
 
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.world_materials)
     }
 
     pub fn serialize_main_token_accounts<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field("main_token_supply", &self.supply)?;
         serialize_sparse_map(
             out,
             "main_token_balances",
-            &state.main_token_balances,
+            state.main_token_balances,
             &self.account_balances,
         )
     }
 
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_main_token_treasury(out, state, &self.treasury_balances)
     }
 
     pub fn serialize_bridge<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let records = BTreeMap::from([(self.bridge_record.0, self.bridge_record.1.clone())]);
         serialize_sparse_map(
             out,
             "main_token_node_points_bridge_records",
-            &state.main_token_node_points_bridge_records,
+            state.main_token_node_points_bridge_records,
             &records,
         )
     }
 
     pub fn serialize_node_balances<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "node_asset_balances",
-            &state.node_asset_balances,
+            state.node_asset_balances,
             &self.node_balances,
         )
     }
@@ -525,9 +535,10 @@ impl PreparedNodePointsSettlement {
 
     pub fn serialize_budgets<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let budgets = self
             .budget
             .as_ref()
@@ -536,7 +547,7 @@ impl PreparedNodePointsSettlement {
         serialize_sparse_map(
             out,
             "system_order_pool_budgets",
-            &state.system_order_pool_budgets,
+            state.system_order_pool_budgets,
             &budgets,
         )
     }

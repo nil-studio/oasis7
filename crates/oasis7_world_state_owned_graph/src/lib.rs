@@ -24,7 +24,7 @@ pub mod effect {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod error {
-    pub use oasis7_world_state_control::error::{RetainedHistoryReadError, WorldError};
+    pub use oasis7_world_state_control::error::WorldError;
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod events {
@@ -60,12 +60,9 @@ pub mod rules;
 pub mod service_admission {
     pub use oasis7_client_api::legacy_world_service::*;
     pub use oasis7_client_api::world_service::*;
-    pub use oasis7_client_api::world_service_wire::{
-        AgentSignerDelegationChangeV1, FeedbackAckIntentV1, SignedReadRequest,
-    };
-    pub use oasis7_world_state_records::service_admission::{
-        correlation, participant, participant_control, participant_policy,
-    };
+    pub(crate) use oasis7_client_api::world_service_wire::AgentSignerDelegationChangeV1;
+    pub use oasis7_client_api::world_service_wire::SignedReadRequest;
+    pub use oasis7_world_state_records::service_admission::{participant, participant_policy};
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot {
@@ -82,13 +79,10 @@ pub mod types {
     pub use oasis7_world_state_records::types::*;
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub mod util {
-    pub use oasis7_world_state_control::util::{
-        JsonHashWorkErrorV1, atomic_write_bytes_to_path, atomic_write_json_to_path,
-        deserialize_btreemap_u64_keys, hash_json, hash_json_with_work_v1,
-        measure_json_with_work_v1, read_json_from_path, sha256_hex, sync_directory,
-        to_canonical_cbor, write_json_to_path,
-    };
+mod util {
+    pub(crate) use oasis7_world_state_control::util::hash_json;
+    #[cfg(test)]
+    pub(crate) use oasis7_world_state_control::util::to_canonical_cbor;
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod world;

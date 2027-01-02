@@ -6,13 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::{
     AgentCell, DomainEvent, EconomicContractFulfillmentKind, EconomicContractState,
-    EconomicContractStatus, MaterialLedgerId, WorldError, WorldState, WorldTime,
+    EconomicContractStatus, MaterialLedgerId, WorldError, WorldTime,
 };
 use super::economy_data_publication::{
     invalid_resource_balance as invalid, serialize_sparse_map, serialize_world_materials,
 };
 
 #[path = "economic_contract_exchange.rs"]
+#[doc(hidden)]
 pub mod exchange;
 
 const REPUTATION_WINDOW_TICKS: u64 = 20;
@@ -79,10 +80,6 @@ impl<'a> AtomicContractExpiry<'a> {
     }
 }
 
-#[cfg(test)]
-#[path = "../../tests/unit/economic_contract_expiry_tests.rs"]
-mod expiry_tests;
-
 #[derive(Debug)]
 pub struct PreparedEconomicContractEvent {
     event: DomainEvent,
@@ -100,10 +97,11 @@ pub struct PreparedEconomicContractEvent {
 
 impl PreparedEconomicContractEvent {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let mut agents = BTreeMap::new();
         let mut resources = BTreeMap::new();
         let mut reputation = BTreeMap::new();
@@ -239,7 +237,7 @@ impl PreparedEconomicContractEvent {
                 }
                 resources.insert(kind, balances.treasury);
                 pair_settled.insert(
-                    WorldState::economic_contract_pair_key(&creator_id, &counterparty_id),
+                    crate::world_view::economic_contract_pair_key(&creator_id, &counterparty_id),
                     now,
                 );
                 record_window(
@@ -337,7 +335,7 @@ impl PreparedEconomicContractEvent {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|v| !v.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
             organization_continuity,
         })
@@ -346,7 +344,8 @@ impl PreparedEconomicContractEvent {
     pub fn matches_event(&self, event: &DomainEvent) -> bool {
         &self.event == event
     }
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state
             .economic_contracts
             .insert(self.contract_id, self.contract);
@@ -368,7 +367,7 @@ impl PreparedEconomicContractEvent {
         state
             .reputation_reward_window_accumulated
             .extend(self.window_accumulated);
-        state.materials = self.materials.clone();
+        *state.materials = self.materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.materials);
@@ -385,77 +384,82 @@ impl PreparedEconomicContractEvent {
     }
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut updates = self.agents.clone();
         if let Some(actor) = self.event.agent_id()
             && let Some(agent) = updates.get_mut(actor)
         {
             agent.mailbox.push_back(self.event.clone());
         }
-        serialize_sparse_map(out, "agents", &state.agents, &updates)
+        serialize_sparse_map(out, "agents", state.agents, &updates)
     }
     pub fn serialize_resources<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field(
             "resources",
             &ResourceProjection {
-                base: &state.resources,
+                base: state.resources,
                 updates: &self.resources,
             },
         )
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.materials)
     }
     pub fn serialize_contracts<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let updates = BTreeMap::from([(self.contract_id.clone(), self.contract.clone())]);
         serialize_sparse_map(
             out,
             "economic_contracts",
-            &state.economic_contracts,
+            state.economic_contracts,
             &updates,
         )
     }
     pub fn serialize_reputation<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "contract_pair_last_success_settled_at",
-            &state.contract_pair_last_success_settled_at,
+            state.contract_pair_last_success_settled_at,
             &self.pair_settled,
         )?;
         serialize_sparse_map(
             out,
             "reputation_reward_window_started_at",
-            &state.reputation_reward_window_started_at,
+            state.reputation_reward_window_started_at,
             &self.window_started,
         )?;
         serialize_sparse_map(
             out,
             "reputation_reward_window_accumulated",
-            &state.reputation_reward_window_accumulated,
+            state.reputation_reward_window_accumulated,
             &self.window_accumulated,
         )?;
         serialize_sparse_map(
             out,
             "reputation_scores",
-            &state.reputation_scores,
+            state.reputation_scores,
             &self.reputation,
         )
     }
@@ -494,13 +498,21 @@ impl serde::Serialize for ResourceProjection<'_> {
     }
 }
 
-fn contract<'a>(state: &'a WorldState, id: &str) -> Result<&'a EconomicContractState, WorldError> {
+fn contract<'a>(
+    state: &'a impl crate::AsPublicationWorldView,
+    id: &str,
+) -> Result<&'a EconomicContractState, WorldError> {
+    let state = &state.as_publication_world_view();
     state
         .economic_contracts
         .get(id)
         .ok_or_else(|| invalid(format!("economic contract not found: {id}")))
 }
-fn require_agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, WorldError> {
+fn require_agent<'a>(
+    state: &'a impl crate::AsPublicationWorldView,
+    id: &str,
+) -> Result<&'a AgentCell, WorldError> {
+    let state = &state.as_publication_world_view();
     state
         .agents
         .get(id)
@@ -509,12 +521,13 @@ fn require_agent<'a>(state: &'a WorldState, id: &str) -> Result<&'a AgentCell, W
         })
 }
 fn touch(
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     updates: &mut BTreeMap<String, AgentCell>,
     id: &str,
     now: WorldTime,
     required: bool,
 ) -> Result<(), WorldError> {
+    let state = &state.as_publication_world_view();
     if let Some(agent) = updates.get_mut(id) {
         agent.last_active = now;
         return Ok(());
@@ -539,12 +552,13 @@ fn reject_service(contract: &EconomicContractState) -> Result<(), WorldError> {
     }
 }
 fn set_resource(
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     updates: &mut BTreeMap<String, AgentCell>,
     id: &str,
     kind: ResourceKind,
     amount: i64,
 ) -> Result<(), WorldError> {
+    let state = &state.as_publication_world_view();
     let mut agent = updates
         .get(id)
         .cloned()
@@ -561,11 +575,12 @@ fn set_resource(
     Ok(())
 }
 fn checked_reputation(
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     id: &str,
     delta: i64,
     role: &str,
 ) -> Result<Option<i64>, WorldError> {
+    let state = &state.as_publication_world_view();
     if delta == 0 {
         return Ok(None);
     }
@@ -577,11 +592,12 @@ fn checked_reputation(
     })
 }
 fn saturating_reputation(
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     updates: &mut BTreeMap<String, i64>,
     id: &str,
     delta: i64,
 ) {
+    let state = &state.as_publication_world_view();
     if delta != 0 {
         let current = updates
             .get(id)
@@ -592,13 +608,14 @@ fn saturating_reputation(
     }
 }
 fn record_window(
-    state: &WorldState,
+    state: &impl crate::AsPublicationWorldView,
     starts: &mut BTreeMap<String, WorldTime>,
     totals: &mut BTreeMap<String, i64>,
     id: &str,
     delta: i64,
     now: WorldTime,
 ) {
+    let state = &state.as_publication_world_view();
     if delta <= 0 {
         return;
     }

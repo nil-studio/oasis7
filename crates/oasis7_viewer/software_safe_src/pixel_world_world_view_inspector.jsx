@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, createUniqueId, For, Show } from 'solid-js';
 import { pixelWorldSelectionMatches } from './pixel_world_identity.js';
 import { worldViewAggregatePosition, worldViewPosition, worldViewRelations } from './pixel_world_world_view.js';
 
@@ -49,11 +49,11 @@ export function PixelWorldEntityInspector(props) {
     <p class="pixel-world-entity-inspection__meta">{props.kindLabel ? `${props.kindLabel(entity().kind)} · ` : ''}{props.geometryLabel(entity().provenance?.geometry_source)} · {props.freshnessLabel(entity().provenance?.freshness)}</p>
     <Show when={point()} fallback={<p>{props.text('没有当前可信位置；不提供地图定位。','No current trusted position; map location unavailable.')}</p>}>
       <Show when={readablePosition()}>
-        {(metric) => <p class="pixel-world-entity-inspection__metric" data-testid="inspector-metric-position">{props.text('世界位置','World position')}: {metric()}</p>}
+        {(metric) => <p class="pixel-world-entity-inspection__metric" data-testid="inspector-metric-position">{props.text('世界位置：','World position: ')}{metric()}</p>}
       </Show>
       <details class="pixel-world-entity-inspection__raw-disclosure" data-testid="inspector-raw-cm-disclosure">
         <summary>{props.text('查看原始厘米坐标','View raw cm coordinates')}</summary>
-        <p class="pixel-world-entity-inspection__raw">{props.text('显示坐标','Display coordinates')}: {point()?.x_cm}, {point()?.y_cm}, {point()?.z_cm} cm</p>
+        <p class="pixel-world-entity-inspection__raw">{props.text('显示坐标：','Display coordinates: ')}{point()?.x_cm}, {point()?.y_cm}, {point()?.z_cm} cm</p>
       </details>
     </Show>
   </section></Show>;
@@ -84,10 +84,21 @@ export function PixelWorldRouteExplorer(props) {
     </li>}</For></ul>
     <Show when={route()}><div class="pixel-world-route-explorer__detail" role="region" aria-label={props.text('路线检查','Route inspection')}>
       <p>{props.text('路线仅供观察，不会提交行动。','Routes are read-only and do not submit actions.')}</p>
-      <For each={[route().from,route().to]}>{ref=><div class="pixel-world-exploration__entity-actions">
-        <button type="button" onClick={()=>props.onSelect?.(selection(ref))}>{props.text('检查','Inspect')} {label(ref)}</button>
-        <button type="button" disabled={!point(ref)} onClick={()=>props.onLocate?.(selection(ref),point(ref))}>{props.text('定位','Locate')} {label(ref)}</button>
-      </div>}</For>
+      <For each={[route().from,route().to]}>{ref=>{
+        const untrustedId = `route-endpoint-untrusted-${createUniqueId()}`;
+        return <div class="pixel-world-exploration__entity-actions">
+          <button type="button" onClick={()=>props.onSelect?.(selection(ref))}>{props.text('检查','Inspect')} {label(ref)}</button>
+          <button
+            type="button"
+            disabled={!point(ref)}
+            aria-describedby={!point(ref) ? untrustedId : undefined}
+            onClick={()=>props.onLocate?.(selection(ref),point(ref))}
+          >{props.text('定位','Locate')} {label(ref)}</button>
+          <Show when={!point(ref)}>
+            <span id={untrustedId} class="pixel-world-exploration__entity-meta">{props.text('无当前可信位置','No current trusted position')}</span>
+          </Show>
+        </div>;
+      }}</For>
     </div></Show>
   </section></Show>;
 }

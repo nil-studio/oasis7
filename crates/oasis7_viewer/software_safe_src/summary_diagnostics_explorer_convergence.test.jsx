@@ -226,7 +226,7 @@ describe("Round 37 World Summary, Runtime Diagnostics & Spatial Explorer converg
       Boolean(inspector.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
     expect(screen.getByTestId("inspector-raw-cm-disclosure").open).toBe(false);
-    expect(inspector).toHaveTextContent("世界位置: X 31.5 km · Y 22.4 km");
+    expect(inspector).toHaveTextContent("世界位置：X 31.5 km · Y 22.4 km");
 
     // Filter by Facilities
     const facilityPill = screen.getByTestId("exploration-kind-filter-factory");

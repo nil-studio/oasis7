@@ -37,6 +37,8 @@ pub mod formal_writer;
 mod governance_authorization;
 #[cfg(all(test, unix))]
 pub mod governance_authorization_tests;
+// dark: #11986 wires production-hardened governed participant-policy host CLI in PR 2/2.
+pub mod governed_participant_admin;
 pub mod historical_material;
 #[cfg(test)]
 #[allow(unused_imports)]

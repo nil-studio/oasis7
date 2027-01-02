@@ -346,7 +346,7 @@ describe("viewer hosted auth gate and visual fixtures", () => {
         expect(card).toHaveAttribute("aria-live", "polite");
         expect(card).toHaveTextContent("Factory: factory.target · Recipe: recipe.smelter.iron_ingot");
         expect(card).toHaveTextContent("Consumed inputs");
-        expect(card).toHaveTextContent("iron_ore × 3");
+        expect(card).toHaveTextContent("Iron ore × 3");
         expect(card).toHaveTextContent("Consumed power");
         expect(card).toHaveTextContent("Refresh gameplay snapshot");
         expect(card).toHaveTextContent("Recovery action: request_snapshot");

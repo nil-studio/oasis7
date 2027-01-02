@@ -4,6 +4,25 @@ const FALLBACK_LABELS = {
   safe_wait: ["等待", "Wait"],
   repair_now: ["修复", "Repair"],
   reroute_now: ["改道", "Reroute"],
+  rebuild_now: ["重建", "Rebuild"],
+  reconcile_now: ["原单对账", "Reconcile"],
+  reconcile_original_request: ["原单对账", "Reconcile Original Request"],
+  select_new_goal: ["选择新目标", "Select New Goal"],
+  goal_selection: ["目标重选", "Goal Selection"],
+  reprioritize: ["重排目标优先级", "Reprioritize Goal"],
+  reprioritize_goal: ["重排目标优先级", "Reprioritize Goal"],
+  claim_starter_oc: ["领取初始 OC", "Claim Starter OC"],
+  claim_first_agent: ["认领首个行动体", "Claim First Agent"],
+  request_snapshot: ["刷新世界快照", "Refresh Snapshot"],
+  clear_byproduct_to_sink: ["出清副产物", "Clear Byproducts"],
+  pause_standing_policy: ["暂停常驻策略", "Pause Standing Policy"],
+  resume_standing_policy: ["恢复常驻策略", "Resume Standing Policy"],
+  renew_delegation_grant: ["续期委托授权", "Renew Delegation Grant"],
+  escalate_operator: ["交由人工裁决", "Escalate to Operator"],
+  manual_intervention: ["人工介入裁决", "Manual Intervention"],
+  wait_or_fund_first: ["等待或先行补资", "Wait or Fund First"],
+  switch_recipe_substitution: ["切换替代配方", "Switch Substitute Recipe"],
+  abandon_branch: ["放弃当前分支", "Abandon Current Branch"],
 };
 
 function humanize(value) {
@@ -13,9 +32,24 @@ function humanize(value) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase()) || "—";
 }
 
-function fallbackTradeoffLabel(valueClass, locale, tr) {
-  const labels = FALLBACK_LABELS[valueClass];
-  return labels ? tr(locale, labels[0], labels[1]) : humanize(valueClass);
+function isZhLocale(locale, tr) {
+  const tag = String(locale || "").trim().toLowerCase();
+  if (tag.startsWith("zh")) return true;
+  if (tag.startsWith("en")) return false;
+  return typeof tr === "function" && tr(locale, "zh", "en") === "zh";
+}
+
+function localizeFallbackToken(value, locale, tr, unknownZhPrefix) {
+  const key = String(value || "").trim();
+  if (!key) return "—";
+  const labels = FALLBACK_LABELS[key] || FALLBACK_LABELS[key.toLowerCase()];
+  if (labels) {
+    return isZhLocale(locale, tr) ? labels[0] : labels[1];
+  }
+  if (isZhLocale(locale, tr)) {
+    return `${unknownZhPrefix}（${key.replace(/[_-]+/g, " ")}）`;
+  }
+  return humanize(key);
 }
 
 function Detail(props) {
@@ -30,10 +64,10 @@ function Detail(props) {
 export function FallbackTradeoffPanel(props) {
   const options = () => props.options || [];
   const handoff = () => props.noSafeFallbackHandoff || null;
-  const text = (zh, en) => props.tr(props.locale, zh, en);
+  const text = (zh, en) => (isZhLocale(props.locale, props.tr) ? zh : en);
   const requiredNextDecision = () => {
     const value = handoff()?.requiredNextDecisionActionId || handoff()?.requiredNextDecisionClass;
-    return value ? humanize(value) : null;
+    return value ? localizeFallbackToken(value, props.locale, props.tr, "待裁决动作") : null;
   };
 
   return (
@@ -53,7 +87,7 @@ export function FallbackTradeoffPanel(props) {
                 role="listitem"
               >
                 <div class="event-card__title">
-                  <h4>{fallbackTradeoffLabel(option.valueClass, props.locale, props.tr)}</h4>
+                  <h4>{localizeFallbackToken(option.valueClass, props.locale, props.tr, "恢复方案")}</h4>
                   <div class="badge-row">
                     <span class={option.available ? "badge badge--good" : "badge badge--warn"}>
                       {option.available ? text("可用", "Available") : text("不可用", "Unavailable")}

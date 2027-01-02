@@ -673,9 +673,6 @@ fn source_builder(
 #[cfg(test)]
 mod tests {
     use super::{module_source_env_key, module_source_env_non_empty};
-    use std::sync::Mutex;
-
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn packaged_compiler_requires_explicit_absolute_file() {
@@ -704,7 +701,7 @@ mod tests {
 
     #[test]
     fn module_source_env_non_empty_reads_oasis7_value() {
-        let _guard = module_source_env_lock().lock().expect("env lock");
+        let _guard = oasis7_test_support::env_lock();
         let key = module_source_env_key("COMPILER");
         let _env_guard = TestEnvGuard::capture(key.as_str());
         // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -720,7 +717,7 @@ mod tests {
 
     #[test]
     fn module_source_env_non_empty_rejects_removed_old_brand_value() {
-        let _guard = module_source_env_lock().lock().expect("env lock");
+        let _guard = oasis7_test_support::env_lock();
         let key = module_source_env_key("COMPILER");
         let _env_guard = TestEnvGuard::capture(key.as_str());
         let removed_old_brand_key = removed_old_brand_module_source_env("COMPILER");
@@ -738,10 +735,6 @@ mod tests {
         }
 
         assert!(module_source_env_non_empty("COMPILER").is_none());
-    }
-
-    fn module_source_env_lock() -> &'static Mutex<()> {
-        &ENV_LOCK
     }
 
     fn removed_old_brand_module_source_env(suffix: &str) -> String {

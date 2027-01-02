@@ -1,7 +1,7 @@
 //! Borrowed planning for the original text-keyed gameplay vote reducer.
 use crate::{
     GovernanceIdentityStatus, GovernanceProposalState, GovernanceProposalStatus,
-    GovernanceVoteBallotState, WorldError, WorldState, WorldTime,
+    GovernanceVoteBallotState, WorldError, WorldTime,
 };
 use std::{convert::Infallible, fmt, mem::size_of};
 
@@ -89,7 +89,7 @@ enum Rejection<'a> {
 }
 
 impl VoteRejection<'_> {
-    pub(crate) fn into_world_error(self) -> WorldError {
+    pub fn into_world_error(self) -> WorldError {
         match self.0 {
             Rejection::MissingVoter(voter) => WorldError::AgentNotFound {
                 agent_id: voter.into(),
@@ -148,7 +148,7 @@ impl<'a, E> From<Rejection<'a>> for VoteReplayError<'a, E> {
 }
 
 impl VoteReplayError<'_, Infallible> {
-    pub(crate) fn into_world_error(self) -> WorldError {
+    pub fn into_world_error(self) -> WorldError {
         match self {
             Self::Rejected(error) => error.into_world_error(),
             Self::Read(never) => match never {},
@@ -279,7 +279,8 @@ pub fn plan_vote_replay<'a, R: VoteReplayRead<'a>>(
     })
 }
 
-pub(super) struct HotVoteReplay<'a>(pub &'a WorldState);
+#[doc(hidden)]
+pub struct HotVoteReplay<'a>(pub crate::PublicationWorldView<'a>);
 
 impl<'a> VoteReplayRead<'a> for HotVoteReplay<'a> {
     type Error = Infallible;
@@ -325,7 +326,3 @@ impl<'a> VoteReplayRead<'a> for HotVoteReplay<'a> {
             .map_or(0, |row| row.total_weight))
     }
 }
-
-#[cfg(test)]
-#[path = "governance_vote_transition_tests.rs"]
-mod tests;

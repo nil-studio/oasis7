@@ -44,7 +44,7 @@ Gameplay 拥有阶段、贡献、首次/重复用途和继续选择的含义；S
 | 对象/能力 | 固定基线的源码事实 | 本设计目标与未交付接缝 |
 | --- | --- | --- |
 | 成熟价值呈现 | [branch_commitment::first_delivery_preview](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/branch_commitment.rs) 按 action ID 提供固定 local_need、leverage、return 文案；[gameplay_snapshot_lane](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/gameplay_snapshot_lane.rs) 按 goal_kind 填 leverage 分类 | 替换本 profile 的事实来源；尚无真实 G、原供应与 B 使用的生产者/消费者闭合，其他旧展示不因此成为已验证贡献 |
-| 元进度 | [PreparedMetaProgress](../../../crates/oasis7_world_state/src/world/governance_meta_publication.rs) 累加 track/total points，[M5 meta](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/lib.rs) 按阈值产生后续 directive | 保留原用途；不消费 points 作为区域需求、供应来源或首次用途 |
+| 元进度 | [PreparedMetaProgress](../../../crates/oasis7_world_state_publications/src/world/governance_meta_publication.rs) 累加 track/total points，[M5 meta](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/lib.rs) 按阈值产生后续 directive | 保留原用途；不消费 points 作为区域需求、供应来源或首次用途 |
 | 原持续能力 | [factory_has_canonical_stable_line](../../../crates/oasis7_world_state/src/state/industry_transition/mod.rs) 要求 repeat count 至少 3 且 canonical snapshot 与 recipe ID 匹配；[recipe lifecycle](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs) 更新完成事实 | 复用原判据，但需 exact factory 的历史 build/control、三个连续开始/完成与完整窗口读取；当前 helper 和 [current_stable_line](../../../crates/oasis7_world_state/src/gameplay_capability.rs) 不单独证明历史首次阶段 |
 | 原工业需求 | [SC-31 产品设计](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.design.md#1-设计命题) 已拥有目标与 matching settlement 语义 | 本版有限 G/U 绑定、原目标接受/修订/取消/到期和单次匹配尚待实现；不能称为现成可调用的目标 API |
 | 地点与 Site | [LocationAnchorV1 / FactorySiteAuthorityV1](../../../crates/oasis7_world_state/src/state/industry_state.rs) 有 exact location、active、revision、owner、allowlist、chunk_ready；location anchor 没有通用 region membership | 两个 Site 指同一有效 canonical anchor，作为本版有限范围；不猜坐标或新增 charter 空间权 |
@@ -105,7 +105,7 @@ G 当前修订、取消、缩量、到期和 unknown 遵守 [原需求变化处�
 
 正常 R 是原来已存在的有向单 hop：A output Site → B input Site，kind=iron_ingot，距离 1km，当前容量至少 2，tariff=1E/unit，owner=B。必须读取当前共同 allocator、已有保留/在途、路线权限和可用状态；拥有 route 不赋予取走 A 材料的权利。供给接受不私建容量池，也不挤掉原合法已接受使用。
 
-原 [pure helpers](../../../crates/oasis7_world_state/src/world/pure_helpers.rs) 以 Medium 材料给出 10bps/km，原 [loss helper](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs) 得 `floor(2 × 1 × 10 / 10000)=0`；运输时间为 1 tick。开运同时从 A Site 扣 2 iron、把请求人 A 的 2E 放入原 tariff escrow，并占 R 原容量。完成才向 B input Site 加 2 iron、释放同一占用并按原 receipt 付 route owner。实际 profile、费用或 owner 漂移时以原规则和真实 receipt 为准，不把静态算例数值当新退款或结算规则。
+原 [pure helpers](../../../crates/oasis7_world_state_publications/src/world/pure_helpers.rs) 以 Medium 材料给出 10bps/km，原 [loss helper](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs) 得 `floor(2 × 1 × 10 / 10000)=0`；运输时间为 1 tick。开运同时从 A Site 扣 2 iron、把请求人 A 的 2E 放入原 tariff escrow，并占 R 原容量。完成才向 B input Site 加 2 iron、释放同一占用并按原 receipt 付 route owner。实际 profile、费用或 owner 漂移时以原规则和真实 receipt 为准，不把静态算例数值当新退款或结算规则。
 
 到货是物理事实；G 的 matching adapter 还须在同一提交切点核 exact goal/root/revision、已接受供货绑定、目的 Site/material/单位、实际 received、G 当前窗口/剩余量和既有消费键。只有通过才与原交付事实共同提交 G `delivery-settled += 2`、`remaining -= 2` 和原匹配 receipt；材料到达、数量更新和对应索引不能留下“已减需求但无交付”的可见半状态。
 

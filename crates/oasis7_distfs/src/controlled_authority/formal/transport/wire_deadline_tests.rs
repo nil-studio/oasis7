@@ -21,8 +21,8 @@ fn formal_rpc_frame_deadline_is_not_reset_by_slow_fragments() {
         Instant::now() + Duration::from_millis(60),
     );
     assert!(
-        result.is_err(),
-        "a slow peer must not renew the absolute frame deadline"
+        matches!(result, Err(FormalError::Io(_))),
+        "a slow peer must not renew the absolute frame deadline: {result:?}"
     );
     drop(stream);
     sender.join().unwrap();
@@ -155,8 +155,8 @@ fn formal_rpc_prepaid_server_deadline_is_not_renewed_by_short_reads() {
         &mut || Instant::now() >= deadline,
     );
     assert!(
-        result.is_err(),
-        "short reads must not extend the RPC window"
+        matches!(result, Err(FormalError::Io(_) | FormalError::Invalid(_))),
+        "short reads must not extend the RPC window: {result:?}"
     );
     assert_eq!(memory.used(), 0);
     drop(inbound);
@@ -184,7 +184,10 @@ fn formal_rpc_prepaid_server_deadline_caps_stalled_body_read() {
         &work,
         &mut || Instant::now() >= deadline,
     );
-    assert!(result.is_err());
+    assert!(
+        matches!(result, Err(FormalError::Io(_) | FormalError::Invalid(_))),
+        "{result:?}"
+    );
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(work.remaining_steps() < 99);
     assert_eq!(memory.used(), 0);
@@ -290,7 +293,10 @@ fn prepaid_frame_work_cannot_reset_between_connections() {
             let remaining = work.remaining_read_bytes();
             work.consume_read_bytes(remaining, &mut || false).unwrap();
         } else {
-            assert!(result.is_err(), "second RPC must not renew work quota");
+            assert!(
+                matches!(result, Err(FormalError::Invalid(ref msg)) if msg.contains("bounded archive read")),
+                "second RPC must not renew work quota: {result:?}"
+            );
         }
         assert_eq!(memory.used(), 0);
         sender.join().unwrap();
@@ -356,16 +362,25 @@ fn prepaid_response_frame_preserves_wire_and_owner() {
 
     let empty_pool = MemoryBudget::new(0, 0).unwrap();
     let mut refused = Vec::new();
-    assert!(write_prepaid_frame(&mut refused, &value, &empty_pool, &work, &mut || false).is_err());
+    assert!(matches!(
+        write_prepaid_frame(&mut refused, &value, &empty_pool, &work, &mut || false),
+        Err(FormalError::Invalid(_))
+    ));
     assert!(refused.is_empty());
     assert_eq!(empty_pool.used(), 0);
-    assert!(write_prepaid_frame(&mut refused, &value, &memory, &work, &mut || true).is_err());
+    assert!(matches!(
+        write_prepaid_frame(&mut refused, &value, &memory, &work, &mut || true),
+        Err(FormalError::Invalid(ref msg)) if msg.contains("cancelled")
+    ));
     assert!(refused.is_empty());
     assert_eq!(memory.used(), 0);
 
     let remaining = work.remaining_read_bytes();
     work.consume_read_bytes(remaining, &mut || false).unwrap();
-    assert!(write_prepaid_frame(&mut refused, &value, &memory, &work, &mut || false).is_err());
+    assert!(matches!(
+        write_prepaid_frame(&mut refused, &value, &memory, &work, &mut || false),
+        Err(FormalError::Invalid(ref msg)) if msg.contains("bounded archive read")
+    ));
     assert!(
         refused.is_empty(),
         "exhaustion must not start a new response frame"
@@ -393,7 +408,7 @@ fn prepaid_response_frame_preserves_wire_and_owner() {
     assert_eq!(request_pool.used(), 0);
     assert!(request_work.remaining_read_bytes() < 4096);
     let zero = MemoryBudget::new(0, 0).unwrap();
-    assert!(
+    assert!(matches!(
         connect_and_write_paid_before_deadline(
             &address,
             &value,
@@ -401,12 +416,12 @@ fn prepaid_response_frame_preserves_wire_and_owner() {
             &zero,
             &request_work,
             &mut || false,
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_))
+    ));
     assert_eq!(zero.used(), 0);
     let before_cancel = request_work.remaining_steps();
-    assert!(
+    assert!(matches!(
         connect_and_write_paid_before_deadline(
             &address,
             &value,
@@ -414,16 +429,16 @@ fn prepaid_response_frame_preserves_wire_and_owner() {
             &request_pool,
             &request_work,
             &mut || true,
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(ref msg)) if msg.contains("cancelled")
+    ));
     assert!(request_work.remaining_steps() <= before_cancel);
     assert_eq!(request_pool.used(), 0);
     let remaining = request_work.remaining_read_bytes();
     request_work
         .consume_read_bytes(remaining, &mut || false)
         .unwrap();
-    assert!(
+    assert!(matches!(
         connect_and_write_paid_before_deadline(
             &address,
             &value,
@@ -431,8 +446,8 @@ fn prepaid_response_frame_preserves_wire_and_owner() {
             &request_pool,
             &request_work,
             &mut || false,
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(ref msg)) if msg.contains("bounded archive read")
+    ));
     assert_eq!(request_pool.used(), 0);
 }

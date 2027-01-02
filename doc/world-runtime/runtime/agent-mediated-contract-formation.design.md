@@ -432,7 +432,7 @@ source adapter 的正向判据不是一个 supported=true：必须返回真实 p
 | --- | --- | --- |
 | Electricity / Data | [ResourceKind][r13]、[普通转移][r1]及当前 owner/Data grant | 两类原 Agent 余额；每方向 Data grant、canonical 共址、完整 gross/hold 及费用都满足。不能用“同地点”字符串代替厘米共址。 |
 | 物料 | 原 MaterialLedgerId/kind/quantity、owner/source/产品准入；[PreparedMaterialTransfer][r14]及 [原运行合同](../prd.md#industrial-execution-status-and-authority-matrix) | 只接原合法 direct 条件：零距离、无 route/path binding、auto_reroute=false，真实 sender/recipient/来源权限成立。显式 path 即使零距离也不降为 direct；跨地或在途走运输族。仅存物料记录不授予转移/生产权。 |
-| 同世界 native MainToken | 当前 main_token_balances 的自由 liquid_balance、原账户控制/签名绑定；[Action 校验](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs)、[PreparedMainTokenMonetaryEvent](../../../crates/oasis7_world_state/src/world/main_token_monetary_publication.rs)、[原签署上下文](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata) | exact world/chain/network/asset 与真实 from/to 账户、原已签 nonce/数量/期限逐项验证，最终 source nonce 与余额同根；同一账户多腿按所签原 nonce 顺序验证。签了 common terms 不替代原 token auth，client_request_id 不替代 consensus nonce。 |
+| 同世界 native MainToken | 当前 main_token_balances 的自由 liquid_balance、原账户控制/签名绑定；[Action 校验](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs)、[PreparedMainTokenMonetaryEvent](../../../crates/oasis7_world_state_publications/src/world/main_token_monetary_publication.rs)、[原签署上下文](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata) | exact world/chain/network/asset 与真实 from/to 账户、原已签 nonce/数量/期限逐项验证，最终 source nonce 与余额同根；同一账户多腿按所签原 nonce 顺序验证。签了 common terms 不替代原 token auth，client_request_id 不替代 consensus nonce。 |
 
 MainToken 接收仅限该同一世界原资产的合法可转余额；不接 vested、restricted_starter_claim_balance、受限 liquid starter OC、指定用途支持、节点积分或未解除负担，也不把链上到账/外部 OC/newapi 桥当世界资金。引用的理想交易 fee quote 仍只是 metadata，不授权 sponsor/priority fee 或实际扣费；原费用不存在时不创造新税/兑换。外部链/跨 shard 原子交易不是本族目标。除上述三类外，设施/Agent 控制权、R&D 份额、license、治理资格和个人 credential 不包装成即时资产腿；其中已有采纳的 R&D 显式份额转移、服务继受仍走上表各自原领域正向合同。
 
@@ -539,7 +539,7 @@ API、Agent和Viewer消费原 family canonical outcome：terms/render及政策�
 
 [r1]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs
 [r2]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs
-[r3]: ../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs
+[r3]: ../../../crates/oasis7_world_state_publications/src/world/economic_contract_publication.rs
 [r4]: ../../../crates/oasis7_runtime/src/world/module_runtime.rs
 [r5]: ../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs
 [r6]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs

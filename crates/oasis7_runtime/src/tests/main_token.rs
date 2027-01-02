@@ -328,7 +328,9 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
         let account = |key: &str| world.state.main_token_balances.get(key);
         let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
         let read = MonetaryRead {
-            base: &world.state,
+            base: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(
+                &world.state,
+            ),
             now: world.state.time,
             policy_epoch: world.current_governance_epoch(),
             edits: &edits,
@@ -449,7 +451,9 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
     let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
     let (fee_ev, fee_delta) = evaluate_endogenous_fee_settlement(
         MonetaryRead {
-            base: &world.state,
+            base: oasis7_world_state::AsPublicationWorldView::as_publication_world_view(
+                &world.state,
+            ),
             now: world.state.time,
             policy_epoch: world.current_governance_epoch(),
             edits: &edits,

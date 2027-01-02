@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::super::{
     AgentCell, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId,
-    WorldError, WorldState, WorldTime,
+    WorldError, WorldTime,
 };
 use super::economy_data_publication::{
     into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
@@ -182,10 +182,11 @@ pub struct PreparedStarterOcClaimed {
 
 impl PreparedStarterOcClaimed {
     pub fn prepare(
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let DomainEvent::StarterOcClaimed {
             agent_id,
             player_id,
@@ -250,7 +251,7 @@ impl PreparedStarterOcClaimed {
             &account_key,
             amount,
             treasury,
-            &state.main_token_supply,
+            state.main_token_supply,
             prior,
         )
         .map_err(|reason| invalid(reason.to_string()))?;
@@ -283,7 +284,7 @@ impl PreparedStarterOcClaimed {
                 .material_ledgers
                 .get(&MaterialLedgerId::world())
                 .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
+                .unwrap_or(state.materials)
                 .clone(),
         })
     }
@@ -292,15 +293,16 @@ impl PreparedStarterOcClaimed {
         &self.event == event
     }
 
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         let agent_id = self.claim.agent_id.clone();
         let account_key = self.account.account_id.clone();
         state.agents.insert(agent_id.clone(), self.agent);
         state.main_token_balances.insert(account_key, self.account);
-        state.main_token_supply = self.supply;
+        *state.main_token_supply = self.supply;
         state.main_token_treasury_balances.extend(self.treasury);
         state.starter_oc_claims.insert(agent_id, self.claim);
-        state.materials = self.world_materials.clone();
+        *state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
@@ -308,87 +310,54 @@ impl PreparedStarterOcClaimed {
 
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let mut agent = self.agent.clone();
         agent.mailbox.push_back(self.event.clone());
         let updates = BTreeMap::from([(self.claim.agent_id.clone(), agent)]);
-        serialize_sparse_map(out, "agents", &state.agents, &updates)
+        serialize_sparse_map(out, "agents", state.agents, &updates)
     }
 
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field("main_token_supply", &self.supply)?;
         let updates = BTreeMap::from([(self.account.account_id.clone(), self.account.clone())]);
         serialize_sparse_map(
             out,
             "main_token_balances",
-            &state.main_token_balances,
+            state.main_token_balances,
             &updates,
         )
     }
     pub fn serialize_claims<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let updates = BTreeMap::from([(self.claim.agent_id.clone(), self.claim.clone())]);
-        serialize_sparse_map(out, "starter_oc_claims", &state.starter_oc_claims, &updates)
+        serialize_sparse_map(out, "starter_oc_claims", state.starter_oc_claims, &updates)
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_main_token_treasury(out, state, &self.treasury)
-    }
-}
-
-impl WorldState {
-    pub fn resolve_agent_owner_account_id(&self, agent_id: &str) -> Result<Option<String>, String> {
-        if let Some(account_id) = self.resolve_bound_starter_owner_account_id(agent_id)? {
-            return Ok(Some(account_id));
-        }
-        for claim in self.agent_claims.values() {
-            if claim.claim_owner_id == agent_id
-                && let Some(account_id) = claim.canonical_owner_account_id()?
-            {
-                return Ok(Some(account_id.to_string()));
-            }
-        }
-        Ok(None)
-    }
-
-    pub fn resolve_industrial_funding_account_key(
-        &self,
-        owner_agent_id: &str,
-    ) -> Result<String, WorldError> {
-        if let Some(account_id) = self
-            .resolve_agent_owner_account_id(owner_agent_id)
-            .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?
-        {
-            return Ok(account_id);
-        }
-        if self
-            .main_token_genesis_buckets
-            .contains_key("dev_local_w3_starter_vesting")
-        {
-            let devlocal_key = format!("protocol:devlocal.{}", owner_agent_id.trim());
-            if self.main_token_balances.contains_key(&devlocal_key) {
-                return Ok(devlocal_key);
-            }
-        }
-        Ok(owner_agent_id.to_string())
     }
 }

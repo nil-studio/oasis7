@@ -8,7 +8,6 @@ use super::super::{
     MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL, MainTokenAccountBalance,
     MainTokenSupplyState, MaterialLedgerId, RestrictedStarterClaimGrantState,
     RestrictedStarterClaimGrantStatus, RestrictedStarterClaimLiveopsPoolTopUpRecord, WorldError,
-    WorldState,
 };
 use super::economy_data_publication::{
     into_u128, invalid_resource_balance as invalid, serialize_main_token_treasury,
@@ -63,9 +62,13 @@ impl RestrictedRead<'_> {
     }
 }
 impl PreparedMainTokenRestrictedClaimEvent {
-    pub fn prepare(state: &WorldState, event: &DomainEvent) -> Result<Self, WorldError> {
+    pub fn prepare(
+        state: &impl crate::AsPublicationWorldView,
+        event: &DomainEvent,
+    ) -> Result<Self, WorldError> {
+        let state = &state.as_publication_world_view();
         let read = RestrictedRead {
-            supply: &state.main_token_supply,
+            supply: state.main_token_supply,
             account: &|key| state.main_token_balances.get(key),
             treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
             grant: &|key| state.restricted_starter_claim_grants.get(key),
@@ -81,7 +84,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
     fn evaluate(
         read: &RestrictedRead<'_>,
         event: &DomainEvent,
-        hot: Option<&WorldState>,
+        hot: Option<&crate::PublicationWorldView<'_>>,
     ) -> Result<Self, WorldError> {
         let mut out = Self {
             event: event.clone(),
@@ -96,7 +99,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                         .material_ledgers
                         .get(&MaterialLedgerId::world())
                         .filter(|ledger| !ledger.is_empty())
-                        .unwrap_or(&state.materials)
+                        .unwrap_or(state.materials)
                         .clone()
                 })
                 .unwrap_or_default(),
@@ -463,7 +466,11 @@ impl PreparedMainTokenRestrictedClaimEvent {
     pub fn matches_event(&self, event: &DomainEvent) -> bool {
         &self.event == event
     }
-    fn routed_agents(&self, state: &WorldState) -> BTreeMap<String, AgentCell> {
+    fn routed_agents(
+        &self,
+        state: &impl crate::AsPublicationWorldView,
+    ) -> BTreeMap<String, AgentCell> {
+        let state = &state.as_publication_world_view();
         let id = match &self.event {
             DomainEvent::RestrictedStarterClaimLiveopsPoolToppedUp {
                 controller_account_id,
@@ -482,80 +489,87 @@ impl PreparedMainTokenRestrictedClaimEvent {
         }
         out
     }
-    pub fn install_infallible(self, state: &mut WorldState) {
+    pub fn install_infallible(self, state: &mut impl crate::AsPublicationWorldMut) {
+        let state = state.as_publication_world_mut();
         state.main_token_treasury_balances.extend(self.treasury);
         state.main_token_balances.extend(self.balances);
         if let Some(supply) = self.supply {
-            state.main_token_supply = supply;
+            *state.main_token_supply = supply;
         }
         state.restricted_starter_claim_grants.extend(self.grants);
         state
             .restricted_starter_claim_liveops_pool_top_up_records
             .extend(self.topups);
-        state.materials = self.world_materials.clone();
+        *state.materials = self.world_materials.clone();
         state
             .material_ledgers
             .insert(MaterialLedgerId::world(), self.world_materials);
     }
     pub fn serialize_agents<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         let updates = self.routed_agents(state);
-        serialize_sparse_map(out, "agents", &state.agents, &updates)
+        serialize_sparse_map(out, "agents", state.agents, &updates)
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_world_materials(out, state, &self.world_materials)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         out.serialize_field(
             "main_token_supply",
-            self.supply.as_ref().unwrap_or(&state.main_token_supply),
+            self.supply.as_ref().unwrap_or(state.main_token_supply),
         )?;
         serialize_sparse_map(
             out,
             "main_token_balances",
-            &state.main_token_balances,
+            state.main_token_balances,
             &self.balances,
         )
     }
     pub fn serialize_grants<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "restricted_starter_claim_grants",
-            &state.restricted_starter_claim_grants,
+            state.restricted_starter_claim_grants,
             &self.grants,
         )
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_main_token_treasury(out, state, &self.treasury)
     }
     pub fn serialize_topups<S: SerializeStruct>(
         &self,
-        state: &WorldState,
+        state: &impl crate::AsPublicationWorldView,
         out: &mut S,
     ) -> Result<(), S::Error> {
+        let state = &state.as_publication_world_view();
         serialize_sparse_map(
             out,
             "restricted_starter_claim_liveops_pool_top_up_records",
-            &state.restricted_starter_claim_liveops_pool_top_up_records,
+            state.restricted_starter_claim_liveops_pool_top_up_records,
             &self.topups,
         )
     }
@@ -588,7 +602,8 @@ mod helpers {
     ) -> Result<(), WorldError> {
         crate::state::apply_domain_event_main_token::helpers::debit_main_token_restricted_starter_claim_balance(map, id, amount)
     }
-    pub fn can_insert(state: &WorldState, id: &str) -> bool {
+    pub fn can_insert(state: &impl crate::AsPublicationWorldView, id: &str) -> bool {
+        let state = &state.as_publication_world_view();
         crate::state::apply_domain_event_main_token::helpers::restricted_starter_claim_grant_can_be_inserted(state, id)
     }
 }

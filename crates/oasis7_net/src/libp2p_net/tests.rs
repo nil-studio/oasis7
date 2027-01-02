@@ -4,7 +4,7 @@ use super::peer_manager::{
 use super::peer_record::sign_peer_record;
 use super::runtime_loop::{peer_requires_active_quarantine, refresh_peer_manager_healths};
 use super::transport_paths::{
-    PeerReachabilityContract, TransportMuxer, TransportPathKind, TransportSecurity,
+    PeerReachabilityContract, TransportMuxer, TransportPath, TransportPathKind, TransportSecurity,
     TransportSessionFlavor, active_transport_path_from_endpoint, peer_record_transport_paths,
     select_preferred_transport_path, sync_known_transport_paths,
 };
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 #[path = "tests/active_set_candidate_tests.rs"]
 mod active_set_candidate_tests;
 mod admissible_request_peers_tests;
+mod dht_query_tests;
 mod discovery_dial_tests;
 mod discovery_observation_flow_tests;
 mod discovery_peer_record_failure_tests;
@@ -41,6 +42,7 @@ mod request_peer_filter_tests;
 mod response_worker_tests;
 mod subscribe_ack_tests;
 mod transport_path_refresh_tests;
+mod transport_path_tests;
 
 #[path = "transport_retry_tests.rs"]
 mod transport_retry_tests;
@@ -85,201 +87,57 @@ pub(super) fn signed_discovery_peer_record(
     .expect("sign discovery peer record")
 }
 
+pub(super) fn signed_test_peer_record(
+    keypair: &Keypair,
+    peer_id: PeerId,
+    direct_addrs: &[&str],
+    hole_punch_addrs: &[&str],
+    relay_addrs: &[&str],
+    published_at_ms: i64,
+) -> SignedPeerRecord {
+    sign_peer_record(
+        &PeerRecord {
+            direct_addrs: direct_addrs
+                .iter()
+                .map(|addr| (*addr).to_string())
+                .collect(),
+            hole_punch_addrs: hole_punch_addrs
+                .iter()
+                .map(|addr| (*addr).to_string())
+                .collect(),
+            relay_addrs: relay_addrs.iter().map(|addr| (*addr).to_string()).collect(),
+            ..crate::base_peer_record(
+                peer_id.to_string(),
+                "node-a".to_string(),
+                "world-a".to_string(),
+                "network-a".to_string(),
+                published_at_ms,
+            )
+        },
+        keypair,
+    )
+    .expect("sign peer record")
+}
+
+fn insert_active_endpoint(
+    active_transport_paths: &mut HashMap<PeerId, TransportPath>,
+    peer_id: PeerId,
+    endpoint: &str,
+) {
+    active_transport_paths.insert(
+        peer_id,
+        active_transport_path_from_endpoint(
+            &HashMap::new(),
+            peer_id,
+            &endpoint.parse().expect("valid endpoint multiaddr"),
+        ),
+    );
+}
+
 fn has_missing_peer_record_issue(health: &PeerManagerPeerHealth) -> bool {
     health
         .issues
         .contains(&PeerManagerHealthIssue::MissingPeerRecord)
-}
-
-#[test]
-fn dht_get_providers_collects_results() {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let mut pending = PendingDhtQuery::GetProviders {
-        response: Some(sender),
-        providers: HashSet::new(),
-        error: None,
-    };
-    let key_label = "providers".to_string();
-    let key = RecordKey::new(&key_label);
-    let mut providers = HashSet::new();
-    providers.insert(PeerId::random());
-    providers.insert(PeerId::random());
-    let expected: HashSet<String> = providers.iter().map(|peer| peer.to_string()).collect();
-    let result =
-        kad::QueryResult::GetProviders(Ok(kad::GetProvidersOk::FoundProviders { key, providers }));
-    handle_dht_progress(
-        &mut pending,
-        result,
-        true,
-        &super::peer_record_time::DiscoveryClock::default(),
-    );
-    let records = receiver
-        .recv()
-        .expect("command response")
-        .expect("get providers");
-    let actual: HashSet<String> = records
-        .into_iter()
-        .map(|record| record.provider_id)
-        .collect();
-    assert_eq!(actual, expected);
-}
-
-#[test]
-fn build_swarm_supports_more_than_default_max_provider_records() {
-    let keypair = Keypair::generate_ed25519();
-    let mut swarm = super::swarm_behaviour::build_swarm(
-        &keypair,
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-
-    for idx in 0..1100 {
-        let key = RecordKey::new(&format!("provider-key-{idx}"));
-        swarm
-            .behaviour_mut()
-            .kademlia
-            .start_providing(key)
-            .unwrap_or_else(|err| panic!("start_providing should exceed default 1024 cap: {err}"));
-    }
-}
-
-#[test]
-fn dht_get_world_head_decodes_record() {
-    let head = WorldHeadAnnounce {
-        world_id: "w1".to_string(),
-        height: 9,
-        block_hash: "b1".to_string(),
-        state_root: "s1".to_string(),
-        timestamp_ms: 42,
-        signature: "sig".to_string(),
-    };
-    let payload = to_canonical_cbor(&head).expect("encode head");
-    let key_label = "head".to_string();
-    let record = kad::Record {
-        key: RecordKey::new(&key_label),
-        value: payload,
-        publisher: None,
-        expires: None,
-    };
-    let peer_record = kad::PeerRecord { peer: None, record };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let mut pending = PendingDhtQuery::GetWorldHead {
-        response: Some(sender),
-        head: None,
-        error: None,
-    };
-    let result = kad::QueryResult::GetRecord(Ok(kad::GetRecordOk::FoundRecord(peer_record)));
-    handle_dht_progress(
-        &mut pending,
-        result,
-        true,
-        &super::peer_record_time::DiscoveryClock::default(),
-    );
-    let loaded = receiver
-        .recv()
-        .expect("command response")
-        .expect("get head");
-    assert_eq!(loaded, Some(head));
-}
-
-#[test]
-fn dht_get_membership_directory_decodes_record() {
-    let snapshot = MembershipDirectorySnapshot {
-        world_id: "w1".to_string(),
-        requester_id: "seq-1".to_string(),
-        requested_at_ms: 99,
-        reason: Some("sync".to_string()),
-        validators: vec!["seq-1".to_string(), "seq-2".to_string()],
-        quorum_threshold: 2,
-        signature_key_id: None,
-        signature: None,
-    };
-    let payload = to_canonical_cbor(&snapshot).expect("encode snapshot");
-    let key_label = "membership".to_string();
-    let record = kad::Record {
-        key: RecordKey::new(&key_label),
-        value: payload,
-        publisher: None,
-        expires: None,
-    };
-    let peer_record = kad::PeerRecord { peer: None, record };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let mut pending = PendingDhtQuery::GetMembershipDirectory {
-        response: Some(sender),
-        snapshot: None,
-        error: None,
-    };
-    let result = kad::QueryResult::GetRecord(Ok(kad::GetRecordOk::FoundRecord(peer_record)));
-    handle_dht_progress(
-        &mut pending,
-        result,
-        true,
-        &super::peer_record_time::DiscoveryClock::default(),
-    );
-
-    let loaded = receiver
-        .recv()
-        .expect("command response")
-        .expect("get membership");
-    assert_eq!(loaded, Some(snapshot));
-}
-
-#[test]
-fn dht_get_peer_record_decodes_and_verifies_record() {
-    let keypair = Keypair::generate_ed25519();
-    let signed = sign_peer_record(
-        &PeerRecord {
-            peer_id: PeerId::from(keypair.public()).to_string(),
-            node_id: "node-a".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: vec!["/ip4/127.0.0.1/tcp/4102".to_string()],
-            hole_punch_addrs: Vec::new(),
-            relay_addrs: vec!["/dns4/relay.example/tcp/443".to_string()],
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: now_ms(),
-            ttl_ms: 60_000,
-        },
-        &keypair,
-    )
-    .expect("sign peer record");
-    let payload = to_canonical_cbor(&signed).expect("encode peer record");
-    let key_label = "peer-record".to_string();
-    let record = kad::Record {
-        key: RecordKey::new(&key_label),
-        value: payload,
-        publisher: None,
-        expires: None,
-    };
-    let peer_record = kad::PeerRecord { peer: None, record };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let mut pending = PendingDhtQuery::GetPeerRecord {
-        peer_id: PeerId::from(keypair.public()),
-        response: Some(sender),
-        record: None,
-        error: None,
-    };
-    let result = kad::QueryResult::GetRecord(Ok(kad::GetRecordOk::FoundRecord(peer_record)));
-    handle_dht_progress(
-        &mut pending,
-        result,
-        true,
-        &super::peer_record_time::DiscoveryClock::default(),
-    );
-
-    let loaded = receiver
-        .recv()
-        .expect("command response")
-        .expect("get peer record");
-    assert_eq!(loaded, Some(signed));
 }
 
 #[test]
@@ -365,38 +223,23 @@ fn collect_quarantined_active_peers_only_returns_quarantined_active_set() {
     let blocked_peer = PeerId::random();
     let inactive_blocked_peer = PeerId::random();
     let mut active_transport_paths = HashMap::new();
-    active_transport_paths.insert(
+    insert_active_endpoint(
+        &mut active_transport_paths,
         active_peer,
-        active_transport_path_from_endpoint(
-            &HashMap::new(),
-            active_peer,
-            &"/ip4/127.0.0.1/udp/4103/quic-v1"
-                .parse()
-                .expect("active endpoint"),
-        ),
+        "/ip4/127.0.0.1/udp/4103/quic-v1",
     );
-    active_transport_paths.insert(
+    insert_active_endpoint(
+        &mut active_transport_paths,
         suspect_peer,
-        active_transport_path_from_endpoint(
-            &HashMap::new(),
-            suspect_peer,
-            &format!(
-                "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
-                PeerId::random()
-            )
-            .parse()
-            .expect("suspect endpoint"),
+        &format!(
+            "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
+            PeerId::random()
         ),
     );
-    active_transport_paths.insert(
+    insert_active_endpoint(
+        &mut active_transport_paths,
         blocked_peer,
-        active_transport_path_from_endpoint(
-            &HashMap::new(),
-            blocked_peer,
-            &"/ip4/127.0.0.2/udp/4104/quic-v1"
-                .parse()
-                .expect("blocked endpoint"),
-        ),
+        "/ip4/127.0.0.2/udp/4104/quic-v1",
     );
     let healths = HashMap::from([
         (
@@ -455,35 +298,20 @@ fn admitted_active_transport_paths_excludes_non_active_peers_from_health_recompu
     let suspect_peer = PeerId::random();
     let missing_record_peer = PeerId::random();
     let mut active_transport_paths = HashMap::new();
-    active_transport_paths.insert(
+    insert_active_endpoint(
+        &mut active_transport_paths,
         active_peer,
-        active_transport_path_from_endpoint(
-            &HashMap::new(),
-            active_peer,
-            &"/ip4/127.0.0.1/udp/4103/quic-v1"
-                .parse()
-                .expect("active endpoint"),
-        ),
+        "/ip4/127.0.0.1/udp/4103/quic-v1",
     );
-    active_transport_paths.insert(
+    insert_active_endpoint(
+        &mut active_transport_paths,
         suspect_peer,
-        active_transport_path_from_endpoint(
-            &HashMap::new(),
-            suspect_peer,
-            &"/ip4/127.0.0.2/udp/4104/quic-v1"
-                .parse()
-                .expect("suspect endpoint"),
-        ),
+        "/ip4/127.0.0.2/udp/4104/quic-v1",
     );
-    active_transport_paths.insert(
+    insert_active_endpoint(
+        &mut active_transport_paths,
         missing_record_peer,
-        active_transport_path_from_endpoint(
-            &HashMap::new(),
-            missing_record_peer,
-            &"/ip4/127.0.0.3/udp/4105/quic-v1"
-                .parse()
-                .expect("missing record endpoint"),
-        ),
+        "/ip4/127.0.0.3/udp/4105/quic-v1",
     );
     let healths = HashMap::from([
         (
@@ -626,22 +454,17 @@ fn filter_request_peers_by_lane_enforces_capability_preference_and_unknown_fallb
                        lanes: Vec<NetworkLane>| {
         sign_peer_record(
             &PeerRecord {
-                peer_id: PeerId::from(key.public()).to_string(),
-                node_id: node_id.to_string(),
-                world_id: "world-a".to_string(),
-                network_id: "network-a".to_string(),
                 node_role: role.as_str().to_string(),
                 deployment_mode: mode,
                 reachability_class: reachability,
-                direct_addrs: Vec::new(),
-                hole_punch_addrs: Vec::new(),
-                relay_addrs: Vec::new(),
-                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
                 capability_lanes: lanes,
-                source_operator: None,
-                source_asn: None,
-                published_at_ms: now_ms(),
-                ttl_ms: 60_000,
+                ..crate::base_peer_record(
+                    PeerId::from(key.public()).to_string(),
+                    node_id.to_string(),
+                    "world-a".to_string(),
+                    "network-a".to_string(),
+                    now_ms(),
+                )
             },
             key,
         )
@@ -711,338 +534,6 @@ fn filter_request_peers_by_lane_enforces_capability_preference_and_unknown_fallb
             &sync_only_cache,
         )
         .is_empty()
-    );
-}
-
-#[test]
-fn peer_record_transport_paths_rank_direct_before_hole_punch_before_relay() {
-    let keypair = Keypair::generate_ed25519();
-    let signed = sign_peer_record(
-        &PeerRecord {
-            peer_id: PeerId::from(keypair.public()).to_string(),
-            node_id: "node-a".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: vec![
-                "/ip4/127.0.0.1/tcp/4102".to_string(),
-                "/ip4/127.0.0.1/udp/4103/quic-v1".to_string(),
-                "/ip4/127.0.0.1/tcp/4102".to_string(),
-            ],
-            hole_punch_addrs: vec!["/ip4/127.0.0.1/udp/5103/quic-v1".to_string()],
-            relay_addrs: vec!["/dns4/relay.example/tcp/443/p2p-circuit".to_string()],
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 77,
-            ttl_ms: 60_000,
-        },
-        &keypair,
-    )
-    .expect("sign peer record");
-
-    let paths = peer_record_transport_paths(&signed).expect("transport paths");
-    assert_eq!(paths.len(), 4);
-    assert_eq!(paths[0].kind, TransportPathKind::Direct);
-    assert_eq!(paths[0].flavor, TransportSessionFlavor::Quic);
-    assert_eq!(paths[0].security, TransportSecurity::QuicTls);
-    assert_eq!(paths[0].muxer, TransportMuxer::Quic);
-    assert_eq!(paths[1].kind, TransportPathKind::Direct);
-    assert_eq!(paths[1].flavor, TransportSessionFlavor::TcpNoiseYamux);
-    assert_eq!(paths[1].security, TransportSecurity::Noise);
-    assert_eq!(paths[1].muxer, TransportMuxer::Yamux);
-    assert_eq!(paths[2].kind, TransportPathKind::HolePunched);
-    assert_eq!(paths[2].flavor, TransportSessionFlavor::Quic);
-    assert_eq!(paths[3].kind, TransportPathKind::RelayReserved);
-    assert_eq!(paths[3].flavor, TransportSessionFlavor::RelayTunnel);
-    assert!(paths[0].addr.to_string().contains("/p2p/"));
-}
-
-#[test]
-fn preferred_transport_path_skips_direct_and_falls_back_to_hole_punch_before_relay() {
-    let keypair = Keypair::generate_ed25519();
-    let signed = sign_peer_record(
-        &PeerRecord {
-            peer_id: PeerId::from(keypair.public()).to_string(),
-            node_id: "node-a".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: vec![
-                "/ip4/127.0.0.1/udp/4103/quic-v1".to_string(),
-                "/ip4/127.0.0.1/tcp/4102".to_string(),
-            ],
-            hole_punch_addrs: vec!["/ip4/127.0.0.1/udp/5103/quic-v1".to_string()],
-            relay_addrs: vec!["/dns4/relay.example/tcp/443/p2p-circuit".to_string()],
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 77,
-            ttl_ms: 60_000,
-        },
-        &keypair,
-    )
-    .expect("sign peer record");
-
-    let paths = peer_record_transport_paths(&signed).expect("transport paths");
-    let failed: HashSet<String> = [paths[0].label(), paths[1].label()].into_iter().collect();
-    let selected =
-        select_preferred_transport_path(paths.as_slice(), &failed).expect("fallback path");
-    assert_eq!(selected.kind, TransportPathKind::HolePunched);
-    assert_eq!(selected.flavor, TransportSessionFlavor::Quic);
-}
-
-#[test]
-fn sync_known_transport_paths_removes_stale_failed_labels() {
-    let keypair = Keypair::generate_ed25519();
-    let peer_id = PeerId::from(keypair.public());
-    let signed = sign_peer_record(
-        &PeerRecord {
-            peer_id: peer_id.to_string(),
-            node_id: "node-a".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: vec![
-                "/ip4/127.0.0.1/udp/4103/quic-v1".to_string(),
-                "/ip4/127.0.0.1/tcp/4102".to_string(),
-            ],
-            hole_punch_addrs: vec!["/ip4/127.0.0.1/udp/5103/quic-v1".to_string()],
-            relay_addrs: vec!["/dns4/relay.example/tcp/443/p2p-circuit".to_string()],
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 77,
-            ttl_ms: 60_000,
-        },
-        &keypair,
-    )
-    .expect("sign peer record");
-    let initial_paths = peer_record_transport_paths(&signed).expect("transport paths");
-
-    let mut known = HashMap::new();
-    let mut failed: HashSet<String> = [initial_paths[3].label()].into_iter().collect();
-    sync_known_transport_paths(&mut known, &mut failed, peer_id, initial_paths.clone());
-    sync_known_transport_paths(
-        &mut known,
-        &mut failed,
-        peer_id,
-        initial_paths[..3].to_vec(),
-    );
-    assert!(failed.is_empty());
-}
-
-#[test]
-fn active_transport_path_from_endpoint_infers_quic_and_relay_semantics() {
-    let peer_id = PeerId::random();
-
-    let quic_path = active_transport_path_from_endpoint(
-        &HashMap::new(),
-        peer_id,
-        &"/ip4/127.0.0.1/udp/4103/quic-v1"
-            .parse()
-            .expect("quic endpoint"),
-    );
-    assert_eq!(quic_path.kind, TransportPathKind::Direct);
-    assert_eq!(quic_path.flavor, TransportSessionFlavor::Quic);
-    assert_eq!(quic_path.security, TransportSecurity::QuicTls);
-    assert_eq!(quic_path.muxer, TransportMuxer::Quic);
-
-    let relay_path = active_transport_path_from_endpoint(
-        &HashMap::new(),
-        peer_id,
-        &format!(
-            "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
-            PeerId::random()
-        )
-        .parse()
-        .expect("relay endpoint"),
-    );
-    assert_eq!(relay_path.kind, TransportPathKind::RelayReserved);
-    assert_eq!(relay_path.flavor, TransportSessionFlavor::RelayTunnel);
-    assert_eq!(relay_path.security, TransportSecurity::Noise);
-    assert_eq!(relay_path.muxer, TransportMuxer::Yamux);
-}
-
-#[test]
-fn active_transport_path_from_endpoint_keeps_hole_punch_kind_when_known() {
-    let peer_id = PeerId::random();
-    let signed = sign_peer_record(
-        &PeerRecord {
-            peer_id: peer_id.to_string(),
-            node_id: "node-a".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: Vec::new(),
-            hole_punch_addrs: vec!["/ip4/127.0.0.1/udp/5103/quic-v1".to_string()],
-            relay_addrs: Vec::new(),
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 77,
-            ttl_ms: 60_000,
-        },
-        &Keypair::generate_ed25519(),
-    )
-    .expect("sign peer record");
-    let mut known = HashMap::new();
-    known.insert(
-        peer_id,
-        peer_record_transport_paths(&signed).expect("transport paths"),
-    );
-    let hole_punched_path = active_transport_path_from_endpoint(
-        &known,
-        peer_id,
-        &"/ip4/127.0.0.1/udp/5103/quic-v1"
-            .parse()
-            .expect("hole-punch endpoint"),
-    );
-    assert_eq!(hole_punched_path.kind, TransportPathKind::HolePunched);
-    assert_eq!(hole_punched_path.flavor, TransportSessionFlavor::Quic);
-}
-
-#[test]
-fn active_transport_path_from_endpoint_keeps_unsigned_ephemeral_tcp_port_distinct() {
-    let peer_id = PeerId::random();
-    let signed = sign_peer_record(
-        &PeerRecord {
-            direct_addrs: vec!["/ip4/39.104.205.67/tcp/5612".to_string()],
-            ..crate::base_peer_record(
-                peer_id.to_string(),
-                "node-a".to_string(),
-                "world-a".to_string(),
-                "network-a".to_string(),
-                77,
-            )
-        },
-        &Keypair::generate_ed25519(),
-    )
-    .expect("sign peer record");
-    let mut known = HashMap::new();
-    known.insert(
-        peer_id,
-        peer_record_transport_paths(&signed).expect("transport paths"),
-    );
-
-    let mapped_path = active_transport_path_from_endpoint(
-        &known,
-        peer_id,
-        &format!("/ip4/39.104.205.67/tcp/60900/p2p/{peer_id}")
-            .parse()
-            .expect("listener endpoint"),
-    );
-
-    assert_eq!(
-        mapped_path.addr.to_string(),
-        format!("/ip4/39.104.205.67/tcp/60900/p2p/{peer_id}")
-    );
-    assert_eq!(mapped_path.kind, TransportPathKind::Direct);
-    assert_eq!(mapped_path.flavor, TransportSessionFlavor::TcpNoiseYamux);
-    // The authenticated connection does not authenticate the different signed
-    // listener port, so no original-record lease may be inherited.
-    assert!(mapped_path.record_lease.is_none());
-}
-
-#[test]
-fn typed_dht_timeout_and_malformed_record_have_distinct_origins() {
-    use oasis7_proto::network_failure::{FailureCause, FailureEvidence, FailureOrigin};
-    for malformed_first in [false, true] {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let mut pending = PendingDhtQuery::GetWorldHead {
-            response: Some(sender),
-            head: None,
-            error: None,
-        };
-        let key = RecordKey::new(&"typed-dht-head");
-        let clock = super::peer_record_time::DiscoveryClock::default();
-        if malformed_first {
-            handle_dht_progress(
-                &mut pending,
-                kad::QueryResult::GetRecord(Ok(kad::GetRecordOk::FoundRecord(kad::PeerRecord {
-                    peer: Some(PeerId::random()),
-                    record: kad::Record {
-                        key: key.clone(),
-                        value: b"malformed".to_vec(),
-                        publisher: None,
-                        expires: None,
-                    },
-                }))),
-                false,
-                &clock,
-            );
-        }
-        handle_dht_progress(
-            &mut pending,
-            kad::QueryResult::GetRecord(Err(kad::GetRecordError::Timeout { key })),
-            true,
-            &clock,
-        );
-        let err = receiver.recv().unwrap().expect_err("query must fail");
-        let facts = err.network_failure(None);
-        assert_eq!(
-            facts.origin,
-            if malformed_first {
-                FailureOrigin::DecodeValidation
-            } else {
-                FailureOrigin::Dht
-            }
-        );
-        assert_eq!(
-            facts.cause,
-            if malformed_first {
-                FailureCause::Validation
-            } else {
-                FailureCause::Timeout
-            }
-        );
-        assert_eq!(facts.evidence, FailureEvidence::LocalObservation);
-        assert!(!facts.is_connection_gap());
-    }
-}
-
-#[test]
-fn typed_dht_discovery_timeout_is_not_legacy_interpretation() {
-    let mut pending = PendingDhtQuery::DiscoverPeers {
-        peers: HashSet::new(),
-        error: None,
-    };
-    let action = handle_dht_progress(
-        &mut pending,
-        kad::QueryResult::GetProviders(Err(kad::GetProvidersError::Timeout {
-            key: RecordKey::new(&"discovery"),
-            closest_peers: vec![],
-        })),
-        true,
-        &super::peer_record_time::DiscoveryClock::default(),
-    );
-    let super::kad_queries::DhtProgressAction::DiscoveryError(err) = action else {
-        panic!("expected discovery failure");
-    };
-    let facts = err.network_failure(None);
-    assert_eq!(
-        facts.origin,
-        oasis7_proto::network_failure::FailureOrigin::Dht
-    );
-    assert_eq!(
-        facts.cause,
-        oasis7_proto::network_failure::FailureCause::Timeout
-    );
-    assert_eq!(
-        facts.evidence,
-        oasis7_proto::network_failure::FailureEvidence::LocalObservation
     );
 }
 

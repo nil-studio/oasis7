@@ -140,7 +140,6 @@ function AccountDialog() {
         class="auth-gate"
         data-viewer-fixture-state="hosted_login_gate"
         data-auth-gate-phase={accountCopy().phase}
-        aria-busy={accountCopy().phase === "probing" ? "true" : "false"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="hosted-login-gate-title"
@@ -272,14 +271,14 @@ export function ViewerEntryMenu(props) {
         <div class="toolbar">
           <button
             data-locale="zh"
-            disabled={locale() === "zh"}
+            disabled={localeCode(locale()) === "zh"}
             onClick={() => core.setViewerLocale("zh")}
           >
             中文
           </button>
           <button
             data-locale="en"
-            disabled={locale() === "en"}
+            disabled={localeCode(locale()) === "en"}
             onClick={() => core.setViewerLocale("en")}
           >
             English

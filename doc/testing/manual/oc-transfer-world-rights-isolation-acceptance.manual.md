@@ -35,7 +35,7 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 
 依据：[完整消费者目录](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-consumers)。每行均执行 O 单独成功、W 单独成功及不合法混用来源的对照；明确原合法付款造成的差分，再检查额外自动授予或兑回。共用 O 的受控正常例可复用，但不能以一个世界消费者代表其余各行。
 
-**O 的独立算例。** 在当前 Phase 1 原 native 转账路径，A liquid=40、B liquid=0、A 原 nonce=2；有效签名和链身份、未过期请求转 10、nonce=3。按[原余额/nonce evaluator](../../../crates/oasis7_world_state/src/world/main_token_monetary_publication.rs)事先算得 A=30、B=10、nonce=3，总供给和 restricted/vesting 不因该转账改变；14 行世界权利不因裸转账增加。此例只核原无 fee debit 的 Phase 1 路径，不设新费率，也不声明其他业务免费。采用了另一合法费用合同的候选须按该原合同另算本金、费用及接收方，不能硬套 30/10。
+**O 的独立算例。** 在当前 Phase 1 原 native 转账路径，A liquid=40、B liquid=0、A 原 nonce=2；有效签名和链身份、未过期请求转 10、nonce=3。按[原余额/nonce evaluator](../../../crates/oasis7_world_state_publications/src/world/main_token_monetary_publication.rs)事先算得 A=30、B=10、nonce=3，总供给和 restricted/vesting 不因该转账改变；14 行世界权利不因裸转账增加。此例只核原无 fee debit 的 Phase 1 路径，不设新费率，也不声明其他业务免费。采用了另一合法费用合同的候选须按该原合同另算本金、费用及接收方，不能硬套 30/10。
 
 | 目录项与独立世界正例 | OC 侧刺激及必须保持的边界 | 世界侧结果及反向检查 |
 | --- | --- | --- |

@@ -43,6 +43,11 @@ fn active_council_quotes_a_recast_without_committing_the_projection() {
         pass_threshold_bps: 6666,
     });
     world.step_with_modules(&mut exec).unwrap();
+    let initial = world.snapshot();
+    let first = world.governance_vote_quote(KEY, "a", "yes", 1).unwrap();
+    assert_eq!(first.current_pass_bps, 0);
+    assert_eq!(first.recommended_governance_action, "seek_quorum");
+    assert_eq!(world.snapshot(), initial);
     let cast = |id: &str, option: &str, weight| Action::CastGovernanceVote {
         voter_agent_id: id.into(),
         proposal_key: KEY.into(),
@@ -58,6 +63,21 @@ fn active_council_quotes_a_recast_without_committing_the_projection() {
     let projection = quote(&world).unwrap();
     assert_eq!(projection.likely_outcome_before_action, "rejected");
     assert_eq!(projection.likely_outcome_after_action, "passed");
+    // A changed host distribution with the same total cannot override
+    // either the current tally or a non-winning projected option.
+    let mut skewed = world.clone();
+    let votes = skewed.state.governance_votes.get_mut(KEY).unwrap();
+    votes.tallies.insert("yes".into(), 1);
+    votes.tallies.insert("no".into(), 4);
+    let skewed_snapshot = skewed.snapshot();
+    let losing = skewed.governance_vote_quote(KEY, "b", "yes", 3).unwrap();
+    assert_eq!(losing.current_pass_bps, 0);
+    assert_eq!(losing.likely_outcome_after_action, "rejected");
+    assert!(losing.why_this_vote_matters.contains("5000 bps"));
+    let same = skewed.governance_vote_quote(KEY, "a", "no", 4).unwrap();
+    assert_eq!(same.current_pass_bps, 10_000);
+    assert_eq!(skewed.snapshot(), skewed_snapshot);
+    assert_eq!(skewed.journal(), &journal);
     assert_eq!(world.snapshot(), snapshot);
     assert_eq!(world.journal(), &journal);
 

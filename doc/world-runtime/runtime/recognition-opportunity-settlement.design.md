@@ -282,7 +282,7 @@ host 在进入 canonical execution 前做有界源读取，单次 source 获取�
 
 此处数值只用于独立复算。A/B 是不同个人控制的 Agent，各有当前合法 grant 和自身 `steel_plate` 1 单位、足够电力；O 是原三条线路 owner 与接收方。A→H 和 B→H 两条 feeder 各 100 km、capacity 至少 1、tariff 1；共同 R 为 H→`agent:O`，100 km、capacity 2、tariff 2。一个已审核 program 的 occurrence 只提供 1 单位机会，普通保护份额为 1；三个 route 均 available。
 
-路径为 `[feeder_A, R]` / `[feeder_B, R]`，两人 source 始终是各自 Agent ledger；中间 H 只承担原路径拓扑，不因此扣 H 账本。kind 没有额外 transport-loss profile 时原 [pure helpers](../../../crates/oasis7_world_state/src/world/pure_helpers.rs) 给 5 bps/km、100 km/tick；每次 amount 1、合计距离 200、tariff 3、duration 2 ticks，loss 为 `floor(1 × 200 × 5 / 10000) = 0`。该例不选择其他 tariff 或新的税。
+路径为 `[feeder_A, R]` / `[feeder_B, R]`，两人 source 始终是各自 Agent ledger；中间 H 只承担原路径拓扑，不因此扣 H 账本。kind 没有额外 transport-loss profile 时原 [pure helpers](../../../crates/oasis7_world_state_publications/src/world/pure_helpers.rs) 给 5 bps/km、100 km/tick；每次 amount 1、合计距离 200、tariff 3、duration 2 ticks，loss 为 `floor(1 × 200 × 5 / 10000) = 0`。该例不选择其他 tariff 或新的税。
 
 A/B 同一首次有效 round 时，固定 canonical beneficiary tie 决定一名 winner，令其为 A。结算后 R 为 `L=1,T=0`；B 的失败没有隐藏费用或资源扣减。B 可以显式走原普通 Transfer 使用另一单位，此时 `L=1,T=1`。**必须在 A Use 前做正交反例**：独立前态令 B 源料至少 2、电力至少 6、feeder B capacity 至少 2，第一笔之后第二笔的其他原准入都仍成立；原 global inflight 只有 1、native reserved 只有 1，额外 B Transfer 仍必须因 R 的 `T+I+L=2` 拒绝，无第二笔扣料/费。这才识别原 writer 绕过 L，不能等 T=2 后用全局上限掩盖缺陷。当前未激活的 DispatchSupply 只核拒绝和覆盖清单，不伪装可达工业正例。
 

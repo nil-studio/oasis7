@@ -5936,6 +5936,7 @@ dependencies = [
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_runtime_world_host",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
  "oasis7_world_projection",
@@ -6330,6 +6331,7 @@ dependencies = [
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
+ "oasis7_test_support",
  "oasis7_wasm_build",
  "oasis7_wasm_materializer",
  "oasis7_world_incremental",
@@ -6794,6 +6796,7 @@ dependencies = [
  "oasis7_node_types",
  "oasis7_protected_bft",
  "oasis7_proto",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "serde",
  "serde_cbor_2",
@@ -6995,6 +6998,7 @@ dependencies = [
  "oasis7_client_api",
  "oasis7_observability",
  "oasis7_simulator",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "reqwest 0.13.5",
  "serde",
@@ -7320,6 +7324,7 @@ dependencies = [
 name = "oasis7_wasm_executor"
 version = "0.1.0"
 dependencies = [
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "regex",
  "rustix 1.1.6",
@@ -7447,7 +7452,6 @@ dependencies = [
  "oasis7_world_incremental_core",
  "oasis7_world_incremental_runtime",
  "oasis7_world_state",
- "serde",
  "serde_json",
 ]
 
@@ -7507,6 +7511,7 @@ dependencies = [
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_simulator",
+ "oasis7_test_support",
  "oasis7_wasm_abi",
  "oasis7_world_projection",
  "oasis7_world_service_orthogonal_blob",
@@ -7556,6 +7561,7 @@ dependencies = [
  "oasis7_world_state_control",
  "oasis7_world_state_effects",
  "oasis7_world_state_owned_graph",
+ "oasis7_world_state_publications",
  "oasis7_world_state_records",
  "oasis7_world_state_rules",
  "serde",
@@ -7620,6 +7626,28 @@ dependencies = [
  "oasis7_world_state_records",
  "serde",
  "serde_cbor_2",
+ "serde_json",
+]
+
+[[package]]
+name = "oasis7_world_state_publications"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_domain_types",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "oasis7_world_state_control",
+ "oasis7_world_state_effects",
+ "oasis7_world_state_owned_graph",
+ "oasis7_world_state_records",
+ "oasis7_world_state_rules",
+ "serde",
  "serde_json",
 ]
 
