@@ -502,6 +502,32 @@ test('evaluateVisibleFeedbackAck detects straddling 100ms, confirmed P95 > 100ms
   });
   assert.equal(frameOnlyUnknown.confirmedUnresponsive1s, false);
   assert.equal(frameOnlyUnknown.budget100ms, 'unknown');
+
+  // Missing #5618 intent correlation or scope reset over a >1000ms window must report unknown state without claiming confirmedUnresponsive1s.
+  const unattributedOver1s = evaluateVisibleFeedbackAck({
+    glyphCalibration: VALID_GLYPH_CALIBRATION,
+    plannedInputs: [
+      { index: 0, delivered: true, trusted: true, startTime: 100, timeOrigin: 1000, expectedRef: { kind: 'agent', id: 'A' }, actualRef: { kind: 'agent', id: 'A' }, expectedWorldId: 'W', expectedScopeGeneration: 1 },
+      { index: 1, delivered: true, trusted: true, startTime: 1300, timeOrigin: 1000, expectedRef: { kind: 'agent', id: 'B' }, actualRef: { kind: 'agent', id: 'B' }, expectedWorldId: 'W', expectedScopeGeneration: 1 },
+    ],
+    feedbackTrace: {
+      timeOrigin: 1000,
+      endTime: 2600,
+      overflow: false,
+      transitions: [
+        { time: 112, present: true, intentGeneration: null, scopeGeneration: null, worldId: null, ref: null, phase: 'selected', visibleText: 'Selected: A', layoutVisible: true, inViewport: true, unobscured: true },
+        { time: 1315, present: true, intentGeneration: 2, scopeGeneration: 2, worldId: 'W', ref: { kind: 'agent', id: 'B' }, phase: 'unavailable', visibleText: 'Scope reset', layoutVisible: true, inViewport: true, unobscured: true },
+      ],
+    },
+    calibratedFrames: [],
+  });
+  assert.equal(unattributedOver1s.rows[0].ackStatus, 'unknown_missing_intent_correlation');
+  assert.equal(unattributedOver1s.rows[0].unresponsiveOver1000ms, false);
+  assert.equal(unattributedOver1s.rows[1].ackStatus, 'unknown_generation_or_scope_mismatch');
+  assert.equal(unattributedOver1s.rows[1].unresponsiveOver1000ms, false);
+  assert.equal(unattributedOver1s.maxConfirmedUnresponsiveStreakMs, 0);
+  assert.equal(unattributedOver1s.confirmedUnresponsive1s, false);
+  assert.equal(unattributedOver1s.budget100ms, 'unknown');
 });
 
 test('installPassiveFrameAndFeedbackTraceScript deduplicates ECS tuples, hit-tests unclamped label centers, and cleans up listeners', () => {
@@ -589,18 +615,20 @@ test('installPassiveFrameAndFeedbackTraceScript deduplicates ECS tuples, hit-tes
   assert.equal(finished.transitions[2].visibleText, 'Selected: qa-agent-0007');
 });
 
-test('probeWorldFrameCapabilities runs bounded probes over owned page-target CDP without Tracing.start, applies verifyFrameGlyphs, and persists passive trace on error', async () => {
+test('probeWorldFrameCapabilities runs bounded probes over owned page-target CDP without Tracing.start, applies verifyFrameGlyphs, and propagates passive-trace cleanup failures', async () => {
   const originalWs = globalThis.WebSocket;
   const out = mkdtempSync(join(tmpdir(), 'oasis7-frame-cap-5616-'));
   const failOut = mkdtempSync(join(tmpdir(), 'oasis7-frame-cap-fail-5616-'));
+  const traceFailOut = mkdtempSync(join(tmpdir(), 'oasis7-frame-cap-tracefail-5616-'));
+  const dualFailOut = mkdtempSync(join(tmpdir(), 'oasis7-frame-cap-dualfail-5616-'));
   const sentMethods = [];
   const originEpochMs = Date.now() - 100;
   const frame1Bytes = Buffer.from('jpeg-baseline-frame-1');
   const frame2Bytes = Buffer.from('jpeg-feedback-frame-2');
-  const frame1Sha = createHash('sha256').update(frame1Bytes).digest('hex');
   const frame2Sha = createHash('sha256').update(frame2Bytes).digest('hex');
   let socket;
   let screencastBaseNow = 0;
+  let failPassiveTraceFinish = false;
 
   globalThis.WebSocket = class extends EventTarget {
     constructor() {
@@ -626,22 +654,24 @@ test('probeWorldFrameCapabilities runs bounded probes over owned page-target CDP
         if (expr.includes('performance.mark')) {
           result = { result: { value: { now: pageNow, origin: originEpochMs, wall: originEpochMs + pageNow } } };
         } else if (expr.includes('__VIEWER_FRAME_ACK_TRACE__?.finish')) {
-          result = {
-            result: {
-              value: {
-                timeOrigin: originEpochMs,
-                startedAt: screencastBaseNow - 5,
-                endTime: Math.max(pageNow, screencastBaseNow + 200),
-                overflow: false,
-                inputs: [{ type: 'keydown', trusted: true, startTime: screencastBaseNow + 20, timeOrigin: originEpochMs, actualRef: { kind: 'agent', id: 'qa-agent-0001' } }],
-                transitions: [
-                  { time: screencastBaseNow - 5, present: false },
-                  { time: screencastBaseNow + 32, present: true, intentGeneration: 1, scopeGeneration: 1, worldId: 'world-qa', ref: { kind: 'agent', id: 'qa-agent-0001' }, phase: 'selected', visibleText: 'Selected: qa-agent-0001', layoutVisible: true, inViewport: true, unobscured: true },
-                ],
-                ecsObservations: [{ time: screencastBaseNow + 32, status: 'observed', renderVersion: 3, sourceCut: 'cut-1' }],
-              },
-            },
-          };
+          result = failPassiveTraceFinish
+            ? { result: { value: null } }
+            : {
+                result: {
+                  value: {
+                    timeOrigin: originEpochMs,
+                    startedAt: screencastBaseNow - 5,
+                    endTime: Math.max(pageNow, screencastBaseNow + 200),
+                    overflow: false,
+                    inputs: [{ type: 'keydown', trusted: true, startTime: screencastBaseNow + 20, timeOrigin: originEpochMs, actualRef: { kind: 'agent', id: 'qa-agent-0001' } }],
+                    transitions: [
+                      { time: screencastBaseNow - 5, present: false },
+                      { time: screencastBaseNow + 32, present: true, intentGeneration: 1, scopeGeneration: 1, worldId: 'world-qa', ref: { kind: 'agent', id: 'qa-agent-0001' }, phase: 'selected', visibleText: 'Selected: qa-agent-0001', layoutVisible: true, inViewport: true, unobscured: true },
+                    ],
+                    ecsObservations: [{ time: screencastBaseNow + 32, status: 'observed', renderVersion: 3, sourceCut: 'cut-1' }],
+                  },
+                },
+              };
         } else {
           result = { result: { value: { timeOrigin: originEpochMs, startedAt: pageNow } } };
         }
@@ -728,9 +758,36 @@ test('probeWorldFrameCapabilities runs bounded probes over owned page-target CDP
     );
     assert(existsSync(join(failOut, 'passive-feedback-trace.json')));
     assert.equal(JSON.parse(readFileSync(join(failOut, 'frame-capability.json'), 'utf8')).status, 'failed');
+
+    failPassiveTraceFinish = true;
+    await assert.rejects(
+      probeWorldFrameCapabilities({
+        run,
+        evaluate: async () => 'http://density-qa.localhost/',
+        out: traceFailOut,
+        durationMs: 1000,
+      }),
+      /passive feedback trace unavailable during cleanup/,
+    );
+    const traceFailJson = JSON.parse(readFileSync(join(traceFailOut, 'frame-capability.json'), 'utf8'));
+    assert.equal(traceFailJson.status, 'failed');
+    assert(traceFailJson.cleanupErrors.some(msg => msg.includes('passive feedback trace unavailable during cleanup')));
+
+    await assert.rejects(
+      probeWorldFrameCapabilities({
+        run,
+        evaluate: async () => 'http://density-qa.localhost/',
+        out: dualFailOut,
+        durationMs: 1000,
+        probes: [{ id: 'boom-dual', kind: 'feedback', execute: async () => { throw Error('primary probe failed'); } }],
+      }),
+      err => err.message === 'primary probe failed' && err.observationCleanupErrors.some(msg => msg.includes('passive feedback trace unavailable during cleanup')),
+    );
   } finally {
     globalThis.WebSocket = originalWs;
     rmSync(out, { recursive: true, force: true });
     rmSync(failOut, { recursive: true, force: true });
+    rmSync(traceFailOut, { recursive: true, force: true });
+    rmSync(dualFailOut, { recursive: true, force: true });
   }
 });

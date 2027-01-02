@@ -59,9 +59,7 @@ export function summarizeFrameEvents(events, options = {}) {
 }
 
 export async function withObservationCleanup(body, cleanup, report) {
-  let original;
-  let value;
-  let failed = false;
+  let original, value, failed = false;
   try {
     value = await body();
   } catch (error) {
@@ -81,9 +79,7 @@ export async function withObservationCleanup(body, cleanup, report) {
   }
   if (failed) {
     if (report.cleanupErrors?.length) {
-      try {
-        original.observationCleanupErrors = [...report.cleanupErrors];
-      } catch {}
+      try { original.observationCleanupErrors = [...report.cleanupErrors]; } catch {}
       console.error('observation cleanup failed: ' + JSON.stringify(report.cleanupErrors));
     }
     throw original;
@@ -91,47 +87,38 @@ export async function withObservationCleanup(body, cleanup, report) {
   return value;
 }
 
-function isValidClockAnchor(anchor) {
-  return Boolean(
-    anchor
-      && Number.isFinite(anchor.now)
-      && anchor.now >= 0
-      && Number.isFinite(anchor.origin)
-      && anchor.origin > 0
-      && Number.isFinite(anchor.wall)
-      && anchor.wall > 0
-      && Number.isFinite(anchor.hostSendWallMs)
-      && Number.isFinite(anchor.hostReceiveWallMs)
-      && anchor.hostReceiveWallMs >= anchor.hostSendWallMs,
-  );
-}
+const isValidClockAnchor = a => Boolean(
+  a && Number.isFinite(a.now) && a.now >= 0 && Number.isFinite(a.origin) && a.origin > 0
+  && Number.isFinite(a.wall) && a.wall > 0 && Number.isFinite(a.hostSendWallMs)
+  && Number.isFinite(a.hostReceiveWallMs) && a.hostReceiveWallMs >= a.hostSendWallMs,
+);
+
+const normalizeGlyphFlag = v => (v === true ? true : v === false ? false : null);
 
 export function calibrateFrameClockIntervals({ before, after, frames = [] }) {
-  const uncalibratedFrames = status =>
-    frames.map((frame, i) => ({
-      index: frame.index ?? i + 1,
-      imageSha256: frame.imageSha256 ?? null,
-      glyphVisible: frame.glyphVisible === true ? true : frame.glyphVisible === false ? false : null,
-      swapEpochMs: null,
-      perfIntervalMs: null,
-      clockStatus: status,
-    }));
-
+  const uncalibrated = status => frames.map((f, i) => ({
+    index: f.index ?? i + 1,
+    imageSha256: f.imageSha256 ?? null,
+    glyphVisible: normalizeGlyphFlag(f.glyphVisible),
+    swapEpochMs: null,
+    perfIntervalMs: null,
+    clockStatus: status,
+  }));
   if (!isValidClockAnchor(before) || !isValidClockAnchor(after) || after.now < before.now || after.hostSendWallMs < before.hostSendWallMs) {
-    return { status: 'unknown_invalid_clock_anchors', timeOrigin: null, originEpochIntervalMs: null, uncertaintyMs: null, frames: uncalibratedFrames('unknown_invalid_clock_anchors') };
+    return { status: 'unknown_invalid_clock_anchors', timeOrigin: null, originEpochIntervalMs: null, uncertaintyMs: null, frames: uncalibrated('unknown_invalid_clock_anchors') };
   }
   if (before.origin !== after.origin) {
-    return { status: 'unknown_time_origin_changed', timeOrigin: null, originEpochIntervalMs: null, uncertaintyMs: null, frames: uncalibratedFrames('unknown_time_origin_changed') };
+    return { status: 'unknown_time_origin_changed', timeOrigin: null, originEpochIntervalMs: null, uncertaintyMs: null, frames: uncalibrated('unknown_time_origin_changed') };
   }
   // Date.now() truncates to integer ms, so true wall epoch lies in [ms, ms + 1).
   const anchorBounds = a => [
     Math.min(a.hostSendWallMs - a.now, a.wall - a.now, a.origin),
     Math.max(a.hostReceiveWallMs + 1 - a.now, a.wall + 1 - a.now, a.origin),
   ];
-  const [beforeLow, beforeHigh] = anchorBounds(before);
-  const [afterLow, afterHigh] = anchorBounds(after);
-  const originLow = Math.min(beforeLow, afterLow);
-  const originHigh = Math.max(beforeHigh, afterHigh);
+  const [bLow, bHigh] = anchorBounds(before);
+  const [aLow, aHigh] = anchorBounds(after);
+  const originLow = Math.min(bLow, aLow);
+  const originHigh = Math.max(bHigh, aHigh);
   const uncertaintyMs = originHigh - originLow;
   const maxFutureToleranceMs = Math.max(50, uncertaintyMs);
   const minWindowEpochMs = Math.min(before.hostSendWallMs, before.wall, originLow + before.now) - maxFutureToleranceMs;
@@ -142,7 +129,7 @@ export function calibrateFrameClockIntervals({ before, after, frames = [] }) {
     const index = frame.index ?? idx + 1;
     const rawTs = frame.metadata?.timestamp;
     const imageSha256 = typeof frame.imageSha256 === 'string' && /^[0-9a-f]{64}$/.test(frame.imageSha256) ? frame.imageSha256 : null;
-    const glyphVisible = frame.glyphVisible === true ? true : frame.glyphVisible === false ? false : null;
+    const glyphVisible = normalizeGlyphFlag(frame.glyphVisible);
     const imagePath = typeof frame.imagePath === 'string' ? frame.imagePath : null;
     if (!Number.isFinite(rawTs) || rawTs <= 0) {
       return { index, imageSha256, imagePath, glyphVisible, swapEpochMs: null, perfIntervalMs: null, clockStatus: 'unknown_missing_swap_timestamp' };
@@ -158,16 +145,7 @@ export function calibrateFrameClockIntervals({ before, after, frames = [] }) {
       return { index, imageSha256, imagePath, glyphVisible, swapEpochMs, perfIntervalMs: null, clockStatus: 'unknown_out_of_window_swap_timestamp' };
     }
     prevSwapEpochMs = swapEpochMs;
-    return {
-      index,
-      imageSha256,
-      imagePath,
-      glyphVisible,
-      swapEpochMs,
-      perfIntervalMs: [swapEpochMs - originHigh, swapEpochMs - originLow],
-      uncertaintyMs,
-      clockStatus: 'calibrated_interval',
-    };
+    return { index, imageSha256, imagePath, glyphVisible, swapEpochMs, perfIntervalMs: [swapEpochMs - originHigh, swapEpochMs - originLow], uncertaintyMs, clockStatus: 'calibrated_interval' };
   });
 
   return {
@@ -181,39 +159,20 @@ export function calibrateFrameClockIntervals({ before, after, frames = [] }) {
   };
 }
 
-function isValidGlyphCalibration(glyphCalibration, candidateSource = null) {
-  if (!glyphCalibration || glyphCalibration.passed !== true) return false;
-  if (
-    glyphCalibration.positiveControl !== true
-    || glyphCalibration.stabilityControlAA !== true
-    || glyphCalibration.transparentNegativeRejected !== true
-    || glyphCalibration.occludedNegativeRejected !== true
-  ) {
-    return false;
-  }
-  if (candidateSource && glyphCalibration.candidateSource && glyphCalibration.candidateSource !== candidateSource) {
-    return false;
-  }
-  return true;
+function isValidGlyphCalibration(g, candidateSource = null) {
+  if (!g || g.passed !== true) return false;
+  if (g.positiveControl !== true || g.stabilityControlAA !== true || g.transparentNegativeRejected !== true || g.occludedNegativeRejected !== true) return false;
+  return !(candidateSource && g.candidateSource && g.candidateSource !== candidateSource);
 }
 
-function hasFullIntentCorrelation(transition) {
-  return Boolean(
-    transition
-      && transition.present === true
-      && Number.isSafeInteger(transition.intentGeneration)
-      && transition.intentGeneration > 0
-      && Number.isSafeInteger(transition.scopeGeneration)
-      && transition.scopeGeneration > 0
-      && typeof transition.worldId === 'string'
-      && transition.worldId.length > 0
-      && typeof transition.ref?.kind === 'string'
-      && transition.ref.kind.length > 0
-      && typeof transition.ref?.id === 'string'
-      && transition.ref.id.length > 0
-      && ALLOWED_FEEDBACK_PHASES.has(transition.phase),
-  );
-}
+const hasFullIntentCorrelation = t => Boolean(
+  t && t.present === true && Number.isSafeInteger(t.intentGeneration) && t.intentGeneration > 0
+  && Number.isSafeInteger(t.scopeGeneration) && t.scopeGeneration > 0
+  && typeof t.worldId === 'string' && t.worldId.length > 0
+  && typeof t.ref?.kind === 'string' && t.ref.kind.length > 0
+  && typeof t.ref?.id === 'string' && t.ref.id.length > 0
+  && ALLOWED_FEEDBACK_PHASES.has(t.phase),
+);
 
 function findBaselineBefore(transitions, startTime) {
   let latest = null;
@@ -225,26 +184,16 @@ function findBaselineBefore(transitions, startTime) {
 
 function findLatestPreInputFrameSha(calibratedFrames, startTime) {
   let sha = null;
-  for (const frame of calibratedFrames) {
-    if (
-      frame?.clockStatus === 'calibrated_interval'
-      && Array.isArray(frame.perfIntervalMs)
-      && Number.isFinite(frame.perfIntervalMs[1])
-      && frame.perfIntervalMs[1] <= startTime
-      && typeof frame.imageSha256 === 'string'
-    ) {
-      sha = frame.imageSha256;
+  for (const f of calibratedFrames) {
+    if (f?.clockStatus === 'calibrated_interval' && Array.isArray(f.perfIntervalMs) && Number.isFinite(f.perfIntervalMs[1]) && f.perfIntervalMs[1] <= startTime && typeof f.imageSha256 === 'string') {
+      sha = f.imageSha256;
     }
   }
   return sha;
 }
 
 const phaseToFeedbackKind = phase =>
-  phase === 'unavailable'
-    ? 'rejection_or_unavailable'
-    : phase === 'pending'
-      ? 'pending_acknowledgement'
-      : 'selected_confirmation';
+  phase === 'unavailable' ? 'rejection_or_unavailable' : phase === 'pending' ? 'pending_acknowledgement' : 'selected_confirmation';
 
 export function evaluateVisibleFeedbackAck({
   plannedInputs = [],
@@ -255,12 +204,9 @@ export function evaluateVisibleFeedbackAck({
   candidateSource = null,
   strictSelectedSummary = null,
 }) {
-  if (feedbackTrace?.overflow) {
-    throw Error('feedback observation trace overflow; no samples may be silently discarded');
-  }
-  if (verifyFrameGlyphs !== null && typeof verifyFrameGlyphs !== 'function') {
-    throw Error('verifyFrameGlyphs must be a function or null');
-  }
+  if (feedbackTrace?.overflow) throw Error('feedback observation trace overflow; no samples may be silently discarded');
+  if (verifyFrameGlyphs !== null && typeof verifyFrameGlyphs !== 'function') throw Error('verifyFrameGlyphs must be a function or null');
+
   const transitions = Array.isArray(feedbackTrace?.transitions)
     ? [...feedbackTrace.transitions].filter(r => Number.isFinite(r?.time)).sort((a, b) => a.time - b.time)
     : [];
@@ -287,44 +233,39 @@ export function evaluateVisibleFeedbackAck({
       unresponsiveOver1000ms: false,
     };
 
+    const deliveredMeta = input?.delivered && Number.isFinite(input?.startTime) && input.startTime >= 0
+      ? { startTime: input.startTime, deliveredInput: true, streakMode: 'indeterminate', visuallyAnsweredTime: null }
+      : {};
+
     if (
-      !expectedRef
-      || typeof expectedRef.kind !== 'string'
-      || !expectedRef.kind
-      || typeof expectedRef.id !== 'string'
-      || !expectedRef.id
-      || typeof input?.expectedWorldId !== 'string'
-      || !input.expectedWorldId
-      || !Number.isSafeInteger(input?.expectedScopeGeneration)
-      || input.expectedScopeGeneration <= 0
+      !expectedRef || typeof expectedRef.kind !== 'string' || !expectedRef.kind || typeof expectedRef.id !== 'string' || !expectedRef.id
+      || typeof input?.expectedWorldId !== 'string' || !input.expectedWorldId
+      || !Number.isSafeInteger(input?.expectedScopeGeneration) || input.expectedScopeGeneration <= 0
     ) {
-      return { ...baseRow, ackStatus: 'unknown_invalid_planned_input_contract' };
+      return { ...baseRow, ...deliveredMeta, ackStatus: 'unknown_invalid_planned_input_contract' };
     }
     if (!input.delivered || input.trusted !== true || !Number.isFinite(input.startTime) || input.startTime < 0) {
-      return { ...baseRow, ackStatus: 'unknown_undelivered_or_untrusted_input' };
+      return { ...baseRow, ...deliveredMeta, ackStatus: 'unknown_undelivered_or_untrusted_input' };
     }
     if (!Number.isFinite(traceOrigin) || traceOrigin <= 0 || input.timeOrigin !== traceOrigin) {
-      return { ...baseRow, ackStatus: 'unknown_time_origin_mismatch' };
+      return { ...baseRow, ...deliveredMeta, ackStatus: 'unknown_time_origin_mismatch' };
     }
     if (!input.actualRef || input.actualRef.kind !== expectedRef.kind || input.actualRef.id !== expectedRef.id) {
-      return { ...baseRow, ackStatus: 'unknown_wrong_target' };
+      return { ...baseRow, ...deliveredMeta, ackStatus: 'unknown_wrong_target' };
     }
 
     const baseline = input.baseline ?? findBaselineBefore(transitions, input.startTime);
     if (
-      baseline?.present === true
-      && baseline.phase === 'selected'
-      && baseline.ref?.kind === expectedRef.kind
-      && baseline.ref?.id === expectedRef.id
-      && baseline.worldId === input.expectedWorldId
-      && baseline.scopeGeneration === input.expectedScopeGeneration
+      baseline?.present === true && baseline.phase === 'selected'
+      && baseline.ref?.kind === expectedRef.kind && baseline.ref?.id === expectedRef.id
+      && baseline.worldId === input.expectedWorldId && baseline.scopeGeneration === input.expectedScopeGeneration
     ) {
-      return { ...baseRow, ackStatus: 'unknown_idempotent_already_selected' };
+      return { ...baseRow, ...deliveredMeta, ackStatus: 'unknown_idempotent_already_selected' };
     }
 
     let earliestLaterStart = Infinity;
     for (let j = 0; j < plannedInputs.length; j++) {
-      if (j === idx) continue;
+      if (j === idx || !plannedInputs[j]?.delivered) continue;
       const t = plannedInputs[j]?.startTime;
       if (Number.isFinite(t) && t > input.startTime && t < earliestLaterStart) earliestLaterStart = t;
     }
@@ -332,47 +273,36 @@ export function evaluateVisibleFeedbackAck({
     const observedEnd = Number.isFinite(searchCeiling) ? searchCeiling : traceEndTime;
     const windowExceeded1s = Number.isFinite(observedEnd) && observedEnd - input.startTime > 1000;
 
-    const isSameAsBaseline = t =>
-      Boolean(
-        baseline?.present === true
-          && t.intentGeneration === baseline.intentGeneration
-          && t.scopeGeneration === baseline.scopeGeneration
-          && t.worldId === baseline.worldId
-          && t.ref?.kind === baseline.ref?.kind
-          && t.ref?.id === baseline.ref?.id
-          && t.phase === baseline.phase
-          && trimText(t.visibleText) === trimText(baseline.visibleText),
-      );
+    const isSameAsBaseline = t => Boolean(
+      baseline?.present === true && t.intentGeneration === baseline.intentGeneration
+      && t.scopeGeneration === baseline.scopeGeneration && t.worldId === baseline.worldId
+      && t.ref?.kind === baseline.ref?.kind && t.ref?.id === baseline.ref?.id
+      && t.phase === baseline.phase && trimText(t.visibleText) === trimText(baseline.visibleText),
+    );
     const candidates = transitions.filter(
       t => t.time >= input.startTime && t.time <= searchCeiling && t.present === true && !isSameAsBaseline(t),
     );
 
     const baselineIntentGen = Number.isSafeInteger(baseline?.intentGeneration) ? baseline.intentGeneration : 0;
     const correlatedCandidates = candidates.filter(
-      t =>
-        hasFullIntentCorrelation(t)
-        && t.worldId === input.expectedWorldId
-        && t.scopeGeneration === input.expectedScopeGeneration
-        && t.ref.kind === expectedRef.kind
-        && t.ref.id === expectedRef.id
-        && t.intentGeneration > baselineIntentGen,
+      t => hasFullIntentCorrelation(t) && t.worldId === input.expectedWorldId && t.scopeGeneration === input.expectedScopeGeneration
+        && t.ref.kind === expectedRef.kind && t.ref.id === expectedRef.id && t.intentGeneration > baselineIntentGen,
     );
 
     if (correlatedCandidates.length === 0) {
       const unattributed = candidates.some(t => !hasFullIntentCorrelation(t));
       const staleOrScopeMismatch = candidates.some(
-        t =>
-          hasFullIntentCorrelation(t)
-          && (t.intentGeneration <= baselineIntentGen
-            || t.worldId !== input.expectedWorldId
-            || t.scopeGeneration !== input.expectedScopeGeneration),
+        t => hasFullIntentCorrelation(t) && (t.intentGeneration <= baselineIntentGen || t.worldId !== input.expectedWorldId || t.scopeGeneration !== input.expectedScopeGeneration),
       );
+      // Missing correlation tokens or scope resets limit observation to state reporting rather than confirmed timeout scoring.
+      const indeterminateTimeout = unattributed || staleOrScopeMismatch;
       return {
         ...baseRow,
         startTime: input.startTime,
         deliveredInput: true,
+        streakMode: indeterminateTimeout ? 'indeterminate' : 'unanswered',
         visuallyAnsweredTime: null,
-        unresponsiveOver1000ms: windowExceeded1s,
+        unresponsiveOver1000ms: indeterminateTimeout ? false : windowExceeded1s,
         ackStatus: unattributed
           ? 'unknown_missing_intent_correlation'
           : staleOrScopeMismatch
@@ -385,7 +315,6 @@ export function evaluateVisibleFeedbackAck({
     const sameIntentCandidates = correlatedCandidates.filter(t => t.intentGeneration === targetIntentGen);
     const firstCorrelated = sameIntentCandidates[0];
     const domAcceptedMs = firstCorrelated.time - input.startTime;
-
     const baselineText = trimText(baseline?.visibleText);
     const cueChangedCandidates = sameIntentCandidates.filter(
       t => baseline?.present !== true || t.phase !== baseline.phase || trimText(t.visibleText) !== baselineText,
@@ -395,6 +324,7 @@ export function evaluateVisibleFeedbackAck({
         ...baseRow,
         startTime: input.startTime,
         deliveredInput: true,
+        streakMode: 'unanswered',
         visuallyAnsweredTime: null,
         feedbackPhase: firstCorrelated.phase,
         feedbackKind: phaseToFeedbackKind(firstCorrelated.phase),
@@ -414,6 +344,7 @@ export function evaluateVisibleFeedbackAck({
         ...baseRow,
         startTime: input.startTime,
         deliveredInput: true,
+        streakMode: 'unanswered',
         visuallyAnsweredTime: null,
         feedbackPhase: sampleCue.phase,
         feedbackKind: phaseToFeedbackKind(sampleCue.phase),
@@ -430,6 +361,7 @@ export function evaluateVisibleFeedbackAck({
       ...baseRow,
       startTime: input.startTime,
       deliveredInput: true,
+      streakMode: 'answered',
       visuallyAnsweredTime: firstExposed.time,
       feedbackPhase: firstExposed.phase,
       feedbackKind: phaseToFeedbackKind(firstExposed.phase),
@@ -438,15 +370,10 @@ export function evaluateVisibleFeedbackAck({
       unresponsiveOver1000ms: lowerMs > 1000,
     };
 
-    if (!glyphCalibrated) {
-      return { ...withExposedDom, ackStatus: 'unknown_uncalibrated_glyph_visibility' };
-    }
-    if (traceEndTime === null || traceEndTime < firstExposed.time) {
-      return { ...withExposedDom, ackStatus: 'unknown_unbounded_feedback_window' };
-    }
+    if (!glyphCalibrated) return { ...withExposedDom, ackStatus: 'unknown_uncalibrated_glyph_visibility' };
+    if (traceEndTime === null || traceEndTime < firstExposed.time) return { ...withExposedDom, ackStatus: 'unknown_unbounded_feedback_window' };
 
-    const effectivePreInputSha =
-      input.preInputImageSha256 ?? findLatestPreInputFrameSha(calibratedFrames, input.startTime);
+    const effectivePreInputSha = input.preInputImageSha256 ?? findLatestPreInputFrameSha(calibratedFrames, input.startTime);
     let sawUnchangedBaselineFrame = false;
     let sawUnverifiedFrameGlyphs = false;
 
@@ -454,54 +381,40 @@ export function evaluateVisibleFeedbackAck({
       if (candidate.time > traceEndTime) break;
       const candText = trimText(candidate.visibleText);
       const invalidation = transitions.find(
-        t =>
-          t.time > candidate.time
-          && (t.present !== true
-            || t.intentGeneration !== candidate.intentGeneration
-            || t.scopeGeneration !== candidate.scopeGeneration
-            || t.worldId !== candidate.worldId
-            || t.phase !== candidate.phase
-            || trimText(t.visibleText) !== candText
-            || t.layoutVisible !== true
-            || t.inViewport !== true
-            || t.unobscured !== true),
+        t => t.time > candidate.time
+          && (t.present !== true || t.intentGeneration !== candidate.intentGeneration || t.scopeGeneration !== candidate.scopeGeneration
+            || t.worldId !== candidate.worldId || t.phase !== candidate.phase || trimText(t.visibleText) !== candText
+            || t.layoutVisible !== true || t.inViewport !== true || t.unobscured !== true),
       );
       const stateEndTime = invalidation ? Math.min(invalidation.time, traceEndTime) : traceEndTime;
 
       for (const frame of calibratedFrames) {
-        if (frame?.clockStatus !== 'calibrated_interval' || !Array.isArray(frame.perfIntervalMs) || !frame.imageSha256) {
-          continue;
-        }
+        if (frame?.clockStatus !== 'calibrated_interval' || !Array.isArray(frame.perfIntervalMs) || !frame.imageSha256) continue;
         const [fLow, fHigh] = frame.perfIntervalMs;
-        if (!Number.isFinite(fLow) || !Number.isFinite(fHigh) || fLow < candidate.time || fHigh > stateEndTime) {
-          continue;
-        }
+        if (!Number.isFinite(fLow) || !Number.isFinite(fHigh) || fLow < candidate.time || fHigh > stateEndTime) continue;
         if (effectivePreInputSha && frame.imageSha256 === effectivePreInputSha) {
           sawUnchangedBaselineFrame = true;
           continue;
         }
-        const glyphVerified =
-          typeof verifyFrameGlyphs === 'function'
-            ? verifyFrameGlyphs({ frame, transition: candidate, glyphCalibration }) === true
-            : frame.glyphVisible === true;
+        const glyphVerified = typeof verifyFrameGlyphs === 'function'
+          ? verifyFrameGlyphs({ frame, transition: candidate, glyphCalibration }) === true
+          : frame.glyphVisible === true;
         if (!glyphVerified) {
           sawUnverifiedFrameGlyphs = true;
           continue;
         }
-        const upperMs = fHigh - input.startTime;
         return {
           ...withExposedDom,
           feedbackPhase: candidate.phase,
           feedbackKind: phaseToFeedbackKind(candidate.phase),
-          visibleAckIntervalMs: [lowerMs, upperMs],
+          visibleAckIntervalMs: [lowerMs, fHigh - input.startTime],
           matchedFrameIndex: frame.index,
           matchedFrameSha256: frame.imageSha256,
-          ackStatus:
-            candidate.phase === 'unavailable'
-              ? 'observed_visible_rejection_ack'
-              : candidate.phase === 'pending'
-                ? 'observed_visible_pending_ack'
-                : 'observed_visible_selected_ack',
+          ackStatus: candidate.phase === 'unavailable'
+            ? 'observed_visible_rejection_ack'
+            : candidate.phase === 'pending'
+              ? 'observed_visible_pending_ack'
+              : 'observed_visible_selected_ack',
         };
       }
     }
@@ -516,15 +429,18 @@ export function evaluateVisibleFeedbackAck({
     };
   });
 
-  const chronologicalRows = [...rows]
-    .filter(r => r.deliveredInput && Number.isFinite(r.startTime))
-    .sort((a, b) => a.startTime - b.startTime);
+  const chronologicalRows = [...rows].filter(r => r.deliveredInput && Number.isFinite(r.startTime)).sort((a, b) => a.startTime - b.startTime);
   let streakStartMs = null;
   let maxConfirmedUnresponsiveStreakMs = 0;
   for (const row of chronologicalRows) {
-    if (!Number.isFinite(row.visuallyAnsweredTime)) {
+    if (row.streakMode === 'indeterminate') {
+      if (streakStartMs !== null) {
+        maxConfirmedUnresponsiveStreakMs = Math.max(maxConfirmedUnresponsiveStreakMs, row.startTime - streakStartMs);
+      }
+      streakStartMs = null;
+    } else if (row.streakMode === 'unanswered') {
       if (streakStartMs === null) streakStartMs = row.startTime;
-    } else {
+    } else if (Number.isFinite(row.visuallyAnsweredTime)) {
       const spanStart = streakStartMs ?? row.startTime;
       maxConfirmedUnresponsiveStreakMs = Math.max(maxConfirmedUnresponsiveStreakMs, row.visuallyAnsweredTime - spanStart);
       streakStartMs = null;
@@ -534,37 +450,28 @@ export function evaluateVisibleFeedbackAck({
     maxConfirmedUnresponsiveStreakMs = Math.max(maxConfirmedUnresponsiveStreakMs, traceEndTime - streakStartMs);
   }
 
-  const lowerValues = rows.map(r => r.visibleAckIntervalMs?.[0] ?? null);
-  const upperValues = rows.map(r => r.visibleAckIntervalMs?.[1] ?? null);
   const domDist = distribution(rows.map(r => r.domAcceptedMs));
-  const lowerDist = distribution(lowerValues);
-  const upperDist = distribution(upperValues);
+  const lowerDist = distribution(rows.map(r => r.visibleAckIntervalMs?.[0] ?? null));
+  const upperDist = distribution(rows.map(r => r.visibleAckIntervalMs?.[1] ?? null));
   const matchedAckCount = rows.filter(r => r.visibleAckIntervalMs !== null).length;
   const unknownAckCount = rows.length - matchedAckCount;
-  const confirmedUnresponsive1s =
-    rows.some(r => r.unresponsiveOver1000ms) || maxConfirmedUnresponsiveStreakMs > 1000;
+  const confirmedUnresponsive1s = rows.some(r => r.unresponsiveOver1000ms) || maxConfirmedUnresponsiveStreakMs > 1000;
   const requiredP95Rank = rows.length ? Math.max(1, Math.ceil(rows.length * 0.95)) : 0;
-  const tailAllowedAbove100 = rows.length - requiredP95Rank;
   const confirmedOver100Count = rows.filter(r => r.visibleAckIntervalMs !== null && r.visibleAckIntervalMs[0] > 100).length;
 
   let budget100ms = 'unknown';
   if (confirmedUnresponsive1s) {
     budget100ms = 'confirmed_unresponsive_over_1000ms';
-  } else if (rows.length > 0 && confirmedOver100Count > tailAllowedAbove100) {
+  } else if (rows.length > 0 && confirmedOver100Count > rows.length - requiredP95Rank) {
     budget100ms = 'confirmed_over_100ms';
   } else if (rows.length > 0 && unknownAckCount === 0) {
-    if (upperDist.max !== null && upperDist.max > 1000) {
-      budget100ms = 'unverified_1000ms_upper_bound';
-    } else if (upperDist.p95 !== null && upperDist.p95 <= 100) {
-      budget100ms = 'within_100ms';
-    } else if (lowerDist.p95 !== null && lowerDist.p95 > 100) {
-      budget100ms = 'confirmed_over_100ms';
-    } else {
-      budget100ms = 'interval_straddles_100ms';
-    }
+    if (upperDist.max !== null && upperDist.max > 1000) budget100ms = 'unverified_1000ms_upper_bound';
+    else if (upperDist.p95 !== null && upperDist.p95 <= 100) budget100ms = 'within_100ms';
+    else if (lowerDist.p95 !== null && lowerDist.p95 > 100) budget100ms = 'confirmed_over_100ms';
+    else budget100ms = 'interval_straddles_100ms';
   }
 
-  const publicRows = rows.map(({ startTime: _s, deliveredInput: _d, visuallyAnsweredTime: _v, ...rest }) => rest);
+  const publicRows = rows.map(({ startTime: _s, deliveredInput: _d, streakMode: _m, visuallyAnsweredTime: _v, ...rest }) => rest);
   return {
     scope: 'component-scoped local UI visible ACK column; never replaces strictSelected, network/world completion, or formal P6',
     glyphCalibrationVerified: glyphCalibrated,
@@ -581,17 +488,9 @@ export function evaluateVisibleFeedbackAck({
       localDomAcceptanceMs: { ...domDist, unknown: publicRows.length - domDist.observed },
       visibleAckLowerMs: { ...lowerDist, unknown: unknownAckCount },
       visibleAckUpperMs: { ...upperDist, unknown: unknownAckCount },
-      visibleAckP95IntervalMs:
-        unknownAckCount === 0 && publicRows.length > 0 ? [lowerDist.p95, upperDist.p95] : null,
-      strictSelected:
-        strictSelectedSummary ?? {
-          status: 'independent_unmodified',
-          note: 'strict selected DOM/EventTiming/rAF columns and target=null unknowns remain untouched',
-        },
-      networkOrWorldCompletion: {
-        status: 'independent_not_claimed',
-        note: 'local UI ACK never certifies authoritative query completion or Runtime receipt',
-      },
+      visibleAckP95IntervalMs: unknownAckCount === 0 && publicRows.length > 0 ? [lowerDist.p95, upperDist.p95] : null,
+      strictSelected: strictSelectedSummary ?? { status: 'independent_unmodified', note: 'strict selected DOM/EventTiming/rAF columns and target=null unknowns remain untouched' },
+      networkOrWorldCompletion: { status: 'independent_not_claimed', note: 'local UI ACK never certifies authoritative query completion or Runtime receipt' },
     },
     budget100ms,
     confirmedUnresponsive1s,
@@ -603,19 +502,8 @@ export function evaluateVisibleFeedbackAck({
 function installPassiveFrameAndFeedbackTrace() {
   window.__VIEWER_FRAME_ACK_TRACE__?.dispose?.();
   const limit = 4096;
-  const trace = {
-    timeOrigin: performance.timeOrigin,
-    startedAt: performance.now(),
-    endTime: null,
-    overflow: false,
-    inputs: [],
-    transitions: [],
-    ecsObservations: [],
-  };
-  const push = (list, item) => {
-    if (list.length >= limit) trace.overflow = true;
-    else list.push(item);
-  };
+  const trace = { timeOrigin: performance.timeOrigin, startedAt: performance.now(), endTime: null, overflow: false, inputs: [], transitions: [], ecsObservations: [] };
+  const push = (list, item) => { if (list.length >= limit) trace.overflow = true; else list.push(item); };
   const parsePositiveInt = raw => {
     if (typeof raw !== 'string' || !/^[1-9][0-9]*$/.test(raw)) return null;
     const n = Number(raw);
@@ -637,19 +525,7 @@ function installPassiveFrameAndFeedbackTrace() {
   const readFeedbackSnapshot = () => {
     const root = document.querySelector('.pixel-world-canvas__selection');
     if (!root || !root.isConnected) {
-      return {
-        time: performance.now(),
-        present: false,
-        intentGeneration: null,
-        scopeGeneration: null,
-        worldId: null,
-        ref: null,
-        phase: null,
-        visibleText: '',
-        layoutVisible: false,
-        inViewport: false,
-        unobscured: false,
-      };
+      return { time: performance.now(), present: false, intentGeneration: null, scopeGeneration: null, worldId: null, ref: null, phase: null, visibleText: '', layoutVisible: false, inViewport: false, unobscured: false };
     }
     const statusEl = root.querySelector('[data-world-selection-status]');
     const labelEl = statusEl || root.querySelector('span') || root;
@@ -657,12 +533,9 @@ function installPassiveFrameAndFeedbackTrace() {
     let layoutVisible = rect.width > 0 && rect.height > 0;
     for (let cur = labelEl; cur && cur.nodeType === 1 && layoutVisible; cur = cur.parentElement) {
       const style = getComputedStyle(cur);
-      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
-        layoutVisible = false;
-      }
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) layoutVisible = false;
     }
-    const inViewport =
-      layoutVisible && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
+    const inViewport = layoutVisible && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
     let unobscured = false;
     if (inViewport) {
       const cx = rect.left + rect.width / 2;
@@ -682,7 +555,7 @@ function installPassiveFrameAndFeedbackTrace() {
       worldId: root.dataset.worldFeedbackWorld || null,
       ref: kind && id ? { kind, id } : null,
       phase: root.dataset.worldFeedbackPhase || statusEl?.dataset?.worldSelectionStatus || null,
-      visibleText: (labelEl.textContent || ''),
+      visibleText: labelEl.textContent || '',
       layoutVisible,
       inViewport,
       unobscured,
@@ -691,19 +564,7 @@ function installPassiveFrameAndFeedbackTrace() {
   let lastKey = '';
   const recordIfChanged = () => {
     const snap = readFeedbackSnapshot();
-    const key = JSON.stringify([
-      snap.present,
-      snap.intentGeneration,
-      snap.scopeGeneration,
-      snap.worldId,
-      snap.ref?.kind,
-      snap.ref?.id,
-      snap.phase,
-      snap.visibleText,
-      snap.layoutVisible,
-      snap.inViewport,
-      snap.unobscured,
-    ]);
+    const key = JSON.stringify([snap.present, snap.intentGeneration, snap.scopeGeneration, snap.worldId, snap.ref?.kind, snap.ref?.id, snap.phase, snap.visibleText, snap.layoutVisible, snap.inViewport, snap.unobscured]);
     if (key !== lastKey) {
       lastKey = key;
       push(trace.transitions, snap);
@@ -712,24 +573,13 @@ function installPassiveFrameAndFeedbackTrace() {
   };
   const onInput = event => {
     if (event.type === 'keydown' && event.key !== 'Enter') return;
-    const targetBtn = event.target?.closest?.('.pixel-world-renderer-target');
-    const ref = targetBtn
-      ? targetBtn.dataset.agentId
-        ? { kind: 'agent', id: targetBtn.dataset.agentId }
-        : targetBtn.dataset.locationId
-          ? { kind: 'location', id: targetBtn.dataset.locationId }
-          : targetBtn.dataset.moduleId
-            ? { kind: 'module', id: targetBtn.dataset.moduleId }
-            : null
+    const btn = event.target?.closest?.('.pixel-world-renderer-target');
+    const ref = btn
+      ? btn.dataset.agentId ? { kind: 'agent', id: btn.dataset.agentId }
+      : btn.dataset.locationId ? { kind: 'location', id: btn.dataset.locationId }
+      : btn.dataset.moduleId ? { kind: 'module', id: btn.dataset.moduleId } : null
       : null;
-    push(trace.inputs, {
-      type: event.type,
-      trusted: event.isTrusted === true,
-      startTime: event.timeStamp,
-      timeOrigin: performance.timeOrigin,
-      actualRef: ref,
-      baseline: readFeedbackSnapshot(),
-    });
+    push(trace.inputs, { type: event.type, trusted: event.isTrusted === true, startTime: event.timeStamp, timeOrigin: performance.timeOrigin, actualRef: ref, baseline: readFeedbackSnapshot() });
     readEcs();
   };
   recordIfChanged();
@@ -739,49 +589,20 @@ function installPassiveFrameAndFeedbackTrace() {
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: [
-      'data-world-feedback-intent',
-      'data-world-feedback-kind',
-      'data-world-feedback-id',
-      'data-world-feedback-world',
-      'data-world-feedback-scope',
-      'data-world-feedback-phase',
-      'data-world-selection-status',
-      'data-selected',
-      'class',
-      'style',
-      'hidden',
-    ],
+    attributeFilter: ['data-world-feedback-intent', 'data-world-feedback-kind', 'data-world-feedback-id', 'data-world-feedback-world', 'data-world-feedback-scope', 'data-world-feedback-phase', 'data-world-selection-status', 'data-selected', 'class', 'style', 'hidden'],
   });
-  for (const type of ['keydown', 'pointerdown', 'click', 'wheel']) {
-    document.addEventListener(type, onInput, true);
-  }
+  const inputTypes = ['keydown', 'pointerdown', 'click', 'wheel'];
+  for (const type of inputTypes) document.addEventListener(type, onInput, true);
   trace.finish = () => {
     recordIfChanged();
     trace.endTime = performance.now();
     observer.disconnect();
-    for (const type of ['keydown', 'pointerdown', 'click', 'wheel']) {
-      document.removeEventListener(type, onInput, true);
-    }
-    const snapshot = {
-      timeOrigin: trace.timeOrigin,
-      startedAt: trace.startedAt,
-      endTime: trace.endTime,
-      overflow: trace.overflow,
-      inputs: trace.inputs,
-      transitions: trace.transitions,
-      ecsObservations: trace.ecsObservations,
-    };
+    for (const type of inputTypes) document.removeEventListener(type, onInput, true);
+    const snapshot = { timeOrigin: trace.timeOrigin, startedAt: trace.startedAt, endTime: trace.endTime, overflow: trace.overflow, inputs: trace.inputs, transitions: trace.transitions, ecsObservations: trace.ecsObservations };
     delete window.__VIEWER_FRAME_ACK_TRACE__;
     return snapshot;
   };
-  trace.dispose = () => {
-    try {
-      trace.finish();
-    } catch {
-      delete window.__VIEWER_FRAME_ACK_TRACE__;
-    }
-  };
+  trace.dispose = () => { try { trace.finish(); } catch { delete window.__VIEWER_FRAME_ACK_TRACE__; } };
   window.__VIEWER_FRAME_ACK_TRACE__ = trace;
   return { timeOrigin: trace.timeOrigin, startedAt: trace.startedAt };
 }
@@ -789,13 +610,9 @@ function installPassiveFrameAndFeedbackTrace() {
 export const installPassiveFrameAndFeedbackTraceScript = `(${installPassiveFrameAndFeedbackTrace.toString()})()`;
 
 function validateProbes(probes, action) {
-  if (action !== undefined && probes !== undefined) {
-    throw Error('pass either pre-declared probes or a single action callback, not both');
-  }
+  if (action !== undefined && probes !== undefined) throw Error('pass either pre-declared probes or a single action callback, not both');
   if (probes === undefined) return action ? [{ id: 'custom-action', kind: 'feedback', execute: action }] : [];
-  if (!Array.isArray(probes) || probes.length > MAX_PROBES_PER_ROUND) {
-    throw Error(`frame probe allows at most ${MAX_PROBES_PER_ROUND} short probes per round`);
-  }
+  if (!Array.isArray(probes) || probes.length > MAX_PROBES_PER_ROUND) throw Error(`frame probe allows at most ${MAX_PROBES_PER_ROUND} short probes per round`);
   return probes.map((probe, index) => {
     if (!probe || typeof probe !== 'object' || !ALLOWED_PROBE_KINDS.has(probe.kind) || typeof probe.execute !== 'function') {
       throw Error(`invalid short probe descriptor at index ${index}`);
@@ -819,15 +636,9 @@ export async function probeWorldFrameCapabilities({
   candidateSource = null,
   strictSelectedSummary = null,
 }) {
-  if (!Number.isFinite(durationMs) || durationMs < 1000 || durationMs > 10000) {
-    throw Error('frame probe duration must be 1..10 seconds');
-  }
-  if (plannedInputs !== undefined && !Array.isArray(plannedInputs) && typeof plannedInputs !== 'function') {
-    throw Error('plannedInputs must be an array or a function returning planned input records');
-  }
-  if (verifyFrameGlyphs !== null && typeof verifyFrameGlyphs !== 'function') {
-    throw Error('verifyFrameGlyphs must be a function or null');
-  }
+  if (!Number.isFinite(durationMs) || durationMs < 1000 || durationMs > 10000) throw Error('frame probe duration must be 1..10 seconds');
+  if (plannedInputs !== undefined && !Array.isArray(plannedInputs) && typeof plannedInputs !== 'function') throw Error('plannedInputs must be an array or a function returning planned input records');
+  if (verifyFrameGlyphs !== null && typeof verifyFrameGlyphs !== 'function') throw Error('verifyFrameGlyphs must be a function or null');
   const declaredProbes = validateProbes(probes, action);
   const session = await createOwnedCdpSession(run, evaluate);
   const report = {
@@ -850,14 +661,10 @@ export async function probeWorldFrameCapabilities({
         const captured = await observePageImages({ session, run, out, durationMs, declaredProbes, report });
         report.pageImages = captured.summary;
         report.clockCalibration = captured.clockCalibration;
-        report.observation = summarizeFrameEvents([], {
-          ecsObservations: captured.feedbackTrace?.ecsObservations ?? [],
-          pageImages: captured.summary,
-        });
-        const resolvedInputs =
-          typeof plannedInputs === 'function'
-            ? plannedInputs({ feedbackTrace: captured.feedbackTrace, clockCalibration: captured.clockCalibration })
-            : plannedInputs;
+        report.observation = summarizeFrameEvents([], { ecsObservations: captured.feedbackTrace?.ecsObservations ?? [], pageImages: captured.summary });
+        const resolvedInputs = typeof plannedInputs === 'function'
+          ? plannedInputs({ feedbackTrace: captured.feedbackTrace, clockCalibration: captured.clockCalibration })
+          : plannedInputs;
         if (Array.isArray(resolvedInputs)) {
           report.visibleFeedbackAck = evaluateVisibleFeedbackAck({
             plannedInputs: resolvedInputs,
@@ -877,10 +684,7 @@ export async function probeWorldFrameCapabilities({
         throw error;
       }
     },
-    [
-      () => session.close(),
-      () => writeFileSync(resolve(out, 'frame-capability.json'), JSON.stringify(report, null, 2)),
-    ],
+    [() => session.close(), () => writeFileSync(resolve(out, 'frame-capability.json'), JSON.stringify(report, null, 2))],
     report,
   );
 }
@@ -891,71 +695,39 @@ async function captureClockAnchor(session, markName) {
     expression: `(()=>{performance.mark(${JSON.stringify(markName)});return {now:performance.now(),origin:performance.timeOrigin,wall:Date.now()};})()`,
     returnByValue: true,
   });
-  const hostReceiveWallMs = Date.now();
-  return { ...r.result.value, mark: markName, hostSendWallMs, hostReceiveWallMs };
+  return { ...r.result.value, mark: markName, hostSendWallMs, hostReceiveWallMs: Date.now() };
 }
 
 async function observePageImages({ session, run, out, durationMs, declaredProbes, report }) {
   const dir = resolve(out, 'page-frame-images');
   mkdirSync(dir, { recursive: true });
-  let count = 0;
-  let bytes = 0;
-  let overflow = false;
-  let error = null;
-  const pending = new Set();
-  const frames = [];
-  const uniqueDigests = new Set();
-  let feedbackTrace = null;
-  let before = null;
-  let screencastStarted = false;
+  let count = 0, bytes = 0, overflow = false, error = null, feedbackTrace = null, before = null, screencastStarted = false;
+  const pending = new Set(), frames = [], uniqueDigests = new Set(), probeRecords = [];
 
   const remove = session.onPageEvent(event => {
     if (event.method !== 'Page.screencastFrame') return;
-    const row = event.params;
-    const receivedWall = Date.now();
+    const row = event.params, receivedWall = Date.now();
     count++;
     const data = Buffer.from(row.data, 'base64');
     bytes += data.length;
     if (count > MAX_SCREENCAST_FRAMES || bytes > MAX_SCREENCAST_BYTES) {
       overflow = true;
     } else {
-      const imageSha256 = sha256Hex(data);
-      const imagePath = resolve(dir, String(count).padStart(4, '0') + '.jpg');
+      const imageSha256 = sha256Hex(data), imagePath = resolve(dir, String(count).padStart(4, '0') + '.jpg');
       uniqueDigests.add(imageSha256);
       frames.push({ index: count, bytes: data.length, imageSha256, imagePath, metadata: row.metadata, receivedWall });
       try {
         writeFileSync(imagePath, data);
-        appendFileSync(
-          resolve(out, 'page-frame-metadata.jsonl'),
-          JSON.stringify({
-            index: count,
-            bytes: data.length,
-            imageSha256,
-            metadata: row.metadata,
-            sessionId: row.sessionId,
-            receivedWall,
-          }) + '\n',
-        );
-      } catch (e) {
-        error = String(e);
-      }
+        appendFileSync(resolve(out, 'page-frame-metadata.jsonl'), JSON.stringify({ index: count, bytes: data.length, imageSha256, metadata: row.metadata, sessionId: row.sessionId, receivedWall }) + '\n');
+      } catch (e) { error = String(e); }
     }
-    const ack = session
-      .page('Page.screencastFrameAck', { sessionId: row.sessionId })
-      .catch(e => {
-        error = String(e);
-      })
-      .finally(() => pending.delete(ack));
+    const ack = session.page('Page.screencastFrameAck', { sessionId: row.sessionId }).catch(e => { error = String(e); }).finally(() => pending.delete(ack));
     pending.add(ack);
   });
 
-  const probeRecords = [];
   await withObservationCleanup(
     async () => {
-      await session.page('Runtime.evaluate', {
-        expression: installPassiveFrameAndFeedbackTraceScript,
-        returnByValue: true,
-      });
+      await session.page('Runtime.evaluate', { expression: installPassiveFrameAndFeedbackTraceScript, returnByValue: true });
       before = await captureClockAnchor(session, 'oasis7-frame-capability-start');
       await session.page('Page.startScreencast', { format: 'jpeg', quality: 80, everyNthFrame: 1 });
       screencastStarted = true;
@@ -966,43 +738,34 @@ async function observePageImages({ session, run, out, durationMs, declaredProbes
       }
       await run(['wait', String(durationMs)]);
     },
-    async () => {
-      try {
-        if (screencastStarted) await session.page('Page.stopScreencast');
-      } finally {
+    [
+      async () => { if (screencastStarted) await session.page('Page.stopScreencast'); },
+      async () => {
         remove();
         await Promise.all(pending);
-        try {
-          const finished = await session.page('Runtime.evaluate', {
-            expression: 'window.__VIEWER_FRAME_ACK_TRACE__?.finish?.() ?? null',
-            returnByValue: true,
-          });
-          feedbackTrace = finished?.result?.value ?? null;
-          if (feedbackTrace) {
-            report.passiveTrace = {
-              timeOrigin: feedbackTrace.timeOrigin ?? null,
-              overflow: feedbackTrace.overflow ?? null,
-              observedInputs: feedbackTrace.inputs?.length ?? 0,
-              observedFeedbackTransitions: feedbackTrace.transitions?.length ?? 0,
-              observedEcsSnapshots: feedbackTrace.ecsObservations?.length ?? 0,
-            };
-            writeFileSync(resolve(out, 'passive-feedback-trace.json'), JSON.stringify(feedbackTrace, null, 2));
-          }
-        } catch (traceErr) {
-          (report.cleanupErrors ??= []).push(String(traceErr));
-        }
         report.probeExecutions = probeRecords;
         report.pageImageCollection = { count, bytes, uniqueImageDigests: uniqueDigests.size, overflow, error };
-      }
-    },
+      },
+      async () => {
+        const finished = await session.page('Runtime.evaluate', { expression: 'window.__VIEWER_FRAME_ACK_TRACE__?.finish?.() ?? null', returnByValue: true });
+        feedbackTrace = finished?.result?.value ?? null;
+        if (!feedbackTrace || typeof feedbackTrace !== 'object') throw Error('passive feedback trace unavailable during cleanup');
+        report.passiveTrace = {
+          timeOrigin: feedbackTrace.timeOrigin ?? null,
+          overflow: feedbackTrace.overflow ?? null,
+          observedInputs: feedbackTrace.inputs?.length ?? 0,
+          observedFeedbackTransitions: feedbackTrace.transitions?.length ?? 0,
+          observedEcsSnapshots: feedbackTrace.ecsObservations?.length ?? 0,
+        };
+        writeFileSync(resolve(out, 'passive-feedback-trace.json'), JSON.stringify(feedbackTrace, null, 2));
+      },
+    ],
     report,
   );
 
   const after = await captureClockAnchor(session, 'oasis7-frame-capability-end');
   if (count === 0) throw Error('page image capability returned no frames');
-  if (overflow || error) {
-    throw Error('page image observation incomplete: ' + JSON.stringify({ overflow, error, count, bytes }));
-  }
+  if (overflow || error) throw Error('page image observation incomplete: ' + JSON.stringify({ overflow, error, count, bytes }));
   const clockCalibration = calibrateFrameClockIntervals({ before, after, frames });
   return {
     feedbackTrace,
@@ -1013,12 +776,10 @@ async function observePageImages({ session, run, out, durationMs, declaredProbes
       uniqueImageDigests: uniqueDigests.size,
       before,
       after,
-      clockMapping:
-        clockCalibration.status === 'calibrated'
-          ? 'auditable round-trip performance/timeOrigin/wall anchor interval propagated to screencast swap timestamps'
-          : `uncalibrated (${clockCalibration.status}); visible ACK timing remains unknown`,
-      coverage:
-        'page-target screencast; sparse images bound upper visibility only, never every-frame delivery, physical presentation, GPU completion or new world texture proof',
+      clockMapping: clockCalibration.status === 'calibrated'
+        ? 'auditable round-trip performance/timeOrigin/wall anchor interval propagated to screencast swap timestamps'
+        : `uncalibrated (${clockCalibration.status}); visible ACK timing remains unknown`,
+      coverage: 'page-target screencast; sparse images bound upper visibility only, never every-frame delivery, physical presentation, GPU completion or new world texture proof',
     },
   };
 }
