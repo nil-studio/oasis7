@@ -86,9 +86,9 @@ export function PasskeyAccountSurface(props) {
     void probeCapabilities(false);
   });
   onCleanup(() => { alive = false; ++probeSeq; surface?.dispose(); });
-  return <div ref={containerRef} class="stack" aria-busy={probing() ? "true" : undefined}>
+  return <div ref={containerRef} class="stack">
     <Show when={!useLegacyFallback()} fallback={typeof props.legacyForm === "function" ? props.legacyForm() : props.legacyForm}>
-      <div ref={root} class="stack hosted-passkey-account" />
+      <div ref={root} class="stack hosted-passkey-account" aria-busy={probing() ? "true" : undefined} />
       <Show when={probing() && !failureState()}>
         <div
           ref={probingStatusRef}

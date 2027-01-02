@@ -125,7 +125,7 @@ export function DeviceControlPanel(props) {
   const setStatusNotice = (msg) => { setNoticeTone("status"); setNotice(msg); };
   const setAlertNotice = (msg) => { setNoticeTone("alert"); setNotice(msg); };
   const noticeId = `device-control-notice-${createUniqueId()}`;
-  let mapToggle;
+  let panelRef, mapToggle, previewCancelRef, previewTriggerKey = null;
   const showMap = () => {
     if (viewing()) {
       api.hideMap();
@@ -180,6 +180,7 @@ export function DeviceControlPanel(props) {
       await work();
     } catch (error) {
       if (!active()) return;
+      previewTriggerKey = null;
       setPreview();
       setResume();
       try { if (api && active()) await refresh(); } catch { if (active()) setState(); }
@@ -198,10 +199,42 @@ export function DeviceControlPanel(props) {
     }
   }
 
+  const focusPreviewCancel = () => {
+    queueMicrotask(() => {
+      if (active() && !busy() && preview() && previewCancelRef?.isConnected) {
+        previewCancelRef.focus();
+      }
+    });
+  };
+
+  function cancelPreview() {
+    const key = previewTriggerKey;
+    previewTriggerKey = null;
+    setPreview();
+    queueMicrotask(() => {
+      if (!active() || !panelRef?.isConnected) return;
+      if (key === "revoke") {
+        const details = panelRef.querySelector("details[data-revoke-details]");
+        if (details) details.open = true;
+      }
+      const btn = key ? panelRef.querySelector(`[data-preview-trigger="${key}"]:not(:disabled)`) : null;
+      (btn || panelRef.querySelector("fieldset button:not(:disabled)") || mapToggle)?.focus?.();
+    });
+  }
+
   function prepare(choice) {
-    void act(async () => setPreview(await run({ kind: "preview", choice })));
+    if (busy() || !active()) return;
+    const activeTrigger = typeof document !== "undefined" ? document.activeElement?.dataset?.previewTrigger : null;
+    const triggerKey = activeTrigger || choice?.kind || null;
+    void act(async () => {
+      const nextPreview = await run({ kind: "preview", choice });
+      if (!active()) return;
+      previewTriggerKey = triggerKey;
+      setPreview(nextPreview);
+    }).then(focusPreviewCancel);
   }
   function authorize(single) {
+    if (busy() || !active()) return;
     let device = {};
     if (single) {
       try {
@@ -218,15 +251,21 @@ export function DeviceControlPanel(props) {
         return;
       }
     }
+    const activeTrigger = typeof document !== "undefined" ? document.activeElement?.dataset?.previewTrigger : null;
+    const triggerKey = activeTrigger || (single ? "single" : "preauthorize");
     void act(async () => {
       const choice = { kind: single ? "single" : "preauthorize", task_id: scope().task_id, max_batches: batches(),
         valid_until_tick: until(), ...(single ? { handover_id: device.handover_id, device_fingerprint: device.device_fingerprint } : {}) };
-      setPreview(await run({ kind: "preview", choice }));
-    });
+      const nextPreview = await run({ kind: "preview", choice });
+      if (!active()) return;
+      previewTriggerKey = triggerKey;
+      setPreview(nextPreview);
+    }).then(focusPreviewCancel);
   }
   function confirm() {
     void act(async () => {
       const view = preview();
+      previewTriggerKey = null;
       setPreview();
       const answer = await run({ kind: "confirm", view });
       setStatusNotice(t("请求已送出，等待世界确认。", "Sent. Waiting for world confirmation."));
@@ -271,10 +310,10 @@ export function DeviceControlPanel(props) {
   const formatTickDuration = count => Number(count) === 1
     ? t("1 个时刻", "1 tick")
     : `${count} ${t("个时刻", "ticks")}`;
-  return <div class="device-control" data-device-map={viewing() ? "visible" : "hidden"} aria-busy={busy()}>
+  return <div ref={panelRef} class="device-control" data-device-map={viewing() ? "visible" : "hidden"}>
     <h1 id="local-entry-title">{t("设备交接与生产", "Transfer and production")}</h1>
     <Show when={state()?.installed}>
-      <button ref={mapToggle} onClick={showMap} disabled={busy()}>
+      <button ref={mapToggle} type="button" aria-pressed={viewing() ? "true" : "false"} aria-busy={busy() ? "true" : undefined} onClick={showMap} disabled={busy()}>
         {viewing() ? t("返回生产面板", "Back to production") : t("在地图上查看机器人", "Show robot on map")}
       </button>
     </Show>
@@ -286,7 +325,7 @@ export function DeviceControlPanel(props) {
           : t("已开工，结算待核对。", "Started. Settlement pending.")}</p>}
       </Show>
     </Show>
-    <fieldset hidden={viewing()} disabled={busy() || viewing()}>
+    <fieldset hidden={viewing()} disabled={busy() || viewing()} aria-busy={busy() ? "true" : undefined}>
       <Show when={state()}>{data => <>
         <small>{data().world} · {data().agent} · {t("时刻", "Tick")} {data().control.logical_tick} · {t("代次", "Generation")} {data().control.generation}</small>
         <Show when={data().operation}>
@@ -326,7 +365,7 @@ export function DeviceControlPanel(props) {
                   {copied() ? t("已复制交接码", "Code copied") : t("复制交接码", "Copy code")}
                 </button>
                 <Show when={data().control.offer} fallback={<small>{t("角色已保留，等待原设备授权。", "Player saved. Awaiting approval on the original device.")}</small>}>
-                  <button onClick={() => prepare({ kind: "accept" })}>{t("核对接手范围", "Review transfer")}</button>
+                  <button type="button" data-preview-trigger="accept" onClick={() => prepare({ kind: "accept" })}>{t("核对接手范围", "Review transfer")}</button>
                 </Show>
               </Show>
             </Show>
@@ -349,7 +388,7 @@ export function DeviceControlPanel(props) {
                   </select>
                 </label>
                 <small>{data().control.current?.task_id} · {formatBatchesLeft(data().control.current?.remaining_batches)}</small>
-                <button onClick={() => prepare({ kind: "produce", factory_id: factory(), recipe_id: "recipe.smelter.iron_ingot" })}>
+                <button type="button" data-preview-trigger="produce" onClick={() => prepare({ kind: "produce", factory_id: factory(), recipe_id: "recipe.smelter.iron_ingot" })}>
                   {t("核价 · 一批铁锭", "Quote one batch of iron ingots")}
                 </button>
               </Show>
@@ -357,13 +396,13 @@ export function DeviceControlPanel(props) {
                 <label>{t("授权批数", "Batch allowance")}<input inputmode="numeric" value={batches()} onInput={e => setBatches(e.currentTarget.value)} /></label>
                 <label>{t("到期时刻", "Expires at tick")}<input inputmode="numeric" value={until()} onInput={e => setUntil(e.currentTarget.value)} /></label>
                 <label>{t("目标设备交接码", "Target device code")}<textarea value={code()} aria-invalid={codeInvalid() ? "true" : undefined} aria-describedby={codeInvalid() ? noticeId : undefined} onInput={e => { setCode(e.currentTarget.value); if (codeInvalid()) { setCodeInvalid(false); setStatusNotice(""); } }} /></label>
-                <button onClick={() => authorize(true)}>{t("核对单次批准", "Review one-time approval")}</button>
-                <button onClick={() => authorize(false)}>{t("核对预授权", "Review preauthorization")}</button>
+                <button type="button" data-preview-trigger="single" onClick={() => authorize(true)}>{t("核对单次批准", "Review one-time approval")}</button>
+                <button type="button" data-preview-trigger="preauthorize" onClick={() => authorize(false)}>{t("核对预授权", "Review preauthorization")}</button>
               </Show>
             </>}</Show>
-            <details><summary>{t("原设备撤销授权", "Revoke on original device")}</summary>
+            <details data-revoke-details><summary>{t("原设备撤销授权", "Revoke on original device")}</summary>
               <label>{t("授权编号", "Grant ID")}<input value={grant()} onInput={e => setGrant(e.currentTarget.value)} /></label>
-              <button onClick={() => prepare({ kind: "revoke", grant_id: grant() })}>{t("核对撤销", "Review revocation")}</button>
+              <button type="button" data-preview-trigger="revoke" onClick={() => prepare({ kind: "revoke", grant_id: grant() })}>{t("核对撤销", "Review revocation")}</button>
             </details>
           </>}>
             <h2>{confirmText()}</h2>
@@ -384,12 +423,12 @@ export function DeviceControlPanel(props) {
               <Show when={q().byproducts?.length}><small>{t("副产物", "Byproducts")} · {format(q().byproducts, t)}</small></Show>
               <Show when={q().market?.length}><small data-testid="device-market-quote">{t("市场参考", "Market")} · {formatMarketQuote(q().market, t)}</small></Show>
             </>}</Show>
-            <button onClick={confirm}>{confirmText()}</button>
-            <button onClick={() => setPreview()}>{t("取消", "Cancel")}</button>
+            <button type="button" onClick={confirm}>{confirmText()}</button>
+            <button ref={previewCancelRef} type="button" onClick={cancelPreview}>{t("取消", "Cancel")}</button>
           </Show>
         </Show>
       </>}</Show>
-      <button onClick={() => act(async () => { setPreview(); setScope(); setResume(); await refresh(); })}>{t("重新核对", "Refresh")}</button>
+      <button onClick={() => act(async () => { previewTriggerKey = null; setPreview(); setScope(); setResume(); await refresh(); })}>{t("重新核对", "Refresh")}</button>
     </fieldset>
     <button hidden={viewing()} onClick={props.back}>{t("返回", "Back")}</button>
   </div>;
