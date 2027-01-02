@@ -767,6 +767,8 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenConfig {
             ),
             tx_base_fee: <Option<u128> as Fixture>::fixture(),
             min_account_existential_deposit: <Option<u128> as Fixture>::fixture(),
+            max_auto_grant_per_epoch: <Option<u128> as Fixture>::fixture(),
+            require_starter_sybil_attestation: <Option<bool> as Fixture>::fixture(),
         }
     }
 }
@@ -885,15 +887,5 @@ impl Fixture for crate::manifest::ManifestPatchOp {
         f(Self::Remove {
             path: <crate::types::PatchPath as Fixture>::fixture(),
         });
-    }
-}
-
-// Original: crates/oasis7_world_state_records/src/manifest.rs :: ManifestUpdate
-impl Fixture for crate::manifest::ManifestUpdate {
-    fn fixture() -> Self {
-        Self {
-            manifest: <crate::manifest::Manifest as Fixture>::fixture(),
-            manifest_hash: <String as Fixture>::fixture(),
-        }
     }
 }

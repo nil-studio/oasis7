@@ -46,6 +46,8 @@ json_struct!(oasis7_agent_api::world_action::MainTokenConfig, "MainTokenConfig",
     burn_policy:("burn_policy",oasis7_agent_api::world_action::MainTokenBurnPolicy,required,required),
     tx_base_fee:("tx_base_fee",Option<u128>,default,default),
     min_account_existential_deposit:("min_account_existential_deposit",Option<u128>,default,default),
+    max_auto_grant_per_epoch:("max_auto_grant_per_epoch",Option<u128>,default,default),
+    require_starter_sybil_attestation:("require_starter_sybil_attestation",Option<bool>,default,default),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: MainTokenFeeKind

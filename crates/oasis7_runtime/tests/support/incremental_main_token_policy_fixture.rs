@@ -65,6 +65,7 @@ pub(crate) fn source() -> WorldState {
             },
             tx_base_fee: Some(13),
             min_account_existential_deposit: Some(14),
+            ..MainTokenConfig::default()
         },
         ..Default::default()
     };
