@@ -351,13 +351,13 @@ impl<'a> TransitLossDomainAdapter<'a> {
     }
 }
 
-impl SinkPort for TransitLossDomainAdapter<'_> {
-    fn stage(
-        &mut self,
+impl TransitLossDomainAdapter<'_> {
+    fn validated_losses<'r>(
+        &self,
         binding: &ExecutionBinding,
         sink: &RuleDescriptorRefV1,
-        rows: &FrozenRows,
-    ) -> Result<(), PortError> {
+        rows: &'r FrozenRows,
+    ) -> Result<&'r [u64], PortError> {
         if self.staged || self.frozen_binding.as_ref() != Some(binding) {
             return Err(PortError::Refused);
         }
@@ -386,6 +386,39 @@ impl SinkPort for TransitLossDomainAdapter<'_> {
                 return Err(PortError::InvalidData);
             }
         }
+        Ok(loss_col)
+    }
+
+    // Consume this freeze exactly once. Retain the paid rows throughout
+    // publication instead of building a second, unmetered event vector.
+    #[cfg(all(
+        test,
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        feature = "wasmtime"
+    ))]
+    pub(in crate::world) fn into_paid_terminal<'r>(
+        self,
+        binding: &ExecutionBinding,
+        sink: &RuleDescriptorRefV1,
+        rows: &'r FrozenRows,
+    ) -> Result<(PaidTransitJobs, &'r [u64]), PortError> {
+        let losses = self.validated_losses(binding, sink, rows)?;
+        let FrozenTransitJobs::Paid(jobs) = self.frozen_jobs else {
+            return Err(PortError::Refused);
+        };
+        Ok((jobs, losses))
+    }
+}
+
+impl SinkPort for TransitLossDomainAdapter<'_> {
+    fn stage(
+        &mut self,
+        binding: &ExecutionBinding,
+        sink: &RuleDescriptorRefV1,
+        rows: &FrozenRows,
+    ) -> Result<(), PortError> {
+        let loss_col = self.validated_losses(binding, sink, rows)?;
 
         // Pass 2: construct exact `MaterialTransitCompleted` bodies and updated SLA metrics.
         let mut bodies = Vec::new();
