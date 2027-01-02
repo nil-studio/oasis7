@@ -131,7 +131,7 @@
 ## 说明
 - 本索引用于保证模块专题文档在根入口文档树中可达。
 - 文档配对规则：`*.prd.md`、`*.design.md` 与相关 PR 和实际验证记录。
-- ROUND-002 的 Gap 主从关系仅作历史定位；当前节点、复制、WASM 和拓扑操作从两份历史 PRD 的“现行去向”进入专业文档。
+- 早期 Gap 主从关系仅作历史定位；当前节点、复制、WASM 和拓扑操作从两份历史 PRD 的“现行去向”进入专业文档。
 - `material` 与 `execution_log` 仅是补充入口，不替代 `canonical` 权威口径；当二者与正式 PRD 有冲突时，以 `canonical` 为准。
 - `doc/readme/governance/README.md` 是热点子域 landing page，不替代本页的完整长表索引。
 - 已删除的 README 顶层链接检查与根 README 公开状态对齐一次性专题不再保留原址；当前分别由 `scripts/readme-link-check.sh`、根 `README.md`、`doc/readme/prd.md`、一致性 checklist、季度复核专题、release communication surfaces、git history 与 PR、实际 CI 与评审记录（Issue 按需）追溯。
