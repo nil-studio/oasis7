@@ -753,6 +753,30 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/recipe_schedule_admission.rs",
     ),
     (
+        "organization.activity_settlement",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_atomic_settlement.rs",
+    ),
+    (
+        "organization.census_selection",
+        "0.1.0",
+        "organizations",
+        "crates/oasis7_world_state/src/world_rules/organization/organization_lifecycle_census.rs",
+    ),
+    (
+        "emergency.essential_consumption",
+        "0.1.0",
+        "supply_orders",
+        "crates/oasis7_world_state/src/world_rules/supply_observation.rs",
+    ),
+    (
+        "power.owner_energy_loop",
+        "0.1.0",
+        "power",
+        "crates/oasis7_world_state/src/state/mining_power_progression.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",
