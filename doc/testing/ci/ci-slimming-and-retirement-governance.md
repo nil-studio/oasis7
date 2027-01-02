@@ -131,7 +131,7 @@
 
 ### Step 4 — 受控切片物理清理与棘轮收敛
 
-1. **严守切片与并发红线**：每个清理 PR 严格使用 `[Slice: Chore]`、`Allowed-Crates: none`，剔除锁文件与静态夹具后的增删总行数控制在 `<= 1,200` 行以内；触碰 `rust.yml`、`ci-required-scope.json`、`tools/oasis7-ci` 原生 planner（原 `plan-rust-required-scope.py` 已随 `#10028` 退役）等共享控制面热点时，同一子方向远端同时至多保持 **1 个活跃在途开放 PR**。
+1. **严守切片与并发红线**：每个清理 PR 严格使用 `[Slice: Chore]`、`Allowed-Crates: none`，剔除锁文件与静态夹具后的增删总行数控制在 `<= 4,800` 行以内（与 `scripts/governance/pr-boundary-limits.sh` 的 `MAX_LOC_CHORE=4800` 一致）；触碰 `rust.yml`、`ci-required-scope.json`、`tools/oasis7-ci` 原生 planner（原 `plan-rust-required-scope.py` 已随 `#10028` 退役）等共享控制面热点时，同一子方向远端同时至多保持 **1 个活跃在途开放 PR**。
 2. **原子清理与棘轮下调**：同批删除目标工作流 YAML、已无独立合同的死脚本、孤立测试夹具及已失效的专属元测试；同步清理 `scripts/ci-required-scope.json`（确保退役 `match` 在候选树匹配 `0` 个文件）、`scripts/security/codeql-plan.py` 与 `scripts/check-ci-scope-paths.py` 路由，保持 `git ls-tree -rz HEAD` 零未登记输入，并顺势压降相关硬编码数量或超时棘轮。
 3. **文档与保护规则同步**：同批刷新 `doc/testing/ci/`、`testing-manual.md` 及 `.agents/skills/` 中的运行态说明与过期绕行口诀；若涉及 GitHub 分支保护 / Rulesets Required Status Checks 增删改名，须在获得明确授权后按[开发流程规范 §1](../../engineering/workflow/source-of-truth.md#1-适用范围与规则边界)同步更新保护配置并读回确认。
 
