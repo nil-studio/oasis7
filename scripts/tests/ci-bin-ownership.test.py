@@ -958,11 +958,7 @@ class Ownership(unittest.TestCase):
         tools = manifest('oasis7_protocol_tools')
         self.assertEqual(tools['features'].get('default', []), [])
         self.assertNotIn('oasis7', tools['dev-dependencies'])
-        if 'oasis7_runtime' in tools['dev-dependencies']:
-            self.assertEqual(tools['dev-dependencies']['oasis7_runtime'], {
-                'path': '../oasis7_runtime',
-                'default-features': False,
-            })
+        self.assertNotIn('oasis7_runtime', tools['dev-dependencies'])
         self.assertEqual(tools['dev-dependencies']['oasis7_world_service'], {
             'path': '../oasis7_world_service',
             'default-features': False,

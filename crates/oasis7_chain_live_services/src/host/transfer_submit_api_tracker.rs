@@ -43,6 +43,7 @@ pub struct TrackedTransfer {
 impl TrackedTransfer {
     pub fn to_record(&self) -> ChainTransferRecord {
         ChainTransferRecord {
+            tx_hash: None,
             action_id: self.action_id,
             from_account_id: self.from_account_id.clone(),
             to_account_id: self.to_account_id.clone(),
@@ -60,6 +61,10 @@ impl TrackedTransfer {
             application_payload_hash: self.application_payload_hash.clone(),
             client_request_id: self.client_request_id.clone(),
             status: self.status,
+            block_height: None,
+            block_hash: None,
+            tx_index: None,
+            fee_charged: None,
             submitted_at_unix_ms: self.submitted_at_unix_ms,
             updated_at_unix_ms: self.updated_at_unix_ms,
             error_code: self.error_code.clone(),
@@ -82,6 +87,7 @@ fn compare_transfer_history_order(
 pub struct TransferTracker {
     pub by_action_id: BTreeMap<u64, TrackedTransfer>,
     pub action_order: VecDeque<u64>,
+    pub tx_hash_by_action_id: BTreeMap<u64, String>,
 }
 
 impl TransferTracker {
@@ -91,6 +97,9 @@ impl TransferTracker {
         request: &ChainTransferSubmitRequest,
         now_ms: i64,
     ) {
+        if let Ok(tx_hash) = oasis7_client_api::compute_transfer_submit_tx_hash(request) {
+            self.tx_hash_by_action_id.insert(action_id, tx_hash);
+        }
         let tracked = TrackedTransfer {
             action_id,
             from_account_id: request.from_account_id.clone(),
@@ -205,10 +214,18 @@ impl TransferTracker {
         }
     }
 
+    fn enrich_record(&self, mut record: ChainTransferRecord) -> ChainTransferRecord {
+        if record.tx_hash.is_none() {
+            record.tx_hash = self.tx_hash_by_action_id.get(&record.action_id).cloned();
+        }
+        record
+    }
+
     pub fn get_record(&self, action_id: u64) -> Option<ChainTransferRecord> {
         self.by_action_id
             .get(&action_id)
             .map(TrackedTransfer::to_record)
+            .map(|record| self.enrich_record(record))
     }
 
     pub fn query_history(
@@ -260,7 +277,11 @@ impl TransferTracker {
             }
         }
 
-        let items = page.into_iter().map(TrackedTransfer::to_record).collect();
+        let items = page
+            .into_iter()
+            .map(TrackedTransfer::to_record)
+            .map(|record| self.enrich_record(record))
+            .collect();
         (total, items)
     }
 
@@ -329,6 +350,7 @@ impl TransferTracker {
         while self.action_order.len() > MAX_TRACKED_TRANSFER_RECORDS {
             if let Some(action_id) = self.action_order.pop_front() {
                 self.by_action_id.remove(&action_id);
+                self.tx_hash_by_action_id.remove(&action_id);
             }
         }
     }
@@ -338,11 +360,19 @@ pub fn sync_tracker_from_runtime(
     runtime: &Arc<Mutex<NodeRuntime>>,
     tracker: &mut TransferTracker,
 ) -> Result<(), String> {
+    sync_tracker_from_runtime_with_dir(runtime, tracker, None)
+}
+
+pub fn sync_tracker_from_runtime_with_dir(
+    runtime: &Arc<Mutex<NodeRuntime>>,
+    tracker: &mut TransferTracker,
+    execution_world_dir: Option<&Path>,
+) -> Result<(), String> {
     let batches = runtime
         .lock()
         .map_err(|_| "failed to lock node runtime for transfer tracker sync".to_string())?
         .drain_committed_action_batches();
-    sync_tracker_from_batches(batches, tracker)
+    sync_tracker_from_batches_with_dir(batches, tracker, execution_world_dir)
 }
 
 pub fn try_sync_tracker_from_runtime(
@@ -364,11 +394,24 @@ pub fn sync_tracker_from_batches(
     batches: Vec<crate::oasis7_node::NodeCommittedActionBatch>,
     tracker: &mut TransferTracker,
 ) -> Result<(), String> {
+    sync_tracker_from_batches_with_dir(batches, tracker, None)
+}
+
+pub fn sync_tracker_from_batches_with_dir(
+    batches: Vec<crate::oasis7_node::NodeCommittedActionBatch>,
+    tracker: &mut TransferTracker,
+    execution_world_dir: Option<&Path>,
+) -> Result<(), String> {
     super::super::explorer_p0_api::ingest_committed_batches(batches.as_slice());
+    let receipt_ingest_res =
+        crate::tx_receipt_store::ingest_committed_batches(batches.as_slice(), execution_world_dir);
 
     for batch in batches {
         for committed_action in batch.actions {
             let action_id = committed_action.action_id;
+            let tx_hash = oasis7_client_api::compute_consensus_envelope_tx_hash(
+                committed_action.payload_cbor.as_slice(),
+            );
             let decoded =
                 match decode_consensus_action_payload(committed_action.payload_cbor.as_slice()) {
                     Ok(decoded) => decoded,
@@ -398,6 +441,7 @@ pub fn sync_tracker_from_batches(
             else {
                 continue;
             };
+            tracker.tx_hash_by_action_id.insert(action_id, tx_hash);
             tracker.upsert_confirmed(
                 action_id,
                 from_account_id,
@@ -420,7 +464,7 @@ pub fn sync_tracker_from_batches(
         }
     }
 
-    Ok(())
+    receipt_ingest_res
 }
 
 pub fn try_build_chain_transfer_metrics_status(
