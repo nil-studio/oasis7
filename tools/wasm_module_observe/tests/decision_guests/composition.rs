@@ -67,6 +67,11 @@ const SENSOR: &str = "agent.sensor_freshness";
 const SERVICE: &str = "industrial.factory_service";
 const SLOTS: &str = "industrial.recipe_slots";
 
+const OWNER: &str = "agent.policy_owner_lifecycle";
+const CHOOSE: &str = "agent.policy_selection";
+const POLICY: &str = "agent.standing_policy";
+const WEAR: &str = "agent.sensor_survey_wear";
+
 #[path = "admission_flow.rs"]
 mod admission_flow;
 #[path = "bound_lease_flow.rs"]
@@ -79,6 +84,8 @@ mod cognition_flow;
 mod industrial_flow;
 #[path = "occupancy_flow.rs"]
 mod occupancy_flow;
+#[path = "owner_flow.rs"]
+mod owner_flow;
 #[path = "paged_slots_flow.rs"]
 mod paged_slots_flow;
 #[path = "policy_flow.rs"]
@@ -87,10 +94,12 @@ mod policy_flow;
 mod resume_flow;
 #[path = "slots_sensor_flow.rs"]
 mod slots_sensor_flow;
+#[path = "survey_wear_flow.rs"]
+mod survey_wear_flow;
 #[path = "wake_flow.rs"]
 mod wake_flow;
 
-pub(super) const IDS: [&str; 51] = [
+pub(super) const IDS: [&str; 55] = [
     QUOTE,
     TRANSFER,
     FUND,
@@ -142,6 +151,10 @@ pub(super) const IDS: [&str; 51] = [
     SENSOR,
     SERVICE,
     SLOTS,
+    OWNER,
+    CHOOSE,
+    POLICY,
+    WEAR,
 ];
 
 pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
@@ -196,7 +209,9 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     occupancy_flow::check(&mut invoke);
     paged_slots_flow::check(&mut invoke);
     slots_sensor_flow::check(&mut invoke);
-    assert_eq!(calls, 691);
+    owner_flow::check(&mut invoke);
+    survey_wear_flow::check(&mut invoke);
+    assert_eq!(calls, 726);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
