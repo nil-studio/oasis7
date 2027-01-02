@@ -376,16 +376,6 @@
       "max_unannotated_sites": 3,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/runtime_bridge.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 2,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/tests.rs": {
-      "category": "io",
-      "max_unannotated_sites": 5,
-      "reason": "Filesystem persistence, checkpoint replay, or durable storage recovery suite"
-    },
     "crates/oasis7_runtime/src/domains/industrial/factory_build_admission.rs": {
       "category": "slow",
       "max_unannotated_sites": 3,
@@ -1466,24 +1456,9 @@
       "max_unannotated_sites": 1,
       "reason": "Compiled Wasmtime guest module instantiation and sandboxed rule execution suite"
     },
-    "crates/oasis7_runtime_agent_host/src/agent_execution/async_agent_runner/continuation.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_runtime_agent_host/src/tests/mod.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 8,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
     "crates/oasis7_runtime_host/src/lib.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_runtime_host/src/viewer/protocol.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 2,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
     "crates/oasis7_runtime_host/src/viewer/runtime_live/agent_service_worker_cleanup.rs": {
@@ -1492,11 +1467,6 @@
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
     "crates/oasis7_runtime_host/src/viewer/runtime_live/control_plane/provider_action.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_runtime_host/src/viewer/runtime_live/control_state.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
@@ -1591,17 +1561,7 @@
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
     },
-    "crates/oasis7_runtime_host/src/viewer/runtime_live/response_outbox.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
     "crates/oasis7_runtime_host/src/viewer/runtime_live/schedule_recipe_quote.rs": {
-      "category": "slow",
-      "max_unannotated_sites": 1,
-      "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
-    },
-    "crates/oasis7_runtime_host/src/viewer/runtime_live/session_policy.rs": {
       "category": "slow",
       "max_unannotated_sites": 1,
       "reason": "Multi-tick state scaling, formal proof replay, or compile-budgeted full-tier suite (>= 300 LOC)"
@@ -1700,11 +1660,6 @@
       "category": "network",
       "max_unannotated_sites": 1,
       "reason": "Multi-endpoint live transport, HTTP/WebSocket, or BFT network roundtrip suite"
-    },
-    "crates/oasis7_simulator/tests/oasis7_init_demo.rs": {
-      "category": "subprocess",
-      "max_unannotated_sites": 9,
-      "reason": "Child process / CLI binary invocation and lifecycle verification suite"
     },
     "crates/oasis7_world_incremental/src/incremental_domain_event_proof_tests.rs": {
       "category": "slow",

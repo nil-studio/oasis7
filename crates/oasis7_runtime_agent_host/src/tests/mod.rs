@@ -66,21 +66,28 @@ fn seed_owner_resource(
 }
 
 mod agent_api_boundary;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_budget;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_continuation;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_economy;
 mod agent_cognition_goal_snapshot;
 mod agent_cognition_identity;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_live_actor;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_live_harness;
 mod agent_cognition_live_pilot_parity;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_memory;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod agent_feedback_recovery;
 mod decision_provider;
@@ -94,6 +101,7 @@ mod persist;
 #[cfg(not(target_arch = "wasm32"))]
 mod provider_loopback_adapter;
 mod runner;
+// tier_full(slow): multi-tick agent cognition and runner full-tier integration suite
 #[cfg(feature = "test_tier_full")]
 mod runner_query_trace;
 mod runner_runtime_perf;
