@@ -71,22 +71,40 @@ guests! {
     CHOOSE => "agent.policy_selection",
     POLICY => "agent.standing_policy",
     WEAR => "agent.sensor_survey_wear",
+    ACTIVITY => "organization.activity_settlement",
+    CLOSE => "organization.activity_close",
+    CONTRACT => "economic.contract_settlement",
+    REGISTRATION => "organization.activity_registration",
+    PICK => "organization.census_selection",
+    SUPPLY_DELIVERY => "emergency.supply_delivery",
+    ESSENTIAL => "emergency.essential_consumption",
+    POWER => "power.generation_settlement",
+    ATTENUATE => "power.site_attenuation",
+    ENERGY => "power.owner_energy_loop",
 }
 
+#[path = "activity_settlement_flow.rs"]
+mod activity_settlement_flow;
 #[path = "admission_flow.rs"]
 mod admission_flow;
 #[path = "bound_lease_flow.rs"]
 mod bound_lease_flow;
 #[path = "buffer_flow.rs"]
 mod buffer_flow;
+#[path = "census_selection_flow.rs"]
+mod census_selection_flow;
 #[path = "cognition_flow.rs"]
 mod cognition_flow;
+#[path = "essential_flow.rs"]
+mod essential_flow;
 #[path = "industrial_flow.rs"]
 mod industrial_flow;
 #[path = "mining_flow.rs"]
 mod mining_flow;
 #[path = "occupancy_flow.rs"]
 mod occupancy_flow;
+#[path = "owner_energy_flow.rs"]
+mod owner_energy_flow;
 #[path = "owner_flow.rs"]
 mod owner_flow;
 #[path = "paged_slots_flow.rs"]
@@ -163,7 +181,11 @@ pub(super) fn check(mut requests: BTreeMap<String, ModuleCallRequest>) {
     mining_flow::check(&mut invoke);
     recipe_path_flow::check(&mut invoke);
     resource_flow::check(&mut invoke);
-    assert_eq!(calls, 863);
+    activity_settlement_flow::check(&mut invoke);
+    census_selection_flow::check(&mut invoke);
+    essential_flow::check(&mut invoke);
+    owner_energy_flow::check(&mut invoke);
+    assert_eq!(calls, 969);
     println!("private composition: {} guests, {calls} calls", IDS.len());
 }
 
