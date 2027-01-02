@@ -8,8 +8,10 @@ use crate::node_lifecycle::{
 };
 use oasis7_runtime::{ChainResourceDerivationContext, Journal, Snapshot};
 use serde_json::{Value, json};
+// tier_full(subprocess): spawns child processes to verify failed-start rollback and recovery
 #[cfg(feature = "test_tier_full")]
 use std::os::unix::process::CommandExt;
+// tier_full(subprocess): spawns child processes to verify failed-start rollback and recovery
 #[cfg(feature = "test_tier_full")]
 use std::sync::mpsc;
 use std::{
@@ -366,6 +368,7 @@ fn package_operation_manager_child_run() {
 /// incarnation, generation, config, and current release unchanged.
 /// This is a test-image transaction proof; shipping-binary different-SHA
 /// compatibility and upgrade behavior remain covered by the package script.
+// tier_full(subprocess): spawns child processes to verify failed-start rollback and recovery
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {

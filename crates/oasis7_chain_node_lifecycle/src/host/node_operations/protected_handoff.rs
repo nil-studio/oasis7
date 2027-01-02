@@ -735,6 +735,7 @@ fn persist(store: &mut super::store::Store, record: Record) -> Result<Record, St
     store.cas(record, revision)
 }
 
+// tier_full(io): durable protected handoff state persistence and recovery suite
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "protected_handoff_tests.rs"]
 mod tests;

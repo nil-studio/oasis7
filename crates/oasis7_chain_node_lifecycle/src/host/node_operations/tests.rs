@@ -201,6 +201,7 @@ fn operation_store_real_stop_readback_cas_identity_and_reserved_resources() {
     changed.request_digest = io::digest(&changed.request).unwrap();
     assert_non_empty_debug_err(&reopened.admit(changed), "reopened.admit(changed)");
 }
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_cancel_before_or_without_native_admission_keeps_process_running() {
@@ -236,6 +237,7 @@ fn operation_cancel_before_or_without_native_admission_keeps_process_running() {
     handle.join().unwrap().unwrap();
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_cli_tail_help_and_strict_options() {
@@ -250,6 +252,7 @@ fn operation_cli_tail_help_and_strict_options() {
     );
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_store_opens_pre_result_v1_records_without_rewriting_their_identity() {
@@ -292,6 +295,7 @@ fn operation_store_opens_pre_result_v1_records_without_rewriting_their_identity(
     handle.join().unwrap().unwrap();
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_timeout_cancel_reconciles_original_effect_then_forward_completes() {
@@ -323,6 +327,7 @@ fn operation_timeout_cancel_reconciles_original_effect_then_forward_completes() 
     assert_eq!(completed.results[0].target.incarnation, current.incarnation);
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_lost_ledger_query_only_recovery_keeps_original_goal_and_old_instance() {
@@ -385,6 +390,7 @@ fn operation_lost_ledger_query_only_recovery_keeps_original_goal_and_old_instanc
     .unwrap();
     replacement.join().unwrap().unwrap();
 }
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_lost_ledger_missing_native_receipt_remains_unknown_without_signal() {
@@ -440,6 +446,7 @@ fn operation_lost_ledger_missing_native_receipt_remains_unknown_without_signal()
     handle.join().unwrap().unwrap();
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_binding_cannot_race_or_retroactively_adopt_native_admission() {
@@ -491,6 +498,7 @@ fn operation_binding_cannot_race_or_retroactively_adopt_native_admission() {
     );
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_result_collector_keeps_status_separate_from_protocol_and_runtime_application() {
@@ -526,6 +534,7 @@ fn operation_result_collector_keeps_status_separate_from_protocol_and_runtime_ap
     let _ = OperationResultV1::collect(&stopped).unwrap();
 }
 
+// tier_full(io): node operations filesystem state and upgrade persistence suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn critical_replica_removal_is_refused_before_any_operation_is_admitted() {

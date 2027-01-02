@@ -1,6 +1,7 @@
 use super::*;
 use crate::submit_api_test_support::assert_non_empty_debug_err;
 
+// tier_full(network): live loopback management status and migration HTTP endpoint suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn data_directory_migration_preserves_identity_and_retries_only_from_receipt() {
@@ -65,6 +66,7 @@ fn data_directory_migration_preserves_identity_and_retries_only_from_receipt() {
     assert!(unknown.contains("ORIGINAL_OUTCOME_UNKNOWN"));
 }
 
+// tier_full(network): live loopback management status and migration HTTP endpoint suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn migration_dispatch_without_source_intent_stays_query_only() {
@@ -119,6 +121,7 @@ fn migration_dispatch_without_source_intent_stays_query_only() {
     );
 }
 
+// tier_full(network): live loopback management status and migration HTTP endpoint suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn package_plan_rejects_non_symlink_current_before_operation_admission() {
@@ -192,6 +195,7 @@ fn package_plan_rejects_non_symlink_current_before_operation_admission() {
     assert!(!node_root.join("package-upgrade-operations").exists());
 }
 
+// tier_full(network): live loopback management status and migration HTTP endpoint suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance() {
@@ -452,6 +456,7 @@ fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance()
     );
 }
 
+// tier_full(network): live loopback management status and migration HTTP endpoint suite
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn protected_handoff_admission_persists_exact_plan_in_shared_result() {
