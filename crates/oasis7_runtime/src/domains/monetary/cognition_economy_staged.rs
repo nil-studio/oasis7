@@ -454,3 +454,144 @@ mod cognition_guest_persistence_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod generation_persistence_tests {
+    use crate::{
+        Action, CognitionLeaseQuoteV1, CognitionLeaseRequestV1, CognitionLeaseStatusV1,
+        CognitionLeaseV1, World, WorldError,
+    };
+
+    fn reserve(
+        world: &mut World,
+        key: &str,
+        allowance: u64,
+        amount: u64,
+    ) -> (String, CognitionLeaseV1) {
+        let provision = world
+            .provision_cognition_for_agent("agent-a", key, "authority-a", allowance)
+            .unwrap();
+        let binding = world.current_cognition_runtime_binding().unwrap();
+        let quote = CognitionLeaseQuoteV1::new(key, "cognition_units", amount);
+        let quote = quote.with_authority(
+            "owner-a",
+            crate::COGNITION_RESOURCE_VERSION_V1,
+            "provider_cognition",
+            "agent_turn",
+            crate::COGNITION_FIXED_UNIT_EXPERIMENTAL_POLICY_REVISION,
+            "authority-context-a",
+            binding.base_world_hash.to_string(),
+        );
+        let request = CognitionLeaseRequestV1::new(
+            format!("lease-{key}"),
+            "owner-a",
+            "agent-a",
+            "session-a",
+            format!("turn-{key}"),
+            format!("request-{key}"),
+            format!("digest-{key}"),
+            quote,
+        );
+        let lease = world.reserve_cognition_lease(request).unwrap();
+        (provision.request.binding_key(), lease)
+    }
+
+    #[test]
+    fn old_lease_settlement_survives_write_failure_and_restart_after_owner_rotation() {
+        let temp = oasis7_test_support::TestTempDir::new("cognition-rotation");
+        let dir = temp.join("world");
+        let saved = temp.join("saved");
+        let mut world = World::new();
+        world.submit_action(Action::RegisterAgent {
+            agent_id: "agent-a".to_string(),
+            pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+        });
+        world.step().unwrap();
+        world
+            .bind_cognition_runtime("provision-world", "main", 0, None, "pending", 0)
+            .unwrap();
+        world
+            .install_capability_agent_identity("agent-a", "owner-a", 1)
+            .unwrap();
+        let (old_key, old) = reserve(&mut world, "first", 12, 6);
+        world
+            .install_capability_agent_identity("agent-a", "owner-a", 2)
+            .unwrap();
+        // Both rows have enough reserved to service the old lease. An aggregate
+        // balance check would miss a settlement charged to the new generation.
+        let (new_key, new) = reserve(&mut world, "second", 19, 8);
+        let before = world.cognition_economy().unwrap();
+        assert_ne!(old_key, new_key);
+        assert_eq!(before.lease_binding_keys[&old.lease_id], old_key);
+        assert_eq!(before.lease_binding_keys[&new.lease_id], new_key);
+        let old_row = &before.provisioned_balances[&old_key]["cognition_units"];
+        let new_row = &before.provisioned_balances[&new_key]["cognition_units"];
+        assert_eq!((old_row.available, old_row.reserved), (6, 6));
+        assert_eq!((new_row.available, new_row.reserved), (11, 8));
+        world.save_to_dir(&dir).unwrap();
+        drop(world);
+
+        let mut live = World::load_from_dir(&dir).unwrap();
+        let identity = live.current_agent_identity("agent-a").unwrap();
+        assert_eq!(identity.generation, 2);
+        assert_eq!(identity.owner_binding, "owner-a");
+        assert_eq!(live.cognition_economy().unwrap(), before);
+        let projection = live.cognition.clone();
+        let settle = |w: &mut World| w.settle_cognition_lease(&old.lease_id, 4);
+
+        // Keep the configured destination unchanged and fail its first write.
+        std::fs::rename(&dir, &saved).unwrap();
+        std::fs::write(&dir, b"not a directory").unwrap();
+        assert!(matches!(settle(&mut live), Err(WorldError::Io(_))));
+        assert_eq!(live.cognition, projection);
+        assert_eq!(live.cognition_economy().unwrap(), before);
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::rename(&saved, &dir).unwrap();
+        let prefix = World::load_from_dir(&dir).unwrap();
+        assert_eq!(prefix.cognition_economy().unwrap(), before);
+        drop(prefix);
+
+        let receipt = settle(&mut live).unwrap();
+        receipt.validate().unwrap();
+        assert_eq!(receipt.lease_id, old.lease_id);
+        assert_eq!(receipt.status, CognitionLeaseStatusV1::Settled);
+        assert_eq!(receipt.consumed_amount, 4);
+        assert_eq!(receipt.refunded_amount, 2);
+        assert_eq!(receipt.net_amount, 4);
+        let after = live.cognition_economy().unwrap();
+        let mut balances = before.provisioned_balances.clone();
+        let row = balances
+            .get_mut(&old_key)
+            .unwrap()
+            .get_mut("cognition_units")
+            .unwrap();
+        row.available = 8;
+        row.reserved = 0;
+        assert_eq!(after.provisioned_balances, balances);
+        assert_eq!(after.balances, before.balances);
+        assert_eq!(after.lease_binding_keys, before.lease_binding_keys);
+        assert_eq!(after.leases[&new.lease_id], new);
+        assert_eq!(after.leases[&old.lease_id].status, receipt.status);
+        assert_eq!(after.receipts[&receipt.receipt_id], receipt);
+        assert_eq!(after.receipts.len(), before.receipts.len() + 1);
+        assert_eq!(after.operations.len(), before.operations.len() + 1);
+        assert_eq!(after.provisions, before.provisions);
+        assert_eq!(after.provision_journal, before.provision_journal);
+        assert_eq!(after.head_seq, before.head_seq + 1);
+        assert_eq!(after.journal.len(), before.journal.len() + 1);
+        assert!(after.journal.starts_with(&before.journal));
+        let event = after.journal.last().unwrap();
+        assert_eq!(event.event_kind, "settle");
+        assert_eq!(event.lease_id, old.lease_id);
+        assert_eq!(event.receipt_id, receipt.receipt_id);
+        drop(live);
+
+        let mut restored = World::load_from_dir(&dir).unwrap();
+        assert_eq!(restored.cognition_economy().unwrap(), after);
+        assert_eq!(settle(&mut restored).unwrap(), receipt);
+        assert_eq!(restored.cognition_economy().unwrap(), after);
+        drop(restored);
+        let replayed = World::load_from_dir(&dir).unwrap();
+        assert_eq!(replayed.cognition_economy().unwrap(), after);
+    }
+}
