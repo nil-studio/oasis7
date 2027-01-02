@@ -131,9 +131,11 @@ pub fn candidate(
             {
                 return Err(invalid("substitution_target_recipe_not_applicable"));
             }
-            let plan =
-                crate::builtin_recipe_plan(&target.pinned_recipe_id, target.accepted_batches)
-                    .ok_or_else(|| invalid("substitution_target_recipe_unsupported"))?;
+            let plan = crate::builtin_or_progression_recipe_plan(
+                &target.pinned_recipe_id,
+                target.accepted_batches,
+            )
+            .ok_or_else(|| invalid("substitution_target_recipe_unsupported"))?;
             // Reuse the actual native StartRoot validation on a private snapshot.
             // It verifies full canonical slots, qualification, site, power, paths,
             // and current product/factory guards without committing any effects.

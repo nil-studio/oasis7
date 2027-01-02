@@ -315,7 +315,8 @@ impl Transition<'_> {
             }
             let _plan = meter.reserve(64 << 10)?;
             meter.charge(4096, 64 << 10)?;
-            if let Some(plan) = crate::builtin_recipe_plan(id, root.accepted_batches) {
+            if let Some(plan) = crate::builtin_or_progression_recipe_plan(id, root.accepted_batches)
+            {
                 for stack in plan.produce.iter().chain(&plan.byproducts) {
                     meter.lookup(base.product_profiles.len(), stack.kind.len())?;
                     let changes = &self.latest.industry.products;

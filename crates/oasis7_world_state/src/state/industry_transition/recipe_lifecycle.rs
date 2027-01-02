@@ -870,14 +870,15 @@ fn refresh_progress(
     }
 }
 
-fn prepare_emergency_recipe_start(
+pub(crate) fn prepare_emergency_recipe_start(
     state: &WorldState,
     input: super::recipe_start::RecipeStart<'_>,
     obligation: &str,
     now: WorldTime,
 ) -> Result<crate::world_rules::WorldRulesStateV1, WorldError> {
-    let canonical = crate::builtin_recipe_plan(input.recipe_id, input.accepted_batches)
-        .ok_or_else(|| invalid("unsupported_essential_recipe"))?;
+    let canonical =
+        crate::builtin_or_progression_recipe_plan(input.recipe_id, input.accepted_batches)
+            .ok_or_else(|| invalid("unsupported_essential_recipe"))?;
     if crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(
         state,
         &canonical.consume,

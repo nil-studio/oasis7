@@ -170,4 +170,52 @@ mod tests {
             assert_eq!(profile.preferred_factory_tags.len(), 1);
         }
     }
+
+    #[test]
+    fn emergency_recipe_admission_recognizes_progression_and_supply_chain_recipes() {
+        use crate::state::industry_transition::recipe_lifecycle::prepare_emergency_recipe_start;
+        use crate::state::industry_transition::recipe_start::RecipeStart;
+        use crate::{MaterialLedgerId, WorldError, WorldState};
+        use oasis7_agent_api::phase3_midgame_economy::RECIPE_ASSEMBLER_HARDWARE_PART;
+        use oasis7_agent_api::world_quote::{
+            RECIPE_MINER_EXTRACT_SILICATE_ORE, RECIPE_SMELTER_RECLAIM_SLAG,
+            RECIPE_SMELTER_STRUCTURAL_FRAME,
+        };
+
+        let state = WorldState::default();
+        let ledger = MaterialLedgerId::site("site-1");
+        for recipe_id in [
+            RECIPE_MINER_EXTRACT_SILICATE_ORE,
+            RECIPE_SMELTER_STRUCTURAL_FRAME,
+            RECIPE_SMELTER_RECLAIM_SLAG,
+            RECIPE_ASSEMBLER_HARDWARE_PART,
+        ] {
+            let plan = crate::builtin_or_progression_recipe_plan(recipe_id, 2).expect("plan");
+            let input = RecipeStart {
+                job_id: 1,
+                requester: "agent-1",
+                factory_id: "factory-1",
+                recipe_id,
+                accepted_batches: plan.accepted_batches,
+                consume: &plan.consume,
+                power_required: plan.power_required,
+                duration_ticks: plan.duration_ticks,
+                produce: &plan.produce,
+                byproducts: &plan.byproducts,
+                consume_ledger: &ledger,
+                output_ledger: &ledger,
+                logistics_route_ids: &[],
+                logistics_path_ids: &[],
+                ready_at: 10 + u64::from(plan.duration_ticks),
+                emergency_power_obligation: Some("ob-1"),
+            };
+            assert_eq!(
+                prepare_emergency_recipe_start(&state, input, "ob-1", 10),
+                Err(WorldError::InvalidOperation {
+                    reason: "resource_blocked".into()
+                }),
+                "{recipe_id} must pass canonical plan lookup in emergency recipe start"
+            );
+        }
+    }
 }

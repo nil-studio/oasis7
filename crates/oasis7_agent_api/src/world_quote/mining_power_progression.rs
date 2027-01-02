@@ -242,10 +242,12 @@ pub fn is_miner_factory_spec(spec: &FactoryModuleSpec) -> bool {
 /// Canonical `(role, factory_kind)` table for per-parcel ordinary-starter facilities
 /// (`ordinary-starter-<role>-<index>`).
 pub const ORDINARY_STARTER_PARCEL_FACILITY_ROLES: &[(&str, &str)] = &[
+    ("smelter-2", FACTORY_KIND_SMELTER_MK1),
     ("smelter", FACTORY_KIND_SMELTER_MK1),
     ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
     ("miner", FACTORY_KIND_MINER_MK1),
     ("thermal-power", FACTORY_KIND_THERMAL_POWER_MK1),
+    ("assembler-2", FACTORY_KIND_ASSEMBLER_MK1),
     ("assembler", FACTORY_KIND_ASSEMBLER_MK1),
 ];
 
@@ -253,13 +255,21 @@ pub const ORDINARY_STARTER_PARCEL_FACILITY_ROLES: &[(&str, &str)] = &[
 /// site, or parcel facility ID (`ordinary-starter-{slot,site,<role>}-<N>`).
 pub fn ordinary_starter_slot_index(slot_or_site_or_factory_id: &str) -> Option<usize> {
     let rest = slot_or_site_or_factory_id.strip_prefix("ordinary-starter-")?;
+    let valid_index = |s: &str| {
+        !s.is_empty() && !s.starts_with('0') && s.bytes().all(|byte| byte.is_ascii_digit())
+    };
     let suffix = rest
         .strip_prefix("slot-")
         .or_else(|| rest.strip_prefix("site-"))
+        .filter(|s| valid_index(s))
         .or_else(|| {
             ORDINARY_STARTER_PARCEL_FACILITY_ROLES
                 .iter()
-                .find_map(|&(role, _)| rest.strip_prefix(role)?.strip_prefix('-'))
+                .find_map(|&(role, _)| {
+                    rest.strip_prefix(role)?
+                        .strip_prefix('-')
+                        .filter(|s| valid_index(s))
+                })
         })?;
     if suffix.is_empty()
         || suffix.starts_with('0')
@@ -832,9 +842,19 @@ mod tests {
             );
         }
 
+        assert_eq!(
+            ordinary_starter_slot_index("ordinary-starter-smelter-2-7"),
+            Some(7)
+        );
+        assert_eq!(
+            ordinary_starter_slot_index("ordinary-starter-assembler-2-128"),
+            Some(128)
+        );
         for &(role, kind) in &[
             ("smelter", FACTORY_KIND_SMELTER_MK1),
+            ("smelter-2", FACTORY_KIND_SMELTER_MK1),
             ("assembler", FACTORY_KIND_ASSEMBLER_MK1),
+            ("assembler-2", FACTORY_KIND_ASSEMBLER_MK1),
         ] {
             let singleton = builtin_or_progression_factory_spec(kind, kind).expect("singleton");
             assert!(

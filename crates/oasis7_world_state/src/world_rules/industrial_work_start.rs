@@ -133,8 +133,11 @@ impl PreparedWorldRule {
         ) {
             return Err(invalid("industrial_start_recipe_ineligible"));
         }
-        let plan = crate::builtin_recipe_plan(&root.pinned_recipe_id, root.accepted_batches)
-            .ok_or_else(|| invalid("industrial_start_recipe_unsupported"))?;
+        let plan = crate::builtin_or_progression_recipe_plan(
+            &root.pinned_recipe_id,
+            root.accepted_batches,
+        )
+        .ok_or_else(|| invalid("industrial_start_recipe_unsupported"))?;
         for output in plan.produce.iter().chain(&plan.byproducts) {
             if state
                 .product_profiles
