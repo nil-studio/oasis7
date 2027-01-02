@@ -42,7 +42,8 @@ pub(super) fn check(mut call: impl FnMut(&str, Value) -> Value) {
         });
         assert_eq!(vacant, json!({"kind":"check_evidence","case":null}));
         let mut latest = Value::Null;
-        for (source, tick) in [(9, 10), (1, 11)] {
+        // Two source keys in native order at the same certified tick.
+        for (source, tick) in [(9, 10), (1, 10)] {
             let read = step!(PICK, "read_clock", {
                 "kind":"activity","through":50000,"latest":latest,
                 "row":{"source":source,"world_tick":tick}
