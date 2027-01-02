@@ -160,8 +160,9 @@ fn sealed_expiry_retries_on_same_owner_after_partial_publication() {
         assert!(!complete.exists());
         assert_eq!(Journal::load_json(&prefix).unwrap(), snapshot.journal);
         // The old frame, transaction and control page have all been dropped.
-        let (_, retried) =
-            with_live_owner_frame(owner, || false, |frame, pool| run(frame, pool, file, exact, false));
+        let (_, retried) = with_live_owner_frame(owner, || false, |frame, pool| {
+            run(frame, pool, file, exact, false)
+        });
         assert_eq!(failed, retried);
     });
     replay_tail(snapshot, &hot);
