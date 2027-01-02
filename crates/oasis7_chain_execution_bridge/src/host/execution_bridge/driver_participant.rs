@@ -84,10 +84,50 @@ impl NodeRuntimeExecutionDriver {
             .map_err(|e| format!("local participant signed startup policy rejected: {e:?}"))?;
         Ok(Some(candidate))
     }
+    pub fn with_staged_governed_policy_bundle(
+        mut self,
+        bundle: oasis7_chain_node_ops::governed_participant_policy::GovernedParticipantPolicyBundleV1,
+    ) -> Result<Self, String> {
+        if self.devlocal_participant.authority.is_some()
+            || self.devlocal_participant.startup.is_some()
+            || self.formal_retention_enabled
+        {
+            return Err(
+                "governed participant policy store commit refuses DevLocal or formal-retention mixing"
+                    .into(),
+            );
+        }
+        let _staged = super::governed_participant_admin::stage_governed_policy_candidate(
+            &self.execution_world,
+            &bundle,
+        )?
+        .ok_or("governed participant policy bundle is already installed at current head")?;
+        self.staged_governed_policy_bundle = Some(Box::new(bundle));
+        Ok(self)
+    }
+    pub fn apply_staged_governed_policy_bundle(&mut self) -> Result<(), String> {
+        let Some(bundle) = self.staged_governed_policy_bundle.as_ref() else {
+            return Ok(());
+        };
+        if self.devlocal_participant.authority.is_some() || self.formal_retention_enabled {
+            return Err(
+                "governed participant policy store commit refuses DevLocal or formal-retention mixing"
+                    .into(),
+            );
+        }
+        if let Some(candidate) = super::governed_participant_admin::stage_governed_policy_candidate(
+            &self.execution_world,
+            bundle,
+        )? {
+            self.execution_world = candidate;
+        }
+        Ok(())
+    }
     pub fn validate_devlocal_participant_startup(&self) -> Result<(), String> {
         self.participant_candidate().map(|_| ())
     }
     pub fn apply_devlocal_participant_startup(&mut self) -> Result<(), String> {
+        self.apply_staged_governed_policy_bundle()?;
         self.pin_devlocal_participant_resource_identity()?;
         if let Some(candidate) = self.participant_candidate()? {
             self.execution_world = candidate;

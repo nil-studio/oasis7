@@ -21,6 +21,8 @@ pub struct NodeRuntimeExecutionDriver {
     /// the authoritative per-height record is published.
     pub(crate) pending_product_validation_intent: Option<ProductValidationIntentMarkerV1>,
     pub devlocal_participant: crate::execution_config::DevLocalParticipantConfig,
+    pub staged_governed_policy_bundle:
+        Option<Box<oasis7_chain_node_ops::governed_participant_policy::GovernedParticipantPolicyBundleV1>>,
     pub local_execution_bootstrap: Option<NodeExecutionBootstrap>,
     pub controlled_capture_enabled: bool,
     /// Enabled only by the formal executor after qualified-parent attachment.

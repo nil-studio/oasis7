@@ -1,14 +1,16 @@
 //! Production-hardened Stage S1 governed participant policy offline CLI.
 //! Enforces `ReleaseSecurityPolicy::production_hardened()` across `inspect-head`,
-//! `prepare`, `finalize`, and `apply-boundary`; never attaches `DevLocalParticipantAuthority`.
+//! `prepare`, `finalize`, `apply-boundary`, and `apply-store`; never attaches `DevLocalParticipantAuthority`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use oasis7_chain_execution_bridge::execution_bridge::governed_participant_admin;
+use oasis7_chain_execution_bridge::execution_bridge::{self as bridge, governed_participant_admin};
 use oasis7_chain_node_ops::governed_participant_policy::{
     DEFAULT_GOVERNED_POLICY_PROPOSAL_AUTHOR, GovernedParticipantPolicyBundleV1,
-    PreparedGovernedParticipantPolicyV1, assemble_governed_policy, prepare_governed_policy,
+    PreparedGovernedParticipantPolicyV1, assemble_governed_policy,
+    is_governed_bundle_already_installed, prepare_governed_policy,
     require_production_hardened_governed_world,
 };
 use oasis7_client_api::world_service::{
@@ -16,6 +18,8 @@ use oasis7_client_api::world_service::{
     participant_identity_snapshot::IdentitySnapshot,
 };
 use oasis7_client_storage::{private_key_file::read_private_key_file, private_storage};
+use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
 use oasis7_runtime::{ObserverReadLimits, ReleaseSecurityPolicy, World, blake3_hex};
 use oasis7_world_state::service_admission::{
     participant::ParticipantEntryPolicyV1, participant_policy::ParticipantMigrationBindingV1,
@@ -30,7 +34,7 @@ const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BUNDLE_OUTPUT_BYTES: usize = 1024 * 1024;
 const MAX_WORLD_CBOR_BYTES: usize = 64 * 1024 * 1024;
 
-const HELP: &str = "participant-policy inspect-head --config <private-inspect-config> --output <new-private-commit> | prepare --config <private-config> --output <new-private-prestate> | finalize --config <private-config> --prepared <private-prestate> --identity-snapshot <consistent-export> --policy <private-policy> --entries <owner-signed-entries> --issuer-key <private-raw32> --governor-keys <private-governor-key-map> --output <new-private-bundle> | apply-boundary --config <private-config> --bundle <private-bundle> --output-snapshot <new-private-snapshot-cbor> --output-journal <new-private-journal-cbor>\nOperates strictly under ReleaseSecurityPolicy::production_hardened() and writer-lock exclusion.";
+const HELP: &str = "participant-policy inspect-head --config <private-inspect-config> --output <new-private-commit> | prepare --config <private-config> --output <new-private-prestate> | finalize --config <private-config> --prepared <private-prestate> --identity-snapshot <consistent-export> --policy <private-policy> --entries <owner-signed-entries> --issuer-key <private-raw32> --governor-keys <private-governor-key-map> --output <new-private-bundle> | apply-boundary --config <private-config> --bundle <private-bundle> --output-snapshot <new-private-snapshot-cbor> --output-journal <new-private-journal-cbor> | apply-store --config <private-config> --bundle <private-bundle> --node-id <exact-id> --key-dir <existing-0700-node-config> --execution-bridge-state <state-json> --output <new-private-commit>\nOperates strictly under ReleaseSecurityPolicy::production_hardened() and writer-lock exclusion.";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -88,6 +92,37 @@ impl Drop for ZeroizedGovernorSeeds {
     }
 }
 
+struct TempPrivateReplicationDir(PathBuf);
+
+impl TempPrivateReplicationDir {
+    fn new(parent: &Path) -> Result<Self, String> {
+        canonical(parent)?;
+        let mut rnd = [0u8; 16];
+        getrandom::fill(&mut rnd).map_err(|_| "governed store staging entropy unavailable")?;
+        let dir = parent.join(format!(".governed-apply-rep-{}", hex::encode(rnd)));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&dir)
+                .map_err(|e| format!("governed store staging directory failed: {e}"))?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::create_dir(&dir)
+                .map_err(|e| format!("governed store staging directory failed: {e}"))?;
+        }
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for TempPrivateReplicationDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), String> {
     let command = args.next().ok_or(HELP)?;
     let allowed: &[&str] = match command {
@@ -107,6 +142,14 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
             "--bundle",
             "--output-snapshot",
             "--output-journal",
+        ],
+        "apply-store" => &[
+            "--config",
+            "--bundle",
+            "--node-id",
+            "--key-dir",
+            "--execution-bridge-state",
+            "--output",
         ],
         _ => return Err(HELP.into()),
     };
@@ -159,6 +202,145 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
         publish_cbor_boundary_pair(out_snap, out_jour, &staged)?;
         println!(
             "{{\"state\":\"validated_boundary_published\",\"world_written\":true,\"release_security_policy\":\"production_hardened\"}}"
+        );
+        return Ok(());
+    }
+
+    if command == "apply-store" {
+        let output = Path::new(options["--output"]);
+        let state_path = Path::new(options["--execution-bridge-state"]);
+        let key_dir = Path::new(options["--key-dir"]);
+        let node_id = options["--node-id"];
+        if node_id.is_empty()
+            || node_id.len() > 128
+            || !node_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err("apply-store node_id must be a canonical identifier".into());
+        }
+        canonical(key_dir)?;
+        validate_output_outside_sources(&config.source, output)?;
+        validate_output_outside_sources(&config.source, state_path)?;
+        if output == state_path {
+            return Err("apply-store output and execution-bridge-state must be distinct".into());
+        }
+        if output.symlink_metadata().is_ok() {
+            return Err("output exists; original material retained".into());
+        }
+        if let Ok(meta) = state_path.symlink_metadata()
+            && (meta.file_type().is_symlink() || !meta.is_file())
+        {
+            return Err("execution-bridge-state must be a regular non-symlink file".into());
+        }
+        let GovernedPolicyWorldSourceV1::ExecutionStore {
+            world_directory,
+            execution_records_directory,
+            storage_root,
+        } = &config.source
+        else {
+            return Err("apply-store requires an execution_store source".into());
+        };
+        let bundle: GovernedParticipantPolicyBundleV1 =
+            read_private_json(Path::new(options["--bundle"]))?;
+        if bundle.world != config.world || bundle.expected_head != config.expected_head {
+            return Err("governed policy bundle world or head differs from config".into());
+        }
+        let (node_key, _) =
+            super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(key_dir)?;
+        let consensus = super::derive_node_consensus_signer_keypair(node_id, &node_key)?;
+        let _lock = acquire_source_writer_lock(&config.source)?;
+        let (world, _) = load_production_hardened_world(&inspect_cfg, Some(&config.expected_head))?;
+        let registry = world
+            .resolve_governance_effective_finality_signer_registry()
+            .map_err(|e| format!("resolve world finality signer registry failed: {e:?}"))?
+            .ok_or("apply-store requires a verified World finality signer registry")?;
+        if registry.signer_bindings.get(node_id).map(String::as_str)
+            != Some(consensus.public_key_hex.as_str())
+        {
+            return Err(
+                "apply-store node_id signer key does not match verified World finality registry"
+                    .into(),
+            );
+        }
+        let bootstrap = bridge::derive_service_execution_bootstrap_with_context(
+            world_directory,
+            execution_records_directory,
+            storage_root,
+            &config.world.world_id,
+            &governed_participant_admin::production_hardened_restore_context()?,
+        )?;
+        let storage_profile = StorageProfileConfig::for_profile(StorageProfile::ReleaseDefault);
+        let driver = bridge::NodeRuntimeExecutionDriver::new_with_local_bootstrap(
+            state_path.to_path_buf(),
+            world_directory.clone(),
+            execution_records_directory.clone(),
+            storage_root.clone(),
+            &storage_profile,
+            bootstrap.clone(),
+        )?
+        .with_staged_governed_policy_bundle(bundle.clone())?;
+        let rep_parent = world_directory
+            .parent()
+            .ok_or("execution world parent unavailable")?;
+        let temp_rep = TempPrivateReplicationDir::new(rep_parent)?;
+        let node_cfg = NodeConfig::new(node_id, &config.world.world_id, NodeRole::Sequencer)
+            .and_then(|c| c.with_tick_interval(Duration::from_millis(50)))
+            .map_err(|_| "governed store node configuration failed")?;
+        let node_cfg = super::governance_registry::apply_world_governance_registry_overrides(
+            node_cfg,
+            world_directory,
+        )?;
+        let allowlist = super::build_replication_remote_writer_allowlist(
+            node_cfg.pos_config.validator_signer_public_keys.values(),
+        );
+        let node_cfg = node_cfg.with_replication(super::build_node_replication_config(
+            node_id,
+            &temp_rep.0,
+            &node_key,
+            &storage_profile,
+            allowlist.as_slice(),
+            allowlist.as_slice(),
+            false,
+        )?);
+        let mut node = NodeRuntime::new(node_cfg)
+            .with_execution_hook(driver)
+            .with_local_execution_bootstrap(bootstrap.clone());
+        node.start()
+            .map_err(|_| "governed store commit node start failed")?;
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut committed = false;
+        while Instant::now() < until {
+            let snap = node.snapshot();
+            if snap.last_error.is_some() {
+                break;
+            }
+            if snap.consensus.committed_height > bootstrap.height {
+                committed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        node.stop()
+            .map_err(|_| "governed store commit node stop failed")?;
+        drop(temp_rep);
+        if !committed {
+            return Err("governed store commit did not complete within ten seconds".into());
+        }
+        let after = governed_participant_admin::pin_offline_current_production_hardened(
+            execution_records_directory,
+            storage_root,
+            &config.world,
+            None,
+        )?;
+        if after.commit.position <= config.expected_head.position
+            || !is_governed_bundle_already_installed(&after.world, &bundle)
+        {
+            return Err("governed store commit did not persist expected policy bundle".into());
+        }
+        publish_private_json(output, &after.commit)?;
+        println!(
+            "{{\"state\":\"validated_store_committed\",\"world_written\":true,\"release_security_policy\":\"production_hardened\"}}"
         );
         return Ok(());
     }
@@ -221,6 +403,25 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
     Ok(())
 }
 
+fn decode_and_zeroize_hex_seed(mut private_key_hex: String) -> Result<[u8; 32], String> {
+    let decoded = hex::decode(private_key_hex.as_str())
+        .map_err(|_| "invalid derived governor private key hex".to_string());
+    let len = private_key_hex.len();
+    if len > 0 {
+        private_key_hex.replace_range(.., &"0".repeat(len));
+        std::hint::black_box(private_key_hex.as_bytes());
+        private_key_hex.clear();
+    }
+    let mut bytes = decoded?;
+    let result: Result<[u8; 32], String> = bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| "derived governor private key must be 32 bytes".into());
+    bytes.fill(0);
+    std::hint::black_box(bytes.as_slice());
+    result
+}
+
 fn load_governor_seeds(paths: &BTreeMap<String, PathBuf>) -> Result<ZeroizedGovernorSeeds, String> {
     if paths.is_empty() {
         return Err("at least one governor private key path is required".into());
@@ -231,8 +432,20 @@ fn load_governor_seeds(paths: &BTreeMap<String, PathBuf>) -> Result<ZeroizedGove
             return Err("governor node id must be non-empty".into());
         }
         canonical(key_path)?;
-        let seed = read_private_key_file(key_path)?;
-        seeds.0.insert(node_id.clone(), *seed);
+        let seed = if key_path.file_name().and_then(|n| n.to_str()) == Some("node-keypair.toml") {
+            let key_dir = key_path
+                .parent()
+                .ok_or("governor node config parent unavailable")?;
+            let (node_key, _) =
+                super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(
+                    key_dir,
+                )?;
+            let derived = super::derive_node_consensus_signer_keypair(node_id, &node_key)?;
+            decode_and_zeroize_hex_seed(derived.private_key_hex)?
+        } else {
+            *read_private_key_file(key_path)?
+        };
+        seeds.0.insert(node_id.clone(), seed);
     }
     Ok(seeds)
 }

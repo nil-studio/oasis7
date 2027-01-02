@@ -334,6 +334,7 @@ impl NodeRuntimeExecutionDriver {
             retention_reconcile_next_height,
             pending_product_validation_intent: None,
             devlocal_participant: crate::execution_config::DevLocalParticipantConfig::default(),
+            staged_governed_policy_bundle: None,
             local_execution_bootstrap: None,
             controlled_capture_enabled: false,
             formal_retention_enabled: false,
