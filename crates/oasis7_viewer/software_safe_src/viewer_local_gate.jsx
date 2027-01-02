@@ -25,7 +25,7 @@ const LOCAL_GATE_ERROR_PHASES = new Set([
 // registration, verify the account again and observe signal before admitting.
 // Authentication here never creates an Owner, selects a world or grants control.
 export function LocalGameGate(props) {
-  const t = (zh, en) => props.locale === "zh" ? zh : en;
+  const t = (zh, en) => String(props.locale || "").trim().toLowerCase().startsWith("zh") ? zh : en;
   const client = createPasskeyAccountClient();
   const controller = new AbortController();
   const { signal } = controller;
@@ -34,7 +34,7 @@ export function LocalGameGate(props) {
   const [devices, setDevices] = createSignal(false);
   const [confirmRetiredReset, setConfirmRetiredReset] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
-  let entry, namespace, dialog, previous, releaseFocus;
+  let entry, namespace, dialog, previous, releaseFocus, retiredResetTriggerRef, retiredResetCancelRef;
   const phase = () => result().phase;
   const isErrorPhase = () => LOCAL_GATE_ERROR_PHASES.has(phase())
     || /^(indexeddb_|local_identity_(corrupt|storage|commit)|webcrypto_)/.test(phase());
@@ -225,28 +225,35 @@ export function LocalGameGate(props) {
           <MiningBelt />
           <h1 id="local-entry-title">OASIS<span>7</span></h1>
         </div>
-        <div class="local-gate__body" aria-busy={busy()}>
+        <div class="local-gate__body">
           <p role={!busy() && isErrorPhase() ? "alert" : "status"}><Show when={result().account?.display_name}>{name => <b>{name()} · </b>}</Show>{presentation()[0]}</p>
           <Show when={presentation()[1]}><button type="button" class="local-gate__play"
+            aria-busy={busy() ? "true" : undefined}
             disabled={busy()} onClick={() => act(presentation()[2], result().account?.account_id)}>
             {presentation()[1]}
           </button></Show>
           <Show when={["session_expired", "authentication_failed"].includes(phase())}>
-            <button type="button" class="local-gate__login" disabled={busy()} onClick={() => act("inspect")}>
+            <button type="button" class="local-gate__login" aria-busy={busy() ? "true" : undefined} disabled={busy()} onClick={() => act("inspect")}>
               {t("重新核对", "Check again")}
             </button>
           </Show>
           <Show when={phase() === "local_identity_retired"}>
             <Show when={confirmRetiredReset()} fallback={
-              <button type="button" class="local-gate__login" disabled={busy()} onClick={() => setConfirmRetiredReset(true)}>
+              <button ref={retiredResetTriggerRef} type="button" class="local-gate__login" disabled={busy()} onClick={() => {
+                setConfirmRetiredReset(true);
+                queueMicrotask(() => { if (!signal.aborted && retiredResetCancelRef?.isConnected) retiredResetCancelRef.focus(); });
+              }}>
                 {t("原通行密钥已丢失或节点已重建？", "Lost passkey or server rebuilt?")}
               </button>
             }>
               <small>{t("重置只会清理此浏览器的旧绑定标记，原受保护账号不会被删除也不会自动合并。确认重置本机身份吗？", "Resetting only clears this browser's retired binding marker; any original protected account is neither deleted nor merged. Reset local identity?")}</small>
-              <button type="button" class="local-gate__login" disabled={busy()} onClick={() => act("reset_retired_local")}>
+              <button type="button" class="local-gate__login" aria-busy={busy() ? "true" : undefined} disabled={busy()} onClick={() => act("reset_retired_local")}>
                 {t("确认重置本机身份并重新开始", "Confirm reset & start fresh")}
               </button>
-              <button type="button" class="local-gate__login" disabled={busy()} onClick={() => setConfirmRetiredReset(false)}>
+              <button ref={retiredResetCancelRef} type="button" class="local-gate__login" disabled={busy()} onClick={() => {
+                setConfirmRetiredReset(false);
+                queueMicrotask(() => { if (!signal.aborted && retiredResetTriggerRef?.isConnected) retiredResetTriggerRef.focus(); });
+              }}>
                 {t("保留原登录提示", "Keep passkey sign-in")}
               </button>
             </Show>
