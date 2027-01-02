@@ -62,7 +62,8 @@ impl World {
         let current_total = vote_state.map(|state| state.total_weight).unwrap_or(0);
         let previous_ballot = vote_state.and_then(|state| state.votes_by_agent.get(actor_id));
         let previous_weight = previous_ballot.map_or(0, |b| u64::from(b.weight));
-        let projected_total = current_total
+        // Independent total for the existing consistency check only.
+        let expected_total = current_total
             .saturating_sub(previous_weight)
             .saturating_add(u64::from(weight));
         let outcomes = self.council_vote_outcomes(
@@ -73,14 +74,14 @@ impl World {
                 weight,
             },
             proposal.closes_at,
-            [current_total, projected_total],
+            [current_total, expected_total],
         )?;
-        let (before, after, weights) = if let Some(preview) = outcomes {
+        let (before, after, support) = if let Some(preview) = outcomes {
             let label = |passed| if passed { "passed" } else { "rejected" };
             (
                 label(preview.passed[0]),
                 label(preview.passed[1]),
-                preview.weights,
+                preview.support,
             )
         } else {
             let empty = BTreeMap::new();
@@ -105,14 +106,18 @@ impl World {
                 native(current_tallies, current_total),
                 native(&projected, total),
                 [
-                    current_tallies.get(option).copied().unwrap_or(0),
-                    projected.get(option).copied().unwrap_or(0),
+                    (
+                        current_tallies.get(option).copied().unwrap_or(0),
+                        current_total,
+                    ),
+                    (projected.get(option).copied().unwrap_or(0), total),
                 ],
             )
         };
         let (likely_outcome_before_action, likely_outcome_after_action) = (before, after);
-        let current_pass_bps = pass_bps(weights[0], current_total);
-        let projected_pass_bps = pass_bps(weights[1], projected_total);
+        let [(current, current_total), (projected, projected_total)] = support;
+        let current_pass_bps = pass_bps(current, current_total);
+        let projected_pass_bps = pass_bps(projected, projected_total);
         let vote_swing_potential = previous_ballot
             .map(|ballot| ballot.weight.abs_diff(weight))
             .unwrap_or(weight);

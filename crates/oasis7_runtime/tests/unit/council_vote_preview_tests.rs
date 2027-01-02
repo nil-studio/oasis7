@@ -43,6 +43,11 @@ fn active_council_quotes_a_recast_without_committing_the_projection() {
         pass_threshold_bps: 6666,
     });
     world.step_with_modules(&mut exec).unwrap();
+    let initial = world.snapshot();
+    let first = world.governance_vote_quote(KEY, "a", "yes", 1).unwrap();
+    assert_eq!(first.current_pass_bps, 0);
+    assert_eq!(first.recommended_governance_action, "seek_quorum");
+    assert_eq!(world.snapshot(), initial);
     let cast = |id: &str, option: &str, weight| Action::CastGovernanceVote {
         voter_agent_id: id.into(),
         proposal_key: KEY.into(),

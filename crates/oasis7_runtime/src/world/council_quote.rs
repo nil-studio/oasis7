@@ -32,18 +32,18 @@ const UNAVAILABLE: &str = "governance_vote_quote_unavailable";
 
 pub(crate) struct CouncilPreview {
     pub(crate) passed: [bool; 2],
-    pub(crate) weights: [u64; 2],
+    pub(crate) support: [(u64, u64); 2],
 }
 
 // Only the pinned built-in council has this reducer layout. Read before
 // the deadline probe, which removes finalized proposals from its copy.
-fn option_weight(
+fn option_support(
     bytes: &[u8],
     key: &str,
     option: &str,
     total: u64,
     projected: bool,
-) -> Result<u64, &'static str> {
+) -> Result<(u64, u64), &'static str> {
     #[derive(serde::Deserialize)]
     struct State {
         votes: BTreeMap<String, Vote>,
@@ -61,7 +61,7 @@ fn option_weight(
     if vote.total_weight != total || weight > total || (projected && weight == 0) {
         return Err(UNAVAILABLE);
     }
-    Ok(weight)
+    Ok((weight, vote.total_weight))
 }
 
 impl World {
@@ -181,13 +181,13 @@ impl World {
                 return Err(UNAVAILABLE);
             }
             let next = projected.new_state.ok_or(UNAVAILABLE)?;
-            let weights = [
-                option_weight(state, proposal_key, option, totals[0], false)?,
-                option_weight(&next, proposal_key, option, totals[1], true)?,
+            let support = [
+                option_support(state, proposal_key, option, totals[0], false)?,
+                option_support(&next, proposal_key, option, totals[1], true)?,
             ];
             let after = probe.call(executor, next, deadline, None)?;
             let passed = [current, decision(after, proposal_key, option, totals[1])?];
-            Ok(Some(CouncilPreview { passed, weights }))
+            Ok(Some(CouncilPreview { passed, support }))
         })
     }
 }
@@ -327,14 +327,14 @@ mod tests {
             }
         }))
         .unwrap();
-        let read = |option, total, projected| option_weight(&state, "p", option, total, projected);
-        assert_eq!(read("no", 8, true), Ok(3));
-        assert_eq!(read("new", 8, false), Ok(0));
+        let read = |option, total, projected| option_support(&state, "p", option, total, projected);
+        assert_eq!(read("no", 8, true), Ok((3, 8)));
+        assert_eq!(read("new", 8, false), Ok((0, 8)));
         assert_eq!(read("new", 8, true), Err(UNAVAILABLE));
         assert_eq!(read("no", 9, false), Err(UNAVAILABLE));
-        assert_eq!(option_weight(&state, "q", "no", 1, true), Err(UNAVAILABLE));
-        assert_eq!(option_weight(&state, "x", "no", 8, false), Err(UNAVAILABLE));
-        assert_eq!(option_weight(&[], "p", "no", 8, false), Err(UNAVAILABLE));
+        assert_eq!(option_support(&state, "q", "no", 1, true), Err(UNAVAILABLE));
+        assert_eq!(option_support(&state, "x", "no", 8, false), Err(UNAVAILABLE));
+        assert_eq!(option_support(&[], "p", "no", 8, false), Err(UNAVAILABLE));
     }
 
     #[test]
