@@ -819,6 +819,24 @@ pub(super) const CANDIDATES: &[(&str, &str, &str, &str)] = &[
         "crates/oasis7_runtime/src/world/step.rs",
     ),
     (
+        "logistics.route_feasibility",
+        "0.1.0",
+        "logistics",
+        "crates/oasis7_runtime_paged_domain_steps/src/domains/industrial/logistics_route_source.rs",
+    ),
+    (
+        "power.market_quote",
+        "0.1.0",
+        "power",
+        "crates/oasis7_simulator/src/kernel/actions_power_sale_quote.rs",
+    ),
+    (
+        "agent.dilemma_selection",
+        "0.1.0",
+        "agent_body",
+        "crates/oasis7_world_gameplay_projection/src/dilemma_inbox.rs",
+    ),
+    (
         "industrial.recipe_inputs",
         "0.1.0",
         "industrial_work",

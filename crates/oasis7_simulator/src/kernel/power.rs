@@ -491,6 +491,7 @@ impl WorldKernel {
             "recipe.miner.extract_iron_ore" => Some(("fragment_iron_vein", 4_i64)),
             "recipe.miner.extract_copper_ore" => Some(("fragment_copper_vein", 3_i64)),
             "recipe.miner.extract_carbon_fuel" => Some(("fragment_carbon_vein", 3_i64)),
+            "recipe.miner.extract_silicate_ore" => Some(("fragment_silicate_vein", 1_i64)),
             _ => None,
         } {
             let Some(required_deposit) = deposit_per_batch.checked_mul(batches) else {

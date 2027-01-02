@@ -26,6 +26,20 @@ enum Case {
 }
 
 fn compile(case: Case) -> Result<CompiledCandidate, CompileError> {
+    let cap = if matches!(case, Case::OneCallShort) {
+        2
+    } else {
+        3
+    };
+    compile_with_limits(case, 1, cap, None)
+}
+
+fn compile_with_limits(
+    case: Case,
+    batches: u64,
+    instance_call_limit: u64,
+    budgets: Option<(LogicalUsage, LogicalUsage)>,
+) -> Result<CompiledCandidate, CompileError> {
     use RuleInputRefV1::{EarlierNode, Source};
     let desc = |id: &str| RuleDescriptorRefV1 {
         id: id.into(),
@@ -74,6 +88,16 @@ fn compile(case: Case) -> Result<CompiledCandidate, CompileError> {
     limits.nodes = 3;
     limits.chain = 2;
     limits.fanout = 2;
+    if let Some((declared, _)) = budgets {
+        limits.calls = declared.calls;
+        limits.input_bytes = declared.input_bytes;
+        limits.request_bytes = declared.request_bytes;
+        limits.output_bytes = declared.output_bytes;
+        limits.fuel = declared.fuel;
+        limits.work = declared.work;
+        limits.original_events = declared.original_events;
+        limits.live_bytes = declared.live_bytes;
+    }
     let plan = RulePlanV1 {
         limits: limits.clone(),
         groups,
@@ -212,17 +236,13 @@ fn compile(case: Case) -> Result<CompiledCandidate, CompileError> {
     let resource = |node_id: &'static str| NodeResourceBound {
         node_id,
         instance_id: "shared",
-        batches: 1,
+        batches,
         input_per_call: 10,
         request_per_call: 128,
         output_per_call: 10,
         fuel_per_call: 50,
         work_per_call: 20,
-        instance_call_limit: if matches!(case, Case::OneCallShort) {
-            2
-        } else {
-            3
-        },
+        instance_call_limit,
     };
     let first_cost = [resource("a"), resource("b")];
     let second_cost = [resource("c")];
@@ -256,7 +276,7 @@ fn compile(case: Case) -> Result<CompiledCandidate, CompileError> {
         &wire,
         bounds,
         &limits,
-        host,
+        budgets.map_or(host, |(_, ceiling)| ceiling),
         CompileContracts {
             columns: &layouts,
             max_columns: 16,
@@ -326,5 +346,49 @@ fn ordered_candidate_rejects_changed_graph_and_read_or_write_contracts() {
         (Case::StaleRead, Settlements(SettlementError::ReadPoint)),
     ] {
         assert_eq!(compile(case).unwrap_err(), expected);
+    }
+}
+
+#[test]
+fn ordered_candidate_enforces_declared_and_host_budgets_across_batches() {
+    // Each batch charges all three nodes. Group work, events and the
+    // persistent allocation plus the larger group peak are not per-call.
+    for (batches, calls, work) in [(1, 3, 65), (2, 6, 125)] {
+        let exact = LogicalUsage {
+            calls,
+            input_bytes: 10 * calls,
+            request_bytes: 128 * calls,
+            output_bytes: 10 * calls,
+            fuel: 50 * calls,
+            work,
+            original_events: 2,
+            live_bytes: 72,
+        };
+        let check = |declared, host, cap| {
+            compile_with_limits(Case::Ordered, batches, cap, Some((declared, host)))
+        };
+        let accepted = check(exact, exact, calls).unwrap();
+        assert_eq!(accepted.usage(), exact);
+        for policy in [
+            RuleStagePolicy::PreFifoFactoryWearOnly,
+            RuleStagePolicy::MultiStagePreFifoAndPostFifoTransit,
+        ] {
+            assert!(resolve_rule_stage_plan(accepted.plan(), policy).is_err());
+        }
+        let limit = CompileError::Resources(PortError::Limit);
+        assert_eq!(check(exact, exact, calls - 1).unwrap_err(), limit);
+        let mut short = [exact; 8];
+        short[0].calls -= 1;
+        short[1].input_bytes -= 1;
+        short[2].request_bytes -= 1;
+        short[3].output_bytes -= 1;
+        short[4].fuel -= 1;
+        short[5].work -= 1;
+        short[6].original_events -= 1;
+        short[7].live_bytes -= 1;
+        for reduced in short {
+            assert_eq!(check(exact, reduced, calls).unwrap_err(), limit);
+            assert_eq!(check(reduced, exact, calls).unwrap_err(), limit);
+        }
     }
 }

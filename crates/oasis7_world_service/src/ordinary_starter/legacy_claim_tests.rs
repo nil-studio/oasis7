@@ -123,8 +123,19 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
             .len(),
         SLOT_COUNT + 1
     );
-    for (idx, expected_iv) in [(1, 240), (34, 300), (67, 360), (100, 420)] {
+    for (idx, expected_iv, expected_sv) in
+        [(1, 240, 20), (34, 300, 25), (67, 360, 30), (100, 420, 35)]
+    {
         let (_, _, veins) = parcel_biome(idx);
         assert_eq!(veins[0], (IV, expected_iv));
+        assert_eq!(veins[3], (SV, expected_sv));
+    }
+    assert_eq!(parcel_biome(2).2[3], (SV, 40));
+    assert_eq!(parcel_biome(3).2[3], (SV, 220));
+    for p in default_progression_supply_chain_material_profiles() {
+        assert!(world.state().material_profiles.contains_key(&p.kind));
+    }
+    for p in default_progression_supply_chain_recipe_profiles() {
+        assert!(world.state().recipe_profiles.contains_key(&p.recipe_id));
     }
 }

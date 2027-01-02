@@ -397,7 +397,10 @@ fn install_starter_factory_authorities_with_ledger_mode(
                 format!("{label} install progression factory profile failed: {err:?}")
             })?;
     }
-    for material_profile in oasis7_runtime::default_progression_vein_material_profiles() {
+    for material_profile in oasis7_runtime::default_progression_vein_material_profiles()
+        .into_iter()
+        .chain(oasis7_runtime::default_progression_supply_chain_material_profiles())
+    {
         if !world
             .state()
             .material_profiles
@@ -405,18 +408,23 @@ fn install_starter_factory_authorities_with_ledger_mode(
         {
             world
                 .upsert_material_profile(material_profile)
-                .map_err(|err| format!("{label} install vein material profile failed: {err:?}"))?;
+                .map_err(|err| {
+                    format!("{label} install progression material profile failed: {err:?}")
+                })?;
         }
     }
-    for recipe_profile in oasis7_runtime::default_progression_mining_recipe_profiles() {
+    for recipe_profile in oasis7_runtime::default_progression_mining_recipe_profiles()
+        .into_iter()
+        .chain(oasis7_runtime::default_progression_supply_chain_recipe_profiles())
+    {
         if !world
             .state()
             .recipe_profiles
             .contains_key(&recipe_profile.recipe_id)
         {
-            world
-                .upsert_recipe_profile(recipe_profile)
-                .map_err(|err| format!("{label} install mining recipe profile failed: {err:?}"))?;
+            world.upsert_recipe_profile(recipe_profile).map_err(|err| {
+                format!("{label} install progression recipe profile failed: {err:?}")
+            })?;
         }
     }
     let owner_ledger = MaterialLedgerId::agent(owner_agent_id);
@@ -454,6 +462,7 @@ fn install_starter_factory_authorities_with_ledger_mode(
         ("fragment_iron_vein", 48),
         ("fragment_copper_vein", 24),
         ("fragment_carbon_vein", 24),
+        ("fragment_silicate_vein", 24),
     ] {
         world
             .set_ledger_material_balance(miner_ledger.clone(), vein_kind, amount)

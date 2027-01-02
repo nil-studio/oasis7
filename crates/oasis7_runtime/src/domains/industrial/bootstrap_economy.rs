@@ -397,6 +397,7 @@ pub(crate) fn m4_default_material_profiles() -> Vec<MaterialProfileV1> {
     ]
     .into_iter()
     .chain(oasis7_world_state::default_progression_vein_material_profiles())
+    .chain(oasis7_world_state::default_progression_supply_chain_material_profiles())
     .collect()
 }
 
@@ -532,7 +533,7 @@ pub(crate) fn m4_default_recipe_profiles() -> Vec<RecipeProfileV1> {
         ),
         recipe_profile(
             "recipe.assembler.motor_mk1",
-            vec!["control_chip"],
+            vec!["gear", "copper_wire"],
             "bootstrap",
             vec!["assembler", "precision"],
         ),
@@ -569,6 +570,7 @@ pub(crate) fn m4_default_recipe_profiles() -> Vec<RecipeProfileV1> {
     ]
     .into_iter()
     .chain(oasis7_world_state::default_progression_mining_recipe_profiles())
+    .chain(oasis7_world_state::default_progression_supply_chain_recipe_profiles())
     .collect()
 }
 
@@ -655,5 +657,51 @@ fn m4_manifest(
             max_effects: 0,
             max_emits: 2,
         },
+    }
+}
+
+#[cfg(test)]
+mod supply_chain_profile_catalog_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn default_m4_profiles_include_supply_chain_progression_and_fix_motor_bottlenecks() {
+        let materials = m4_default_material_profiles();
+        let material_kinds: BTreeSet<&str> = materials.iter().map(|m| m.kind.as_str()).collect();
+        assert_eq!(materials.len(), material_kinds.len());
+        for expected in [
+            "structural_frame",
+            "heat_coil",
+            "refractory_brick",
+            "slag",
+            "waste_resin",
+            "assembly_scrap",
+            "calibration_scrap",
+            "precision_scrap",
+            "structural_waste",
+            "fragment_silicate_vein",
+            "water_ice_fuel",
+            "resin_precursor",
+            "cryo_coolant_charge",
+        ] {
+            assert!(
+                material_kinds.contains(expected),
+                "missing default material profile {expected}"
+            );
+        }
+
+        let recipes = m4_default_recipe_profiles();
+        assert_eq!(recipes.len(), 25);
+        let recipe_ids: BTreeSet<&str> = recipes.iter().map(|r| r.recipe_id.as_str()).collect();
+        assert_eq!(recipe_ids.len(), 25);
+        let motor = recipes
+            .iter()
+            .find(|r| r.recipe_id == "recipe.assembler.motor_mk1")
+            .expect("motor_mk1 recipe profile");
+        assert_eq!(
+            motor.bottleneck_tags,
+            vec!["gear".to_string(), "copper_wire".to_string()]
+        );
     }
 }

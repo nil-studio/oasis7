@@ -78,6 +78,7 @@ pub use builtin_factory_catalog::{
 };
 pub use builtin_recipe_catalog::{
     builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+    supply_chain_progression_recipe_plan,
 };
 
 // Re-export all public types
@@ -444,7 +445,8 @@ pub use state::{
     StarterIndustrialFeasibilityStatus, StarterIndustrialMilestoneV1,
     StarterIndustrialSettlementSummaryV1, WorldState, WorldStateProjection,
     default_progression_construction_power_profiles, default_progression_factory_profiles,
-    default_progression_mining_recipe_profiles, default_progression_vein_material_profiles,
+    default_progression_mining_recipe_profiles, default_progression_supply_chain_material_profiles,
+    default_progression_supply_chain_recipe_profiles, default_progression_vein_material_profiles,
 };
 
 // World
