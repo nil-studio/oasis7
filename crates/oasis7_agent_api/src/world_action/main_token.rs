@@ -38,6 +38,14 @@ pub struct MainTokenConfig {
         with = "crate::decimal_u128_wire::option"
     )]
     pub min_account_existential_deposit: Option<u128>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::decimal_u128_wire::option"
+    )]
+    pub max_auto_grant_per_epoch: Option<u128>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_starter_sybil_attestation: Option<bool>,
 }
 
 impl MainTokenConfig {
@@ -47,6 +55,10 @@ impl MainTokenConfig {
 
     pub fn effective_min_account_existential_deposit(&self) -> u128 {
         self.min_account_existential_deposit.unwrap_or(0)
+    }
+
+    pub fn effective_require_starter_sybil_attestation(&self) -> bool {
+        self.require_starter_sybil_attestation.unwrap_or(false)
     }
 }
 
@@ -104,6 +116,8 @@ impl Default for MainTokenConfig {
             burn_policy: MainTokenBurnPolicy::default(),
             tx_base_fee: None,
             min_account_existential_deposit: None,
+            max_auto_grant_per_epoch: None,
+            require_starter_sybil_attestation: None,
         }
     }
 }

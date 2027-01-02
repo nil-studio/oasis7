@@ -254,6 +254,8 @@ fn main_token_snapshot_roundtrip_persists_state() {
         },
         tx_base_fee: Some(1_000_000),
         min_account_existential_deposit: Some(10_000_000),
+        max_auto_grant_per_epoch: Some(32_500_000_000_000),
+        require_starter_sybil_attestation: Some(true),
     });
     world.set_main_token_supply(MainTokenSupplyState {
         total_supply: 1_050_000_000,
