@@ -41,6 +41,23 @@ impl World {
         ring: u32,
         input_batches: u32,
     ) -> Result<OrdinaryStarterOfferV1, String> {
+        self.materialize_frontier_ring_inner(
+            supplier_agent_id,
+            location_id,
+            ring,
+            input_batches,
+            true,
+        )
+    }
+
+    fn materialize_frontier_ring_inner(
+        &mut self,
+        supplier_agent_id: &str,
+        location_id: &str,
+        ring: u32,
+        input_batches: u32,
+        advance_sealed_clock: bool,
+    ) -> Result<OrdinaryStarterOfferV1, String> {
         let offer_id =
             ordinary_starter_ring_offer_id(ring).ok_or("frontier ring index must be >= 1")?;
         let slot_range =
@@ -60,7 +77,8 @@ impl World {
         }
 
         let mut candidate = self.clone();
-        let advance_unsealed_tick = candidate.ordinary_step_rejection_reason().is_none()
+        let advance_unsealed_tick = advance_sealed_clock
+            && candidate.ordinary_step_rejection_reason().is_none()
             && candidate
                 .tick_consensus_records()
                 .iter()
@@ -199,6 +217,21 @@ impl World {
         location_id: &str,
         input_batches: u32,
     ) -> Result<Option<OrdinaryStarterOfferV1>, String> {
+        self.expand_frontier_ring_if_needed_inner(
+            supplier_agent_id,
+            location_id,
+            input_batches,
+            true,
+        )
+    }
+
+    fn expand_frontier_ring_if_needed_inner(
+        &mut self,
+        supplier_agent_id: &str,
+        location_id: &str,
+        input_batches: u32,
+        advance_sealed_clock: bool,
+    ) -> Result<Option<OrdinaryStarterOfferV1>, String> {
         let binding = self.world_rule_binding();
         let Some(summary) =
             inspect_elastic_frontier_rings(&self.state, binding.as_deref(), self.state.time)
@@ -208,42 +241,50 @@ impl World {
         let Some(next_ring) = summary.next_ring_to_materialize else {
             return Ok(None);
         };
-        self.materialize_frontier_ring(supplier_agent_id, location_id, next_ring, input_batches)
-            .map(Some)
+        self.materialize_frontier_ring_inner(
+            supplier_agent_id,
+            location_id,
+            next_ring,
+            input_batches,
+            advance_sealed_clock,
+        )
+        .map(Some)
     }
 
-    pub(crate) fn expand_canonical_frontier_ring_if_needed(
-        &mut self,
-    ) -> Option<OrdinaryStarterOfferV1> {
-        let ring1 = self
-            .state
-            .world_rules
-            .as_ref()?
-            .ordinary_starter
-            .offers
-            .get(oasis7_agent_api::world_action::ORDINARY_STARTER_PROFILE_ID)?;
+    pub(crate) fn expand_canonical_frontier_ring_if_needed(&mut self) -> Vec<crate::WorldEvent> {
+        let Some(ring1) = self.state.world_rules.as_ref().and_then(|r| {
+            r.ordinary_starter
+                .offers
+                .get(oasis7_agent_api::world_action::ORDINARY_STARTER_PROFILE_ID)
+        }) else {
+            return Vec::new();
+        };
         if !oasis7_world_state::world_rules::is_canonical_frontier_ring_offer(ring1, 1) {
-            return None;
+            return Vec::new();
         }
         let supplier_agent_id = ring1.supplier_agent_id.clone();
-        let location_id = ring1
-            .slots
-            .get("ordinary-starter-slot-1")?
-            .location_id
-            .clone();
+        let Some(slot1) = ring1.slots.get("ordinary-starter-slot-1") else {
+            return Vec::new();
+        };
+        let location_id = slot1.location_id.clone();
         let input_batches = ring1.input_batches;
-        let mut latest = None;
+        let prev_len = self.journal.events.len();
         for _ in 0..4 {
-            match self.expand_frontier_ring_if_needed(
+            match self.expand_frontier_ring_if_needed_inner(
                 &supplier_agent_id,
                 &location_id,
                 input_batches,
+                false,
             ) {
-                Ok(Some(offer)) => latest = Some(offer),
+                Ok(Some(_)) => {}
                 Ok(None) | Err(_) => break,
             }
         }
-        latest
+        self.journal.events[prev_len..]
+            .iter()
+            .filter(|ev| matches!(&ev.body, WorldEventBody::Domain(_)))
+            .cloned()
+            .collect()
     }
 }
 

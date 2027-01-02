@@ -190,54 +190,60 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
             &ring1_offered.available_slots[idx],
         );
     }
+    let verify_replay = |w: &World| -> World {
+        w.verify_tick_consensus_chain()
+            .expect("tick consensus chain valid");
+        let r = World::from_snapshot_with_release_security_policy(
+            pre_expansion_snapshot.clone(),
+            w.journal().clone(),
+            w.release_security_policy().clone(),
+        )
+        .expect("replay from Ring 1 pre-expansion snapshot");
+        assert_eq!(r.state, w.state);
+        assert_eq!(
+            r.current_state_root_hash().unwrap(),
+            w.current_state_root_hash().unwrap()
+        );
+        r
+    };
     world
         .step()
         .expect("commit 29 Ring 1 claims and auto-expand Ring 2");
-    assert!(
-        world
-            .ordinary_starter_status(None)
-            .offers
-            .contains_key("ordinary-industrial-starter-v1-ring-2"),
-        "World::step must auto-materialize Ring 2 when Ring 1 drops to 3 < 4 slots"
-    );
+    verify_replay(&world);
+    let r2 = &world.ordinary_starter_status(None).offers["ordinary-industrial-starter-v1-ring-2"];
     assert!(
         world
             .expand_frontier_ring_if_needed(SUPPLIER, LOCATION, 5)
             .unwrap()
             .is_none()
     );
+    register_and_queue_pioneer_claim(
+        &mut world,
+        30,
+        "ordinary-industrial-starter-v1-ring-2",
+        r2.offer.revision,
+        &r2.offer_digest,
+        "ordinary-starter-slot-33",
+    );
+    world
+        .step()
+        .expect("commit post-auto-expansion Ring 2 claim");
 
     for ring in 3..=5 {
         world
             .materialize_frontier_ring(SUPPLIER, LOCATION, ring, 5)
             .unwrap();
     }
-    let post_ring5_status = world.ordinary_starter_status(None);
-    for (pioneer, offer_id, slot_id) in [
-        (
-            30,
-            "ordinary-industrial-starter-v1-ring-2",
-            "ordinary-starter-slot-33",
-        ),
-        (
-            31,
-            "ordinary-industrial-starter-v1-ring-5",
-            "ordinary-starter-slot-129",
-        ),
-    ] {
-        let s = &post_ring5_status.offers[offer_id];
-        register_and_queue_pioneer_claim(
-            &mut world,
-            pioneer,
-            offer_id,
-            s.offer.revision,
-            &s.offer_digest,
-            slot_id,
-        );
-    }
-    world
-        .step()
-        .expect("commit Ring 2 and Ring 5 (>128) claims");
+    let r5 = &world.ordinary_starter_status(None).offers["ordinary-industrial-starter-v1-ring-5"];
+    register_and_queue_pioneer_claim(
+        &mut world,
+        31,
+        "ordinary-industrial-starter-v1-ring-5",
+        r5.offer.revision,
+        &r5.offer_digest,
+        "ordinary-starter-slot-129",
+    );
+    world.step().expect("commit Ring 5 (>128) claim");
 
     let binding = world.world_rule_binding();
     let summary =
@@ -249,51 +255,35 @@ fn dynamic_frontier_expands_past_128_and_replays_from_pre_expansion_snapshot() {
         ],
         [5, 160 - 31]
     );
-    let claims = &world
-        .state
-        .world_rules
-        .as_ref()
-        .unwrap()
-        .ordinary_starter
-        .claims;
-    assert_eq!(claims.len(), 31);
-    let expected_site_160_veins =
+    assert_eq!(
+        world
+            .state
+            .world_rules
+            .as_ref()
+            .unwrap()
+            .ordinary_starter
+            .claims
+            .len(),
+        31
+    );
+    let site_160 =
         world.state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-160")].clone();
-    assert!(!expected_site_160_veins.is_empty());
+    assert!(!site_160.is_empty());
     assert_eq!(starter_ring1_digest(&world), ring1_digest);
 
-    let replayed_from_pre_expansion = World::from_snapshot_with_release_security_policy(
-        pre_expansion_snapshot,
-        world.journal().clone(),
-        world.release_security_policy().clone(),
-    )
-    .expect("replay Ring 2..5 dynamic expansions from Ring 1 pre-expansion snapshot");
-    assert_eq!(replayed_from_pre_expansion.state, world.state);
+    let replayed = verify_replay(&world);
     assert_eq!(
-        replayed_from_pre_expansion
-            .current_state_root_hash()
-            .expect("replayed state root"),
-        world
-            .current_state_root_hash()
-            .expect("expected state root")
-    );
-    assert_eq!(
-        replayed_from_pre_expansion.state.material_ledgers
-            [&MaterialLedgerId::site("ordinary-starter-site-160")],
-        expected_site_160_veins
+        replayed.state.material_ledgers[&MaterialLedgerId::site("ordinary-starter-site-160")],
+        site_160
     );
     assert!(
-        replayed_from_pre_expansion
+        replayed
             .state
             .factory_profiles
             .contains_key("ordinary-starter-smelter-160")
     );
     assert_eq!(
-        inspect_elastic_frontier_rings(
-            &replayed_from_pre_expansion.state,
-            binding.as_deref(),
-            replayed_from_pre_expansion.state.time
-        ),
+        inspect_elastic_frontier_rings(&replayed.state, binding.as_deref(), replayed.state.time),
         Some(summary)
     );
 }
