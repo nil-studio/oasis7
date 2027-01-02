@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, createSignal, createUniqueId } from "solid-js";
 
 const idOf = (action) => String(action?.actionId || action?.action_id || "").trim();
 const disOf = (action) => action?.disabledReason ?? action?.disabled_reason ?? null;
@@ -23,6 +23,8 @@ function localizeKindToken(rawKind, isZh) {
 }
 
 export function FactoryCapabilityBackpressureCard(props) {
+  const uid = createUniqueId();
+  const [pendingActionId, setPendingActionId] = createSignal("");
   const loc = () => (typeof props.locale === "function" ? props.locale() : props.locale || "zh");
   const isZh = () => String(loc()).toLowerCase().startsWith("zh");
   const tx = (zh, en) => (props.tr ? props.tr(loc(), zh, en) : isZh() ? zh : en);
@@ -44,6 +46,19 @@ export function FactoryCapabilityBackpressureCard(props) {
   const occ = () => v()?.occupancy || [];
   const cmp = () => v()?.clearance_comparisons?.[0] || null;
   const regionLabel = () => tx("终端能力挂载与副产背压出清", "Mounted Capabilities & Byproduct Backpressure");
+  const anyPending = () => Boolean(props.actionPending) || Boolean(pendingActionId());
+  const isActionPending = (a) => Boolean(props.actionPending) || (Boolean(pendingActionId()) && pendingActionId() === (idOf(a) || "__pending__"));
+  const triggerAction = (a) => {
+    if (anyPending() || Boolean(disOf(a))) return;
+    const aid = idOf(a) || "__pending__";
+    const result = props.onAction?.(a);
+    if (result && typeof result.then === "function") {
+      setPendingActionId(aid);
+      Promise.resolve(result).finally(() => {
+        setPendingActionId((cur) => (cur === aid ? "" : cur));
+      });
+    }
+  };
 
   return (
     <Show when={Boolean(v() || mounts().length || clears().length || backfills().length || full())}>
@@ -101,7 +116,7 @@ export function FactoryCapabilityBackpressureCard(props) {
         </Show>
 
         <Show when={full()}>
-          <div class="feedback-summary" role="status" data-testid="capability-backpressure-alert">
+          <div class="feedback-summary" role="alert" data-testid="capability-backpressure-alert">
             {tx(
               "输出容器已达上限（禁止无成本清空）：请选择耗电清运至站点回收池，或按 4:1 已结算炉渣回填同址地基（最多抵扣 2 个结构框架）。",
               "Output container is full (zero-cost purge disabled): clear byproducts to the site sink using power, or backfill settled slag 4:1 into subgrade (up to 2 structural frames offset).",
@@ -112,22 +127,27 @@ export function FactoryCapabilityBackpressureCard(props) {
         <Show when={mounts().length > 0}>
           <div class="stack" data-testid="capability-commission-actions">
             <For each={mounts()}>
-              {(a) => (
-                <div>
-                  <button
-                    class="button button--secondary"
-                    type="button"
-                    disabled={Boolean(disOf(a))}
-                    data-testid={`capability-action-${idOf(a)}`}
-                    onClick={() => props.onAction?.(a)}
-                  >
-                    {a.label || idOf(a)}
-                  </button>
-                  <Show when={disOf(a)}>
-                    <div class="feedback-detail">{disOf(a)}</div>
-                  </Show>
-                </div>
-              )}
+              {(a, idx) => {
+                const reasonId = () => (disOf(a) ? `capability-mount-reason-${uid}-${idx()}` : undefined);
+                return (
+                  <div>
+                    <button
+                      class="button button--secondary"
+                      type="button"
+                      aria-busy={isActionPending(a) ? "true" : undefined}
+                      aria-describedby={reasonId()}
+                      disabled={Boolean(disOf(a)) || anyPending()}
+                      data-testid={`capability-action-${idOf(a)}`}
+                      onClick={() => triggerAction(a)}
+                    >
+                      {a.label || idOf(a)}
+                    </button>
+                    <Show when={disOf(a)}>
+                      <div id={reasonId()} class="feedback-detail">{disOf(a)}</div>
+                    </Show>
+                  </div>
+                );
+              }}
             </For>
           </div>
         </Show>
@@ -146,17 +166,27 @@ export function FactoryCapabilityBackpressureCard(props) {
                   || tx("无待清运副产", "No settled byproduct")}
               </div>
               <For each={clears()}>
-                {(a) => (
-                  <button
-                    class="button button--secondary"
-                    type="button"
-                    disabled={Boolean(disOf(a))}
-                    data-testid="capability-btn-clear-sink"
-                    onClick={() => props.onAction?.(a)}
-                  >
-                    {a.label}
-                  </button>
-                )}
+                {(a, idx) => {
+                  const reasonId = () => (disOf(a) ? `capability-clear-reason-${uid}-${idx()}` : undefined);
+                  return (
+                    <>
+                      <button
+                        class="button button--secondary"
+                        type="button"
+                        aria-busy={isActionPending(a) ? "true" : undefined}
+                        aria-describedby={reasonId()}
+                        disabled={Boolean(disOf(a)) || anyPending()}
+                        data-testid="capability-btn-clear-sink"
+                        onClick={() => triggerAction(a)}
+                      >
+                        {a.label}
+                      </button>
+                      <Show when={disOf(a)}>
+                        <div id={reasonId()} class="feedback-detail">{disOf(a)}</div>
+                      </Show>
+                    </>
+                  );
+                }}
               </For>
             </div>
             <div class="metric" data-testid="clearance-path-backfill">
@@ -173,17 +203,27 @@ export function FactoryCapabilityBackpressureCard(props) {
                   || tx("需同址已结算炉渣 ≥ 4", "Requires co-located settled slag ≥ 4")}
               </div>
               <For each={backfills()}>
-                {(a) => (
-                  <button
-                    class="button button--secondary"
-                    type="button"
-                    disabled={Boolean(disOf(a))}
-                    data-testid="capability-btn-slag-backfill"
-                    onClick={() => props.onAction?.(a)}
-                  >
-                    {a.label}
-                  </button>
-                )}
+                {(a, idx) => {
+                  const reasonId = () => (disOf(a) ? `capability-backfill-reason-${uid}-${idx()}` : undefined);
+                  return (
+                    <>
+                      <button
+                        class="button button--secondary"
+                        type="button"
+                        aria-busy={isActionPending(a) ? "true" : undefined}
+                        aria-describedby={reasonId()}
+                        disabled={Boolean(disOf(a)) || anyPending()}
+                        data-testid="capability-btn-slag-backfill"
+                        onClick={() => triggerAction(a)}
+                      >
+                        {a.label}
+                      </button>
+                      <Show when={disOf(a)}>
+                        <div id={reasonId()} class="feedback-detail">{disOf(a)}</div>
+                      </Show>
+                    </>
+                  );
+                }}
               </For>
             </div>
           </div>

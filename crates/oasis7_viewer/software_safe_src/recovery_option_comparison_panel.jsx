@@ -97,7 +97,7 @@ export function formatRecoverySummaryForLocale(continuation, fallbackText, local
     return assessments.map((item) => {
       const kind = RECOVERY_ASSESSMENT_KIND_ZH[item?.kind] || "恢复";
       const rawStatus = String(item?.status || "unknown").trim();
-      const status = RECOVERY_ASSESSMENT_STATUS_ZH[rawStatus.toLowerCase()] || rawStatus;
+      const status = RECOVERY_ASSESSMENT_STATUS_ZH[rawStatus.toLowerCase()] || `未知：${humanizeRecoveryOptionValue(rawStatus)}`;
       const reason = RECOVERY_ASSESSMENT_REASON_ZH[item?.reasonCode] || "缺少当前权威证据。";
       return `${kind}：${status} · ${reason}`;
     }).join(" / ");
@@ -110,7 +110,7 @@ export function formatRecoverySummaryForLocale(continuation, fallbackText, local
       if (!match) return seg;
       changed = true;
       const kind = LEGACY_RECOVERY_KIND_MAP_ZH[match[1]] || "恢复";
-      const status = RECOVERY_ASSESSMENT_STATUS_ZH[match[2].toLowerCase()] || match[2];
+      const status = RECOVERY_ASSESSMENT_STATUS_ZH[match[2].toLowerCase()] || `未知：${humanizeRecoveryOptionValue(match[2])}`;
       const reason = LEGACY_RECOVERY_REASON_TEXT_ZH[match[3].trim()] || match[3].trim();
       return `${kind}：${status} · ${reason}`;
     });
@@ -134,10 +134,10 @@ export function RecoveryOptionComparisonPanel(props) {
         />
       }
     >
-      <div class="event-list" data-testid="viewer-recovery-options">
+      <div class="event-list" role="list" aria-label={text("恢复选项", "Recovery Options")} data-testid="viewer-recovery-options">
         <For each={options()}>
           {(option) => (
-            <div class="event-card recovery-option-card">
+            <div class="event-card recovery-option-card" role="listitem">
               <div class="event-card__title"><span>{recoveryOptionDisplayLabel("kind", option.kind, props.locale, props.tr)}</span></div>
               <div data-testid="viewer-recovery-option" data-recovery-kind={option.kind}>
                 <div class="summary-grid">

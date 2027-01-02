@@ -44,7 +44,17 @@ export function SafeAlternativePanel(props) {
   const statusId = `safe-alt-status-${uid}`;
   const compareHintId = `safe-alt-compare-hint-${uid}`;
   const executeHintId = `safe-alt-execute-hint-${uid}`;
+  let declineCancelBtnRef = null;
+  let abortCancelBtnRef = null;
   const [confirmCancel, setConfirmCancel] = createSignal(false);
+  const openCancelConfirm = () => {
+    setConfirmCancel(true);
+    queueMicrotask(() => { if (abortCancelBtnRef?.isConnected) abortCancelBtnRef.focus(); });
+  };
+  const abortCancelConfirm = () => {
+    setConfirmCancel(false);
+    queueMicrotask(() => { if (declineCancelBtnRef?.isConnected) declineCancelBtnRef.focus(); });
+  };
   const initialDraft = selectSafeAlternativeDraft(props.core);
   const [goal, setGoalSignal] = createSignal(String(initialDraft.goal || ""));
   const [waypoints, setWaypointsSignal] = createSignal(String(initialDraft.waypoints || ""));
@@ -54,6 +64,7 @@ export function SafeAlternativePanel(props) {
   const setWaypoints = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ waypoints: s }, props.core); setWaypointsSignal(s); if (actionStore.lastError()) actionStore.clearLastError(); };
   const setArrival = (v) => { const s = String(v ?? ""); updateSafeAlternativeDraftIntent({ arrival: s }, props.core); setArrivalSignal(s); };
   const error = () => actionStore.lastError();
+  const hasError = () => Boolean(error() || ui()?.error);
   const locale = () => {
     const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
     return String(raw || "en").trim().toLowerCase().startsWith("zh") ? "zh" : "en";
@@ -178,10 +189,10 @@ export function SafeAlternativePanel(props) {
             {tr(locale(), "比较替代方案", "Compare alternatives")}
           </button>
           <div class="safe-alternative-panel__recovery-group">
-            <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover())}>
+            <button type="button" aria-busy={isBusy() ? "true" : undefined} disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover())}>
               {tr(locale(), "恢复原命令", "Recover original command")}
             </button>
-            <button type="button" disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover(true))}>
+            <button type="button" aria-busy={isBusy() ? "true" : undefined} disabled={isBusy()} onClick={() => run(() => props.core.safeAlternative.recover(true))}>
               {tr(locale(), "重发原签名命令", "Retry exact original")}
             </button>
           </div>
@@ -191,7 +202,7 @@ export function SafeAlternativePanel(props) {
             {tr(locale(), "前序命令结果尚未确认，请先使用恢复按钮核对原单，避免重复发起提案。", "Prior command outcome is unconfirmed; recover or verify the original command first.")}
           </p>
         </Show>
-        <p id={statusId} class="safe-alternative-panel__status" role="status">
+        <p id={statusId} class="safe-alternative-panel__status" role={hasError() ? "alert" : "status"}>
           {ui()?.outcome && !error()
             ? `${alternativeOutcomeLabel(ui().outcome, locale())}${ui()?.error ? ` (${ui().error})` : ""}`
             : `${alternativeStatusLabel(ui()?.status, locale())} ${error() || ui()?.error || ""}`.trim()}
@@ -233,6 +244,7 @@ export function SafeAlternativePanel(props) {
                       <button
                         type="button"
                         class="safe-alternative-panel__btn--primary"
+                        aria-busy={isBusy() ? "true" : undefined}
                         disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown" || isBusy()}
                         onClick={() =>
                           run(() =>
@@ -279,6 +291,7 @@ export function SafeAlternativePanel(props) {
                 </button>
                 <button
                   type="button"
+                  aria-busy={isBusy() ? "true" : undefined}
                   disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("reevaluate", { request_id: record().request_id, valid_until_tick: expiry() }))}
                 >
@@ -286,6 +299,7 @@ export function SafeAlternativePanel(props) {
                 </button>
                 <button
                   type="button"
+                  aria-busy={isBusy() ? "true" : undefined}
                   disabled={ui()?.status === "unknown" || isBusy()}
                   onClick={() => run(() => op("read", { request_id: record().request_id }))}
                 >
@@ -295,10 +309,11 @@ export function SafeAlternativePanel(props) {
                   when={confirmCancel()}
                   fallback={
                     <button
+                      ref={(el) => { declineCancelBtnRef = el; }}
                       type="button"
                       data-testid="safe-alt-decline-cancel"
                       disabled={ui()?.status === "unknown" || isBusy()}
-                      onClick={() => setConfirmCancel(true)}
+                      onClick={openCancelConfirm}
                     >
                       {tr(locale(), "拒绝或取消", "Decline or cancel")}
                     </button>
@@ -307,6 +322,7 @@ export function SafeAlternativePanel(props) {
                   <button
                     type="button"
                     data-testid="safe-alt-confirm-cancel"
+                    aria-busy={isBusy() ? "true" : undefined}
                     disabled={ui()?.status === "unknown" || isBusy()}
                     onClick={() => {
                       setConfirmCancel(false);
@@ -316,10 +332,11 @@ export function SafeAlternativePanel(props) {
                     {tr(locale(), "确认取消提案", "Confirm cancel")}
                   </button>
                   <button
+                    ref={(el) => { abortCancelBtnRef = el; }}
                     type="button"
                     data-testid="safe-alt-abort-cancel"
                     disabled={isBusy()}
-                    onClick={() => setConfirmCancel(false)}
+                    onClick={abortCancelConfirm}
                   >
                     {tr(locale(), "保留提案", "Keep proposal")}
                   </button>
