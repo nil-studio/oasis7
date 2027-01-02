@@ -21,7 +21,6 @@ use oasis7_world_state::service_admission::{
     participant::ParticipantEntryPolicyV1, participant_policy::ParticipantMigrationBindingV1,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use zeroize::Zeroizing;
 
 #[cfg(test)]
 #[path = "governed_participant_cli_tests.rs"]
@@ -196,7 +195,7 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
     let policy: ParticipantEntryPolicyV1 = read_private_json(Path::new(options["--policy"]))?;
     let entries: Vec<SignedReadRequest<ParticipantMigrationBindingV1>> =
         read_private_json(Path::new(options["--entries"]))?;
-    let issuer_key = Zeroizing::new(read_private_key_file(Path::new(options["--issuer-key"]))?);
+    let issuer_key = read_private_key_file(Path::new(options["--issuer-key"]))?;
     let governor_key_paths: BTreeMap<String, PathBuf> =
         read_private_json(Path::new(options["--governor-keys"]))?;
     let governor_seeds = load_governor_seeds(&governor_key_paths)?;
@@ -232,7 +231,7 @@ fn load_governor_seeds(paths: &BTreeMap<String, PathBuf>) -> Result<ZeroizedGove
             return Err("governor node id must be non-empty".into());
         }
         canonical(key_path)?;
-        let seed = Zeroizing::new(read_private_key_file(key_path)?);
+        let seed = read_private_key_file(key_path)?;
         seeds.0.insert(node_id.clone(), *seed);
     }
     Ok(seeds)
