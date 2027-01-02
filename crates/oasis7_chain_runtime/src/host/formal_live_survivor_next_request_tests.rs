@@ -123,6 +123,11 @@ pub(super) fn submit_after_recovery(
         || publication
             .world()
             .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
+            .saturating_add(
+                publication
+                    .world()
+                    .main_token_restricted_fee_grant_balance(&format!("oc:pk:{public_key}")),
+            )
             != claim.amount
         || publication.anchor().head().record().original_epoch != epoch
     {
@@ -150,6 +155,11 @@ pub(super) fn submit_after_recovery(
         || reopened
             .world
             .main_token_liquid_balance(&format!("oc:pk:{public_key}"))
+            .saturating_add(
+                reopened
+                    .world
+                    .main_token_restricted_fee_grant_balance(&format!("oc:pk:{public_key}")),
+            )
             != claim.amount
         || lookup_original_commit(&original_client, original)? != *original_ref
         || runtime
