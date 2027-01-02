@@ -480,7 +480,6 @@ name = "oasis7_world_state_control"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "ed25519-dalek",
  "hex",
  "oasis7_agent_api",
  "oasis7_formal_protocol",
