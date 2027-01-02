@@ -21,7 +21,7 @@ getrandom = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rusqlite = { version = "0.44", features = ["bundled", "backup"] }
-prost = "0.13"
+prost = "0.14"
 hmac_legacy = { package = "hmac", version = "0.12" }
 sha1 = "0.10"
 md5 = "0.8"

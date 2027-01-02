@@ -6677,7 +6677,7 @@ dependencies = [
  "oasis7_observability",
  "oasis7_proto",
  "openssl",
- "prost 0.13.5",
+ "prost 0.14.4",
  "reqwest 0.13.5",
  "rusqlite",
  "serde",
